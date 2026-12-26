@@ -30,6 +30,18 @@ export function entryThreadRows(thread: OperatorInboxThreadResult | null): RawCh
   return rows;
 }
 
+/** The runs whose answer the thread carries: an agent's row names the reply run it came from. */
+export function answeredRunIds(thread: OperatorInboxThreadResult | null): string[] {
+  return (thread?.messages ?? []).flatMap((message) => (message?.role === "agent" && message.runId ? [message.runId] : []));
+}
+
+/** What a settled entry says in place of its reply box, by how it ended. */
+export function closedEntryNotice(outcome: HistoryRow["outcomeKind"] | undefined): string {
+  if (outcome === "withdrawn") return "This entry was withdrawn.";
+  if (outcome === "expired") return "This entry has expired.";
+  return "This entry is settled.";
+}
+
 const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 const sameWords = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 const msOf = (value: unknown): number | null => {

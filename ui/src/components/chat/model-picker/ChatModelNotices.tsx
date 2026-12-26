@@ -64,8 +64,14 @@ export function ChatModelNotices({
         >
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           <span className="min-w-0 flex-1">
-            Switched from <b className="font-semibold">{repinNotice.oldLabel}</b> ({repinNotice.reason}) to{" "}
-            <b className="font-semibold">{repinNotice.newLabel}</b>.
+            {repinNotice.accountOnly ? (
+              `${repinNotice.reason}.`
+            ) : (
+              <>
+                Switched from <b className="font-semibold">{repinNotice.oldLabel}</b> ({repinNotice.reason}) to{" "}
+                <b className="font-semibold">{repinNotice.newLabel}</b>.
+              </>
+            )}
           </span>
           {dismissRepinNotice && (
             <button

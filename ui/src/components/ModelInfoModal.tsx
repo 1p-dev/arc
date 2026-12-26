@@ -7,13 +7,16 @@ import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { ModelCapabilityBadges, describeModelCapabilities } from "@/components/ModelCapabilityBadges";
 import { displayModelName, formatReleaseDate, resolveProviderFamily } from "@/components/modelProviders";
 import { formatContextWindow } from "@/components/ModelPickerModal";
+import { meaningIndexIgnoreNote, skipState, type SkipAction } from "@/components/model-ignore-words";
 import { Button } from "@/components/ui/button";
 import { useProviderUsage } from "@/gateway/jobsApi";
 import { formatProviderUsageBalance } from "@/gateway/providerUsage";
+import { useModelPurposes, type PurposeLists } from "@/gateway/modelPurposesApi";
 import { useRoutingApi, type RoutingUnavailableModel } from "@/gateway/routing";
 import { ExtraUsageRow } from "@/components/ExtraUsageRow";
 import { UsageBar } from "@/components/UsageBar";
 import type { AccountKind } from "@/lib/accountKind";
+import { formatPoolPlanLabel } from "@/lib/accountPoolDisplay";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { useGateway } from "@/gateway/hooks";
 import type {
@@ -59,6 +62,12 @@ export function ModelInfoButton(props: {
   );
 }
 
+/** The plan's name after the account's; a reading can send the provider's code for it. */
+function UsagePlan({ provider, usagePlan }: { provider: string; usagePlan: string | undefined }) {
+  const plan = formatPoolPlanLabel({ provider }, usagePlan);
+  return plan ? <span>· {plan}</span> : null;
+}
+
 /**
  * CURRENT usage for the accounts behind this model's provider (operator:
  * "can those modals also include the current usage meters if available?").
@@ -95,7 +104,7 @@ function ProviderUsageMeters({ provider }: { provider: string }) {
           {(snapshot.accountLabel || snapshot.plan) && (
             <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
               {snapshot.accountLabel && <span className="font-medium">{snapshot.accountLabel}</span>}
-              {snapshot.plan && <span>· {snapshot.plan}</span>}
+              <UsagePlan provider={snapshot.provider} usagePlan={snapshot.plan} />
               {/* Retained from an older observation -- say so rather than
                   presenting a stale figure as the current one. */}
               {snapshot.stale && <span>· not refreshed just now</span>}
@@ -350,6 +359,14 @@ function ModelGradesBlock({
   );
 }
 
+/** The note for the model Search chats by meaning is built on, while it is in use for that; undefined for any other. */
+function meaningIndexNote(lists: PurposeLists | undefined, modelKey: string): string | undefined {
+  // A row under Turned off is paused already, so ignoring it changes nothing there.
+  const index = [...(lists?.routable ?? []), ...(lists?.notRoutable ?? [])].find((row) => row.meaningIndex);
+  if (!index?.id || buildModelKey(index.provider, index.id) !== modelKey) return undefined;
+  return meaningIndexIgnoreNote(Boolean(lists?.routable.some((row) => row.usable && row.key !== index.key)));
+}
+
 export function ModelInfoModal({
   model,
   subscription: subscriptionProp,
@@ -393,7 +410,13 @@ export function ModelInfoModal({
     RoutingUnavailableModel["reason"] | undefined
   >();
   const [savingRouting, setSavingRouting] = useState(false);
-  const ignored = unavailableReason !== undefined;
+  const ignored = unavailableReason === "operator_ignored";
+  const skip = skipState(unavailableReason);
+  const { purposes } = useModelPurposes();
+  const indexNote =
+    routingStatus === "ready" && unavailableReason === undefined
+      ? meaningIndexNote(purposes?.purposes.embedding?.lists, modelKey)
+      : undefined;
   // Does content still sit BELOW the pinned footer? Drives its top shadow, so
   // the shadow means "there is more to scroll past me" rather than decorating
   // the edge permanently. Re-checked after every render, not just on scroll
@@ -447,21 +470,16 @@ export function ModelInfoModal({
     };
   }, [modelKey, routing]);
 
-  const handleIgnoredChange = async () => {
+  const handleSkipAction = async (action: SkipAction) => {
     if (routingStatus !== "ready" || savingRouting) return;
-    const nextIgnored = !ignored;
     setSavingRouting(true);
     try {
-      await routing.setModelIgnored(modelKey, nextIgnored);
-      setUnavailableReason(nextIgnored ? "operator_ignored" : undefined);
-      toast.success(
-        nextIgnored
-          ? `${displayModelName(model)} will be skipped by automatic routing.`
-          : `${displayModelName(model)} is available to automatic routing again.`,
-      );
+      await routing.setModelIgnored(modelKey, action.ignore);
+      setUnavailableReason(action.ignore ? "operator_ignored" : undefined);
+      toast.success(action.done(displayModelName(model)));
     } catch (error) {
       toast.error(
-        `Couldn't ${nextIgnored ? "ignore" : "unignore"} model: ${
+        `Couldn't ${action.label.toLowerCase()} model: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
@@ -473,7 +491,8 @@ export function ModelInfoModal({
   return createPortal(
     // data-vaul-no-drag: inside a drawer, a swipe on the modal must scroll the
     // modal rather than drag the sheet away underneath it.
-    <div data-vaul-no-drag className="fixed inset-0 z-[250] flex items-center justify-center p-4">
+    // pointer-events-auto: over a sheet or dialog the body is pointer-events none, which this would inherit.
+    <div data-vaul-no-drag className="pointer-events-auto fixed inset-0 z-[250] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" onClick={onClose} />
       <div
         role="dialog"
@@ -571,8 +590,10 @@ export function ModelInfoModal({
             Ignoring a model is operator intent, so while ACTIVE it carries the
             intent tone from the shared palette -- the same red the row's
             "Ignored" pill uses, for the same fact. Inactive it stays neutral:
-            an Ignore affordance is an offer, not a state. */}
+            an Ignore affordance is an offer, not a state. So does a model Arc
+            skips by itself, which nobody ignored. */}
         <div
+          data-ignore-footer
           className={`flex shrink-0 flex-col gap-3 border-t px-5 py-3.5 transition-shadow sm:flex-row sm:items-center ${
             contentBelowFooter ? "shadow-[0_-6px_14px_-8px_hsl(var(--foreground)/0.35)]" : ""
           } ${
@@ -581,34 +602,31 @@ export function ModelInfoModal({
               : "border-border bg-card"
           }`}
         >
-          <p
-            className={`flex-1 text-xs leading-relaxed ${ignored ? "" : "text-muted-foreground"}`}
+          <div
+            className={`flex-1 space-y-1.5 text-xs leading-relaxed ${ignored ? "" : "text-muted-foreground"}`}
             aria-live="polite"
           >
-            {routingStatus === "loading"
-              ? "Checking automatic routing status…"
-              : routingStatus === "error"
-                ? "Automatic routing status is unavailable while the runtime is disconnected."
-                : ignored
-                  ? "Automatic routing currently skips this model. It remains available for manual selection."
-                  : "Ignore this model in automatic routing. It will remain available for manual selection."}
-          </p>
-          <Button
-            type="button"
-            variant={ignored ? "secondary" : "outline"}
-            className="h-11 shrink-0"
-            disabled={routingStatus !== "ready" || savingRouting}
-            aria-label={ignored ? "Unignore model" : "Ignore model"}
-            onClick={() => void handleIgnoredChange()}
-          >
-            {savingRouting ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            ) : ignored ? (
-              "Unignore"
-            ) : (
-              "Ignore"
-            )}
-          </Button>
+            <p>
+              {routingStatus === "loading"
+                ? "Checking automatic routing status…"
+                : routingStatus === "error"
+                  ? "Automatic routing status is unavailable while the runtime is disconnected."
+                  : skip.text}
+            </p>
+            {indexNote ? <p data-ignore-index-note>{indexNote}</p> : null}
+          </div>
+          {skip.action ? (
+            <Button
+              type="button"
+              variant={ignored ? "secondary" : "outline"}
+              className="h-11 shrink-0"
+              disabled={routingStatus !== "ready" || savingRouting}
+              aria-label={`${skip.action.label} model`}
+              onClick={() => (skip.action ? void handleSkipAction(skip.action) : undefined)}
+            >
+              {savingRouting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : skip.action.label}
+            </Button>
+          ) : null}
         </div>
       </div>
     </div>,

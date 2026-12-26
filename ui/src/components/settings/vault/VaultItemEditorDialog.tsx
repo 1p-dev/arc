@@ -84,6 +84,8 @@ export function VaultItemEditorDialog({
 
   const requiresMaterial = mode !== "edit";
   const actionLabel = mode === "create" ? "Add item" : mode === "rotate" ? "Save new value" : "Save changes";
+  const isConnectedAccount =
+    kind === "oauth-bundle" || splitList(tags).some((tag) => tag.toLowerCase() === "oauth-client");
 
   async function submit() {
     const metadata = metadataForForm({
@@ -143,6 +145,12 @@ export function VaultItemEditorDialog({
               <Input value={title} onChange={(event) => setTitle(event.target.value)} autoComplete="off" placeholder="OpenAI production key" />
             </label>
           </div>
+
+          {mode === "create" && isConnectedAccount && (
+            <p className="text-xs text-muted-foreground">
+              No agent or flow can use this item until you share it.
+            </p>
+          )}
 
           <label className="block space-y-1.5 text-sm">
             <span className="font-medium">Description</span>

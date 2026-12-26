@@ -30,7 +30,8 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.getByText("Also include the duplicate counts in the table.")).toBeVisible();
     await expect(page.getByText("Then summarise the fix for Lumi.")).toBeVisible();
     await expect(page.getByText("Read", { exact: true })).toBeVisible();
-    await expect(page.getByText("Joins at next pause")).toBeVisible();
+    await expect(page.getByText("Joins at the next step").first()).toBeVisible();
+    await expect(page.getByText("Next turn")).toHaveCount(0);
     await expect(page.locator('button[title="The agent has already read this"]')).toBeDisabled();
 
     // Cross-device push appears live without reload.
@@ -66,8 +67,11 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.getByText("Also include the duplicate counts in the table.")).toBeHidden();
     await expect(page.getByText("Message removed. The agent never saw it.")).toBeVisible();
 
-    // Stop pauses the server queue and shows Paused with Run now and Discard.
+    // Stop doesn't pause the queue. The panel's own Pause does, and shows Paused with Run now and Discard.
     await page.getByRole("button", { name: "Stop reply" }).click();
+    await expect(page.getByRole("button", { name: "Stop reply" })).toBeHidden();
+    await expect(page.locator("span", { hasText: /^Paused$/ })).toHaveCount(0);
+    await page.locator('button[title="Pause queue"]').click();
     await expect(page.locator("span", { hasText: /^Paused$/ })).toBeVisible();
     await expect(page.getByRole("button", { name: "Run now" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Discard" })).toBeVisible();
@@ -94,6 +98,7 @@ for (const theme of ["light", "dark"] as const) {
     expect(methods).toContain("chat.queue.edit");
     expect(methods).toContain("chat.queue.remove");
     expect(methods).toContain("chat.abort");
+    expect(methods).toContain("chat.queue.pause");
     expect(methods).toContain("chat.queue.list");
     expect(errors).toEqual([]);
   });

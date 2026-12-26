@@ -140,7 +140,10 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   useChatIsCompacting: () => false,
   useChatRemoteReplyWaiting: () => null,
 }));
-vi.mock("@/gateway/sessionIndexReadCache", () => ({ useSessionIndexEntry: () => undefined }));
+vi.mock("@/gateway/sessionIndexReadCache", () => ({
+  useSessionIndexEntry: () => undefined,
+  useSessionIndexRead: () => ({ answered: 1, failed: false, failedRequest: 0, start: null, readAgain: () => {} }),
+}));
 vi.mock("@/hooks/useStartAgentChat", () => ({ useStartAgentChat: () => vi.fn() }));
 vi.mock("@/contexts/SidebarCollapseContext", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/contexts/SidebarCollapseContext")>();

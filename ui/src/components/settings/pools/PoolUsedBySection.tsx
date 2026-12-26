@@ -8,13 +8,8 @@ import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { PROJECT_ADVANCED_ROUTE } from "@/lib/project-routes";
 import { harnessPath } from "@/pages/admin/harnesses/model";
 import type { ApiKeyRecord } from "@/pages/api-keys/key-format";
-
-export type PoolUsedByProjectRef = {
-  id: string;
-  name: string;
-  defaultPoolId?: string;
-  allowedPools?: string[];
-};
+import { HarnessesWithoutPool, type HarnessWithoutPool } from "./HarnessesWithoutPool";
+import { poolSharingLineShows, projectsUsingPool, type PoolUsedByProjectRef } from "./poolProjects";
 
 export type PoolUsedByHarnessRef = {
   id: string;
@@ -71,7 +66,9 @@ export function PoolUsedBySection({
   pool,
   multiPool,
   projects,
+  projectsReadFailed = false,
   harnesses = [],
+  harnessesWithoutPool = [],
   harnessesLoading = false,
   harnessesError = false,
   boundKeys,
@@ -80,7 +77,10 @@ export function PoolUsedBySection({
   pool: AccountPool;
   multiPool: boolean;
   projects: readonly PoolUsedByProjectRef[];
+  projectsReadFailed?: boolean;
   harnesses?: readonly PoolUsedByHarnessRef[];
+  /** Harnesses whose saved settings are damaged or can't be read, so no pool lists them. */
+  harnessesWithoutPool?: readonly HarnessWithoutPool[];
   harnessesLoading?: boolean;
   harnessesError?: boolean;
   boundKeys: readonly ApiKeyRecord[];
@@ -94,13 +94,7 @@ export function PoolUsedBySection({
   }
   const showHarnessesLoader = useDelayedTrue(harnessesLoading, LOADER_DELAY_MS);
 
-  const poolProjects = projects.filter((project) => {
-    const projectPoolId = projectEffectivePoolId(project);
-    if (projectPoolId === pool.id) return true;
-    if (!projectHasPoolSettings(project) && pool.isDefault) return true;
-    if (Array.isArray(project.allowedPools) && project.allowedPools.some((id) => id.trim() === pool.id)) return true;
-    return false;
-  });
+  const poolProjects = projectsUsingPool(pool, projects);
 
   const poolHarnesses = harnesses.filter((harness) => harness.poolId === pool.id);
 
@@ -118,8 +112,9 @@ export function PoolUsedBySection({
     : poolProjects.slice(0, MAX_VISIBLE_PROJECTS);
   const hiddenProjectsCount = Math.max(0, poolProjects.length - visibleProjects.length);
 
+  // After a failed read the projects held may be out of date, so they are listed but never counted.
   const affectParts = [
-    poolProjects.length > 0
+    poolProjects.length > 0 && !projectsReadFailed
       ? `${poolProjects.length} ${poolProjects.length === 1 ? "project" : "projects"}`
       : null,
     poolHarnesses.length > 0
@@ -160,11 +155,11 @@ export function PoolUsedBySection({
         <h3 id="pool-used-by-heading" className="text-sm font-semibold text-foreground">
           Used by
         </h3>
-        {totalCount > 0 ? (
+        {affectParts.length > 0 ? (
           <span className="text-xs tabular-nums text-muted-foreground">
             {affectParts.join(" · ")}
           </span>
-        ) : !harnessesLoading && !harnessesError ? (
+        ) : !harnessesLoading && !harnessesError && !projectsReadFailed && harnessesWithoutPool.length === 0 ? (
           <span className="text-xs tabular-nums text-muted-foreground">Nothing yet</span>
         ) : null}
       </div>
@@ -174,9 +169,19 @@ export function PoolUsedBySection({
           <div aria-busy="true" data-used-by-loading className="min-h-11">
             {showHarnessesLoader ? harnessesLoadingSkeleton : null}
           </div>
+        ) : projectsReadFailed ? (
+          <p className="text-xs text-muted-foreground" data-used-by-projects-error>
+            {harnessesError
+              ? `No API keys use ${pool.name}. Projects and harnesses could not be read.`
+              : `No ${harnessesWithoutPool.length > 0 ? "API keys or other harnesses" : "harnesses or API keys"} use ${pool.name}. Projects could not be read.`}
+          </p>
         ) : harnessesError ? (
           <p className="text-xs text-muted-foreground" data-used-by-harnesses-error>
             No projects or API keys use {pool.name}. Harnesses could not be read.
+          </p>
+        ) : harnessesWithoutPool.length > 0 ? (
+          <p className="text-xs text-muted-foreground">
+            No projects, API keys or other harnesses use {pool.name}.
           </p>
         ) : (
           <p className="text-xs text-muted-foreground">
@@ -277,6 +282,14 @@ export function PoolUsedBySection({
             {harnessesLoading && showHarnessesLoader ? harnessesLoadingSkeleton : null}
           </div>
 
+          {projectsReadFailed ? (
+            <p className="text-xs text-muted-foreground" data-used-by-projects-error>
+              {poolProjects.length > 0
+                ? "Projects could not be read again, so the ones listed may be out of date."
+                : "Projects could not be read."}
+            </p>
+          ) : null}
+
           {!harnessesLoading && harnessesError ? (
             <p className="text-xs text-muted-foreground" data-used-by-harnesses-error>
               Harnesses could not be read.
@@ -285,7 +298,10 @@ export function PoolUsedBySection({
         </>
       )}
 
-      {totalCount > 1 && affectParts.length > 0 ? (
+      {harnessesLoading ? null : <HarnessesWithoutPool harnesses={harnessesWithoutPool} />}
+
+      {/* Said here only while the tab has no line naming the projects that share the pool. */}
+      {totalCount > 1 && !poolSharingLineShows(poolProjects.length, projectsReadFailed) ? (
         <p className="text-xs text-muted-foreground" data-pool-shared-projects-note>
           Changes here affect {formatNameList(affectParts)}.
         </p>

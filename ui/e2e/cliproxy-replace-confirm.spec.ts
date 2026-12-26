@@ -282,7 +282,7 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
       await fillAndSubmitRouterForm(descriptor.fakeRouterUrl, descriptor.keyOne);
 
       await expect(
-        page.getByText(`CLIProxyAPI (${descriptor.fakeRouterUrl}) is connected`, { exact: false }),
+        page.getByText(`CLIProxyAPI (${descriptor.fakeRouterUrl}) is added`, { exact: false }),
       ).toBeVisible({ timeout: 30_000 });
       await capture(page, "01-connected-first.png");
       await closeDialog();
@@ -471,7 +471,7 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
       await expect(confirmPanel).toBeVisible({ timeout: 20_000 });
       await page.locator("[data-router-replace-proceed]").click();
 
-      await expect(page.getByText(`CLIProxyAPI (${descriptor.fakeRouterBUrl}) is connected`, { exact: false })).toBeVisible({
+      await expect(page.getByText(`CLIProxyAPI (${descriptor.fakeRouterBUrl}) is added`, { exact: false })).toBeVisible({
         timeout: 30_000,
       });
       await capture(page, "07-replaced-to-router-b.png");
@@ -492,7 +492,7 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
       const confirmPanel = page.locator("[data-router-replace-confirm]");
       await expect(confirmPanel).toBeVisible({ timeout: 20_000 });
       await page.locator("[data-router-replace-proceed]").click();
-      await expect(page.getByText(`CLIProxyAPI (${routerUrl}) is connected`, { exact: false })).toBeVisible({
+      await expect(page.getByText(`CLIProxyAPI (${routerUrl}) is added`, { exact: false })).toBeVisible({
         timeout: 30_000,
       });
       await closeDialog();

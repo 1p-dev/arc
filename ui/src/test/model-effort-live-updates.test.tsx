@@ -401,6 +401,15 @@ describe("the picker against the chat's own session", () => {
     return null;
   }
 
+  /** Records what is queued behind the first message of a chat that has not started. */
+  function FirstSendQueue() {
+    useChatModelSessionSettingsQueueRef().current = (patch) => {
+      queued.push({ ...patch });
+      return true;
+    };
+    return null;
+  }
+
   /** The server's pin for the chat, through the rule AgentRuntimeProvider runs. */
   function PinSync({ serverPin }: { serverPin: string | null }) {
     const chat = useChatModel();
@@ -414,11 +423,13 @@ describe("the picker against the chat's own session", () => {
     return null;
   }
 
-  async function renderChat(options: { live?: boolean; running?: boolean } = {}) {
+  /** `label`: what the model button reads once the route has answered. */
+  async function renderChat(options: { live?: boolean; running?: boolean; firstSend?: boolean; label?: string } = {}) {
     const tree = (serverPin: string | null) => (
       <MemoryRouter>
         <ChatModelProvider agentId="main">
           {options.live && <LiveChat running={options.running} />}
+          {options.firstSend && <FirstSendQueue />}
           <PinSync serverPin={serverPin} />
           <Probe />
           <ModelEffortPicker />
@@ -426,7 +437,7 @@ describe("the picker against the chat's own session", () => {
       </MemoryRouter>
     );
     const view = render(tree(null));
-    await waitFor(() => expect(modelLabel()).toBe(FLAGSHIP.name));
+    await waitFor(() => expect(modelLabel()).toBe(options.label ?? FLAGSHIP.name));
     return { setServerPin: (pin: string | null) => view.rerender(tree(pin)) };
   }
 
@@ -602,6 +613,118 @@ describe("the picker against the chat's own session", () => {
     expect(context!.autoModel).toBe(false);
   });
 
+  it("never sends a drafted Fast mode with a new chat that starts on Auto, and keeps it for a model picked after", async () => {
+    const turnedOn = { fastMode: true, fastModeCostShown: true };
+    const drafted = () => {
+      let draft: unknown;
+      act(() => {
+        draft = context!.consumePendingSessionSettings();
+      });
+      return draft;
+    };
+    await renderChat();
+    act(() => context!.selectFast(true));
+    act(() => context!.selectAuto());
+    expect(context!.peekPendingSessionSettings()).toStrictEqual({ autoModel: true });
+    act(() => context!.selectModel(ref(OTHER)));
+    expect(context!.peekPendingSessionSettings()).toStrictEqual({ model: ref(OTHER), ...turnedOn });
+    act(() => context!.selectAuto());
+    expect(drafted()).toStrictEqual({ autoModel: true });
+    expect(context!.activeFast).toBeNull();
+
+    // A route that names its model keeps the switch.
+    act(() => context!.selectFast(true));
+    expect(drafted()).toStrictEqual(turnedOn);
+    cleanup();
+
+    // A new chat whose route is an Auto pick reads "Auto", not the model the route names.
+    state.routeAutoPick = true;
+    await renderChat({ label: "Auto" });
+    await waitFor(() => expect(context!.routeIsAutoPick).toBe(true));
+    act(() => context!.selectFast(true));
+    expect(drafted()).toStrictEqual({});
+  });
+
+  describe("Fast mode picked around a first message", () => {
+    const turnedOn = { fastMode: true, fastModeCostShown: true };
+    /** The first message leaves with the picks of `before`, and is accepted after the picks of `meanwhile`. */
+    async function sendFirst(before: () => void, meanwhile?: () => void) {
+      await renderChat({ firstSend: true });
+      act(before);
+      const sent = context!.peekPendingSessionSettings();
+      if (meanwhile) act(meanwhile);
+      act(() => void context!.consumePendingSessionSettings(sent, SESSION));
+      return sent;
+    }
+    const fastThenAuto = () => {
+      context!.selectFast(true);
+      context!.selectAuto();
+    };
+
+    it("writes nothing after a start on Auto, which left it out", async () => {
+      expect(await sendFirst(fastThenAuto)).toStrictEqual({ autoModel: true });
+      expect(queued).toStrictEqual([]);
+      expect(context!.activeFast).toBeNull();
+    });
+
+    it("keeps it, with word that its cost was shown, when it is turned on while the message is on its way", async () => {
+      expect(await sendFirst(() => {}, () => context!.selectFast(true))).toStrictEqual({});
+      expect(queued).toStrictEqual([turnedOn]);
+    });
+
+    it("leaves it as the chat was started when Auto is picked too late", async () => {
+      const sent = await sendFirst(
+        () => {
+          context!.selectModel(ref(OTHER));
+          context!.selectFast(true);
+        },
+        () => context!.selectAuto(),
+      );
+      expect(sent).toStrictEqual({ model: ref(OTHER), ...turnedOn });
+      expect(queued).toStrictEqual([]);
+      expect(context!.activeFast).toBe(true);
+    });
+
+    it("takes it off, and shows it off, when a route that asks Auto is picked in place of the model", async () => {
+      state.routeAutoPick = true;
+      render(
+        <MemoryRouter>
+          <ChatModelProvider agentId="main">
+            <FirstSendQueue />
+            <Probe />
+            <ModelEffortPicker />
+          </ChatModelProvider>
+        </MemoryRouter>,
+      );
+      await waitFor(() => expect(context!.routeIsAutoPick).toBe(true));
+      act(() => {
+        context!.selectModel(ref(OTHER));
+        context!.selectFast(true);
+      });
+      const sent = context!.peekPendingSessionSettings();
+      expect(sent).toStrictEqual({ model: ref(OTHER), ...turnedOn });
+      act(() => context!.selectModel(null));
+      act(() => void context!.consumePendingSessionSettings(sent, SESSION));
+      expect(queued).toStrictEqual([{ model: null, fastMode: null }]);
+      expect(context!.activeFast).toBeNull();
+    });
+
+    it("shows it off, and doesn't write it again, when the server left it out with a refused model", async () => {
+      await renderChat({ firstSend: true });
+      act(() => context!.selectModel(ref(OTHER), null, true));
+      const sent = context!.peekPendingSessionSettings();
+      expect(sent).toStrictEqual({ model: ref(OTHER), ...turnedOn });
+      act(() => void context!.consumePendingSessionSettings(sent, SESSION, []));
+      expect(queued).toStrictEqual([]);
+      expect(context!.activeFast).toBeNull();
+    });
+
+    it("writes it with a model picked in place of Auto", async () => {
+      await sendFirst(fastThenAuto, () => context!.selectModel(ref(OTHER)));
+      expect(queued).toStrictEqual([{ model: ref(OTHER), thinkingLevel: null, ...turnedOn }]);
+    });
+  });
+
   it("takes Auto off when a model is picked, or routing followed", async () => {
     state.decisionReady = true;
     await renderChat();
@@ -724,6 +847,37 @@ describe("the picker against the chat's own session", () => {
     await pick(OTHER);
     await waitFor(() => expect(modelLabel()).toBe(OTHER.name));
     expect(queued.at(-1)).toStrictEqual({ model: ref(OTHER), thinkingLevel: "max" });
+  });
+
+  it("says the cost was shown with a Fast mode turned on here, and never sends one only read from the server", async () => {
+    const turnedOn = { fastMode: true, fastModeCostShown: true };
+    let draft: unknown;
+    await renderChat();
+    act(() => context!.restoreSettings({ fastMode: true }));
+    act(() => {
+      draft = context!.consumePendingSessionSettings();
+    });
+    expect(draft).toEqual({});
+
+    act(() => context!.selectFast(true));
+    act(() => context!.selectFast(false));
+    act(() => {
+      draft = context!.consumePendingSessionSettings();
+    });
+    expect(draft).toEqual({ fastMode: false });
+
+    act(() => context!.selectFast(true));
+    act(() => {
+      draft = context!.consumePendingSessionSettings();
+    });
+    expect(draft).toEqual(turnedOn);
+    cleanup();
+
+    await renderChat({ live: true, running: true });
+    act(() => context!.selectFast(true));
+    expect(queued.at(-1)).toEqual(turnedOn);
+    act(() => context!.selectFast(false));
+    expect(queued.at(-1)).toEqual({ fastMode: false });
   });
 
   it("puts the effort, fast mode and the hourglass back when a waiting change is retracted", async () => {

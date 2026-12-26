@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { reconnectProfileLabel } from "@/lib/reconnectProfileLabel";
 import { comparableAddress, isMaskedAddress, isSameRouterAddress, type AddressAlsoMoves } from "@/lib/routerAddress";
-import { parseRouterReplaceConfirmFacts, shortRouterAddress, type RouterReplaceConfirmFacts } from "@/lib/routerReplaceConfirm";
+import { parseRouterReplaceConfirmFacts, shortRouterAddress, type RouterReplaceChats, type RouterReplaceConfirmFacts } from "@/lib/routerReplaceConfirm";
 import { AddressMoveConfirm } from "@/components/setup/AddressMoveConfirm";
+import { hasRouterReplaceChats, RouterReplaceChatsText } from "@/components/setup/RouterReplaceChatsText";
 import { RouterReplaceConfirm } from "@/components/setup/RouterReplaceConfirm";
 import { rotateRouterPanelClientKey } from "@/gateway/routerPanelApi";
 import { Check, ChevronDown, ExternalLink, Eye, EyeOff, Loader2, X, Zap } from "lucide-react";
+import { toast } from "sonner";
 import { ConnectAside } from "@/components/add-account/ConnectAside";
 import { CUSTOM_CHOICE_ID } from "@/components/add-account/catalogue";
 import { STEP_COLUMNS } from "@/components/add-account/frame";
 import { useConnectableProviders } from "@/components/add-account/useProviderCatalogue";
+import { PlanSwitch } from "@/components/PlanSwitch";
+import { clearedWithPlanAnswer } from "@/components/settings/used-for/usedForWords";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { Button } from "@/components/ui/button";
@@ -21,11 +25,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useProject } from "@/contexts/ProjectContext";
+import { clearedAllowedOf } from "@/gateway/accountUsedFor";
 import { useGateway } from "@/gateway/hooks";
 import type { ResponseFrame } from "@/gateway/types";
 import { createVaultApi, type VaultItemKind, type VaultRef } from "@/gateway/vaultApi";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
 import { AssistantSetupForm } from "@/components/setup/AssistantSetupForm";
+import { useSavedPlanAnswer } from "@/components/setup/useSavedPlanAnswer";
 import { GitHubDeviceSignIn } from "@/components/setup/GitHubDeviceSignIn";
 import {
   type DeviceSignIn,
@@ -34,6 +40,7 @@ import {
   readDeviceSignIn,
 } from "@/lib/github-device-sign-in";
 import { ProviderDataTermsConsent } from "@/components/setup/ProviderDataTermsConsent";
+import { planWordsFor } from "@/lib/planQuestion";
 import { dataTermsLinks } from "@/lib/provider-links";
 import {
   connectionKindForAuthMethod,
@@ -45,7 +52,6 @@ import {
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 import { isConfirmedSignIn, signInNoAnswerMessage } from "@/lib/signInErrors";
-import { Switch } from "@/components/ui/switch";
 import { defaultEndpoint } from "@/lib/providerConnectCards";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import {
@@ -58,6 +64,9 @@ import {
 } from "@/components/setup/provider-defs";
 import { providerDisplayName } from "@/lib/provider-display";
 import { cn } from "@/lib/utils";
+
+/** Under the plan switch on a reconnect whose saved answer can't be read, until the person moves the switch. */
+const SAVED_PLAN_UNREAD = "Arc couldn't read the saved answer, so it stays as it is unless you move this switch.";
 
 const REDIRECT_WARNING_WORDS = ["When", "it", "FAILS,", "copy", "the", "URL"];
 
@@ -95,6 +104,8 @@ interface Props {
   onBusyChange?: (busy: boolean) => void;
   /** Fingerprint acknowledging replacement of an existing CLIProxyAPI connection (T-1212). */
   acknowledgeReplace?: string;
+  /** Change address: the chats set to the router's accounts, said once the address differs. */
+  routerChats?: RouterReplaceChats;
   /** Existing CLIProxyAPI connection facts when one is already connected (T-1212 PR 2). */
   existingRouter?: RouterReplaceConfirmFacts;
   /** Called if `providers.connect` still requires a replace confirmation (for example after a race). */
@@ -204,7 +215,7 @@ type DiscoverResult = {
  * provider's data terms are ticked, and every connect holds the uses that can
  * bill until the last step's Done (`holdBillingUses`).
  */
-export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onBack, initialProfileId, initialBaseUrl, addressAlsoMoves, notice, onBusyChange, acknowledgeReplace, existingRouter, onReplaceRequired }: Props) {
+export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onBack, initialProfileId, initialBaseUrl, addressAlsoMoves, notice, onBusyChange, acknowledgeReplace, routerChats, existingRouter, onReplaceRequired }: Props) {
   const gw = useGateway();
   const { enabled: projectsEnabled, lastProjectId, requireProjectId } = useProject();
   const projectGuard = useProjectActionGuard();
@@ -264,8 +275,9 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   // the account is on a plan (asked only where the catalogue offers it).
   const [endpointBaseUrl, setEndpointBaseUrl] = useState("");
   // The operator's answer to "this account is on a plan"; undefined until they
-  // touch the switch, which then starts where the catalogue says (on, for a
-  // provider whose accounts are on a plan unless declined).
+  // touch the switch, which starts at the answer saved for the account the key
+  // goes onto, else where the catalogue says (on, for a provider whose accounts
+  // are on a plan unless declined).
   const [onPlanAnswer, setOnPlan] = useState<boolean | undefined>(undefined);
   // The regions a card offers: a generic card's own, or, for a hand-written
   // card, those its provider's registry entry declares (Kimi Code's Overseas
@@ -306,8 +318,22 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     : selectedLinks?.keys && selected?.auth === "api-key"
       ? { url: selectedLinks.keys, linkText: "Open its API keys page", hint: "create a key there, then paste it here." }
       : undefined;
-  const onPlan = onPlanAnswer ?? selectedAccount?.planUnlessDeclined === true;
-  const planSwitchId = useId();
+  const keyProviderId = selected?.connect ? (selected.connect.providerId ?? selected.id) : undefined;
+  const reconnectLabel = keyProviderId ? reconnectProfileLabel(initialProfileId, keyProviderId) : undefined;
+  const savedPlan = useSavedPlanAnswer(
+    keyProviderId && selectedAccount?.accountPlan
+      ? `${keyProviderId}:${reconnectLabel ?? selected?.connect?.label ?? "default"}`
+      : undefined,
+    reconnectLabel !== undefined,
+  );
+  const onPlan =
+    onPlanAnswer ?? (savedPlan === "on" || (savedPlan !== "off" && selectedAccount?.planUnlessDeclined === true));
+  // While the saved answer isn't known, the runtime keeps it unless the person gives one here.
+  const savedPlanKnown = savedPlan !== "unread" && savedPlan !== "failed";
+  const sendsPlan = selectedAccount?.accountPlan === true && (onPlanAnswer !== undefined || savedPlanKnown);
+  // The switch then shows the provider's default, which may not be what is saved. A new account has nothing saved.
+  const savedPlanNote =
+    savedPlan === "failed" && onPlanAnswer === undefined && reconnectLabel !== undefined ? SAVED_PLAN_UNREAD : undefined;
   const [tokenValue, setTokenValue] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [pendingReplaceFacts, setPendingReplaceFacts] = useState<RouterReplaceConfirmFacts | null>(null);
@@ -401,17 +427,33 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     }
     return selected ? providerDataTermsId(selected.id, connectionKindForAuthMethod(selected.auth)) : null;
   }, [cpBaseUrl, endpointBaseUrl, phase, selected]);
-  const [dataTermsConfirmed, setDataTermsConfirmed] = useState(false);
+  const [termsTicked, setTermsTicked] = useState(false);
   useEffect(() => {
-    setDataTermsConfirmed(isProviderDataTermsConfirmed(dataTermsId));
+    setTermsTicked(isProviderDataTermsConfirmed(dataTermsId));
   }, [dataTermsId]);
+  // A tick made before the address is typed is for the address typed next: it stays while that is typed, and is
+  // remembered for its host once the field is left or the address is saved. Changing the address after that asks again.
+  const addressCard = phase === "custom-provider" ? phase : selected?.baseUrlField ? selected.id : null;
+  const [tickedBeforeAddress, setTickedBeforeAddress] = useState<string | null>(null);
+  const tickAwaitsAddress = addressCard !== null && tickedBeforeAddress === addressCard;
+  const dataTermsConfirmed = termsTicked || tickAwaitsAddress;
   const handleDataTermsChange = useCallback(
     (checked: boolean) => {
-      setDataTermsConfirmed(checked);
+      setTickedBeforeAddress(checked && dataTermsId === null ? addressCard : null);
+      setTermsTicked(checked);
       setProviderDataTermsConfirmed(dataTermsId, checked);
     },
-    [dataTermsId],
+    [addressCard, dataTermsId],
   );
+  const settleAddressTick = useCallback(() => {
+    if (!tickAwaitsAddress) return;
+    setTickedBeforeAddress(null);
+    setTermsTicked(true);
+    setProviderDataTermsConfirmed(dataTermsId, true);
+  }, [dataTermsId, tickAwaitsAddress]);
+  const handleAddressLeft = () => {
+    if (dataTermsId !== null) settleAddressTick();
+  };
   // Platform-owned providers are covered by the platform terms accepted at sign-up;
   // custom endpoints (including self-hosted routers with a baseUrlField) always require the third-party box.
   const needsThirdPartyDataTerms =
@@ -435,11 +477,12 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   const canRotateMintedInline = Boolean(
     isSameExistingRouter && existingRouter?.isMintedKey && existingRouter.managementKeyLinked,
   );
+  const addressDiffers = addressMasked || comparableAddress(endpointBaseUrl) !== comparableAddress(initialBaseUrl);
   const addressMoves =
     needsUserBaseUrl &&
     addressAlsoMoves &&
     (addressAlsoMoves.accounts.length > 0 || addressAlsoMoves.managementKey) &&
-    (addressMasked || comparableAddress(endpointBaseUrl) !== comparableAddress(initialBaseUrl))
+    addressDiffers
       ? addressAlsoMoves
       : undefined;
   const canSaveKey =
@@ -548,6 +591,8 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   // Capture API keys over the isolated HTTP backchannel, then link only the ref.
   const handleSaveKey = useCallback(async (confirmedFingerprint?: string) => {
     if (projectGuard.disabled || !projectId || !vault || !canSaveKey || !selected?.connect) return;
+    // Enter saves from inside the address field, which is then never left.
+    settleAddressTick();
     const effectiveAcknowledge = confirmedFingerprint ?? acknowledgeReplace;
     // Different router address (or masked/missing stored address) when a CLIProxyAPI connection
     // already exists: show the one-time replace confirm BEFORE capturing any key into the Vault
@@ -589,7 +634,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
         credentialRef: capturedRef,
         projectId,
         ...(profileLabel ? { profileLabel } : {}),
-        ...(selectedAccount?.accountPlan ? { accountPlan: onPlan } : {}),
+        ...(sendsPlan ? { accountPlan: onPlan } : {}),
         ...(effectiveAcknowledge ? { acknowledgeReplace: effectiveAcknowledge } : {}),
         // Nothing the key can bill for is used until the last step of adding confirms it.
         holdBillingUses: true,
@@ -618,6 +663,9 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
 
       setApiKey("");
       connectedRef.current = connectedAccount(connectRes.payload, false, selected.baseUrlField ? connectBaseUrl : undefined);
+      // A reconnect that corrected the saved plan answer can switch off models allowed one by one.
+      const cleared = clearedWithPlanAnswer(clearedAllowedOf(connectRes.payload), selectedName);
+      if (cleared) toast.success(cleared);
       await gw.request("models.flushCaches", {}).catch(() => {});
       setPhase("restarting");
     } catch (err) {
@@ -625,7 +673,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [acknowledgeReplace, apiKey, canSaveKey, captureProviderCredential, endpointBaseUrl, existingRouter, gw, initialProfileId, isCliProxyCard, isSameExistingRouter, onPlan, onReplaceRequired, projectGuard.disabled, projectId, selected, selectedAccount?.accountPlan, selectedEndpoints, selectedName, vault]);
+  }, [acknowledgeReplace, apiKey, canSaveKey, captureProviderCredential, endpointBaseUrl, existingRouter, gw, initialProfileId, isCliProxyCard, isSameExistingRouter, onPlan, onReplaceRequired, projectGuard.disabled, projectId, selected, selectedEndpoints, selectedName, sendsPlan, settleAddressTick, vault]);
 
   const handleRotateMintedKey = useCallback(async () => {
     if (!existingRouter || rotatingMinted) return;
@@ -719,6 +767,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
 
   const handleSaveCustomProvider = useCallback(async () => {
     if (projectGuard.disabled || !projectId || !canSaveCustom) return;
+    settleAddressTick();
     setPhase("saving");
     connectedRef.current = undefined;
     setErrorMsg(null);
@@ -776,7 +825,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [canSaveCustom, captureProviderCredential, cpApiKey, cpApiType, cpBaseUrl, cpCredentialRef, cpName, gw, projectGuard.disabled, projectId]);
+  }, [canSaveCustom, captureProviderCredential, cpApiKey, cpApiType, cpBaseUrl, cpCredentialRef, cpName, gw, projectGuard.disabled, projectId, settleAddressTick]);
 
   // Future paste-token providers use the same isolated capture path as API keys.
   const handleSaveToken = useCallback(async () => {
@@ -842,12 +891,12 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       return;
     }
     if (!res.ok) {
-      failSignIn(res.error?.message ?? "Player One could not start the sign-in and gave no reason. Try again.");
+      failSignIn(res.error?.message ?? "Arc could not start the sign-in and gave no reason. Try again.");
       return;
     }
     const payload = res.payload as { authUrl?: string; sessionId?: string; flowType?: string } | undefined;
     if (!payload?.authUrl || !payload.sessionId) {
-      failSignIn("Player One started the sign-in but did not send the address to sign in at. Try again.");
+      failSignIn("Arc started the sign-in but did not send the address to sign in at. Try again.");
       return;
     }
     setOauthAuthUrl(payload.authUrl);
@@ -875,12 +924,12 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       return;
     }
     if (!res.ok) {
-      failSignIn(res.error?.message ?? "Player One could not start the sign-in and gave no reason. Try again.");
+      failSignIn(res.error?.message ?? "Arc could not start the sign-in and gave no reason. Try again.");
       return;
     }
     const signIn = readDeviceSignIn(res.payload);
     if (!signIn) {
-      failSignIn(`Player One started the sign-in but did not send the code to enter on ${label}. Try again.`);
+      failSignIn(`Arc started the sign-in but did not send the code to enter on ${label}. Try again.`);
       return;
     }
     setDeviceSignIn(signIn);
@@ -945,12 +994,12 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       setFinishing(false);
     }
     if (!res.ok) {
-      failSignIn(res.error?.message ?? "The sign-in failed and Player One gave no reason. Start the sign-in again.");
+      failSignIn(res.error?.message ?? "The sign-in failed and Arc gave no reason. Start the sign-in again.");
       return;
     }
     if (!isConfirmedSignIn(res.payload)) {
       failSignIn(
-        "Player One answered without confirming the sign-in. Check this account's card: if it still needs signing in, start the sign-in again.",
+        "Arc answered without confirming the sign-in. Check this account's card: if it still needs signing in, start the sign-in again.",
       );
       return;
     }
@@ -1414,6 +1463,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
               value={endpointBaseUrl}
               disabled={projectGuard.disabled}
               onChange={(e) => setEndpointBaseUrl(e.target.value)}
+              onBlur={handleAddressLeft}
               placeholder={selected.baseUrlField.placeholder}
               autoFocus
               aria-label={selected.baseUrlField.label ?? "Base URL"}
@@ -1423,6 +1473,15 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
             />
           </Field>
         )}
+        {needsUserBaseUrl && addressDiffers && validUserBaseUrl && hasRouterReplaceChats(routerChats) ? (
+          <Notice tone="warning" compact data-address-chats>
+            <NoticeText>
+              If the new address is another router, chats set to this router's accounts will run on that router's accounts with the same names, so a different account may
+              pay.
+            </NoticeText>
+            <RouterReplaceChatsText chats={routerChats} />
+          </Notice>
+        ) : null}
         {addressMoves ? (
           <AddressMoveConfirm
             moves={addressMoves}
@@ -1451,16 +1510,14 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
         </Field>
 
         {selectedAccount?.accountPlan && (
-          <div className={cn(SECTION_LIST_CLASS, "flex items-start justify-between gap-3 px-4 py-3")}>
-            <div className="space-y-0.5">
-              <label htmlFor={planSwitchId} className="text-sm font-medium text-foreground">
-                This account is on a plan
-              </label>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                Turn this on if this {selectedName} account is paid by a flat fee rather than per use.
-              </p>
-            </div>
-            <Switch id={planSwitchId} checked={onPlan} disabled={projectGuard.disabled} onCheckedChange={setOnPlan} />
+          <div className={cn(SECTION_LIST_CLASS, "px-4 py-3")}>
+            <PlanSwitch
+              words={planWordsFor(selectedAccount.planWords, selectedName)}
+              onPlan={onPlan}
+              note={savedPlanNote}
+              disabled={projectGuard.disabled}
+              onChange={setOnPlan}
+            />
           </div>
         )}
       </>
@@ -1583,6 +1640,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
             type="text"
             value={cpBaseUrl}
             onChange={(e) => setCpBaseUrl(e.target.value)}
+            onBlur={handleAddressLeft}
             placeholder={cpApiType === "ollama" ? "https://my-domain.com:11434" : "https://api.example.com"}
             aria-label="Base URL"
             className={inputCls + " font-mono text-xs"}

@@ -296,6 +296,21 @@ describe("useExecApprovals: the quiet two minutes and the 30-minute window", () 
     ]);
   });
 
+  it("keeps the facts of a question to turn something back on, and only on a take-on card", async () => {
+    const { eventHandlers, wrapper } = harness();
+    const { result } = renderHook(() => useExecApprovals(), { wrapper });
+    await act(async () => {});
+    const turnOn = { target: "provider" };
+    act(() => {
+      for (const openCommand of [true, false]) {
+        const one = approval(`approval-${openCommand}`, WINDOW_MS);
+        eventHandlers.get("exec.approval.requested")?.({ ...one, request: { ...one.request, openCommand, turnOn } });
+      }
+    });
+    const kept = Object.fromEntries(result.current.approvals.map((entry) => [entry.id, entry.request.turnOn]));
+    expect(kept).toEqual({ "approval-true": turnOn, "approval-false": undefined });
+  });
+
   it("takes up at once a card that has already waited, as a reload finds it", async () => {
     const { wrapper } = harness([
       {

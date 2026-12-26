@@ -328,6 +328,38 @@ describe("Slice 6D — graceful absence UI, availability verdicts & static brand
     expect(onRemoveClick).toHaveBeenCalledTimes(1);
   });
 
+  it("says an API key its provider never uses is not used, and advises no extension for it", () => {
+    const hint = "Claude on Vertex AI uses this computer's Google Cloud login, not an API key.";
+    render(
+      <>
+        <AccountStatusBadge
+          profileId="anthropic-vertex:default"
+          extensionNotInstalled
+          keyNeverUsed
+          missingExtensionHint={hint}
+          formatRemaining={() => "5m"}
+        />
+        <AccountActionBar
+          actions={{
+            profileId: "anthropic-vertex:default",
+            providerName: "Claude on Vertex AI",
+            accountName: "Work key",
+            extensionNotInstalled: true,
+            keyNeverUsed: true,
+            missingExtensionHint: hint,
+            canDisable: true,
+            onRemoveClick: vi.fn(),
+          }}
+        />
+      </>,
+    );
+
+    expect(screen.getByText("API key not used").closest("[title]")?.getAttribute("title")).toBe(hint);
+    expect(screen.getByText(`${hint} You can remove this account.`)).toBeTruthy();
+    expect(screen.queryByText(/extension/i)).toBeNull();
+    expect((screen.getByRole("button", { name: "Remove" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("AccountStatusBadge renders No longer supported for retired providers ahead of Extension not installed and Signed out", () => {
     const notice = "Gemini CLI sign-in is no longer supported. Use Antigravity or a Google Gemini API key instead.";
     render(

@@ -155,7 +155,7 @@ describe("the modal's own list", () => {
         true,
         [
           ["all", "All chats", ["display:Display", "security:Security", "messages:Messages"]],
-          ["voice", "Voice", ["calls:Calls", "messages:Voice messages", "all-agents:All agents"]],
+          ["voice", "Voice", ["summary:Voice"]],
         ],
       ],
     ]);
@@ -172,10 +172,10 @@ describe("the modal's own list", () => {
     expect(at("pinned-items")).toBe("pinned/items");
     expect(at("all/display")).toBe("all/display");
     expect(at("all/messages")).toBe("all/messages");
-    // All chats › Voice was a page before its tabs: its address opens its first tab.
-    expect(at("all/voice")).toBe("voice/calls");
-    expect(at("voice")).toBe("voice/calls");
-    expect(at("voice/all-agents")).toBe("voice/all-agents");
+    // All chats › Voice is one page: every address it had, before and while it was three tabs, opens it.
+    for (const old of ["all/voice", "voice", "voice/calls", "voice/messages", "voice/all-agents"]) {
+      expect(at(old), old).toBe("voice/summary");
+    }
     expect(at("messages")).toBe("messages/agents");
     expect(at("messages/agents")).toBe("messages/agents");
   });
@@ -194,7 +194,7 @@ describe("the modal's own list", () => {
     const reader = applicableAreas(CHAT_SETTINGS_AREAS, READER);
     const all = reader.find((area) => area.id === "all");
     expect(all?.sections[0].pages.map((entry) => entry.id)).toEqual(["display", "security", "messages"]);
-    expect(all?.sections[1].pages.map((entry) => entry.id)).toEqual(["calls", "messages", "all-agents"]);
+    expect(all?.sections[1].pages.map((entry) => entry.id)).toEqual(["summary"]);
   });
 
   it("shows the new chat page, which has no chat yet, All chats alone, and opens there whatever the address names", () => {
@@ -209,8 +209,8 @@ describe("the modal's own list", () => {
   });
 });
 
-describe("a section with tabs among All chats' pages", () => {
-  it("is one item, titled with the area, its pages the tabs; All chats' own pages stay items of their own", () => {
+describe("a section of its own among All chats' pages", () => {
+  it("is one item, titled with the area; All chats' own pages stay items of their own", () => {
     const all = applicableAreas(CHAT_SETTINGS_AREAS, WRITER).find((area) => area.id === "all")!;
     const items = menuItems(all);
     expect(items.map((item) => [item.key, item.label, item.place])).toEqual([
@@ -219,10 +219,9 @@ describe("a section with tabs among All chats' pages", () => {
       ["all/messages", "Messages", ["All chats", "Messages"]],
       ["voice", "Voice", ["All chats", "Voice"]],
     ]);
-    expect(items[3].pages.map((entry) => entry.label)).toEqual(["Calls", "Voice messages", "All agents"]);
     const open = resolvePage([all], "voice/messages", "all")!;
     expect(menuItemOf(open.area, open.section, open.page)?.key).toBe("voice");
-    expect(assistPlace(open.area, open.section, open.page)).toEqual(["All chats", "Voice", "Voice messages"]);
+    expect(assistPlace(open.area, open.section, open.page)).toEqual(["All chats", "Voice"]);
   });
 });
 
@@ -240,10 +239,22 @@ describe("a chat on a coding harness", () => {
     );
   });
 
-  it("is told by the runtime: its catalogue row's harness mode, else its agent's execution kind", () => {
-    expect(isHarnessChat({ harnessMode: "persistent" })).toBe(true);
-    expect(isHarnessChat({ harnessMode: null, agent: { executionKind: "acp" } })).toBe(true);
-    expect(isHarnessChat({ harnessMode: null, agent: { executionKind: "embedded" } })).toBe(false);
+  it("keeps the Account pool page only where the chat chooses its pool", () => {
+    const sections = (chat: { harnessChat?: boolean; choosesPool?: boolean }) =>
+      applicableAreas(CHAT_SETTINGS_AREAS, { ...WRITER, ...chat })
+        .find((area) => area.id === "chat")
+        ?.sections.map((section) => section.id) ?? [];
+    expect(sections({})).toContain("account-pool");
+    expect(sections({ harnessChat: true, choosesPool: false })).not.toContain("account-pool");
+    expect(sections({ harnessChat: true, choosesPool: true })).toContain("account-pool");
+    expect(sections({ harnessChat: true, choosesPool: true })).not.toContain("compaction");
+  });
+
+  it("is told by the runtime: the harness its record names, else its agent's execution kind", () => {
+    expect(isHarnessChat({ harness: "claude" })).toBe(true);
+    expect(isHarnessChat({ harness: "claude", agent: { executionKind: "embedded" } })).toBe(true);
+    expect(isHarnessChat({ harness: null, agent: { executionKind: "acp" } })).toBe(true);
+    expect(isHarnessChat({ harness: null, agent: { executionKind: "embedded" } })).toBe(false);
     expect(isHarnessChat({})).toBe(false);
   });
 });

@@ -15,7 +15,7 @@
  * left committed, before any later task runs.
  */
 
-import { Profiler, useCallback, useState, type Context } from "react";
+import { Profiler, useCallback, useRef, useState, type Context } from "react";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -102,8 +102,13 @@ const gateway = vi.hoisted(() => ({
   on: () => () => {},
 }));
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway }));
+const settings = vi.hoisted(() => ({ ready: true, wait: null as Promise<boolean> | null }));
 vi.mock("@/contexts/ChatModelContext", async () =>
-  (await import("@/test/helpers/chat-model-context")).chatModelContextMock(),
+  (await import("@/test/helpers/chat-model-context")).chatModelContextMock({
+    chatModel: {
+      awaitPendingSessionSettings: async () => (settings.wait ? await settings.wait : settings.ready),
+    },
+  }),
 );
 vi.mock("@/hooks/useWakeLock", () => ({ useWakeLock: () => undefined }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
@@ -120,7 +125,9 @@ vi.mock("@/monitors/projects", async (importOriginal) => ({
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
 
 import { AgentRuntimeProvider } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { ComposerDraftPersister } from "@/components/assistant-ui/thread/composer";
 import { useAgentUsage } from "@/hooks/useAgentUsage";
+import { readComposerDraft } from "@/lib/composer-drafts";
 
 function UserRow() {
   return (
@@ -148,6 +155,7 @@ function ChatPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [started, setStarted] = useState<string | null>(null);
+  const discardDraftRef = useRef<((discardedText?: string) => void) | null>(null);
   const onChatStarted = useCallback(
     (key: string) => {
       setStarted(key);
@@ -162,7 +170,9 @@ function ChatPage() {
           <ThreadPrimitive.Viewport>
             <ThreadPrimitive.Messages components={{ UserMessage: UserRow, AssistantMessage: AssistantRow }} />
           </ThreadPrimitive.Viewport>
-          <ComposerPrimitive.Root>
+          {/* The saved draft goes at the send, as the real composer drops it (finishComposerTurn). */}
+          <ComposerPrimitive.Root onSubmit={() => discardDraftRef.current?.()}>
+            <ComposerDraftPersister draftId={SESSION_KEY} discardRef={discardDraftRef} />
             <ComposerPrimitive.Input data-testid="composer" submitOnEnter />
           </ComposerPrimitive.Root>
         </ThreadPrimitive.Root>
@@ -234,6 +244,8 @@ const ownScrollTo = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTo
 beforeEach(() => {
   chat.set([]);
   gateway.calls = [];
+  settings.ready = true;
+  settings.wait = null;
   commits.length = 0;
   localStorage.clear();
   Element.prototype.scrollTo = vi.fn() as typeof Element.prototype.scrollTo;
@@ -273,5 +285,45 @@ describe("the first send after a load", () => {
     await waitFor(() => expect(shot(container).rows).toEqual(["first hello", "second hello"]));
     expect(commits.filter((c) => c.composer === "" && !c.rows.includes("second hello"))).toEqual([]);
     expect(gateway.calls.filter((m) => m === "agent-usage.record")).toHaveLength(1);
+  });
+
+  it("puts a message back once when its send stops at once, before the page has shown the composer empty", async () => {
+    settings.ready = false;
+    const { container } = render(<App />);
+    await waitFor(() => expect(container.querySelector("[data-testid=composer]")).not.toBeNull());
+
+    await sendAndReadKeydownTask(container, "hello again");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(shot(container)).toEqual({ composer: "hello again", rows: [] });
+  });
+
+  it("keeps a waiting message as the chat's draft, unsent, when the chat is left and its settings aren't saved", async () => {
+    let settle!: (ready: boolean) => void;
+    settings.wait = new Promise((resolve) => {
+      settle = resolve;
+    });
+    const { container, unmount } = render(<App />);
+    await waitFor(() => expect(container.querySelector("[data-testid=composer]")).not.toBeNull());
+    await sendAndReadKeydownTask(container, "for the first chat");
+    unmount();
+    await act(async () => {
+      settle(false);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(chat.get()).toEqual([]);
+    expect(readComposerDraft(SESSION_KEY)).toBe("for the first chat");
+  });
+
+  it("saves the draft of a message it puts back, so a reload keeps it", async () => {
+    settings.ready = false;
+    const { container } = render(<App />);
+    await waitFor(() => expect(container.querySelector("[data-testid=composer]")).not.toBeNull());
+
+    await sendAndReadKeydownTask(container, "hello again");
+
+    await waitFor(() => expect(readComposerDraft(SESSION_KEY)).toBe("hello again"), { timeout: 3000 });
   });
 });

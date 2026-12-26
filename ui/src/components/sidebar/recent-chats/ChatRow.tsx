@@ -2,7 +2,7 @@ import { CheckSquare, Loader2, MoreHorizontal, Users, X } from "lucide-react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, MutableRefObject, PointerEvent as ReactPointerEvent, ReactElement, ReactNode, RefObject } from "react";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { sessionTitle } from "@/components/session-helpers";
-import { acpHarnessDisplayName, acpHarnessIdFromSessionKey } from "@/lib/acp-harness";
+import { acpHarnessDisplayName } from "@/lib/acp-harness";
 import { isEngramSession } from "@/lib/agent-detail-policy";
 import { preserveSidebarComposerFocusFrame } from "@/lib/sidebar-navigation";
 import type { TaggedSessionRow } from "@/monitors/hooks";
@@ -250,7 +250,8 @@ export function renderChatRow(
   } = ctx;
     const raw = sessionTitle(s);
     const title = displayTitle(raw);
-    const harnessId = acpHarnessIdFromSessionKey(s.key);
+    // The chat's own, never its agent's: a chat can run on another harness than its agent usually does.
+    const harnessId = s.harness;
     const isPinned = effectivePinnedKeys.has(s.key);
     const isActive = s.key.toLowerCase() === activeKey;
     const isParent = !isActive && !!parentKey && s.key.toLowerCase() === parentKey;

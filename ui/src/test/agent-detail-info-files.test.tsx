@@ -368,3 +368,86 @@ describe("writing a Role or Instructions file that does not exist yet", () => {
     expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled();
   });
 });
+
+/**
+ * The page used to decode every file with replacement characters and save that text back, so one edit of a Latin-1
+ * file replaced every byte that is not UTF-8. Such a file is shown but not edited, with the reason and what to do.
+ */
+describe("a Role or Instructions file that is not UTF-8", () => {
+  const bytesToBase64 = (bytes: number[]) => btoa(String.fromCharCode(...bytes));
+  const ascii = (text: string) => Array.from(text, (char) => char.charCodeAt(0));
+
+  /** ROLE.md holds these bytes; AGENTS.md is ordinary text. */
+  function renderRole(roleBytes: number[]) {
+    const request = vi.fn((method: string, params?: { path?: string }) => {
+      if (method === "workspace.files.download") {
+        const contentBase64 = params?.path === "ROLE.md" ? bytesToBase64(roleBytes) : base64(`# ${params?.path}`);
+        return Promise.resolve({ ok: true, payload: { contentBase64 } });
+      }
+      if (method === "workspace.files.upload") {
+        return Promise.resolve({ ok: true, payload: { path: params?.path } });
+      }
+      throw new Error(`Unexpected request ${method}`);
+    });
+    const view = (file: "ROLE.md" | "AGENTS.md") => (
+      <MemoryRouter>
+        <GatewayContext.Provider value={{ status: "connected", request } as never}>
+          <InfoTab workspaceId="ws-agent" agentName="Robin" activeFile={file} />
+        </GatewayContext.Provider>
+      </MemoryRouter>
+    );
+    const { rerender } = render(view("ROLE.md"));
+    return { request, showInstructions: () => rerender(view("AGENTS.md")) };
+  }
+
+  it.each([
+    { encoding: "Latin-1", bytes: [...ascii("# Caf"), 0xe9, ...ascii("\n\nServes Robin.\n")] },
+    { encoding: "UTF-16", bytes: [0xff, 0xfe, ...ascii("# Role").flatMap((byte) => [byte, 0])] },
+  ])("shows a $encoding file with the reason and what to do, and offers no edit", async ({ bytes }) => {
+    const { request } = renderRole(bytes);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("ROLE.md is not plain UTF-8 text, so it cannot be edited here");
+    expect(alert).toHaveTextContent("The file has not been changed.");
+    expect(alert).toHaveTextContent("Convert it to UTF-8 first");
+    expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
+
+    expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.queryByLabelText("content")).not.toBeInTheDocument();
+    expect(request.mock.calls.filter(([method]) => method === "workspace.files.upload")).toHaveLength(0);
+  });
+
+  it("holds back only the file it is about: the other one is still edited", async () => {
+    const { showInstructions } = renderRole([...ascii("# Caf"), 0xe9]);
+    await screen.findByRole("alert");
+
+    showInstructions();
+
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Edit" })).toBeEnabled();
+  });
+
+  it("saves a UTF-8 file with its byte-order mark, its line ends and its accents as they were", async () => {
+    const mark = [0xef, 0xbb, 0xbf];
+    const cafe = [...ascii("# Caf"), 0xc3, 0xa9];
+    const { request } = renderRole([...mark, ...cafe, ...ascii("\r\n\r\nOld.\r\n")]);
+    await screen.findByRole("heading", { name: "Café" });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("content"), { target: { value: "# Café\n\nNew.\n" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save file" }));
+
+    const upload = await waitFor(() => {
+      const call = request.mock.calls.find(([method]) => method === "workspace.files.upload");
+      expect(call).toBeDefined();
+      return call;
+    });
+    expect(upload?.[1]).toMatchObject({
+      path: "ROLE.md",
+      contentBase64: bytesToBase64([...mark, ...cafe, ...ascii("\r\n\r\nNew.\r\n")]),
+      overwrite: true,
+    });
+  });
+});

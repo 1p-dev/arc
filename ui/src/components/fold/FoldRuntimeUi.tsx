@@ -110,7 +110,7 @@ export function foldStatusPresentation(status: string | null | undefined): FoldS
   }
   return FOLD_STATUS_PRESENTATIONS[status] ?? {
     label: "Unknown",
-    description: "Player One does not yet recognise this index state.",
+    description: "Arc does not yet recognise this index state.",
     tone: "unknown",
   };
 }

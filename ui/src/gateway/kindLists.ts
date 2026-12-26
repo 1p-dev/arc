@@ -1,4 +1,5 @@
 import type { GatewayClient } from "@/gateway/client";
+import { askedAccountsParam, type CoveredAccount } from "@/lib/coveredAccounts";
 
 /**
  * The writes of a kind's page (the routing experience, section 05): a kind's
@@ -50,17 +51,19 @@ export async function setKindOrder(gateway: GatewayClient, kind: ListedKind, ord
   if (!res.ok) throw failure(res, "The order was not saved");
 }
 
-/** Set one row's switch for the kind. */
+/** Set one row's switch for the kind. `asked`: the accounts the question was about (`accountsToAsk`). */
 export async function setModelSwitch(
   gateway: GatewayClient,
   kind: ListedKind,
   modelKey: string,
   modelSwitch: ModelSwitch,
+  asked?: readonly CoveredAccount[],
 ): Promise<void> {
   const res = (await gateway.request("routing.model.setSwitch", {
     kind,
     modelKey,
     switch: modelSwitch,
+    ...askedAccountsParam(asked),
   })) as GatewayResponse;
   if (!res.ok) throw failure(res, "The change was not saved");
 }

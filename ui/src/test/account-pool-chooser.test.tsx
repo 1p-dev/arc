@@ -187,6 +187,19 @@ describe("AccountPoolChooser, inline", () => {
     expect(chosen.container.querySelector('[data-pool-option="inherit"]')?.getAttribute("aria-selected")).toBe("true");
   });
 
+  it("names the pool with Chat off where Inherit names two", () => {
+    const off = pool("tts", "Voice only", { disabledKinds: { chat: true } });
+    const { container } = renderChooser({
+      pools: [...POOLS, off],
+      inheritTarget: { id: "tts", name: "Claude Code's pool, or Default Pool on Arc", source: "default" },
+    });
+    const inherit = container.querySelector('[data-pool-option="inherit"]')!;
+    expect(inherit.textContent).toContain(
+      "Claude Code's pool, or Default Pool on Arc · Chat is off in Voice only",
+    );
+    expect(inherit.getAttribute("aria-disabled")).toBe("true");
+  });
+
   it("says plainly when the pool set here no longer exists, and never reads it as the Default Pool", () => {
     const { container } = renderChooser({
       value: "gone",
@@ -325,6 +338,33 @@ describe("AccountPoolChooser, dropdown", () => {
     fireEvent.click(option);
     expect(onChange).toHaveBeenCalledWith("g1");
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("cuts a long name for where Inherit lands inside the field, keeps Inherit whole, and says it all on hover", () => {
+    const longName = "each project's pool, or Claude Code's pool";
+    renderChooser({
+      variant: "dropdown",
+      value: null,
+      active: undefined,
+      inheritTarget: { id: "", name: longName, source: "default" },
+    });
+    const trigger = screen.getByRole("button", { name: /Account pool for this chat: Inherit/ });
+    const chip = trigger.querySelector<HTMLElement>('[data-pool-chip="inherit-target"]')!;
+    expect(chip.textContent).toBe(longName);
+    expect(chip.classList.contains("shrink-0")).toBe(false);
+    expect(chip.classList.contains("min-w-0")).toBe(true);
+    expect(chip.firstElementChild?.classList.contains("truncate")).toBe(true);
+    expect(within(trigger).getByText("Inherit").classList.contains("shrink-0")).toBe(true);
+    expect(trigger.title).toBe(`Inherit · ${longName}`);
+  });
+
+  it("cuts a long pool name rather than its count, and says it all on hover", () => {
+    const longName = "Client accounts for the northern region";
+    renderChooser({ variant: "dropdown", value: "long", pools: [...POOLS, pool("long", longName)] });
+    const trigger = screen.getByRole("button", { name: `Account pool for this chat: ${longName}` });
+    expect(within(trigger).getByText(longName).classList.contains("truncate")).toBe(true);
+    expect(within(trigger).getByText("1 ready").classList.contains("shrink-0")).toBe(true);
+    expect(trigger.title).toBe(`${longName} · 1 ready`);
   });
 
   it("adds a Create pool row when asked, and uses it without picking", () => {

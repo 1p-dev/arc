@@ -138,8 +138,8 @@ export default function MovePanel({
     const reauth = await askReauth({
       title: "Move to another Arc",
       description: includeSecrets
-        ? "Player One prepares a backup of this whole instance, with every password, key and sign-in, and gives you a one-time code for the new instance."
-        : "Player One prepares a backup of this whole instance and gives you a one-time code for the new instance.",
+        ? "Arc prepares a backup of this whole instance, with every password, key and sign-in, and gives you a one-time code for the new instance."
+        : "Arc prepares a backup of this whole instance and gives you a one-time code for the new instance.",
       confirmLabel: "Get code",
     });
     if (!reauth) return;

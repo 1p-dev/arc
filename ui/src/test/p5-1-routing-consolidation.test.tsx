@@ -9,7 +9,6 @@ import { buildWhatDecidesTrace } from "@/components/settings/what-decides-trace"
 import {
   OTHER_USES_TABS,
   ROUTING_TOP_TABS,
-  ROUTING_VOICE_SUB_TABS,
   routingRouteFromPath,
 } from "@/components/settings/routing-tabs";
 import { adminRouteForLegacyPath } from "@/lib/legacy-routes";
@@ -129,6 +128,7 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), err
 import { GatewayContext } from "@/gateway/store";
 import type { GatewayClient } from "@/gateway/client";
 import AdminRouting from "@/pages/admin/AdminRouting";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 function resetGatewayInstance() {
   state.gateway = {
@@ -223,7 +223,6 @@ function renderRoutingAt(path: string) {
           <Route path="/admin/routing/profiles" element={<AdminRouting />} />
           <Route path="/admin/routing/other" element={<AdminRouting />} />
           <Route path="/admin/routing/other/:otherTab" element={<AdminRouting />} />
-          <Route path="/admin/routing/other/voice/:voiceTab" element={<AdminRouting />} />
         </Routes>
       </MemoryRouter>
     </GatewayContext.Provider>,
@@ -249,12 +248,13 @@ afterEach(() => {
   cleanup();
 });
 
-describe("P5-1: 3-page AI Providers nav & routing route parser", () => {
-  it("shows exactly 3 sidebar items under AI Providers", () => {
+describe("P5-1: AI Providers nav & routing route parser", () => {
+  it("shows exactly 4 sidebar items under AI Providers", () => {
     const aiProviders = ADMIN_NAV.find((n) => n.key === "admin-models");
     expect(aiProviders?.children?.map((c) => [c.label, c.to])).toEqual([
       ["Accounts & Pools", "/admin/accounts"],
       ["Routing & Models", "/admin/routing"],
+      ["Voice", "/admin/voice"],
       ["Harnesses", "/admin/harnesses"],
     ]);
   });
@@ -264,29 +264,21 @@ describe("P5-1: 3-page AI Providers nav & routing route parser", () => {
     expect(OTHER_USES_TABS.map((t) => t.key)).toEqual([
       "images",
       "vision",
-      "voice",
       "decisions",
       "web-search",
       "embeddings",
     ]);
-    expect(ROUTING_VOICE_SUB_TABS.map((t) => t.key)).toEqual(["speech", "transcription", "calls", "health"]);
 
-    expect(routingRouteFromPath("/admin/routing")).toEqual({ topTab: "chat", otherTab: "images", voiceTab: "speech" });
+    expect(routingRouteFromPath("/admin/routing")).toEqual({ topTab: "chat", otherTab: "images" });
     expect(routingRouteFromPath("/admin/routing/effort").topTab).toBe("effort");
     expect(routingRouteFromPath("/admin/routing/profiles").topTab).toBe("profiles");
     expect(routingRouteFromPath("/admin/routing/other/vision")).toEqual({
       topTab: "other",
       otherTab: "vision",
-      voiceTab: "speech",
-    });
-    expect(routingRouteFromPath("/admin/routing/other/voice/calls")).toEqual({
-      topTab: "other",
-      otherTab: "voice",
-      voiceTab: "calls",
     });
   });
 
-  it("redirects all 19 legacy routes to exact /admin/routing tab destinations", () => {
+  it("redirects all 14 legacy routes to exact /admin/routing tab destinations", () => {
     const pairs: Array<[string, string]> = [
       ["/admin/models", "/admin/routing"],
       ["/admin/models/effort", "/admin/routing/effort"],
@@ -297,18 +289,13 @@ describe("P5-1: 3-page AI Providers nav & routing route parser", () => {
       ["/admin/images/vision", "/admin/routing/other/vision"],
       ["/admin/embedding-models", "/admin/routing/other/embeddings"],
       ["/admin/memory-models", "/admin/routing/other/embeddings"],
-      ["/admin/voice", "/admin/routing/other/voice"],
-      ["/admin/voice/transcription", "/admin/routing/other/voice/transcription"],
-      ["/admin/voice/calls", "/admin/routing/other/voice/calls"],
-      ["/admin/voice/health", "/admin/routing/other/voice/health"],
       ["/admin/decision-models", "/admin/routing/other/decisions"],
       ["/admin/judgement-models", "/admin/routing/other/decisions"],
       ["/admin/harnesses/profiles", "/admin/routing/profiles"],
       ["/settings/models", "/admin/routing"],
       ["/settings/images", "/admin/routing/other/images"],
-      ["/settings/voice", "/admin/routing/other/voice"],
     ];
-    expect(pairs).toHaveLength(19);
+    expect(pairs).toHaveLength(14);
     for (const [legacyPath, expectedTarget] of pairs) {
       expect(adminRouteForLegacyPath(legacyPath), legacyPath).toBe(expectedTarget);
     }
@@ -411,6 +398,20 @@ describe("P5-1: /admin/routing Profiles and Other Uses states", () => {
     expect(await screen.findByText("Claude Code")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Profiles" })).toHaveAttribute("aria-current", "page");
   });
+
+  it.each(OTHER_USES_TABS.map((tab) => [tab.label, tab.path]))(
+    "heads the assistant panel on Other Uses, %s with the tab's own name",
+    (label, path) => {
+      const register = vi.mocked(useAssistDefinition);
+      register.mockClear();
+      renderRoutingAt(path);
+      const definitions = register.mock.calls.filter(([, level]) => level === "tab").map(([definition]) => definition);
+      expect(definitions.length).toBeGreaterThan(0);
+      for (const definition of definitions) {
+        expect(definition).toMatchObject({ title: label, panel: { title: label } });
+      }
+    },
+  );
 
   it("renders pool-disabled, all-cooling, and failed-probe states cleanly in Other Uses", async () => {
     // 1. Pool-disabled state on Images

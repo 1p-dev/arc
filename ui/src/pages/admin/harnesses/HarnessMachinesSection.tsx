@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import {
   FALLBACK_QUOTA_HOLD_PERCENT,
+  harnessSettingsFault,
   MAX_QUOTA_HOLD_PERCENT,
   setHarnessQuotaHold,
   type HarnessPoolView,
@@ -35,7 +36,15 @@ const QUOTA_TONE_CLASS: Record<QuotaWords["tone"], string> = {
 };
 
 /** What a computer's sign-in comes to, in words on the row: never a pill or a red box (ui-surfaces). */
-function SignInWords({ machine, name }: { machine: HarnessSignedInMachine; name: string }) {
+function SignInWords({
+  machine,
+  name,
+  hideQuota,
+}: {
+  machine: HarnessSignedInMachine;
+  name: string;
+  hideQuota: boolean;
+}) {
   if (machine.extensionStatus === "extension_not_installed") {
     return (
       <span
@@ -53,6 +62,7 @@ function SignInWords({ machine, name }: { machine: HarnessSignedInMachine; name:
   if (!machine.signedIn) {
     return <span className="text-xs font-medium text-destructive">Signed out</span>;
   }
+  if (hideQuota) return <span className="text-xs text-muted-foreground">Signed in</span>;
   const quota = quotaWords(machine.quotaState);
   return (
     <span className="text-xs text-muted-foreground">
@@ -204,6 +214,8 @@ export function HarnessMachinesSection({
   reload: () => Promise<boolean>;
 }) {
   const name = harnessLabel(view.harness);
+  // The quota hold is one of the saved settings, and each computer's quota state is worked out with it.
+  const hideQuota = harnessSettingsFault(view) !== null;
   const machines: readonly HarnessSignedInMachine[] = view.machines ?? [];
 
   const onlineCount = new Set(machines.filter((m) => m.online).map((m) => m.nodeId)).size;
@@ -243,7 +255,7 @@ export function HarnessMachinesSection({
         </Notice>
       ) : null}
 
-      {view.quotaHold ? (
+      {view.quotaHold && !hideQuota ? (
         <div className={SECTION_LIST_CLASS}>
           <QuotaHoldRow view={view} hold={view.quotaHold} reload={reload} />
         </div>
@@ -306,7 +318,7 @@ export function HarnessMachinesSection({
                         </p>
                       </div>
                     </div>
-                    <SignInWords machine={machine} name={name} />
+                    <SignInWords machine={machine} name={name} hideQuota={hideQuota} />
                   </div>
                   {homes.map((home) => (
                     <div
@@ -320,7 +332,7 @@ export function HarnessMachinesSection({
                         {" · "}
                         <RunningWords runningCount={home.activeSessions} staleSessions={home.staleSessions} />
                       </span>
-                      <SignInWords machine={home} name={name} />
+                      <SignInWords machine={home} name={name} hideQuota={hideQuota} />
                     </div>
                   ))}
                 </li>
@@ -362,7 +374,7 @@ export function HarnessMachinesSection({
                           <span className="text-foreground" title={row.displayName}>
                             {signedInRowName(row)}
                           </span>
-                          <SignInWords machine={row} name={name} />
+                          <SignInWords machine={row} name={name} hideQuota={hideQuota} />
                         </li>
                       )),
                     )}

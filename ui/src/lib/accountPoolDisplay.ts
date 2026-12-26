@@ -153,7 +153,33 @@ const ANTIGRAVITY_PLAN_CODE_LABELS: Readonly<Record<string, string>> = {
   "ultra-lite": "Ultra Lite",
 };
 
-function formatPoolPlanLabel(
+/** The credit balance ChatGPT's usage reading puts after the plan's code, or sends alone. */
+const CODEX_CREDIT_BALANCE_RE = /(?:^|\s+)\(?(\$-?[0-9.,]+)\)?$/u;
+
+function isCodexService(info: Pick<PoolAccountDescriptor, "provider" | "canonicalProvider">): boolean {
+  const key = accountServiceKey(info);
+  return key === "openai-codex" || key === "codex";
+}
+
+/** A plan without the credit balance ChatGPT sends with it; undefined when the balance was all there was. */
+export function planWithoutCreditBalance(
+  info: Pick<PoolAccountDescriptor, "provider" | "canonicalProvider">,
+  plan: string | undefined,
+): string | undefined {
+  return (isCodexService(info) ? plan?.trim().replace(CODEX_CREDIT_BALANCE_RE, "") : plan) || undefined;
+}
+
+/** A code with no name of its own, in words: "pro_lite" reads "Pro Lite", as the runtime stores it. */
+function planCodeInWords(code: string): string {
+  return code
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ");
+}
+
+/** A plan's own name, from the label Arc stored or the code a usage reading sends; a credit balance is no part of it. */
+export function formatPoolPlanLabel(
   info: Pick<PoolAccountDescriptor, "provider" | "canonicalProvider">,
   rawPlan: string | undefined,
 ): string | undefined {
@@ -161,14 +187,12 @@ function formatPoolPlanLabel(
   if (!cleaned) return undefined;
   const lower = cleaned.toLowerCase();
   const key = accountServiceKey(info);
-  if (key === "openai-codex" || key === "codex") {
-    if (lower.startsWith("chatgpt ")) return cleaned;
-    const match = /^([a-z][a-z0-9_-]{0,23})(\s+\(\$[0-9.,]+\))?$/iu.exec(cleaned);
-    if (match) {
-      const known = CODEX_PLAN_CODE_LABELS[match[1].toLowerCase()];
-      if (known) return `ChatGPT ${known}${match[2] ?? ""}`;
-    }
-    return cleaned;
+  if (isCodexService(info)) {
+    const plan = planWithoutCreditBalance(info, cleaned);
+    if (!plan) return undefined;
+    // The service's own name is no plan code.
+    if (/^(chatgpt|codex|openai)\b/i.test(plan) || !/^[a-z][a-z0-9_-]{0,23}$/i.test(plan)) return plan;
+    return `ChatGPT ${CODEX_PLAN_CODE_LABELS[plan.toLowerCase()] ?? planCodeInWords(plan)}`;
   }
   if (key === "anthropic" || key === "claude") {
     if (lower.startsWith("claude ")) return cleaned;
@@ -178,6 +202,26 @@ function formatPoolPlanLabel(
     return ANTIGRAVITY_PLAN_CODE_LABELS[lower] ?? cleaned;
   }
   return cleaned;
+}
+
+/**
+ * The plan an account is shown with: its stored one, or a usage reading's when that is newer or the only one. A credit
+ * balance sent with the plan ("$4.20") is the account's and no part of the plan's name: it comes apart, and only the
+ * account's window shows it, as Credits.
+ */
+export function accountPlan(
+  info: Pick<PoolAccountDescriptor, "provider" | "canonicalProvider" | "account">,
+  reading: { usagePlan?: string; usagePlanObservedAt?: number },
+): { name?: string; creditBalance?: string } {
+  const storedPlan = info.account?.planLabel;
+  const stored = formatPoolPlanLabel(info, storedPlan);
+  const live = formatPoolPlanLabel(info, reading.usagePlan);
+  const isNewer = (reading.usagePlanObservedAt ?? 0) > (info.account?.fetchedAt ?? 0);
+  const shownPlan = reading.usagePlan && (!storedPlan || isNewer) ? reading.usagePlan : storedPlan;
+  return {
+    name: live && (!stored || isNewer) ? live : stored,
+    creditBalance: isCodexService(info) ? CODEX_CREDIT_BALANCE_RE.exec(shownPlan?.trim() ?? "")?.[1] : undefined,
+  };
 }
 
 function formatPlanLastReadShort(ms: number | undefined): string | undefined {
@@ -216,15 +260,8 @@ export function accountRowTag(
     return parts.join(" · ");
   }
   const viaLabel = info.via?.label ?? opts.routerLabel;
-  const accountFetchedAt = info.account?.fetchedAt ?? 0;
-  const usageObservedAt = opts.usagePlanObservedAt ?? 0;
-  const preferUsagePlan =
-    Boolean(opts.usagePlan) && (!info.account?.planLabel || usageObservedAt > accountFetchedAt);
-  const rawPlan = preferUsagePlan ? opts.usagePlan : (info.account?.planLabel ?? opts.usagePlan);
-  const plan =
-    rawPlan && rawPlan.trim().toLowerCase() !== service.toLowerCase()
-      ? formatPoolPlanLabel(info, rawPlan)
-      : undefined;
+  const { name } = accountPlan(info, opts);
+  const plan = name?.toLowerCase() === service.toLowerCase() ? undefined : name;
 
   if (viaLabel && isViaAccount(info)) {
     return [service, `via ${viaLabel}`, plan].filter((part): part is string => Boolean(part)).join(" · ");

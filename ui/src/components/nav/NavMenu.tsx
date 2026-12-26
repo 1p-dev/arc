@@ -3,6 +3,8 @@ import { NavLink } from "react-router-dom";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
+import { INBOX_BADGE_FILL, type InboxBadge } from "@/components/inbox-unified/inbox-badge";
+import { useInboxSourcesOptional } from "@/components/inbox-unified/inbox-sources-context";
 import { activeNavRoute, navPathMatches, type NavNode } from "./nav-tree";
 
 /**
@@ -36,6 +38,7 @@ export interface NavMenuProps {
   renderLabelSuffix?: (node: NavNode, active: boolean) => ReactNode;
   /** Optional wrapper around a rendered top-level leaf row (e.g. right-click context menu for own pages). */
   renderRowWrapper?: (node: NavNode, row: ReactNode) => ReactNode;
+  /** The running counts, by `NavNode.badge`. The Inbox's badge is not one of them: it comes from its provider. */
   badgeCounts?: Record<string, number>;
   /**
    * "admin" (the default) is the Admin menu's row: no fill at rest, on hover
@@ -88,6 +91,17 @@ function nodeRoutes(node: NavNode): string[] {
   return routes;
 }
 
+type RowBadge = { text: string; fill: string; words?: string };
+
+/** The pill at a row's end: the Inbox's badge as its provider worked it out, else the row's running count. */
+function rowBadgeOf(node: NavNode, counts: Record<string, number> | undefined, inbox: InboxBadge | null): RowBadge | null {
+  if (node.badge === "inboxNeedsYou") {
+    return inbox ? { text: inbox.text, fill: INBOX_BADGE_FILL[inbox.tone], words: inbox.words } : null;
+  }
+  const count = node.badge ? counts?.[node.badge] ?? 0 : 0;
+  return count > 0 ? { text: String(count), fill: "bg-primary text-primary-foreground" } : null;
+}
+
 export default function NavMenu({
   tree,
   pathname,
@@ -107,6 +121,7 @@ export default function NavMenu({
   const activeRoute = activeNavRoute(tree, pathname);
   const column = shape === "row";
   const iconStroke = column ? COLUMN_ICON_STROKE : 2;
+  const inboxBadge = useInboxSourcesOptional()?.badge ?? null;
   return (
     <>
       {tree.map((node) => {
@@ -130,7 +145,7 @@ export default function NavMenu({
         const selected = active && (!isGroup || ownPage);
         const open = openKeys ? openKeys.has(node.key) : openKey === node.key;
         const destination = destinationFor?.(node) ?? node.to;
-        const badge = node.badge ? badgeCounts?.[node.badge] ?? 0 : 0;
+        const badge = rowBadgeOf(node, badgeCounts, inboxBadge);
         const current = (leafActive && !isGroup) || ownPage;
 
         const rowClasses = column
@@ -254,6 +269,7 @@ export default function NavMenu({
             // section (the caller's onNavigate decides; operator,
             // 2026-10-13). Its open state is said on the link.
             aria-expanded={isGroup ? open : undefined}
+            aria-label={badge?.words ? `${node.label}, ${badge.words}` : undefined}
             onClick={(event) => onNavigate(event, node, destination ?? "/")}
             className={rowClasses}
           >
@@ -262,18 +278,18 @@ export default function NavMenu({
               {node.label}
               {renderLabelSuffix?.(node, active)}
             </span>
-            {badge > 0 && (
+            {badge && (
               // The run count on an opaque fill (ruling 4: no
               // translucent tint under text), the primary tone the
               // corner's running-jobs count wears (B67).
-              // The Inbox's count wears the alerts' red, as the corner's tray icon does (one way to show each fact).
+              // The Inbox's is the corner's tray icon's badge (inbox-badge.ts: one way to show each fact).
               <span
                 className={cn(
                   "inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full [corner-shape:round] text-[10px] font-semibold tabular-nums",
-                  node.badge === "inboxNeedsYou" ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground",
+                  badge.fill,
                 )}
               >
-                {badge}
+                {badge.text}
               </span>
             )}
             {isGroup && (

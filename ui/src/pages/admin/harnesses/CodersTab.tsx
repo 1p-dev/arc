@@ -19,7 +19,7 @@ import {
   ProjectPoolPolicyUnreadableError,
   projectsOutsidePool,
 } from "@/components/pools/agent-pool-projects";
-import { projectEffectivePoolId } from "@/components/pools/pool-chooser-model";
+import { harnessInheritName, projectEffectivePoolId } from "@/components/pools/pool-chooser-model";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { ADMIN_ACTION_BUTTON_CLASS } from "@/components/settings/AdminSettingRow";
 import {
@@ -34,15 +34,22 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useProjectOptional } from "@/contexts/ProjectContext";
-import { assignAgentAccountPool, type AccountPool } from "@/gateway/accountPools";
+import { assignAgentAccountPool, DEFAULT_POOL_NAME, type AccountPool } from "@/gateway/accountPools";
 import type {
   AvailableMachineOption,
   CoderEffectivePool,
   CoderProjectRef,
   CodersViewData,
-  EffectivePoolSource,
   HarnessCoderOverviewRow,
 } from "@/gateway/harnessManager";
 import { useGateway } from "@/gateway/hooks";
@@ -52,14 +59,17 @@ import {
   loadProviderAccounts,
   type ProviderAccountsMap,
 } from "@/gateway/providerAccounts";
-import { HARNESS_RESTART_NOTE } from "@/lib/harness-tightens";
+import { chatsLeftBehindNote, computerInWords } from "@/lib/harness-move-words";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { PROJECT_ADVANCED_ROUTE } from "@/lib/project-routes";
 import { cn } from "@/lib/utils";
 import { agentsMonitor } from "@/monitors/instances";
 import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
 import { CoderSessionsList } from "./CoderSessionsList";
+import { coderPaysWith, coderUnavailablePool, unavailablePoolLabel } from "./coder-pays-with";
 import { useCoderSessionsMeta } from "./coder-session-why";
+import { asksAboutStart, coderRowStart, coderStartAsks, type CoderStart } from "./coder-start-model";
+import { CoderStartPill, CoderStartReason } from "./CoderStartStatus";
 import { HarnessesSkeleton } from "./HarnessesSkeleton";
 import {
   HARNESS_PILL_BASE,
@@ -68,7 +78,14 @@ import {
   NotAvailableYet,
   RunningChatsLink,
 } from "./HarnessVisualParts";
-import { plural } from "./model";
+import {
+  settingsFaultAction,
+  settingsFaultStops,
+  settingsFaultTitle,
+} from "./harness-settings-fault-words";
+import { harnessPath, plural } from "./model";
+import { ProjectHarnessAvailability } from "./ProjectHarnessAvailability";
+import { useCoderStarts } from "./useCoderStarts";
 
 const OWN_COMPUTER = "__arc__";
 const ALL_PROJECTS = "__all__";
@@ -139,13 +156,21 @@ export function enrichCodersDataWithProjects(
 }
 
 /**
+ * Where Inherit lands when no one pool can be named. Short on purpose: the chooser cuts what doesn't fit its column,
+ * and these words fit whole.
+ */
+const INHERIT_DEPENDS_ON_PROJECT: PoolFallback = { id: "", name: "depends on project", source: "default" };
+
+/**
  * What clearing a coder's own pool lands on:
  * - A project is chosen in the filter, or the coder has just one: that project's pool; else
- *   `effectivePoolByProject[<project>]` unless its source is `"agent"`; else `<harness>'s pool`.
+ *   `effectivePoolByProject[<project>]` unless its source is `"agent"`; else the harness's pool.
+ *   The harness's pool, or its own account list, pays on a coding harness only, so the name adds the Default Pool on
+ *   Arc (`harnessInheritName`).
  * - No project: the same steps for the Default Project.
  * - Several projects, none chosen: the shared pool if all have the same one, `"each project's pool"`
- *   if all have a pool (not all the same), `"each project's pool, or <Harness>'s pool"` if some have
- *   a pool and some have none, and `"<Harness>'s pool"` if none has any.
+ *   if all have a pool (not all the same), `"depends on project"` if some have a pool and some have none, and the
+ *   harness's pool as above if none has any.
  */
 export function coderInheritTarget(params: {
   coder: HarnessCoderOverviewRow;
@@ -163,7 +188,12 @@ export function coderInheritTarget(params: {
   const fallbackFromEffective = (eff: CoderEffectivePool | undefined): PoolFallback | null => {
     if (!eff || eff.source === "agent") return null;
     if (eff.unreadable) return { id: "", name: "Pool unavailable", source: "default" };
-    if (eff.source === "legacy") return { id: "", name: "Legacy account list", source: "default" };
+    if (eff.source === "legacy") {
+      return { id: "", name: `Legacy account list, or ${DEFAULT_POOL_NAME} on Arc`, source: "default" };
+    }
+    if (eff.source === "harness" && eff.poolId) {
+      return { id: eff.poolId, name: harnessInheritName(coder.harnessName, eff.poolId), source: "default" };
+    }
     const name =
       eff.poolName ?? (eff.poolId ? (pools.find((p) => p.id === eff.poolId)?.name ?? eff.poolId) : null);
     if (!name) return null;
@@ -176,7 +206,7 @@ export function coderInheritTarget(params: {
 
   const harnessFallback: PoolFallback = {
     id: "",
-    name: `${coder.harnessName}'s pool`,
+    name: harnessInheritName(coder.harnessName, null),
     source: "default",
   };
 
@@ -226,11 +256,7 @@ export function coderInheritTarget(params: {
       source: "default",
     };
   }
-  return {
-    id: "",
-    name: `each project's pool, or ${coder.harnessName}'s pool`,
-    source: "default",
-  };
+  return INHERIT_DEPENDS_ON_PROJECT;
 }
 
 /**
@@ -258,12 +284,11 @@ function coderPayWarnings(coder: HarnessCoderOverviewRow): CoderPayWarning[] {
   return out;
 }
 
-export function coderWarningText(coder: HarnessCoderOverviewRow): string | null {
+export function coderWarningText(coder: HarnessCoderOverviewRow, projectsUnreadable = false): string | null {
   const pay = coderPayWarnings(coder);
   if (pay.length > 0) return pay[0].name;
-  if (coder.transportMode === "endpoint-routed" && coder.effectivePool?.unreadable) {
-    return "Pool unavailable";
-  }
+  const unavailable = coderUnavailablePool(coder, projectsUnreadable);
+  if (unavailable) return unavailablePoolLabel(unavailable.settingsFault);
   return null;
 }
 
@@ -271,7 +296,7 @@ export function countCoderWarnings(data: CodersViewData | null): number {
   if (!data) return 0;
   let count = 0;
   for (const coder of data.coders) {
-    if (coderWarningText(coder)) count += 1;
+    if (coderWarningText(coder, data.projectsUnreadable === true)) count += 1;
   }
   return count;
 }
@@ -287,6 +312,10 @@ export function buildCoderGroups(data: CodersViewData): CoderProjectGroupView[] 
         coders: data.coders,
       },
     ];
+  }
+
+  if (data.projectsUnreadable) {
+    return [{ id: "all", name: "All coders", poolNote: "Not grouped by project", coders: data.coders }];
   }
 
   const projectById = new Map<string, CoderProjectRef>();
@@ -383,17 +412,13 @@ export function buildCoderGroups(data: CodersViewData): CoderProjectGroupView[] 
   return groups;
 }
 
-function provenanceLabel(source: EffectivePoolSource | undefined, sourceProjectName?: string): string {
-  if (source === "session") return "from session";
-  if (source === "project") return sourceProjectName ? `from ${sourceProjectName}` : "from project";
-  if (source === "agent") return "from coder";
-  if (source === "harness") return "from harness";
-  if (source === "legacy") return "legacy list";
-  return "from harness";
-}
-
 function formatMachineLabel(machine: string | null): string {
   return machine ?? "local";
+}
+
+/** The computer a coder would leave, in words; null for one on its computer's own sign-in with no computer set. */
+function computerItLeaves(coder: HarnessCoderOverviewRow): string | null {
+  return coder.machine === null && coder.transportMode === "machine-signed-in" ? null : computerInWords(coder.machine);
 }
 
 type ComputerSeats = { name: string; running: number; limit: number | null };
@@ -434,8 +459,8 @@ function machineOptionsForCoder(
 
 /**
  * Coders tab on Admin > Harnesses (`/admin/harnesses`):
- * Every coding agent grouped by project, showing its harness, inline Move machine
- * picker (`agent.harness.set`), what pays for it (inline AccountPoolChooser or
+ * Every coding agent grouped by project, showing its harness, an inline picker for the
+ * computer its new chats start on (`agent.harness.set`), what pays for it (inline AccountPoolChooser or
  * machine sign-in), optional seat readout, and live running chats link.
  */
 export function CodersTab({
@@ -479,13 +504,15 @@ export function CodersTab({
     return map;
   }, [data]);
 
+  // With the projects unread nothing says which coders a project has, so there is no project to pick.
+  const projectsUnreadable = data?.projectsUnreadable === true;
   const sortedProjects = useMemo(
-    () => [...(data?.projects ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
-    [data?.projects],
+    () => (projectsUnreadable ? [] : [...(data?.projects ?? [])].sort((a, b) => a.name.localeCompare(b.name))),
+    [data?.projects, projectsUnreadable],
   );
 
   const activeProjectFilter =
-    projectFilter !== ALL_PROJECTS && projectById.has(projectFilter)
+    !projectsUnreadable && projectFilter !== ALL_PROJECTS && projectById.has(projectFilter)
       ? projectFilter
       : ALL_PROJECTS;
 
@@ -508,15 +535,21 @@ export function CodersTab({
     () => visibleCoders.reduce((sum, c) => sum + c.runningCount, 0),
     [visibleCoders],
   );
+  const pickedProjectId = selectedProject?.id;
+  const startAsks = useMemo(() => coderStartAsks(data?.coders ?? [], pickedProjectId), [data, pickedProjectId]);
+  const coderStarts = useCoderStarts(startAsks);
   const availableForNewCount = useMemo(
     () =>
-      visibleCoders.filter(
-        (c) =>
-          c.runningCount === 0 &&
-          c.machineOnline &&
-          !(c.transportMode === "endpoint-routed" && c.effectivePool?.unreadable),
-      ).length,
-    [visibleCoders],
+      visibleCoders.filter((c) => {
+        if (c.runningCount > 0 || !c.machineOnline) return false;
+        if (asksAboutStart(c)) {
+          return coderRowStart(c, pickedProjectId, coderStarts, projectsUnreadable)?.state === "starts";
+        }
+        if (c.transportMode !== "endpoint-routed") return true;
+        const paysWith = coderPaysWith({ coder: c, selectedProject, projectsUnreadable });
+        return !paysWith.unavailable && !paysWith.unavailableInSome && !paysWith.unknown;
+      }).length,
+    [visibleCoders, selectedProject, projectsUnreadable, pickedProjectId, coderStarts],
   );
   const onlineComputersCount = useMemo(
     () => (data?.availableMachines ?? []).filter((m) => m.online).length,
@@ -570,7 +603,7 @@ export function CodersTab({
         const msg =
           (res?.payload as { message?: string } | undefined)?.message ??
           (res?.error as { message?: string } | undefined)?.message;
-        throw new Error(msg ?? "Could not move coder to that machine.");
+        throw new Error(msg ?? "Could not change the computer.");
       }
       try {
         agentsMonitor.refresh();
@@ -578,7 +611,7 @@ export function CodersTab({
         /* monitor may not be started in isolated views */
       }
       await reload();
-      toast.success(`${coder.name} moved to ${formatMachineLabel(nextMachine)}.`);
+      toast.success(`${coder.name}'s new chats start on ${computerInWords(nextMachine)}.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     } finally {
@@ -586,14 +619,14 @@ export function CodersTab({
     }
   };
 
-  const commitPool = async (agentId: string, coderName: string, harnessName: string, poolId: string | null) => {
+  const commitPool = async (agentId: string, coderName: string, poolId: string | null) => {
     setBusyPoolAgent(agentId);
     try {
       await assignAgentAccountPool(gw, { agentId, poolId });
       await reload();
       toast.success(
         poolId === null
-          ? `${coderName} now follows its project or ${harnessName}'s pool.`
+          ? `${coderName} no longer has a pool of its own.`
           : `${coderName}'s account pool updated.`,
       );
     } catch (err) {
@@ -606,7 +639,7 @@ export function CodersTab({
   const handlePickPool = async (coder: HarnessCoderOverviewRow, poolId: string | null) => {
     if (!data || poolId === coder.agentPoolId) return;
     if (poolId === null) {
-      await commitPool(coder.agentId, coder.name, coder.harnessName, null);
+      await commitPool(coder.agentId, coder.name, null);
       return;
     }
     setBusyPoolAgent(coder.agentId);
@@ -634,7 +667,7 @@ export function CodersTab({
     }
     setBusyPoolAgent(null);
     if (outside.length === 0) {
-      await commitPool(coder.agentId, coder.name, coder.harnessName, poolId);
+      await commitPool(coder.agentId, coder.name, poolId);
       return;
     }
     setPendingPool({
@@ -695,6 +728,26 @@ export function CodersTab({
         <Notice role="status" tone="warning" accent>
           <AlertCircle aria-hidden="true" />
           <NoticeText>{error} What is shown is from the last answer.</NoticeText>
+          <NoticeEnd>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className={ADMIN_ACTION_BUTTON_CLASS}
+              onClick={() => void reload()}
+            >
+              Try again
+            </Button>
+          </NoticeEnd>
+        </Notice>
+      ) : null}
+
+      {projectsUnreadable ? (
+        <Notice role="status" tone="warning" accent data-coders-projects-unreadable>
+          <AlertCircle aria-hidden="true" />
+          <NoticeText>
+            The projects couldn't be read, so coders aren't grouped by project, and a project's own pool isn't shown.
+          </NoticeText>
           <NoticeEnd>
             <Button
               type="button"
@@ -840,6 +893,14 @@ export function CodersTab({
               </Link>
             </div>
             <span className="text-muted-foreground">Filter only — changes nothing on the project</span>
+            <ProjectHarnessAvailability
+              key={selectedProject.id}
+              projectId={selectedProject.id}
+              data={data}
+              coderStarts={coderStarts}
+              poolName={projectPoolName}
+              allowedPools={selectedProject.allowedPools}
+            />
           </div>
         );
       })() : null}
@@ -921,9 +982,38 @@ export function CodersTab({
               <ul aria-label={`${group.name} coders`} className="divide-y divide-border/60">
                 {group.coders.map((coder) => {
                   const MachineIcon = coder.machineKind === "local" ? Server : Monitor;
-                  const warning = coderWarningText(coder);
                   const payWarnings = coderPayWarnings(coder);
-                  // A pay warning is said once, in the group header; only "Pool unavailable" keeps a row chip.
+                  const paysWith = coderPaysWith({ coder, selectedProject, projectsUnreadable });
+                  const paysWithTitle = paysWith.perProject?.join("\n");
+                  // Under the chooser, which names no pool itself; without one the name already stands above.
+                  const paysWithNote = paysWith.from || (data.poolsSupported ? paysWith.name : undefined);
+                  // In the chooser's place when the pools can't be listed. The line under it gives the reason.
+                  const paysWithHeading = paysWith.unavailable ? unavailablePoolLabel(undefined) : paysWith.name;
+                  const endpointPoolUnavailable = coder.transportMode === "endpoint-routed" && paysWith.unavailable;
+                  const settingsFault = coder.transportMode === "endpoint-routed" ? paysWith.settingsFault : undefined;
+                  const settingsFaultLink = settingsFault ? (
+                    <Link
+                      to={harnessPath(coder.harnessId)}
+                      data-coder-settings-fault={coder.agentId}
+                      className="inline-flex items-center underline underline-offset-2 [@media(pointer:coarse)]:min-h-11"
+                    >
+                      {settingsFaultAction(settingsFault, true)}
+                    </Link>
+                  ) : null;
+                  // When only some of its projects meet the fault, or which ones do isn't known, the row names no fault in
+                  // place of the pool, so it says it here: the group header can take the chip's place, and a phone has no hover.
+                  const settingsFaultInSome =
+                    settingsFault && !paysWith.unavailable
+                      ? `${settingsFaultTitle(coder.harnessName, settingsFault, true)}.`
+                      : null;
+                  // With a project picked, another project's unreadable pool is not this row's warning.
+                  const warning =
+                    selectedProject && payWarnings.length === 0
+                      ? endpointPoolUnavailable
+                        ? unavailablePoolLabel(settingsFault)
+                        : null
+                      : coderWarningText(coder, projectsUnreadable);
+                  // A pay warning is said once, in the group header; only a pool that can't be read keeps a row chip.
                   const rowChip = payWarnings.length === 0 ? warning : null;
                   const machineLabel = formatMachineLabel(coder.machine);
                   const machineOptions = machineOptionsForCoder(data.availableMachines, coder.machine);
@@ -934,25 +1024,14 @@ export function CodersTab({
                     group.id === "in-every-project" || /^in-\d+-projects$/.test(group.id) ? undefined : projectNames;
                   const firstSessionKey = coder.runningSessions[0]?.sessionKey;
 
-                  const endpointPoolUnavailable =
-                    coder.transportMode === "endpoint-routed" && Boolean(coder.effectivePool?.unreadable);
-
-                  const endpointPoolDisplay = coder.effectivePool?.unreadable
-                    ? "Pool unavailable"
-                    : coder.effectivePool?.source === "legacy"
-                      ? "Legacy account list"
-                      : (coder.effectivePool?.poolName ?? "Pool unavailable");
-
-                  const inheritTarget = coderInheritTarget({
-                    coder,
-                    selectedProject,
-                    projectById,
-                    pools: data.pools,
-                  });
-
-                  const endpointProvenance = coder.effectivePool?.unreadable
-                    ? "Pool unavailable"
-                    : provenanceLabel(coder.effectivePool?.source, coder.effectivePool?.sourceProjectName);
+                  const inheritTarget: PoolFallback = projectsUnreadable
+                    ? INHERIT_DEPENDS_ON_PROJECT
+                    : coderInheritTarget({
+                        coder,
+                        selectedProject,
+                        projectById,
+                        pools: data.pools,
+                      });
 
                   const signInProvenance = coder.machineSignIn
                     ? payWarnings.some((w) => w.id === "shared-sign-in")
@@ -964,6 +1043,28 @@ export function CodersTab({
 
                   const machineBusy = busyMachineAgent === coder.agentId;
                   const poolBusy = busyPoolAgent === coder.agentId;
+
+                  const start = asksAboutStart(coder)
+                    ? coderRowStart(coder, pickedProjectId, coderStarts, projectsUnreadable)
+                    : undefined;
+                  // The same status as an Antigravity coder's when only some of its projects would refuse a new chat, or
+                  // when its projects can't be read.
+                  const poolStart: CoderStart | undefined =
+                    coder.transportMode !== "endpoint-routed" || !coder.machineOnline
+                      ? undefined
+                      : paysWith.unknown
+                        ? {
+                            state: "unknown",
+                            reason: "Arc couldn't read which projects this coder is in, so a new chat may be refused.",
+                          }
+                        : paysWith.unavailableInSome
+                          ? {
+                              state: "depends-on-project",
+                              reason: settingsFaultInSome ?? "Its account pool can't be read.",
+                            }
+                          : undefined;
+                  // Not said again under the row when "Pays with" already says it.
+                  const poolStartSaid = paysWith.unknown || settingsFaultInSome !== null;
 
                   const statusReadout =
                     coder.runningCount > 0 ? (
@@ -980,13 +1081,21 @@ export function CodersTab({
                       >
                         Offline
                       </span>
+                    ) : asksAboutStart(coder) ? (
+                      <CoderStartPill start={start} />
                     ) : endpointPoolUnavailable ? (
                       <span
-                        title="Account pool is unavailable. Fix the pool before starting new sessions."
+                        title={
+                          settingsFault
+                            ? `${settingsFaultTitle(coder.harnessName, settingsFault, true)}. ${settingsFaultStops(coder.harnessName, settingsFault, true)}`
+                            : "Account pool is unavailable. Fix the pool before starting new sessions."
+                        }
                         className={cn(HARNESS_PILL_BASE, availabilityToneClasses("automatic"))}
                       >
                         Unavailable
                       </span>
+                    ) : poolStart ? (
+                      <CoderStartPill start={poolStart} />
                     ) : (
                       <span
                         title="Available for new sessions"
@@ -1057,18 +1166,23 @@ export function CodersTab({
                             {coder.transportMode === "endpoint-routed" ? (
                               <>
                                 <span
+                                  title={paysWithTitle}
                                   className={cn(
                                     "font-medium",
-                                    coder.effectivePool?.unreadable
-                                      ? "text-[hsl(var(--tone-warning-fg))]"
-                                      : "text-foreground",
+                                    paysWith.unavailable ? "text-[hsl(var(--tone-warning-fg))]" : "text-foreground",
                                   )}
                                 >
-                                  {endpointPoolDisplay}
+                                  {paysWith.name}
                                 </span>
-                                {!coder.effectivePool?.unreadable ? (
-                                  <span className="text-muted-foreground">({endpointProvenance})</span>
+                                {!paysWith.unavailable && paysWith.from ? (
+                                  <span className="text-muted-foreground">({paysWith.from})</span>
                                 ) : null}
+                                {settingsFaultInSome ? (
+                                  <span className="font-medium text-[hsl(var(--tone-warning-fg))]">
+                                    {settingsFaultInSome}
+                                  </span>
+                                ) : null}
+                                {settingsFaultLink}
                               </>
                             ) : coder.machineSignIn?.email ? (
                               <>
@@ -1096,18 +1210,21 @@ export function CodersTab({
                             onValueChange={(next) => requestMoveMachine(coder, next)}
                           >
                             <SelectTrigger
-                              aria-label={`Move ${coder.name} to another machine`}
+                              aria-label={`Choose where ${coder.name}'s new chats start`}
                               className="h-8 w-auto min-w-[9.5rem] gap-1.5 rounded-lg text-xs [@media(pointer:coarse)]:min-h-11"
                             >
                               <MachineIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                               <SelectValue>{machineLabel}</SelectValue>
                             </SelectTrigger>
                             <SelectContent>
-                              {machineOptions.map((opt) => (
-                                <SelectItem key={opt.value} value={opt.value}>
-                                  {opt.label}
-                                </SelectItem>
-                              ))}
+                              <SelectGroup>
+                                <SelectLabel>New chats start on</SelectLabel>
+                                {machineOptions.map((opt) => (
+                                  <SelectItem key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectGroup>
                             </SelectContent>
                           </Select>
                           {coder.transportMode === "endpoint-routed" && data.poolsSupported ? (
@@ -1130,7 +1247,7 @@ export function CodersTab({
                           ) : null}
                         </div>
 
-                        {/* Col 2 (Desktop): Move machine picker */}
+                        {/* Col 2 (Desktop): the computer its new chats start on */}
                         <div className="hidden [@container_coders-table_(min-width:50rem)]:block">
                           <Select
                             value={coder.machine ?? OWN_COMPUTER}
@@ -1138,7 +1255,7 @@ export function CodersTab({
                             onValueChange={(next) => requestMoveMachine(coder, next)}
                           >
                             <SelectTrigger
-                              aria-label={`Move ${coder.name} to another machine (desktop)`}
+                              aria-label={`Choose where ${coder.name}'s new chats start`}
                               data-coder-machine-select={coder.agentId}
                               className="h-8 w-full gap-1.5 rounded-lg px-2.5 text-xs"
                             >
@@ -1148,17 +1265,23 @@ export function CodersTab({
                               </div>
                             </SelectTrigger>
                             <SelectContent>
-                              {machineOptions.map((opt) => (
-                                <SelectItem key={opt.value} value={opt.value}>
-                                  {opt.label}
-                                </SelectItem>
-                              ))}
+                              <SelectGroup>
+                                <SelectLabel>New chats start on</SelectLabel>
+                                {machineOptions.map((opt) => (
+                                  <SelectItem key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectGroup>
                             </SelectContent>
                           </Select>
                         </div>
 
                         {/* Col 3 (Desktop): Pays with + provenance */}
-                        <div className="hidden min-w-0 [@container_coders-table_(min-width:50rem)]:block">
+                        <div
+                          data-coder-pays-column
+                          className="hidden min-w-0 [@container_coders-table_(min-width:50rem)]:block"
+                        >
                           {coder.transportMode === "endpoint-routed" ? (
                             <div className="space-y-0.5">
                               {data.poolsSupported ? (
@@ -1181,31 +1304,43 @@ export function CodersTab({
                                 />
                               ) : (
                                 <span
+                                  title={paysWithTitle ?? paysWithHeading}
                                   className={cn(
-                                    "truncate text-xs font-medium",
-                                    coder.effectivePool?.unreadable
-                                      ? "text-[hsl(var(--tone-warning-fg))]"
-                                      : "text-foreground",
+                                    "block truncate text-xs font-medium",
+                                    paysWith.unavailable ? "text-[hsl(var(--tone-warning-fg))]" : "text-foreground",
                                   )}
                                 >
-                                  {endpointPoolDisplay}
+                                  {paysWithHeading}
                                 </span>
                               )}
                               <p
+                                title={paysWithTitle ?? (settingsFaultLink ? undefined : paysWithNote)}
+                                data-coder-pays-with={coder.agentId}
                                 className={cn(
-                                  "truncate pl-0.5 text-[10px]",
-                                  coder.effectivePool?.unreadable
+                                  "pl-0.5 text-[10px]",
+                                  !settingsFaultLink && "truncate",
+                                  paysWith.unavailable || settingsFaultLink
                                     ? "font-medium text-[hsl(var(--tone-warning-fg))]"
                                     : "text-muted-foreground",
                                 )}
                               >
-                                {endpointProvenance}
+                                {settingsFaultLink ? (
+                                  <>
+                                    {settingsFaultInSome && data.poolsSupported ? `${paysWith.name}. ` : null}
+                                    {settingsFaultInSome ?? paysWith.name} {settingsFaultLink}
+                                  </>
+                                ) : (
+                                  paysWithNote
+                                )}
                               </p>
                             </div>
                           ) : (
                             <div className="space-y-0.5">
                               {coder.machineSignIn?.email ? (
-                                <span className="block truncate text-xs font-medium text-foreground">
+                                <span
+                                  title={coder.machineSignIn.email}
+                                  className="block truncate text-xs font-medium text-foreground"
+                                >
                                   {coder.machineSignIn.email}
                                 </span>
                               ) : coder.machineSignIn ? (
@@ -1213,7 +1348,7 @@ export function CodersTab({
                               ) : (
                                 <NotAvailableYet className="block" />
                               )}
-                              <p className="truncate text-[10px] text-muted-foreground">
+                              <p title={signInProvenance} className="truncate text-[10px] text-muted-foreground">
                                 {signInProvenance}
                               </p>
                             </div>
@@ -1224,6 +1359,8 @@ export function CodersTab({
                         <div className="hidden justify-end [@container_coders-table_(min-width:50rem)]:flex">
                           {statusReadout}
                         </div>
+
+                        <CoderStartReason start={start ?? (poolStartSaid ? undefined : poolStart)} />
                       </div>
 
                       {/* Nested live sessions directly under this agent */}
@@ -1233,6 +1370,7 @@ export function CodersTab({
                         pools={data.pools}
                         poolsSupported={data.poolsSupported}
                         projectById={projectById}
+                        projectsUnreadable={projectsUnreadable}
                         availableMachines={data.availableMachines}
                         sessionMetaByKey={sessionMetaByKey}
                         sessionMetaError={sessionMetaError}
@@ -1251,14 +1389,13 @@ export function CodersTab({
         <AlertDialogContent data-move-machine-dialog>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Move {pendingMove?.coder.name} to {formatMachineLabel(pendingMove?.nextMachine ?? null)}?
+              Start {pendingMove?.coder.name}&apos;s new chats on {computerInWords(pendingMove?.nextMachine ?? null)}?
             </AlertDialogTitle>
             <AlertDialogDescription className="space-y-1.5">
-              <span className="block">{HARNESS_RESTART_NOTE}</span>
               <span className="block">
-                Its access ({pendingMove?.coder.mayChange}) stays unchanged on{" "}
-                {formatMachineLabel(pendingMove?.nextMachine ?? null)}.
+                {pendingMove ? chatsLeftBehindNote(pendingMove.coder.name, computerItLeaves(pendingMove.coder)) : null}
               </span>
+              <span className="block">Its access ({pendingMove?.coder.mayChange}) stays the same.</span>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1272,7 +1409,7 @@ export function CodersTab({
                 void commitMoveMachine(coder, nextMachine);
               }}
             >
-              Move coder
+              Change computer
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1288,7 +1425,6 @@ export function CodersTab({
           void commitPool(
             pendingPool.agentId,
             coder?.name ?? pendingPool.agentId,
-            coder?.harnessName ?? "the harness",
             pendingPool.poolId,
           ).finally(() => setPendingPool(null));
         }}

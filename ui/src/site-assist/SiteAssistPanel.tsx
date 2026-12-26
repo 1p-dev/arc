@@ -12,7 +12,7 @@
 
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { ArrowUp, Maximize2, PanelRight } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAui } from "@assistant-ui/store";
 import {
@@ -34,7 +34,7 @@ import { safeAppPath } from "@/lib/safe-app-path";
 import { useAgentList } from "@/monitors/hooks";
 import { SIDE_TOGGLE_CLASS } from "@/components/nav/side-toggle";
 import { appendSiteMarker, buildSiteMarker } from "./site-marker";
-import { takeSiteAssistTurn, useSiteAssist } from "./SiteAssistContext";
+import { restartSiteAssistTurns, takeSiteAssistTurn, useSiteAssist } from "./SiteAssistContext";
 import { PLAYER_ONE_MARK_DATA_URI } from "@/lib/player-one-mark";
 
 /** Append the site-context marker to the outgoing text at send time (the
@@ -116,11 +116,25 @@ function PendingPromptBridge({ onSent }: { onSent: () => void }) {
  * paragraph flash for a frame before a resumed conversation arrived.
  */
 function useHistorySettled(): boolean {
-  const { loading, messageCount, seededFromRevisitCache } = useChatHistoryState();
+  const { loading, messageCount, seededFromRevisitCache, sessionNotFound } = useChatHistoryState();
   const sawLoadingRef = useRef(false);
   if (loading) sawLoadingRef.current = true;
-  if (seededFromRevisitCache || messageCount > 0) return true;
+  if (seededFromRevisitCache || messageCount > 0 || sessionNotFound) return true;
   return sawLoadingRef.current && !loading;
+}
+
+/**
+ * The side chat's transcript. Its key is minted before the first message, so the server has no chat for it until one
+ * is sent, nor after the chat was deleted. Both are an empty side chat, ready to write in: the opening line shows in
+ * place of the "no longer available" text an opened chat gets, and the next message starts the chat under this key.
+ */
+function AssistThread({ onNoChat, ...props }: ComponentProps<typeof Thread> & { onNoChat: () => void }) {
+  const { messageCount, sessionNotFound } = useChatHistoryState();
+  const noChat = sessionNotFound === true && messageCount === 0;
+  useEffect(() => {
+    if (noChat) onNoChat();
+  }, [noChat, onNoChat]);
+  return <Thread {...props} emptyNotice={noChat ? props.welcomeMessage : undefined} />;
 }
 
 /** The auto-open greeter: an info card plus an input, deliberately doing NO
@@ -268,6 +282,10 @@ export default function SiteAssistPanel() {
     },
     [onSessionStarted, assignToDefault],
   );
+  const handleNoChat = useCallback(() => {
+    assignedRef.current = null;
+    restartSiteAssistTurns();
+  }, []);
   const handlePromptSentAndAssign = useCallback(() => {
     handlePromptSent();
     assignToDefault();
@@ -387,7 +405,8 @@ export default function SiteAssistPanel() {
               presenceSurface="site-assist"
             >
               <PendingPromptBridge onSent={handlePromptSentAndAssign} />
-              <Thread
+              <AssistThread
+                onNoChat={handleNoChat}
                 squeezed
                 scrollToBottomSignal={promptSentSignal}
                 agentName={mainAgent.id}

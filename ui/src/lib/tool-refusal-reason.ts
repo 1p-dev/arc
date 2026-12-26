@@ -81,6 +81,37 @@ function cleanReasonText(raw: string): string {
   return text;
 }
 
+/**
+ * A call's arguments as the chat shows them: without the one-time token of a confirmed call. Any other `confirm` stays,
+ * such as the path a delete repeats. The runtime tells the two apart by the same prefix
+ * (`CONFIRM_TOKEN_PREFIX` in `runtime/src/agents/confirm/tokens.ts`).
+ */
+export function withoutConfirmToken(args: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  if (typeof args?.confirm !== "string" || !args.confirm.trim().startsWith("confirm-")) return args;
+  const { confirm: _token, ...shown } = args;
+  return shown;
+}
+
+/** What the runtime writes in place of a stored secret, and how its note under such a result starts (`tool-result-mask/mask.ts`). */
+const MASKED_VALUE = "[masked]";
+const MASK_NOTE_START = `${MASKED_VALUE} stands for a stored secret (`;
+
+/** Whether `shown` is `command` with each stored secret in it masked. */
+function isMaskedForm(shown: unknown, command: string): boolean {
+  if (typeof shown !== "string" || !shown.includes(MASKED_VALUE)) return false;
+  const pieces = shown.split(MASKED_VALUE);
+  const first = pieces[0];
+  const last = pieces[pieces.length - 1];
+  if (!command.startsWith(first)) return false;
+  let at = first.length;
+  for (const piece of pieces.slice(1, -1)) {
+    const found = command.indexOf(piece, at);
+    if (found < 0) return false;
+    at = found + piece.length;
+  }
+  return command.length - last.length >= at && command.endsWith(last);
+}
+
 /** The text of a result: as history holds it, or inside the raw result object while a turn is live. */
 function resultText(result: unknown): string {
   let value = result;
@@ -104,7 +135,8 @@ function resultText(result: unknown): string {
  * facts as JSON, to the end (`runtime/src/agents/exec-confirm/result.ts`), and
  * the facts name the command they are about. All of it has to match the call,
  * so a command that prints such an answer, from a log or a file, is still an
- * ordinary command that ran.
+ * ordinary command that ran. Only the runtime's note about a masked secret may
+ * follow the facts, and the command they name is then the masked one.
  */
 export function extractStoppedCommand(result: unknown, command: unknown): ToolRefusalInfo | null {
   if (typeof command !== "string" || !command) return null;
@@ -113,13 +145,16 @@ export function extractStoppedCommand(result: unknown, command: unknown): ToolRe
   const text = resultText(result);
   const leadEnd = text.indexOf("\n");
   if (leadEnd < 0 || !text.startsWith("This is a ")) return null;
+  // The facts are written out over several lines, so only their last one is a brace alone.
+  const noteAt = text.indexOf(`\n}\n${MASK_NOTE_START}`, leadEnd);
   let facts: unknown;
   try {
-    facts = JSON.parse(text.slice(leadEnd + 1));
+    facts = JSON.parse(text.slice(leadEnd + 1, noteAt < 0 ? undefined : noteAt + 2));
   } catch {
     return null;
   }
-  if (!isPlainObject(facts) || facts.status !== "confirm-required" || facts.command !== command) return null;
+  if (!isPlainObject(facts) || facts.status !== "confirm-required") return null;
+  if (facts.command !== command && !(noteAt >= 0 && isMaskedForm(facts.command, command))) return null;
   if (!isPlainObject(facts.confirm) || typeof facts.confirm.token !== "string") return null;
   const reason = `This is a ${String(facts.classLabel)}, so it did not run and nobody was asked.`;
   return text.startsWith(reason) ? { kind: "confirm_required", reason } : null;

@@ -168,12 +168,12 @@ describe("ProjectAccountPoolsCard", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "New chats and tasks in this project start on this pool unless the chat or agent has its own pool.",
+        "Chats and tasks without their own pool use their agent's pool, or else Default Pool. Chats of an agent set up on a coding harness use that harness's pool in place of Default Pool, unless they run on Arc. Chats on Antigravity CLI use its own sign-in, but only run if their pool allows it.",
       ),
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "No explicit list saved — agents may use Default Pool without asking. Any other pool requires operator confirmation.",
+        "No pools ticked: agents may use Default Pool without asking. Any other pool needs the operator's yes.",
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/Unrestricted/i)).toBeNull();
@@ -191,12 +191,12 @@ describe("ProjectAccountPoolsCard", () => {
     });
     expect(
       screen.getByText(
-        "Chats and tasks in this project use this pool, unless the chat or its agent has another pool that this project allows, or you picked one for the chat yourself.",
+        "Chats and tasks in this project use this pool, unless the chat or its agent has another pool that this project allows, or you picked one for the chat yourself. Chats on Antigravity CLI use its own sign-in, but only run if their pool allows it.",
       ),
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "No explicit list saved, so agents may use only G1 without asking. Any other pool requires operator confirmation. Tick only the pools you want to allow.",
+        "No pools ticked: agents may use only G1 without asking. Any other pool needs the operator's yes.",
       ),
     ).toBeTruthy();
   });
@@ -228,17 +228,17 @@ describe("ProjectAccountPoolsCard", () => {
     );
 
     const g1Checkbox = await screen.findByRole("checkbox", { name: "Allow G1" });
-    expect(screen.queryByText(/No default pool is set/)).toBeNull();
+    expect(screen.queryByText(/No default pool is/)).toBeNull();
 
     fireEvent.click(g1Checkbox);
     expect(
       screen.getByText(
-        "No default pool is set, so chats use G1, the first allowed pool. To use another, choose it as the Default pool.",
+        "No default pool is chosen, so after you save, chats use G1, the first allowed pool. To use another, choose it as the Default pool.",
       ),
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "Chats and tasks in this project use this pool, unless the chat or its agent has another pool that this project allows, or you picked one for the chat yourself.",
+        "After you save, chats and tasks in this project use this pool, unless the chat or its agent has another pool that this project allows, or you picked one for the chat yourself. Chats on Antigravity CLI use its own sign-in, but only run if their pool allows it.",
       ),
     ).toBeTruthy();
 
@@ -251,7 +251,28 @@ describe("ProjectAccountPoolsCard", () => {
     const g1Option = await screen.findByRole("option", { name: /^G1\b/ });
     fireEvent.click(g1Option);
 
-    expect(screen.queryByText(/No default pool is set/)).toBeNull();
+    expect(screen.queryByText(/No default pool is/)).toBeNull();
+  });
+
+  it("says what a save brings while a change isn't saved, and what is so again after Cancel", async () => {
+    render(
+      <MemoryRouter>
+        <ProjectAccountPoolsCard project={makeProject({ defaultPoolId: "g1", allowedPools: ["g1"] })} gateway={state.gateway} />
+      </MemoryRouter>,
+    );
+    const now = "Agents may use G1 freely. Any other pool needs the operator's yes.";
+    const card = () => document.querySelector("[data-project-account-pools-card]")?.textContent ?? "";
+    const defaultPool = await screen.findByRole("checkbox", { name: "Allow Default Pool" });
+    expect(card()).toContain(now);
+    expect(card()).not.toMatch(/after you save/i);
+
+    fireEvent.click(defaultPool);
+    expect(card()).toContain("After you save, agents may use G1, Default Pool freely.");
+    expect(card()).toContain("After you save, chats and tasks in this project use this pool,");
+
+    fireEvent.click(document.querySelector<HTMLButtonElement>("[data-project-pools-cancel]")!);
+    expect(card()).toContain(now);
+    expect(card()).not.toMatch(/after you save/i);
   });
 
   it("shows the first-allowed-pool note even when Default Pool is ticked with no default pool set", async () => {
@@ -273,7 +294,7 @@ describe("ProjectAccountPoolsCard", () => {
     });
     expect(
       screen.getByText(
-        "Chats and tasks in this project use this pool, unless the chat or its agent has another pool that this project allows, or you picked one for the chat yourself.",
+        "Chats and tasks in this project use this pool, unless the chat or its agent has another pool that this project allows, or you picked one for the chat yourself. Chats on Antigravity CLI use its own sign-in, but only run if their pool allows it.",
       ),
     ).toBeTruthy();
     const dropdown = document.querySelector<HTMLButtonElement>("[data-project-default-pool-select]")!;
@@ -364,7 +385,7 @@ describe("ProjectAccountPoolsCard", () => {
     fireEvent.click(betaCheckbox);
     expect(
       screen.getByText(
-        "No default pool is set, so chats use Alpha, the first allowed pool. To use another, choose it as the Default pool.",
+        "No default pool is chosen, so after you save, chats use Alpha, the first allowed pool. To use another, choose it as the Default pool.",
       ),
     ).toBeTruthy();
     expect(dropdown.textContent).toContain("Alpha");
@@ -454,7 +475,7 @@ describe("ProjectAccountPoolsCard", () => {
     expect(saveBtn.disabled).toBe(false);
     const tip = document.querySelector("[data-project-default-outside-allowed]");
     expect(tip?.textContent).toBe(
-      "No default pool is set, so chats use Beta, the first allowed pool. To use another, choose it as the Default pool.",
+      "No default pool is chosen, so after you save, chats use Beta, the first allowed pool. To use another, choose it as the Default pool.",
     );
     expect(dropdown.textContent).toContain("Beta");
 
@@ -516,6 +537,81 @@ describe("ProjectAccountPoolsCard", () => {
         allowedPools: ["g1"],
       });
     });
+  });
+
+  it("says the saved pools can't be read, and saves a new choice without another change", async () => {
+    render(
+      <MemoryRouter>
+        <ProjectAccountPoolsCard
+          project={makeProject({ defaultPoolId: "g1", allowedPoolsUnreadable: true })}
+          gateway={state.gateway}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("The pools saved for this project can't be read")).toBeTruthy();
+    expect(document.querySelector("[data-project-pools-unreadable]")?.textContent).toContain(
+      "Until you choose, its chats use your connected accounts only where you picked a pool for the chat yourself. Pick a default pool or tick the pools it may use, then save. Saving with neither leaves this project without a pool of its own.",
+    );
+    expect(screen.queryByText("G1 only")).toBeNull();
+    const saveBtn = document.querySelector<HTMLButtonElement>("[data-project-pools-save]");
+    expect(saveBtn?.disabled).toBe(false);
+
+    fireEvent.click(saveBtn!);
+    await waitFor(() => {
+      expect(state.request).toHaveBeenCalledWith("pools.assignProject", {
+        projectId: "proj-local-one",
+        defaultPoolId: "g1",
+        allowedPools: null,
+      });
+    });
+  });
+
+  it("says which pool a harness's chats use while the saved pools can't be read and none is chosen", async () => {
+    render(
+      <MemoryRouter>
+        <ProjectAccountPoolsCard project={makeProject({ allowedPoolsUnreadable: true })} gateway={state.gateway} />
+      </MemoryRouter>,
+    );
+    await screen.findByText("The pools saved for this project can't be read");
+    screen.getByText("After you save, chats and tasks without their own pool use their agent's pool, or else Default Pool. Chats of an agent set up on a coding harness use that harness's pool in place of Default Pool, unless they run on Arc. Chats on Antigravity CLI use its own sign-in, but only run if their pool allows it.");
+  });
+
+  it.each([
+    ["are fine", { allowedPools: ["g1"] }],
+    ["can't be read either", { allowedPoolsUnreadable: true as const }],
+  ])("says only that the pools couldn't be read while the pool store is shut and the project's own %s", async (_name, own) => {
+    state.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        defaultPoolId: "default",
+        storeUnavailable: true,
+        pools: [
+          {
+            id: "default",
+            name: "Default Pool",
+            isDefault: true,
+            accountOrder: [],
+            strategy: { kind: "inherit" },
+            accountCount: 0,
+          },
+        ],
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <ProjectAccountPoolsCard
+          project={makeProject({ defaultPoolId: "g1", ...own })}
+          gateway={state.gateway}
+        />
+      </MemoryRouter>,
+    );
+
+    expect((await screen.findByRole("alert")).textContent).toContain("couldn’t be read");
+    expect(screen.queryByText(/was deleted/i)).toBeNull();
+    expect(document.querySelector("[data-project-default-pool-select]")).toBeNull();
+    expect(document.querySelector("[data-project-pools-save]")).toBeNull();
   });
 
   it("hides cleanly when pools.list is unsupported", async () => {

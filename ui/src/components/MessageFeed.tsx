@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
 import type { MailboxMessage } from "@/gateway/jobsApi";
 
 function relativeTime(iso: string): string {
@@ -101,7 +102,7 @@ export default function MessageFeed({ messages, scrollElement }: Props) {
             )}
           </div>
           <div className="prose prose-sm dark:prose-invert max-w-none text-card-foreground mt-2 text-[13px] prose-p:my-0.5 prose-ul:my-0.5 prose-ol:my-0.5 prose-li:my-0 prose-headings:text-card-foreground prose-headings:text-[14px] prose-headings:mt-1 prose-headings:mb-0.5 prose-code:text-xs prose-pre:my-1 prose-pre:text-xs">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.body}</ReactMarkdown>
+            <ReactMarkdown remarkPlugins={[remarkGfm]} components={OUTSIDE_LINK_COMPONENTS}>{msg.body}</ReactMarkdown>
           </div>
         </div>
       ))}

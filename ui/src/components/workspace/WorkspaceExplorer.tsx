@@ -14,6 +14,8 @@ import { useClipboard } from "@/contexts/ClipboardContext";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import type { OrchestrationEvent } from "@/gateway/orchestrationEvents";
 import { Check, ChevronDown, ChevronUp, Clipboard, Copy, Download, FileText, FolderPlus, FolderUp, HardDrive, Loader2, Scissors, Trash2, Upload } from "lucide-react";
+import { OverlayScrollbar } from "@/components/OverlayScrollbar";
+import { QuietScroller } from "@/components/QuietScroller";
 import WorkspaceToolbar from "@/components/workspace/WorkspaceToolbar";
 import WorkspaceEntry from "@/components/workspace/WorkspaceEntry";
 import WorkspaceDropZone, { type DroppedFile } from "@/components/workspace/WorkspaceDropZone";
@@ -1001,7 +1003,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
       {/* While search results overlay the list, lock the outer scroll -- the
           overlay is anchored to the content box, so container scroll would
           drag it out of view (results have their own inner scroll area). */}
-      <div ref={listContainerRef} className={cn("relative border border-border bg-card flex-1 min-h-0", effectiveQuery.trim() ? "overflow-hidden" : "overflow-y-auto", compact ? "rounded-none border-x-0 border-t-0" : "rounded-lg")}>
+      <div className={cn("relative flex flex-col border border-border bg-card flex-auto min-h-0 overflow-hidden", compact ? "rounded-none border-x-0 border-t-0" : "rounded-lg")}>
         {/* Search results overlay */}
         {effectiveQuery.trim() && (
           <div className="absolute inset-0 z-10 flex flex-col bg-card overflow-hidden">
@@ -1021,7 +1023,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
                 Clear
               </button>
             </div>
-            <div className="overflow-auto flex-1">
+            <QuietScroller axis="both" frameClassName="flex-1" className="overflow-auto">
               {!searching && searchHits.length === 0 && (
                 <div className="px-3 py-4 text-sm text-muted-foreground text-center">
                   No files match “{effectiveQuery.trim()}” under /{currentPath || ""}.
@@ -1116,10 +1118,11 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
                   </>
                 );
               })()}
-            </div>
+            </QuietScroller>
           </div>
         )}
 
+        <div ref={listContainerRef} className={cn("scrollbar-none min-h-0 flex-auto", effectiveQuery.trim() ? "overflow-hidden" : "overflow-y-auto")}>
         {(() => {
           const allSelected = entries.length > 0 && entries.every((e) => selectedPaths.has(e.path));
           const someSelected = selectedPaths.size > 0 && !allSelected;
@@ -1441,6 +1444,8 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
             })}
           </WorkspaceDropZone>
         )}
+        </div>
+        {!effectiveQuery.trim() && <OverlayScrollbar scrollRef={listContainerRef} />}
       </div>
 
       {/* Big-download confirm: totals + largest files before building the zip */}

@@ -62,6 +62,11 @@ describe("todo-list.css", () => {
     expect(root?.body.replace(/\s+/g, " ").trim()).toBe("margin: 12px 0;");
   });
 
+  it("stands two lists in one reply 20px apart, wider than the gaps inside a list", () => {
+    const between = rules(css).find((rule) => rule.selector === ".ui-card.todo-list:is(.todo-place + .todo-place > *)");
+    expect(between?.body.trim()).toBe("margin-top: 20px;");
+  });
+
   it("dims text through colour, keeps opacity for the marks' crossfade only, and loops nothing", () => {
     for (const rule of rules(css)) {
       if (/opacity\s*:/.test(rule.body)) expect(rule.selector, "opacity outside the marks").toMatch(/\.todo-mark/);
@@ -91,7 +96,7 @@ describe("todo-list.css", () => {
 
   it("holds a phone's narrow column: text breaks rather than overflows, and the mark keeps to the first line without `lh`", () => {
     const body = (selector: string) => rules(css).find((rule) => rule.selector === selector)?.body ?? "";
-    for (const selector of [".ui-card .todo-text", ".ui-card .todo-note", ".ui-card .todo-detail-text"]) expect(body(selector), selector).toMatch(/overflow-wrap:\s*anywhere/);
+    for (const selector of [".ui-card .todo-title", ".ui-card .todo-text", ".ui-card .todo-note", ".ui-card .todo-detail-text"]) expect(body(selector), selector).toMatch(/overflow-wrap:\s*anywhere/);
     for (const selector of [".ui-card .todo-item", ".ui-card .todo-body"]) expect(body(selector), selector).toMatch(/min-width:\s*0/);
     // A pixel line box first (text-sm's 20px, text-base's 24px), then `1lh` where the browser has it.
     expect(body(".ui-card .todo-mark")).toMatch(/height:\s*20px;\s*height:\s*1lh;/);

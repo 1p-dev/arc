@@ -1,5 +1,6 @@
 /*
- * The todo list: the chat's drawing of the `todo` tool (TodoCard.tsx), read as a part of the agent's reply.
+ * The todo list: the chat's drawing of the `todo` tool (TodoCard.tsx, its rows TodoItems.tsx), read as a part of the
+ * agent's reply.
  *
  * Owns the list's place in the reply, its title line, and how each row's mark and text are coloured by the item's
  * state. There is no box (private-repo/1p/plans/ui-cards/decisions/2026-oct/01-scope-and-standard.md 46 and 47): the list keeps the reply's left edge and width
@@ -24,6 +25,11 @@
 .ui-card.todo-list {
   margin: 12px 0;
 }
+/* Two lists in one reply: wider than any gap inside a list, so they read as two. Each stands in a place of its own,
+   from which it fades as its next call replaces it (AssistantMessage.tsx) */
+.ui-card.todo-list:is(.todo-place + .todo-place > *) {
+  margin-top: 20px;
+}
 
 /* The title line: the reply's size at weight 600, the count muted under it, the spinner on the title's line */
 .ui-card .todo-head {
@@ -37,6 +43,7 @@
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--uc-fg);
+  overflow-wrap: anywhere;
 }
 .ui-card .todo-sub {
   margin: 2px 0 0;

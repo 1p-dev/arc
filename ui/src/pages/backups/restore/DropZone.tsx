@@ -15,9 +15,9 @@ import {
 import { Notice } from "@/components/ui/notice";
 
 const REJECT_WORDS: Record<RejectReason, string> = {
-  notBackup: "isn't part of a Player One backup.",
+  notBackup: "isn't part of an Arc backup.",
   unreadable: "couldn't be read. Check the file and try again.",
-  renamedEncrypted: "is encrypted and was renamed, so Player One can't tell which part it is. Use the name it was downloaded with.",
+  renamedEncrypted: "is encrypted and was renamed, so Arc can't tell which part it is. Use the name it was downloaded with.",
   zipOfParts: "is a zip of backup parts. Unzip it and drop the parts inside.",
   cutShort: "is missing: the file was cut short, perhaps by a download that stopped. Download the backup again.",
   duplicate: "is already here.",

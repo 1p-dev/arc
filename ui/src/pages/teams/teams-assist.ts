@@ -44,7 +44,7 @@ export const TEAMS_ASSIST_DEF = defineAssist({
     {
       id: "explain-teams",
       label: "What are teams for?",
-      prompt: "Explain what a team is in Player One, what a member's role and title do, and why a team is only advice.",
+      prompt: "Explain what a team is in Arc, what a member's role and title do, and why a team is only advice.",
     },
   ],
 });

@@ -24,12 +24,9 @@ function billingWords(row: PurposeListRow): string | undefined {
 export function RightNow({
   serving,
   empty,
-  children,
 }: {
   serving: PurposeListRow[];
   empty?: ReactNode;
-  /** What a page adds under the answer: the Voice Models tabs name the agents the list does not decide for. */
-  children?: ReactNode;
 }) {
   const [first, next] = serving;
   const id = useId();
@@ -59,7 +56,6 @@ export function RightNow({
             {empty ?? "Nothing answers: no row used automatically can serve. Move one up, or add an account."}
           </p>
         )}
-        {children}
       </div>
     </div>
   );

@@ -258,6 +258,20 @@ export function localizeResetTimeInMessage(
   });
 }
 
+const ISO_INSTANT_RE = /\b(at )?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z)/g;
+
+/**
+ * A runtime sentence with each ISO instant in it as the reader's local time ("until 17:30", "until tomorrow at 09:00"),
+ * in the words of `formatResetPhrase`. A text without one comes back as it is.
+ */
+export function localizeInstantsInText(text: string, now: number = Date.now()): string {
+  return text.replace(ISO_INSTANT_RE, (match, at: string | undefined, instant: string) => {
+    if (Number.isNaN(Date.parse(instant))) return match;
+    const { prefix, timeText } = formatResetPhrase(instant, now);
+    return at ? `${prefix}${timeText}` : timeText;
+  });
+}
+
 /** The read-side derivation: a timed state whose `until` has passed is spent
  * and blocks nothing. */
 function standing(a: ModelAvailabilityInfo, now: number): boolean {
@@ -310,7 +324,7 @@ export function availabilityPresentation(
       text: "Off",
       tone: "intent",
       title:
-        "You switched this provider off. Nothing routes to it and its models cannot be chosen to run; they stay listed so you can see what is off. Turn it back on under Admin → Accounts.",
+        "You switched this provider off. Nothing routes to it and its models cannot be chosen to run; they stay listed so you can see what is off. Turn it back on under Admin → Accounts & Pools.",
     };
     unusable = true;
   } else if (a.reason === "extension_not_installed") {
@@ -333,7 +347,7 @@ export function availabilityPresentation(
     chip = {
       text: `Off${untilText}`,
       tone: "intent",
-      title: `You turned this provider's accounts off${untilText}. Turn them back on in Admin → Accounts, or reconnect the account.`,
+      title: `You turned this provider's accounts off${untilText}. Turn them back on in Admin → Accounts & Pools, or reconnect the account.`,
     };
     unusable = true;
   } else if (a.reason === "account_disabled") {
@@ -341,7 +355,7 @@ export function availabilityPresentation(
       text: `Locked${untilText}`,
       tone: "automatic",
       title:
-        "This provider's accounts are locked out (billing or sign-in problem). Check Admin → Accounts.",
+        "This provider's accounts are locked out (billing or sign-in problem). Check Admin → Accounts & Pools.",
     };
   } else if (a.reason === "cooled") {
     chip = {

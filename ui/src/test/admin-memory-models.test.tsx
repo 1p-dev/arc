@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelPurposes, PurposeLists } from "@/gateway/modelPurposesApi";
 import { fixtureModelPurposes, kindLists, listRow } from "@/test/helpers/model-purposes";
-import { hasRow, keysIn, lowerList, moveUp, rowOf, upperList } from "@/test/helpers/kind-page";
+import { hasRow, keysIn, lowerList, moveUp, openOptions, rowOf, upperList } from "@/test/helpers/kind-page";
 
 /**
  * Admin > Embedding Models (the file keeps the page's old name): the order of the embedding models, on the routing list
@@ -133,6 +133,35 @@ describe("Embedding Models", () => {
     expect(within(line!).getByRole("link", { name: "Manage it →" }).getAttribute("href")).toBe("/admin/chat-meaning");
     expect(screen.queryByRole("switch", { name: "Search chats by meaning" })).toBeNull();
     expect(calls("chatMeaning.status")).toEqual([]);
+  });
+
+  it("says before the switch is pressed that Search chats by meaning pauses, only on the model it is built on", async () => {
+    const { current, other } = rows();
+    const lists = embedding().lists!;
+    setLists({ ...lists, routable: lists.routable.map((row) => ({ ...row, meaningIndex: true as const })) });
+    renderPage();
+    await waitFor(() => routable());
+    expect(openOptions(rowOf(key(current.id)), current.name).querySelector("[data-turn-off-note]")?.textContent).toBe(
+      "Search chats by meaning is built on this model. If you turn it off for memory search, searching by meaning pauses until you turn it back on. Until then, chat searches use words only.",
+    );
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(document.querySelector("[data-turn-off-note]")).toBeNull());
+    expect(openOptions(rowOf(key(other.id)), other.name).querySelector("[data-turn-off-note]")).toBeNull();
+  });
+
+  it("names a rebuild too when another model used automatically can serve", async () => {
+    const { current } = rows();
+    const lists = embedding().lists!;
+    setLists({
+      ...lists,
+      routable: [{ ...lists.routable[0], meaningIndex: true as const }, ...lists.notRoutable],
+      notRoutable: [],
+    });
+    renderPage();
+    await waitFor(() => routable());
+    expect(openOptions(rowOf(key(current.id)), current.name).querySelector("[data-turn-off-note]")?.textContent).toBe(
+      "Search chats by meaning is built on this model. If you turn it off for memory search, searching by meaning pauses until you turn it back on or rebuild on another model. Until then, chat searches use words only.",
+    );
   });
 
   it("asks the runtime for nothing on load but the lists: no health probe that embeds, no index list", async () => {

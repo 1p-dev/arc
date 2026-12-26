@@ -37,11 +37,16 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ModelEffortPicker } from "@/components/chat/model-picker/ModelEffortPicker";
+import { runOnHarnessDisplayName } from "@/components/chat/model-picker/useEligibleHarnesses";
 import { ChatPoolChip } from "@/components/pools/ChatPoolChip";
 import { HarnessPoolChip } from "@/components/pools/HarnessPoolChip";
 import { ChatModelNotices } from "@/components/chat/model-picker/ChatModelNotices";
+import { useChatModelOptional } from "@/contexts/ChatModelContext";
 import { useModelEffortState } from "@/hooks/useModelEffortState";
-import { useIsHarnessChat } from "@/lib/harness-chat";
+import { useOrdinaryChatPlace } from "@/hooks/useOrdinaryChatPlace";
+import { useStartedHarnessChat } from "@/hooks/useStartedHarnessChat";
+import { useChatHarness, useIsHarnessChat } from "@/lib/harness-chat";
+import { isAcpHarnessSession } from "@/lib/agent-detail-policy";
 import { type HarnessChatModels, useHarnessChatModels } from "@/lib/harness-chat-models";
 import { requestModelSelection } from "@/lib/selectModelEvent";
 import { ComposerModelControlsReveal } from "@/components/chat/ComposerModelControlsReveal";
@@ -72,6 +77,7 @@ import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import { useVoiceSettings, type ComposerMicMode } from "@/contexts/VoiceSettingsContext";
 import { useVoiceEnabled } from "@/gateway/voiceGatewayApi";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
+import { SendPreAcceptError } from "@/lib/server-composer-queue";
 import {
   createComposerDraftScheduler,
   readComposerDraft,
@@ -90,8 +96,7 @@ import {
   getContinueListeningPostSendAction,
   getContinueListeningReplyAction,
 } from "@/lib/continue-listening-lifecycle";
-import { useChatComposer, useChatIsCompacting, useChatRemoteReplyWaiting, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { isCompactionRequestText } from "@/components/chat/CompactionRunningIndicator";
+import { useChatComposer, useChatIsCompacting, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useAgentList, splitModelRef } from "@/monitors/hooks";
 import { useSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { useStartAgentChat } from "@/hooks/useStartAgentChat";
@@ -107,7 +112,8 @@ import {
   summariseClipboardText,
 } from "./clipboard";
 import { QueuedMessagesPanel, useQueueComposerDraft } from "./queued-messages";
-import { useChatCooldownWait } from "@/components/chat/WaitingForResetNotice";
+import { useQueueFrame } from "./queue-panel-motion";
+import { useStopOffer } from "./stop-offer";
 import { WakeCardSlot } from "@/components/sharing/WakeCardSlot";
 
 /**
@@ -336,68 +342,7 @@ export function StopReplyButton({ isCompacting, isProcessingAudio }: { isCompact
 }
 
 export const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
-  const threadIsRunning = useAuiState((s) => s.thread.isRunning);
-  // thread.isRunning is the assistant-ui auto-status signal driven by
-  // useExternalStoreRuntime's isRunning, which only flips true after the
-  // server's WS `run-adopted` event lands. On mobile or after a WS bounce
-  // there's a visible gap where the user has sent, the dots are showing
-  // (because useChatSync injects a streaming placeholder), but Stop is not
-  // reachable. Cover that gap with two fallbacks: an empty-content
-  // assistant message at the tail (the placeholder), or a user message at
-  // the tail (sent but no placeholder yet).
-  //
-  // The user-message-tail case is bounded by a short grace window
-  // (USER_TAIL_GRACE_MS). Without that window we treated ANY chat ending
-  // on a user message as "still running" — including aborted replies,
-  // dropped WS runs, and reloaded stale sessions. The Stop button then
-  // stuck forever and the Send button morphed into the queue chip.
-  const tailIsAssistantInflight = useAuiState((s) => {
-    const msgs = s.thread.messages;
-    if (msgs.length === 0) return false;
-    const last = msgs[msgs.length - 1];
-    if (last?.role !== "assistant") return false;
-    if (last.status?.type === "running") return true;
-    const c = last.content as unknown;
-    if (Array.isArray(c) && c.length === 0) return true;
-    if (typeof c === "string" && c.length === 0) return true;
-    return false;
-  });
-  const lastUserTailAt = useAuiState((s) => {
-    const msgs = s.thread.messages;
-    if (msgs.length === 0) return null;
-    const last = msgs[msgs.length - 1];
-    if (last?.role !== "user") return null;
-    // A `/compact` is a command, not a message a reply is coming to: nothing answers it but the compaction's own card
-    // (the echo draws nothing). Taken for one, it kept the chat reading "a reply is on its way" for the grace window
-    // after the compaction ended: Stop offered with nothing to stop, and the send button saying "Add to queue".
-    const content = last.content as unknown;
-    const words = typeof content === "string"
-      ? content
-      : Array.isArray(content)
-        ? content.map((part) => (part as { type?: string; text?: string }).type === "text" ? (part as { text?: string }).text ?? "" : "").join("")
-        : "";
-    if (isCompactionRequestText(words)) return null;
-    const ca = (last as { createdAt?: unknown }).createdAt;
-    if (ca instanceof Date) return ca.getTime();
-    if (typeof ca === "number") return ca;
-    if (typeof ca === "string") {
-      const t = Date.parse(ca);
-      return Number.isNaN(t) ? null : t;
-    }
-    return null;
-  });
-  const USER_TAIL_GRACE_MS = 15_000;
-  const [userTailWindowActive, setUserTailWindowActive] = useState(false);
-  useEffect(() => {
-    if (lastUserTailAt == null) { setUserTailWindowActive(false); return; }
-    const remaining = USER_TAIL_GRACE_MS - (Date.now() - lastUserTailAt);
-    if (remaining <= 0) { setUserTailWindowActive(false); return; }
-    setUserTailWindowActive(true);
-    const timer = setTimeout(() => setUserTailWindowActive(false), remaining);
-    return () => clearTimeout(timer);
-  }, [lastUserTailAt]);
-  const inflightAssistantReply = tailIsAssistantInflight || userTailWindowActive;
-  const isRunning = threadIsRunning || inflightAssistantReply;
+  const { replyRunning, stopOffered } = useStopOffer();
   const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
   const { isQueuePaused, queuedMessages } = useChatComposer();
   const isCompacting = useChatIsCompacting();
@@ -407,21 +352,12 @@ export const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
       queued.status === "delivering" &&
       queued.processingKind === "audio",
   );
-  const queueMode = isRunning || isQueuePaused;
+  const queueMode = replyRunning || isQueuePaused;
   const showQueueButton = !composerIsEmpty;
-  // A chat waiting on another installation or waiting for an account reset has
-  // no active run, so Stop is offered from the wait itself.
-  const waitingForRemoteReply = useChatRemoteReplyWaiting() !== null;
-  const waitingForReset = useChatCooldownWait() !== null;
-  // Stop only where the runtime can stop something. A runtime with no cancel (an Inbox entry, whose replies are
-  // answers, not runs) would draw a Stop that does nothing for the 15 s after each send.
-  const canCancel = useAuiState((s) => s.thread.capabilities?.cancel !== false);
 
   return (
     <div className="flex items-center gap-1.5">
-      {/* A compaction shows the same disabled Stop, "Compacting", whether or not a turn runs with it: a `/compact`
-          sent from here and an announced episode make no running reply. */}
-      {(((isRunning || waitingForRemoteReply || waitingForReset) && canCancel) || isCompacting) && (
+      {stopOffered && (
         <StopReplyButton isCompacting={isCompacting} isProcessingAudio={isProcessingAudio} />
       )}
       {showQueueButton && (
@@ -654,7 +590,7 @@ const VoiceCallButton = ({
 // re-render on every keypress. Saves one second after the user pauses, with a
 // five-second maximum wait during continuous typing. Paste follows the same
 // text-change path, and unmount always flushes the latest unsent value.
-const ComposerDraftPersister = ({
+export const ComposerDraftPersister = ({
   draftId,
   discardRef,
 }: {
@@ -755,37 +691,6 @@ const ComposerDraftPersister = ({
   return null;
 };
 
-// Pressing Stop makes assistant-ui restore the cancelled message back into the
-// composer (its built-in "edit and resend" behaviour). Users find that
-// disruptive, so undo it: for a brief window after each Stop, revert the next
-// programmatic (whole-string) text set back to whatever the user actually had
-// (usually empty, or a draft they were typing). Keyed off stopNonce -- which
-// only bumps on a real Stop press, never on a natural run-end -- so an
-// unrelated paste can't trip it outside the window.
-const StopRestoreGuard = () => {
-  const { stopNonce } = useChatComposer();
-  const aui = useAui();
-  const text = useAuiState((s) => s.composer.text);
-  const prevRef = useRef("");
-  const armedUntilRef = useRef(0);
-  useEffect(() => {
-    if (stopNonce === 0) return;
-    // Arm briefly; the restore lands within a frame or two of the cancel.
-    armedUntilRef.current = Date.now() + 700;
-  }, [stopNonce]);
-  useEffect(() => {
-    const prev = prevRef.current;
-    const next = text ?? "";
-    if (Date.now() < armedUntilRef.current && next.length - prev.length > 1) {
-      armedUntilRef.current = 0;
-      aui.composer().setText(prev);
-      return; // keep prevRef at the pre-restore value
-    }
-    prevRef.current = next;
-  }, [text, aui]);
-  return null;
-};
-
 const RECORDER_HELP_HOVER_DELAY_MS = 500;
 
 /** A harness chat whose models have not been read yet: no list, nothing it runs known. */
@@ -841,12 +746,14 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   const sheetColumnClass = sheet === "left" ? ENTRY_SHEET_PAGE_COLUMN_CLASS : ENTRY_SHEET_COLUMN_CLASS;
   const composerRef = useRef<HTMLFormElement>(null);
   const {
-    queuedCount,
+    queuedCount: liveQueuedCount,
     sessionKey: composerSessionKey,
     draftId: composerDraftId,
     agentName: composerAgentName,
     runOnBlocked,
+    isDraft,
   } = useChatComposer();
+  const { framedCount: queuedCount, closing: queueClosing } = useQueueFrame(liveQueuedCount);
   // The compaction dialog offers "New chat" as the other way to get the clean
   // break it talks about. Built here rather than in the gauge: the gauge is a
   // leaf that several tests render on its own, and giving it routing would
@@ -989,9 +896,13 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
     acceptComposerTurn(queueComposerDraft);
   }, [acceptComposerTurn, queueComposerDraft]);
 
+  // What a chat that has not started will start with: dictation before its first message is paid from the same pool.
+  const newChatModel = useChatModelOptional();
   const liveDictation = useLiveDictation({
     gateway,
     gatewayConnected: gatewayStatus === "connected",
+    newChatPoolId: newChatModel?.poolDraft?.poolId,
+    newChatProjectId: newChatModel?.blankChatProjectId,
     sessionKey: composerSessionKey ?? undefined,
     agentId: composerAgentName ?? undefined,
     inputDeviceId: voiceSettings.recordingInputDeviceId,
@@ -1099,11 +1010,53 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   // A chat with a coding harness, new or open, picks among its harness's
   // models (lib/harness-chat-models.ts); until they are read it is in the
   // harness's state with none, so Arc's routing never gates its sends.
-  const harnessChat = useIsHarnessChat(composerSessionKey);
-  const { models: harnessModels, refresh: refreshHarnessModels } = useHarnessChatModels(composerSessionKey);
+  // An ordinary agent's chat on a harness has an ordinary key. Arc's model,
+  // pool, gauge and billing are not that chat's, so none of them shows there,
+  // nor before the page knows where a chat runs.
+  const {
+    harness: ordinaryChatHarness,
+    known: placeKnown,
+    failed: placeFailed,
+    readAgain: readPlaceAgain,
+  } = useOrdinaryChatPlace(composerSessionKey ?? null, isDraft === true);
+  const isHarnessChat = useIsHarnessChat(composerSessionKey);
+  const harnessChat = isHarnessChat || ordinaryChatHarness !== null;
+  const { models: readHarnessModels, refresh: refreshHarnessModels } = useHarnessChatModels(composerSessionKey, {
+    anyKey: ordinaryChatHarness !== null,
+  });
+  const { models: harnessModels, movedTo } = useStartedHarnessChat({
+    enabled: harnessChat,
+    isDraft: isDraft === true,
+    sessionKey: composerSessionKey ?? null,
+    models: readHarnessModels,
+    refresh: refreshHarnessModels,
+    usualHarness: composerAgent?.harness?.id ?? null,
+    ordinaryChatHarness,
+  });
+  // Set for every started chat on a harness: an ordinary agent's has an ordinary key, and only its own record says so.
+  const chatHarness = useChatHarness(composerSessionKey);
+  const harnessChatKey =
+    composerSessionKey &&
+    (started || currentSessionRow) &&
+    (isAcpHarnessSession(composerSessionKey) || chatHarness)
+      ? composerSessionKey
+      : null;
   const harnessModelState = harnessChat ? (harnessModels ?? HARNESS_MODELS_UNREAD) : null;
   const modelState = useModelEffortState(harnessModelState);
-  needsModelSelectionRef.current = modelState?.needsSelection === true;
+  // A harness agent's new chat with Arc under Run on is on an ordinary key (AgentRuntimeProvider): its picker still gets
+  // the harness's models, for going back to the usual place. Unread or failed, it still knows this is a harness agent.
+  const usualKey =
+    modelState?.isNewChat && modelState.runOn === "arc" && composerAgent?.executionKind === "acp"
+      ? composerSessionKey?.replace(":aa:", ":acp:")
+      : null;
+  const usualHarnessId = composerAgent?.harness?.id ?? "";
+  const { models: usualModelsRead, refresh: refreshUsualHarnessModels } = useHarnessChatModels(usualKey);
+  const usualHarnessModels = useMemo(
+    () => (usualKey ? (usualModelsRead ?? { ...HARNESS_MODELS_UNREAD, harness: usualHarnessId }) : null),
+    [usualHarnessId, usualKey, usualModelsRead],
+  );
+  // Sending never waits for the place.
+  needsModelSelectionRef.current = placeKnown && modelState?.needsSelection === true;
   const [fitProvider, fitModelId] = splitModelRef(modelState?.effectiveModel ?? null);
   const activeModelForFit = modelState?.current ?? null;
   const modelControlsReady = modelState?.ready === true;
@@ -1271,7 +1224,8 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
         // the one being fixed here, and a silent one.
         if (draftAttachments.length > 0) clearDraftAttachmentsKeepingText(aui.composer());
       } catch (err) {
-        toast.error(describeChatAttachmentUploadError(err));
+        // A send the server refused has said why already.
+        if (!(err instanceof SendPreAcceptError)) toast.error(describeChatAttachmentUploadError(err));
         recorderPhaseRef.current = "recovered";
         recorderControls.restore(recording);
         handoffFailed = true;
@@ -1767,7 +1721,10 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
             "relative z-[60] overflow-hidden",
             sheet
               ? "rounded-xl border border-border bg-transparent shadow-none"
-              : "rounded-t-2xl rounded-b-[40px] border border-transparent bg-card shadow-raised",
+              : cn(
+                  "border border-transparent bg-card shadow-raised transition-[border-radius] duration-200 ease-out motion-reduce:transition-none",
+                  queueClosing ? "rounded-[40px]" : "queue-frame-in rounded-t-2xl rounded-b-[40px]",
+                ),
             COMPOSER_FRAME_HANDOFF_CLASS,
           ),
         )}
@@ -1813,7 +1770,6 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
             draftId={composerDraftId}
             discardRef={discardDraftRef}
           />
-          <StopRestoreGuard />
           {/* Attachments sit OUTSIDE the collapsing draft surface, so they stay
               visible while the recorder is open (#536). The operator: "have the
               queue always visible if there's contents, and remain above the
@@ -1853,7 +1809,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                 )}
               >
                 <SlashCommandPalette harnessChat={harnessChat} />
-                {!harnessChat && modelState && (modelState.modelRefusal || modelState.repinNotice) && (
+                {!hideModelControls && !harnessChat && placeKnown && modelState && (modelState.modelRefusal || modelState.repinNotice) && (
                   <ChatModelNotices
                     state={modelState}
                     compact
@@ -2015,31 +1971,59 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                       the entry's own reply session, so a pick here would
                       change nothing: it shows none (hideModelControls). */}
                   {hideModelControls ? null : harnessChat ? (
-                    harnessModels && (harnessModels.models.length > 0 || modelState?.effectiveModel) ? (
+                    harnessModels && (harnessModels.models.length > 0 || modelState?.effectiveModel || movedTo) ? (
                       <ComposerModelControlsReveal ready={modelControlsReady}>
                         <div data-composer-model className="flex min-w-0 shrink items-center">
                           <ModelEffortPicker
                             harness={harnessModels}
                             onOpen={refreshHarnessModels}
                             disableRunOn={runOnBlocked}
+                            harnessChatKey={harnessChatKey}
+                            onNewChat={startNewChatWithAgent}
+                            runOnLabel={movedTo ? runOnHarnessDisplayName(movedTo) : undefined}
                           />
                         </div>
-                        {/* A harness chat runs on its effective account pool (chat -> project -> coder -> harness fallback): icon-only here, linking to Admin > Harnesses. */}
+                        {/* A harness chat runs on its effective account pool (chat -> project -> coder -> harness fallback): icon-only here, linking to Admin > Harnesses, or to the chat's Account pool page for an ordinary agent. */}
                         <div data-composer-pool className="flex shrink-0 items-center empty:hidden">
                           <HarnessPoolChip
                             harness={harnessModels.harness}
-                            sessionKey={started || currentSessionRow ? (composerSessionKey ?? null) : null}
+                            sessionKey={
+                              // A harness named for an ordinary agent's chat means the chat exists, before its row is read
+                              // too. Without the key the chip would name the harness's own pool, which never pays for it.
+                              started || currentSessionRow || ordinaryChatHarness ? (composerSessionKey ?? null) : null
+                            }
                           />
                         </div>
                       </ComposerModelControlsReveal>
                     ) : null
+                  ) : !placeKnown ? (
+                    // The controls' room, 28px high as they are, so nothing moves when they come.
+                    <div data-composer-place-pending={!placeFailed || undefined} className="flex h-7 min-w-0 flex-1 items-center">
+                      {placeFailed ? (
+                        <button
+                          type="button"
+                          data-composer-place-failed
+                          title="This chat's model couldn't be read. Click to try again."
+                          onClick={readPlaceAgain}
+                          className="h-7 min-w-0 truncate rounded-[9px] px-2 text-xs text-muted-foreground transition-colors hover:bg-accent"
+                        >
+                          Couldn&apos;t read the model.
+                          {/* A phone has no room for the rest; the title says it there. */}
+                          <span className="hidden sm:inline"> Try again</span>
+                        </button>
+                      ) : null}
+                    </div>
                   ) : (
                     <ComposerModelControlsReveal ready={modelControlsReady}>
                       <div data-composer-model className="flex min-w-0 shrink items-center">
                         <ModelEffortPicker
                           currentSessionTokens={currentSessionTokens /* secret-scan-ok: chat usage count, not a credential */}
                           onCompactRequest={() => setCompactConfirmOpen(true)}
+                          harness={usualHarnessModels}
+                          onOpen={usualKey ? refreshUsualHarnessModels : undefined}
                           disableRunOn={runOnBlocked}
+                          harnessChatKey={harnessChatKey}
+                          onNewChat={startNewChatWithAgent}
                         />
                       </div>
                       {/* The account pool chip beside the model picker: which pool's accounts run this chat. Pass a

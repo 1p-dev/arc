@@ -6,6 +6,7 @@ import {
 } from "@/gateway/disconnectReferences";
 import { providerDisplayName } from "@/lib/provider-display";
 import { OTHER_USES_TABS, ROUTING_BASE_PATH, type OtherUsesTab } from "@/components/settings/routing-tabs";
+import { VOICE_SERVICES_PATH } from "@/components/voice-page/voice-page-tabs";
 import { harnessLabel, harnessPath } from "@/pages/admin/harnesses/model";
 
 /**
@@ -55,7 +56,7 @@ export function settingPlaceOf(where: string): ReferencePlace {
   if (/^agents\.defaults\.imageGenerationModel(?:[.[]|$)/u.test(path)) return otherUse("images", "model");
   if (/^agents\.defaults\.imageModel(?:[.[]|$)/u.test(path)) return otherUse("vision", "model");
   if (/^tools\.web\.search\./u.test(path)) return otherUse("web-search", "provider");
-  if (/^talk\.|(?:^|\.)(?:tts|voice)(?:[.[]|$)/iu.test(path)) return otherUse("voice", "setting");
+  if (/^talk\.|(?:^|\.)(?:tts|voice)(?:[.[]|$)/iu.test(path)) return { label: "Voice setting", href: VOICE_SERVICES_PATH };
   if (/memorySearch|embedding/iu.test(path)) return otherUse("embeddings", "model");
   if (/^agents\.list\[\d+\]/u.test(path)) return { label: "An agent's own model" };
   const words = path

@@ -11,10 +11,11 @@ import { AutoNoteField } from "@/components/settings/AutoNoteField";
 import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
 import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { useDragIntoOrder } from "@/components/settings/useDragIntoOrder";
-import { useSwitchAsking } from "@/components/settings/useSwitchAsking";
+import { type SetChatModelSwitch, useSwitchAsking } from "@/components/settings/useSwitchAsking";
 import type { RoutingUnavailableModel } from "@/gateway/routing";
 import { parseChainEntryRef, resolveChainEntryModel } from "@/lib/chainEntryDisplay";
 import {
+  chatModelWaits,
   chatModelKey,
   chatModelLevel,
   providerKeptOut,
@@ -22,7 +23,6 @@ import {
   usedAutomatically,
   withProviderChat,
   type ChatModelRow,
-  type ChatModelSwitch,
   type ChatSwitches,
 } from "@/lib/chatModelSwitches";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
@@ -40,7 +40,7 @@ export interface AgentModelsDefaultProps {
   saving?: boolean;
   unavailableModels?: RoutingUnavailableModel[];
   switches: ChatSwitches;
-  onSetSwitch: (modelKey: string, value: ChatModelSwitch) => Promise<boolean>;
+  onSetSwitch: SetChatModelSwitch;
   /** Write a provider's accounts' place for chat. */
   onSetAccountChat?: (
     provider: string,
@@ -113,7 +113,7 @@ export function AgentModelsDefault(props: AgentModelsDefaultProps) {
     const locallyKeptOut = providerLocallyKeptOut(model.provider, accounts);
     const level = chatModelLevel(model, { keptOut, locallyKeptOut, switches: props.switches, ignored });
     if (level === "off" || usedAutomatically(level)) props.onChainChange(next);
-    else asking.run(model, keptOut ? "always" : null, () => props.onChainChange(next));
+    else asking.run(model, keptOut || chatModelWaits(model) ? "always" : null, () => props.onChainChange(next));
   };
 
   const orderList = () => orderRef.current?.querySelector<HTMLElement>('[data-list="routable"]') ?? null;

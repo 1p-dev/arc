@@ -203,6 +203,47 @@ describe("Contacts page, live", () => {
   });
 });
 
+describe("Contacts page, the Trusted switch", () => {
+  it("asks for a chat on Save when none is chosen, before anything is saved, and then saves the choice", async () => {
+    Element.prototype.scrollIntoView ??= () => {};
+    const trust = {
+      contactId: "contact_betsy",
+      trusted: false,
+      available: true,
+      chats: [
+        { sessionKey: "agent:main:aa:one", agentId: "main", title: "Planning" },
+        { sessionKey: "agent:main:aa:two", agentId: "main", title: "Travel" },
+      ],
+    };
+    const answer = request.getMockImplementation()!;
+    request.mockImplementation((method, params) =>
+      method.startsWith("contacts.trust.") ? Promise.resolve({ ok: true, payload: trust as never }) : answer(method, params),
+    );
+    try {
+      renderPage();
+      fireEvent.click(await screen.findByText("Betsy"));
+      const editor = await screen.findByRole("dialog");
+      fireEvent.change(within(editor).getByLabelText("Description"), { target: { value: "Buyer at Acme" } });
+      fireEvent.click(await within(editor).findByRole("switch", { name: "Trusted" }));
+      fireEvent.click(within(editor).getByRole("button", { name: "Save" }));
+      expect(await within(editor).findByText(/Choose which of your chats their messages reach/)).toBeInTheDocument();
+      expect(calls("contacts.update")).toEqual([]);
+      expect(calls("contacts.trust.set")).toEqual([]);
+
+      fireEvent.keyDown(within(editor).getByRole("combobox", { name: "Messages reach" }), { key: "Enter" });
+      fireEvent.keyDown(await screen.findByRole("option", { name: "Travel (main)" }), { key: "Enter" });
+      fireEvent.click(within(editor).getByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(calls("contacts.trust.set")).toEqual([
+          { contactId: "contact_betsy", trusted: true, messageSessionKey: "agent:main:aa:two" },
+        ]),
+      );
+    } finally {
+      request.mockImplementation(answer);
+    }
+  });
+});
+
 describe("Contacts page, last seen", () => {
   it("sorts by when each contact was last heard from on request, and says when on the card", async () => {
     rows[1] = { ...rows[1], lastSeenAt: new Date(Date.now() - 3 * 60 * 60_000).toISOString() };

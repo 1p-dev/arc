@@ -50,7 +50,7 @@ export const MCP_SCOPE_CHOICES: ReadonlyArray<McpScopeChoice> = [
   { scope: "mcp.chat", label: "Chat", hint: "Start chats with agents and add messages to them." },
   { scope: "mcp.decide", label: "Decide", hint: "Answer the decisions waiting for you." },
   { scope: "mcp.notify", label: "Notify", hint: "Send you a notification." },
-  { scope: "mcp.memory", label: "Memory", hint: "Search and read what Player One knows." },
+  { scope: "mcp.memory", label: "Memory", hint: "Search and read what Arc knows." },
   {
     scope: "mcp.model",
     label: MCP_MODEL_LABEL,

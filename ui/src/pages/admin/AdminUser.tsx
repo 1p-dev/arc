@@ -28,7 +28,7 @@ const USER_ASSIST_DEF = defineAssist({
     notes: "The operator's name, line and picture are on their contact card; the theme is a browser-local switch. The working animation's switch moved to Chat settings › All chats › Display.",
   },
   summary:
-    "Admin > User: under You, the operator as Player One shows them (their picture, name and the line under it, " +
+    "Admin > User: under You, the operator as Arc shows them (their picture, name and the line under it, " +
     "read from their own contact card in Contacts) with an Open your contact card button, since the card is where " +
     "they are edited (shown in the sidebar user card, beside their chat messages and to their connections); under " +
     "Theme, the browser-local Light, Dark or System choice. Whether the working animation (the cubes behind the chat " +

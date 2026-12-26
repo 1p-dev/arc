@@ -10,12 +10,14 @@ import { formatDurationSpan, formatTimeSince } from "@/lib/duration";
  *   rounds (`ratePerMinute`), never from the job's cadence, and is left out until there is one;
  * - **up to date**: every chat title and summary holds a vector, with when the last one was stored when the runtime
  *   knows it (it forgets on a restart until the next round stores one);
- * - **paused**: nothing is being embedded, and why: the model it is built on cannot serve (the runtime's reason,
- *   which names the fix), the last round failed (a rate limit, a refused key; it tries again by itself), or the chat
- *   index is not answering, so nothing can be counted.
+ * - **paused**: nothing is being embedded, and why: the model it is built on is turned off for Memory search or
+ *   ignored, or cannot serve (the runtime's reason, which names the fix), the last round failed (a rate limit, a refused key; it
+ *   tries again by itself), or the chat index is not answering, so nothing can be counted.
  */
 
 export type ChatMeaningPause =
+  /** The operator turned the bound model off for Memory search, ignored it, or both. */
+  | { why: NonNullable<ChatMeaningStatus["modelOff"]> }
   /** The bound model cannot serve: the runtime's reason says why and where to fix it. */
   | { why: "cannot-serve"; reason: string }
   /** The last round failed, in the runtime's words; the next round tries again. */
@@ -35,6 +37,7 @@ export function chatMeaningProgress(status: ChatMeaningStatus | null): ChatMeani
     status.units !== undefined && status.embedded !== undefined
       ? { units: status.units, embedded: Math.min(status.embedded, status.units) }
       : null;
+  if (status.modelOff) return { kind: "paused", why: status.modelOff, ...counts };
   if (!status.serving) {
     return { kind: "paused", why: "cannot-serve", reason: status.reason ?? "", ...counts };
   }
@@ -51,6 +54,17 @@ export function chatMeaningProgress(status: ChatMeaningStatus | null): ChatMeani
     ...counts,
     ...(status.ratePerMinute && status.ratePerMinute > 0 ? { ratePerMinute: status.ratePerMinute } : {}),
   };
+}
+
+/**
+ * Paused with nothing sent, whoever searches: the operator took the bound model out of use. A model that cannot serve
+ * here may still serve a chat on another account pool, and a failed round is tried again.
+ */
+export function nothingIsSent(progress: ChatMeaningProgress): boolean {
+  return (
+    progress.kind === "paused" &&
+    (progress.why === "turned-off" || progress.why === "ignored" || progress.why === "turned-off-and-ignored")
+  );
 }
 
 /** The share embedded, for the bar: exact. */

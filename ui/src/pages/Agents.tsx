@@ -116,7 +116,7 @@ const CARD_TITLE_ROOM = "h-[calc(100%-2.5rem)]";
 
 const AGENTS_LEAD =
   "Train an agent for a particular job and let it build up its own process, experience and "
-  + "knowledge as it goes. In Player One, the agents you train are yours to keep for good.";
+  + "knowledge as it goes. In Arc, the agents you train are yours to keep for good.";
 
 /** Stable subtle colour for a tag chip, hashed from the tag name. */
 function tagColor(tag: string): string {
@@ -625,7 +625,7 @@ function ResolvedAgents() {
           description={pageDescription}
           titleAction={(
             <AssistExplainButton
-              prompt="Explain what agents are in Player One: what training one for a particular job means, how its own process, experience and knowledge build up over time, and when I should make a new one."
+              prompt="Explain what agents are in Arc: what training one for a particular job means, how its own process, experience and knowledge build up over time, and when I should make a new one."
               title="Help with agents"
             />
           )}

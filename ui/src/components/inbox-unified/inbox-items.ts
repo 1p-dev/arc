@@ -1,3 +1,5 @@
+import { limitResetAskTitle, readLimitResetAsk } from "@/components/limit-resets/limit-reset-ask";
+import { readTurnOnAsk, turnOnAskTitle } from "@/components/provider-turn-on/turn-on-ask";
 import { approvalProgramsOf, type ExecApprovalRequest, type PendingExecApproval } from "@/gateway/execApprovals";
 import type { MailboxAlert, OperatorRequest, OperatorRequestAction } from "@/gateway/jobsApi";
 import { runnableAction } from "@/hooks/useOperatorActionRunner";
@@ -179,6 +181,9 @@ export function itemFromEntry(row: WaitingRow, now: number, avatarOf?: AvatarOf,
   const atMs = row.updatedMs ?? row.createdMs ?? now;
   // An ask says where it stands; an update (a notice, information, an entry settled but unread) says what happened.
   const needs = entryNeedsYou(row, vaultState);
+  // The server keeps no read state for a Vault request (it always answers `unread: false`), so one that waits stays
+  // unread until it is decided. Every other entry's comes from the server.
+  const unread = row.unread || (vault && needs);
   const state = needs
     ? askStateOf(row, now)
     : vault && vaultState === "expired"
@@ -204,7 +209,7 @@ export function itemFromEntry(row: WaitingRow, now: number, avatarOf?: AvatarOf,
           : ""
       : row.tagline,
     ago: minutesAgo(atMs, now),
-    unread: row.unread,
+    unread,
     source: { type: "entry", row, ...(vaultState ? { vaultState } : {}) },
     atMs,
   };
@@ -231,6 +236,10 @@ export function itemFromHistory(row: HistoryRow, now: number, avatarOf?: AvatarO
 }
 
 export function approvalTitle(request: ExecApprovalRequest, agentName: string | undefined): string {
+  const resetAsk = readLimitResetAsk(request.limitReset);
+  if (resetAsk) return limitResetAskTitle(resetAsk, agentName);
+  const turnOnAsk = readTurnOnAsk(request.turnOn);
+  if (turnOnAsk) return turnOnAskTitle(turnOnAsk);
   return describeExecApprovalQuestion({
     agentName,
     programs: approvalProgramsOf(request),
@@ -255,7 +264,8 @@ export function itemFromApproval(
   return {
     id: `approval:${approval.id}`,
     kind: takeOn ? "takeon" : "command",
-    ...(expired ? { kindWord: "Expired" } : {}),
+    // An approval has no read state of its own: it stays unread until it is answered.
+    ...(expired ? { kindWord: "Expired" } : { unread: true }),
     from: name || "Agent",
     ...(avatar ? { avatar } : {}),
     project: "",
@@ -279,6 +289,8 @@ export function itemFromShareRequest(request: ShareRequestView, now: number): In
     title: `Asks to join the chat “${request.shareName}”`,
     preview: request.host ? `From ${request.host}` : "",
     ago: minutesAgo(atMs, now),
+    // A join request has no read state of its own: it stays unread until it is answered.
+    unread: true,
     source: { type: "share", request },
     atMs,
   };

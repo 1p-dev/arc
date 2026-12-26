@@ -95,6 +95,10 @@ export type ExecApprovalRequest = {
   deleteTargets?: string[];
   /** A take-on card: the whole command open, and no approve until it is seen. */
   openCommand?: boolean;
+  /** On a take-on card that asks to use a limit reset: its facts, read with `readLimitResetAsk`. */
+  limitReset?: unknown;
+  /** On a take-on card that asks to turn a provider or account back on: its facts, read with `readTurnOnAsk`. */
+  turnOn?: unknown;
 }
 
 export type PendingExecApproval = {
@@ -167,6 +171,8 @@ function optionalApprovalFacts(record: Record<string, unknown>): Partial<ExecApp
     ...(record.recursiveForceDelete === true ? { recursiveForceDelete: true } : {}),
     ...(deleteTargets ? { deleteTargets } : {}),
     ...(record.openCommand === true ? { openCommand: true } : {}),
+    ...(record.openCommand === true && record.limitReset ? { limitReset: record.limitReset } : {}),
+    ...(record.openCommand === true && record.turnOn ? { turnOn: record.turnOn } : {}),
     ...(typeof record.askSessionKey === "string" && record.askSessionKey.trim()
       ? { askSessionKey: record.askSessionKey }
       : {}),

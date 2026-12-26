@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { arcLiveFile, arcLiveScripts, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
 
@@ -681,5 +683,23 @@ describe("the Activity tab in the whole app", () => {
     // Chevrons appear only on rows with expandable detail (rows 0 & 1 have detail; rows 2 & 3 have none).
     const chevronVisible = rows.map((r) => !(r.querySelector(".act-f-more") as HTMLButtonElement).hidden);
     expect(chevronVisible).toEqual([true, true, false, false]);
+  });
+
+  it("gives the headline lines of its own in a narrow column, whole, and keeps the single line in a wide one", () => {
+    const css = readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live/pages.css"), "utf8");
+    const narrow = /\n@container \(max-width: 520px\) \{\n([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+    const rule = (sheet: string, selector: string) => new RegExp(`(?:^|\\n) *\\.${selector} \\{([^}]*)\\}`).exec(sheet)?.[1] ?? "";
+
+    expect(rule(narrow, "act-f-line")).toMatch(/display: grid;.*height: auto;/);
+    const title = rule(narrow, "act-f-title");
+    expect(title).toContain("grid-column: 1 / -1;");
+    expect(title).toContain("white-space: normal;");
+    expect(title).toContain("overflow-wrap: anywhere;");
+    expect(title).not.toContain("line-clamp");
+    // A long name is cut short, so what the row says happened stays in sight beside it.
+    expect(rule(narrow, "act-f-who")).toContain("text-overflow: ellipsis;");
+
+    expect(rule(css, "act-f-line")).toMatch(/display: flex;.*height: 24px;/);
+    expect(rule(css, "act-f-title")).toContain("white-space: nowrap;");
   });
 });

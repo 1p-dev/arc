@@ -1,5 +1,10 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { parseInternalTaskCompletionMarker } from "@/components/chat/InternalTaskCompletionCard";
+import {
+  parseInternalTaskCompletionMarker,
+  sessionsOfCompletionsThatWentWell,
+  TASK_COMPLETION_SOURCE_TOOL,
+} from "@/lib/internal-task-completion";
 
 /** The card's header gate takes the runtime's marker. */
 const MARKER = "Runtime context (internal):";
@@ -29,6 +34,19 @@ const eventWith = (marker: string) => [
 
 /** The default fixture for every other case. */
 const canonicalEvent = eventWith(MARKER);
+
+// The UI is a build of its own, so the words it reads a finished task by are copies of the runtime's.
+describe("the runtime's words", () => {
+  const runtime = (file: string) => readFileSync(`../runtime/src/agents/${file}`, "utf8");
+
+  it("still marks and words a finished task as the chat reads it", () => {
+    const announce = runtime("subagent-announce.ts");
+    expect(announce).toContain(`sourceTool: "${TASK_COMPLETION_SOURCE_TOOL}"`);
+    expect(announce).toMatch(/outcome\.status === "ok"\s*\? "completed successfully"/);
+    expect(runtime("subagent-announce-queue.ts")).toContain('title: "[Queued announce messages while agent was busy]"');
+    expect(sessionsOfCompletionsThatWentWell(canonicalEvent)).toEqual(["agent:main:subagent:1bc50257-c814-49a4-9227-ef8b166c74a7"]);
+  });
+});
 
 describe("parseInternalTaskCompletionMarker", () => {
   it("parses a completion event opening with the marker", () => {

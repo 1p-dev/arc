@@ -9,6 +9,7 @@ import { appOwnProject, useAppProject } from "@/components/apps/useAppProject";
 import { ARC_LIVE_APP_NAME, useArcTarget, type ArcTargetState } from "@/components/apps/useArcTarget";
 import { DashboardHome } from "@/components/dashboard/DashboardHome";
 import EmptyState from "@/components/EmptyState";
+import { QuietScroller } from "@/components/QuietScroller";
 import { useCornerPageSlot } from "@/components/shell/corner-page-slot";
 import { Button } from "@/components/ui/button";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
@@ -706,14 +707,15 @@ export function PageView({
       content = renderArcPage ? (
         renderArcPage(item.what.page)
       ) : (
-        <div
-          className="page-backdrop h-full overflow-auto bg-background"
+        <QuietScroller
+          frameClassName="h-full"
+          className="page-backdrop overflow-auto bg-background"
           style={backdropStyle}
         >
           <div className={cn(hasTabRow || !hasShellCorner ? "pt-6 pb-10" : "pt-10 pb-10 md:pt-14")}>
             <DashboardHome />
           </div>
-        </div>
+        </QuietScroller>
       );
     } else {
       const appRef = item.what.ref;

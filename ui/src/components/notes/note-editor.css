@@ -1,0 +1,5 @@
+/* Plate sets each list item's ul/ol to no margin or padding, which leaves the outermost marker outside the note's text,
+   where the note's edge cuts it off. The indent is prose-sm's own for a list, the size a note's text has. */
+.note-editor > .slate-p:has(> ul, > ol) {
+  padding-inline-start: 1.5714286em;
+}

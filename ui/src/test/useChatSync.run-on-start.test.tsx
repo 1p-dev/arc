@@ -2,7 +2,7 @@
 
 /**
  * Verifies that a start-time `runOn` harness pick reaches the gateway start call
- * (`agent` RPC `sessionOverrides.runOn`, or `chat.send` `runOn` for a first-turn slash command)
+ * (`sessionOverrides.runOn` of the `agent` RPC, or of `chat.send` for a first-turn slash command)
  * and is never silently dropped or rejected by `chat.queue.enqueue`.
  */
 import type { ReactNode } from "react";
@@ -10,6 +10,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
 import { useChatSync } from "@/hooks/useChatSync";
+import { notePastedShareLinks, resetPastedShareLinksForTests } from "@/lib/pasted-share-links";
 
 const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
@@ -231,11 +232,11 @@ describe("useChatSync start-time runOn delivery", () => {
     });
   });
 
-  it("forwards runOn on chat.send when a new chat starts with a slash command", async () => {
+  it("forwards every pick on chat.send when a new chat starts with a slash command", async () => {
     const { result } = mountSync();
     await act(async () => {
       await result.current.sendMessage("/status", undefined, undefined, undefined, {
-        sessionOverrides: { runOn: "codex" },
+        sessionOverrides: { runOn: "codex", poolId: "work", model: "openai/gpt-6-sol" },
       });
     });
 
@@ -244,7 +245,7 @@ describe("useChatSync start-time runOn delivery", () => {
     expect(chatSendCalls[0]).toMatchObject({
       sessionKey: "agent:assistant:chat-new-1",
       message: "/status",
-      runOn: "codex",
+      sessionOverrides: { runOn: "codex", poolId: "work", model: "openai/gpt-6-sol" },
     });
   });
 
@@ -293,5 +294,38 @@ describe("useChatSync start-time runOn delivery", () => {
 
     expect(thrown).toBeInstanceOf(Error);
     expect(gw.calls("chat.queue.enqueue")).toHaveLength(0);
+  });
+});
+
+describe("useChatSync: who typed a message with a share's link", () => {
+  const LINK = `https://owner.example/__a2a__/join/${"T".repeat(43)}`;
+  const TEXT = `Join ${LINK}`;
+
+  afterEach(() => resetPastedShareLinksForTests());
+
+  async function agentParams(text: string, typedInComposer?: boolean) {
+    const { result } = mountSync();
+    await act(async () => {
+      await result.current.sendMessage(text, undefined, undefined, undefined, { typedInComposer });
+    });
+    return gw.calls("agent")[0];
+  }
+
+  it("says so of the composer's own send with a link the person pasted", async () => {
+    notePastedShareLinks(LINK);
+    expect(await agentParams(TEXT, true)).toMatchObject({ message: TEXT, typedInComposer: true });
+  });
+
+  it("does not of a link that something else put in the composer", async () => {
+    expect(await agentParams(TEXT, true)).not.toHaveProperty("typedInComposer");
+  });
+
+  it("does not of a message the page sends for them, whatever they pasted", async () => {
+    notePastedShareLinks(LINK);
+    expect(await agentParams(TEXT)).not.toHaveProperty("typedInComposer");
+  });
+
+  it("sends an ordinary message as an older runtime takes it", async () => {
+    expect(await agentParams("Hello there", true)).not.toHaveProperty("typedInComposer");
   });
 });

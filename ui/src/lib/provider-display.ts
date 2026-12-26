@@ -3,9 +3,10 @@
  * provider's name an account falls back to under the one naming rule
  * (`accountDisplayName`, lib/accountName.ts), shared by the Accounts page, the
  * header's provider list and the Add an account dialog. A provider the table
- * does not name is called by its id.
+ * does not name is called by its id. The runtime's copy, for the sentences it writes
+ * for a page, is runtime/src/canon/provider-page-name.ts, pinned to this by a test there.
  */
-const PROVIDER_NAMES: Readonly<Record<string, string>> = {
+export const PROVIDER_NAMES: Readonly<Record<string, string>> = {
   // Names only: whether an account is an API key or a subscription is its own
   // fact, shown beside the name by AccountKindLabel. "Claude Subscription"
   // named an Anthropic API-key account a subscription.

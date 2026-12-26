@@ -359,7 +359,7 @@ export function allowedDangerousActions(agent: {
   if (isRequiredSystemAgentId(agent.id)) {
     return {
       delete: false,
-      note: "This is a system agent. Player One relies on it, so it cannot be deleted.",
+      note: "This is a system agent. Arc relies on it, so it cannot be deleted.",
     };
   }
   return { delete: true, note: null };

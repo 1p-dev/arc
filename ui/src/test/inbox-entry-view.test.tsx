@@ -264,6 +264,37 @@ describe("the Inbox entry view", () => {
     await waitFor(() => expect(state.inboxEntry?.working).toBe("waiting"), { timeout: 3000 });
   });
 
+  it("has the list read again once opening it has marked it read, so the badge loses its red", async () => {
+    state.thread = threadOf(OPEN, { unread: true });
+    const props = mount();
+    await waitFor(() => expect(props.onChanged).toHaveBeenCalledTimes(1));
+    expect(sent("operator.markNoticesRead")).toEqual([{ method: "operator.markNoticesRead", params: { requestIds: ["req-1"] } }]);
+  });
+
+  it("keeps his Mark unread when a reply lands while the entry is still open", async () => {
+    // Only this entry's own subscriptions, none of an earlier test's.
+    gateway.on.mockClear();
+    state.thread = threadOf(OPEN);
+    const props = mount();
+    const more = await screen.findByRole("button", { name: "More for this entry" });
+    fireEvent.keyDown(more, { key: "Enter" });
+    const item = await screen.findByRole("menuitem", { name: "Mark unread" });
+    await act(async () => {
+      fireEvent.click(item);
+    });
+    const marked = { method: "operator.markNoticesRead", params: { requestIds: ["req-1"], unread: true } };
+    expect(sent("operator.markNoticesRead")).toEqual([marked]);
+    expect(props.onChanged).toHaveBeenCalledTimes(1);
+
+    state.thread = threadOf({ ...OPEN, agentRepliedAt: "2026-12-24T14:00:00.000Z" }, { unread: true });
+    const reads = sent("operator.inboxThread").length;
+    const subscriptions = gateway.on.mock.calls as unknown as Array<[string, (change: unknown) => void]>;
+    act(() => subscriptions.filter(([event]) => event === "arc.changed").forEach(([, tell]) => tell({ what: "session", reason: "question" })));
+    await waitFor(() => expect(sent("operator.inboxThread").length).toBeGreaterThan(reads), { timeout: 3000 });
+    await act(async () => undefined);
+    expect(sent("operator.markNoticesRead")).toEqual([marked]);
+  });
+
   it("answers by button with the entry's revision, then the list reads again", async () => {
     state.thread = threadOf(OPEN);
     const props = mount();
@@ -490,6 +521,13 @@ describe("an Inbox entry with no body", () => {
     expect(state.threadProps?.readOnlyNotice).toBe("This entry is settled.");
   });
 
+  it("an entry that ran out of time says it has expired", async () => {
+    state.thread = threadOf({ ...OPEN, status: "timed_out" }, { body: null, messages: [] });
+    mount("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(state.threadProps?.readOnlyNotice).toBe("This entry has expired.");
+  });
+
   it("says Withdrawn once in the outcome footer of a withdrawn entry, matching the list row wording", async () => {
     state.thread = threadOf(
       {
@@ -504,6 +542,7 @@ describe("an Inbox entry with no body", () => {
     const outcome = await screen.findByTestId("inbox-entry-outcome");
     expect(outcome.textContent).toBe("Withdrawn by Lumi· the operator answered it in the chat");
     expect(outcome.textContent?.match(/withdrawn/gi)).toHaveLength(1);
+    expect(state.threadProps?.readOnlyNotice).toBe("This entry was withdrawn.");
 
     cleanup();
     state.thread = threadOf(

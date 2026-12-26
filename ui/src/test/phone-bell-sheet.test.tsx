@@ -226,7 +226,7 @@ describe("the bell on a phone", () => {
   it("counts Needs you only, as the desktop does, with the alerts as a dot beside the number (Roll 159: 7 against 2)", async () => {
     setInboxEntries([waitingAsk("a1", "Keep the old build?"), waitingAsk("a2", "Send the partner a word?")]);
     renderBell(status({ alarms: 5 }));
-    await waitFor(() => expect(bell()).toHaveAccessibleName("Inbox, 2 need you, status alert"));
+    await waitFor(() => expect(bell()).toHaveAccessibleName("Inbox, 2 unread, 2 waiting for you, status alert"));
     expect(bell().querySelector("[data-inbox-badge]")).toHaveTextContent(/^2$/);
     expect(bell().querySelector("[data-inbox-status-alert]")).not.toBeNull();
   });
@@ -241,7 +241,7 @@ describe("the bell on a phone", () => {
   it("shows no dot with no alert", async () => {
     setInboxEntries([waitingAsk("a1", "Keep the old build?")]);
     renderBell(status({ alarms: 0 }));
-    await waitFor(() => expect(bell()).toHaveAccessibleName("Inbox, 1 needs you"));
+    await waitFor(() => expect(bell()).toHaveAccessibleName("Inbox, 1 unread, 1 waiting for you"));
     expect(bell().querySelector("[data-inbox-badge]")).toHaveTextContent(/^1$/);
     expect(bell().querySelector("[data-inbox-status-alert]")).toBeNull();
   });

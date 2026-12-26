@@ -154,6 +154,23 @@ export function formatLocalDayTime(instant: number): string {
   return `${day} ${time}`;
 }
 
+/** A date and time on the face of a label, in the viewer's own zone: "Sun 10 Jan, 23:59". The zone stays in the hover title. */
+export function formatLocalDateTime(instant: number): string {
+  const date = new Date(instant);
+  const day = date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  return `${day}, ${date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+}
+
+/** A coming instant inside a sentence: "today at 18:50", "tomorrow at 09:00", "on Sat 26 Dec at 09:00". */
+export function formatLocalDayAtTime(instant: number, now: number): string {
+  const date = new Date(instant);
+  const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const days = calendarDaysBefore(date, new Date(now));
+  if (days === 0) return `today at ${time}`;
+  if (days === -1) return `tomorrow at ${time}`;
+  return `on ${date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} at ${time}`;
+}
+
 /** Label plus hover title for one instant, so a meter cannot show one and
  *  forget the other. `title` is always the absolute local time; `label` is
  *  empty once a countdown has passed, which the caller words itself. */

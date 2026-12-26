@@ -267,7 +267,7 @@ export function RequestAccessSection({
       headingId={headingId}
       title="Agents you have asked for"
       count={outgoing.length > 0 ? <SectionCount value={outgoing.length} label="waiting" /> : undefined}
-      description="Paste a pairing link someone sent you. Player One gives you a code to send them, in a message only they will read. They paste it in on their side, and the agent arrives here by itself. A link that leads anywhere but their installation cannot finish, because only the person you sent the code to can enter it."
+      description="Paste a pairing link someone sent you. Arc gives you a code to send them, in a message only they will read. They paste it in on their side, and the agent arrives here by itself. A link that leads anywhere but their installation cannot finish, because only the person you sent the code to can enter it."
     >
       <AskForAccessForm
         url={url}

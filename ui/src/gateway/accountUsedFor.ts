@@ -1,4 +1,5 @@
 import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
+import { parsePlanAnswer, parsePlanQuestion, type PlanAnswer, type PlanQuestion } from "@/lib/planQuestion";
 import { isRoutingKind, type RoutingKind } from "@/lib/provider-kinds";
 
 /**
@@ -28,6 +29,8 @@ export interface UsedForRow {
   proposed?: AccountPlace;
   /** The use can bill and is held off until the last step confirms it. */
   held?: true;
+  /** The last step is open beside the free trial, which ends once this account is on for chat. */
+  endsTrial?: true;
   /** The level of the rule that decided the row: the account's place, or nothing above it. */
   decidedBy?: "account" | "nothing";
   /** Why a use is off: the last step holds it, a plan covers the kind (`coveredBy` names which), or it was placed off. */
@@ -36,8 +39,32 @@ export interface UsedForRow {
   coveredBy?: string[];
   /** Where the account's provider comes in the kind's order, 1 first, while the use is on. */
   position?: number;
+  /** The use is on, but the operator's switches leave none of the provider's models used automatically for the kind. */
+  modelsOff?: true;
+  /** The use itself can't bill, but these models of the account, set to Pay per use, are used automatically for it. */
+  billingModels?: string[];
+  /** On chat's row, whatever its place: a coding harness uses the account in a way that can add to a bill. */
+  harnessBills?: true;
+  /** On chat's row: a coding harness may pay with the account, but its or a project's pools can't be read. */
+  harnessUnread?: true;
+  /** The use is on and in the plan, whose provider charges for use beyond what the plan includes. */
+  chargesPastPlan?: true;
   /** The operator's yes to this use, when the runtime recorded one: who, when (ms) and from where. */
   allowed?: UsedForAllowed;
+  /** A plan whose models run on this key and are used automatically, while the key's per-use models wait for a yes. */
+  planInUse?: { provider: string; label: string };
+  /** The key is stored as this plan's and its per-use models have no yes: switching the use on asks about them apart. */
+  perUseAsk?: { plan: string };
+}
+
+/** Whether the account is used by itself for the row's kind: for everything it serves, or for its plan's models. */
+export function usedByItself(row: Pick<UsedForRow, "routable" | "planInUse">): boolean {
+  return row.routable || row.planInUse !== undefined;
+}
+
+/** How the use bills as it stands: a key on for its plan's models only bills nothing past the plan. */
+export function phraseInUse(row: Pick<UsedForRow, "phrase" | "planInUse">): BillingPhrase {
+  return row.planInUse ? "in_your_plan" : row.phrase;
 }
 
 /** Why a use is off: the last step holds it, it bills and waits for the operator's OK, a plan covers it, or placed off. */
@@ -59,6 +86,18 @@ function parseAllowed(value: unknown): UsedForAllowed | undefined {
   return { by: allowed.by, at: allowed.at, via: typeof allowed.via === "string" ? allowed.via : "" };
 }
 
+function parsePerUseAsk(value: unknown): UsedForRow["perUseAsk"] {
+  if (!value || typeof value !== "object") return undefined;
+  const { plan } = value as Record<string, unknown>;
+  return typeof plan === "string" && plan ? { plan } : undefined;
+}
+
+function parsePlanInUse(value: unknown): UsedForRow["planInUse"] {
+  if (!value || typeof value !== "object") return undefined;
+  const { provider, label } = value as Record<string, unknown>;
+  return typeof provider === "string" && provider && typeof label === "string" && label ? { provider, label } : undefined;
+}
+
 export interface UsedForAnswer {
   profileId: string;
   /** The last step of adding the account is still open: its uses that can bill are held off. */
@@ -69,6 +108,17 @@ export interface UsedForAnswer {
    * harness (`antigravity`). Its `rows` are empty; the page draws one fixed row for the harness.
    */
   onlyHarness?: string;
+  /**
+   * The operator has still to say whether the account is on a plan. Until then `rows` read as if it were, so how the
+   * uses bill and which start on come from here.
+   */
+  planQuestion?: PlanQuestion;
+  /** The saved answer to that question, never beside it. */
+  planAnswer?: PlanAnswer;
+  /** Switching the account on for Chat ends the Player One free trial, whether or not the last step is open. */
+  chatEndsTrial?: true;
+  /** The account's key was linked without a check when it was connected; nothing says that it works. */
+  keyUnchecked?: true;
 }
 
 type Answer = { ok: boolean; payload?: unknown; error?: { message?: string; details?: unknown } };
@@ -141,6 +191,7 @@ function parseRow(value: unknown): UsedForRow | undefined {
     canBill: row.canBill !== false,
     ...(isPlace(row.proposed) ? { proposed: row.proposed } : {}),
     ...(row.held === true ? { held: true as const } : {}),
+    ...(row.endsTrial === true ? { endsTrial: true as const } : {}),
     ...(row.decidedBy === "account" || row.decidedBy === "nothing" ? { decidedBy: row.decidedBy } : {}),
     ...(row.why === "held" ||
     row.why === "needs_ok" ||
@@ -153,9 +204,24 @@ function parseRow(value: unknown): UsedForRow | undefined {
       ? { coveredBy: row.coveredBy.filter((id): id is string => typeof id === "string" && id.length > 0) }
       : {}),
     ...(typeof row.position === "number" && Number.isInteger(row.position) && row.position >= 1 ? { position: row.position } : {}),
+    ...(row.modelsOff === true ? { modelsOff: true as const } : {}),
+    ...(row.harnessBills === true ? { harnessBills: true as const } : {}),
+    ...(row.harnessUnread === true ? { harnessUnread: true as const } : {}),
+    ...(row.chargesPastPlan === true ? { chargesPastPlan: true as const } : {}),
+    ...(Array.isArray(row.billingModels) && row.billingModels.length > 0
+      ? { billingModels: row.billingModels.filter((id): id is string => typeof id === "string" && id.length > 0) }
+      : {}),
     ...(() => {
       const allowed = parseAllowed(row.allowed);
       return allowed ? { allowed } : {};
+    })(),
+    ...(() => {
+      const planInUse = parsePlanInUse(row.planInUse);
+      return planInUse ? { planInUse } : {};
+    })(),
+    ...(() => {
+      const perUseAsk = parsePerUseAsk(row.perUseAsk);
+      return perUseAsk ? { perUseAsk } : {};
     })(),
   };
 }
@@ -173,7 +239,9 @@ export function parseUsedForRows(value: unknown): UsedForRow[] {
  * A `providers.usedFor` or `providers.confirmPlaces` answer, or nothing when it
  * is not one. An answer with a row this build cannot name is no answer at all:
  * a dropped row could be a use that bills, and the page must then neither count
- * the account as answered nor say that nothing can add to a bill.
+ * the account as answered nor say that nothing can add to a bill. Nor is one
+ * with a plan question it cannot read: its rows would show the uses as in the
+ * plan before anyone said so.
  */
 export function parseUsedFor(payload: unknown): UsedForAnswer | undefined {
   if (!payload || typeof payload !== "object") return undefined;
@@ -182,7 +250,19 @@ export function parseUsedFor(payload: unknown): UsedForAnswer | undefined {
   const rows = parseUsedForRows(answer.rows);
   if (rows.length !== answer.rows.length) return undefined;
   const onlyHarness = typeof answer.onlyHarness === "string" && answer.onlyHarness ? answer.onlyHarness : undefined;
-  return { profileId: answer.profileId, stepOpen: answer.stepOpen === true, rows, ...(onlyHarness ? { onlyHarness } : {}) };
+  const planQuestion = parsePlanQuestion(answer.planQuestion);
+  if (answer.planQuestion !== undefined && !planQuestion) return undefined;
+  const planAnswer = planQuestion ? undefined : parsePlanAnswer(answer.planAnswer);
+  return {
+    profileId: answer.profileId,
+    stepOpen: answer.stepOpen === true,
+    rows,
+    ...(onlyHarness ? { onlyHarness } : {}),
+    ...(planQuestion ? { planQuestion } : {}),
+    ...(planAnswer ? { planAnswer } : {}),
+    ...(answer.chatEndsTrial === true ? { chatEndsTrial: true as const } : {}),
+    ...(answer.keyUnchecked === true ? { keyUnchecked: true as const } : {}),
+  };
 }
 
 function failure(answer: Answer, fallback: string): Error {
@@ -238,19 +318,38 @@ export async function setUsedForPlace(
     }
     throw failure(answer, "The change was not saved.");
   }
-  const cleared = (answer.payload as { clearedAllowed?: unknown } | undefined)?.clearedAllowed;
-  return { clearedAllowed: Array.isArray(cleared) ? cleared.filter((id): id is string => typeof id === "string") : [] };
+  return { clearedAllowed: clearedAllowedOf(answer.payload) };
 }
 
-/** The last step of adding an account: the person's switches are stored and the step closes. */
+/** The models allowed one by one that a write switched off with it, as the runtime names them. */
+export function clearedAllowedOf(payload: unknown): string[] {
+  const cleared = (payload as { clearedAllowed?: unknown } | undefined)?.clearedAllowed;
+  return Array.isArray(cleared) ? cleared.filter((id): id is string => typeof id === "string") : [];
+}
+
+/** Where each use of an account is put, kind by kind. */
+export type UsedForPlaces = Array<{ kind: RoutingKind; place: AccountPlace }>;
+
+/** The operator's answer to the plan question. `accountPlanWas` is the saved one they were shown, when they correct it. */
+export interface PlanAnswerGiven {
+  accountPlan: boolean;
+  accountPlanWas?: boolean;
+}
+
+/**
+ * The last step of adding an account: the person's switches are stored and the step closes. With `plan` it also
+ * stores whether the account is on a plan, or corrects that; `places` then names every use, since one left out has
+ * no yes at how it bills now. Says which models allowed one by one a correction switched off.
+ */
 export async function confirmUsedFor(
   gateway: UsedForGateway,
   profileId: string,
-  places: ReadonlyArray<{ kind: RoutingKind; place: AccountPlace }>,
-): Promise<UsedForAnswer | undefined> {
-  const answer = await gateway.request("providers.confirmPlaces", { profileId, places: [...places] });
+  places: Readonly<UsedForPlaces>,
+  plan?: PlanAnswerGiven,
+): Promise<{ clearedAllowed: string[] }> {
+  const answer = await gateway.request("providers.confirmPlaces", { profileId, places: [...places], ...plan });
   if (!answer.ok) throw failure(answer, "What it will be used for was not saved.");
-  return parseUsedFor(answer.payload);
+  return { clearedAllowed: clearedAllowedOf(answer.payload) };
 }
 
 /** Where a row's switch starts in the last step: what the default proposes while the step is open, else where it is. */
@@ -277,6 +376,24 @@ export function placesPickedOnly(
 /** The uses that can add to a bill now: used automatically, on a phrase the runtime says can bill. */
 export function usesThatBill(rows: readonly UsedForRow[]): UsedForRow[] {
   return rows.filter((row) => row.routable && row.canBill);
+}
+
+/**
+ * The uses the Accounts page's line counts: those, one with a model that bills on an account that itself can't, and one
+ * a coding harness pays with. A use whose models are all switched off on the kind's page is not one Arc makes by itself;
+ * a harness has models of its own, so what it pays with counts all the same.
+ */
+export function usesInBillLine(rows: readonly UsedForRow[]): UsedForRow[] {
+  return rows.filter(
+    (row) =>
+      row.harnessBills === true ||
+      (row.routable && !row.modelsOff && (row.canBill || (row.billingModels?.length ?? 0) > 0)),
+  );
+}
+
+/** Whether a use that is on can be charged for past its plan: no use the line names, but no "nothing can" either. */
+export function mayChargePastPlan(rows: readonly UsedForRow[]): boolean {
+  return rows.some((row) => row.routable && !row.modelsOff && row.chargesPastPlan === true);
 }
 
 /**

@@ -7,6 +7,7 @@ import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { testEmbeddingModel } from "@/components/settings/model-lists/embedding-model-test";
 import type { ModelTestState } from "@/components/settings/model-lists/model-test";
 import { listRowProviderTitle } from "@/components/settings/model-lists/purposes";
+import { meaningIndexTurnOffNote } from "@/components/routing-list/copy";
 import { TestButton, TestResult } from "@/components/routing-list/TestControl";
 import { testAnswered } from "@/components/routing-list/test-state";
 import { defineAssist } from "@/site-assist/schema";
@@ -30,7 +31,7 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 const EMBEDDING_MODELS_ASSIST_DEF = defineAssist({
   id: "settings-memory-models",
-  title: "Embedding Models",
+  title: "Memory search",
   coverage: {
     level: "partial",
     notes:
@@ -38,7 +39,7 @@ const EMBEDDING_MODELS_ASSIST_DEF = defineAssist({
       "choice on this page, and Test checks that a model embeds right now.",
   },
   summary:
-    "Admin → Embedding Models: the order of the embedding models. Right now names the model in use. Used " +
+    "Admin → Routing & Models → Other Uses → Memory search: the order of the embedding models. Right now names the model in use. Used " +
     "automatically is the order: the agents' embeddings tool takes the first model that can serve, and Search chats " +
     "by meaning starts on it, then keeps the model it was built on until the operator confirms a rebuild on its own " +
     "page (Admin → Memory → Search chats by meaning), which a line here links to. Each model has a Test button that " +
@@ -46,7 +47,7 @@ const EMBEDDING_MODELS_ASSIST_DEF = defineAssist({
   skills: ["ui-embedding-models"],
   panel: {
     autoOpen: true,
-    title: "Embedding Models",
+    title: "Memory search",
     placeholder: "Ask about embedding models…",
     greeting: "I can explain what an embedding model does, and how the ones you can pick here differ.",
   },
@@ -107,8 +108,13 @@ export function MemoryModelsSection() {
           label="Embedding models"
           automaticHint="The first that can serve is the one used."
           pickedHint="Never used by itself."
-          automaticEmpty={<>No provider that embeds is connected yet. Connect one under Admin &gt; Accounts.</>}
+          automaticEmpty={<>No provider that embeds is connected yet. Connect one under Admin &gt; Accounts &amp; Pools.</>}
           rightNowEmpty="Nothing can embed right now. Connect a provider that embeds, or move a model up."
+          turnOffNote={(row) =>
+            row.meaningIndex
+              ? meaningIndexTurnOffNote(Boolean(answer?.lists?.routable.some((other) => other.usable && other.key !== row.key)))
+              : undefined
+          }
           renderControls={(row) => {
             // A model written by hand (Ollama, a custom connection) has no catalogue row to test, and a row whose
             // account cannot serve has no Test: its status line already says why.

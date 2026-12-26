@@ -47,6 +47,8 @@ import {
   useChatModelChatStartedRef,
   useChatModelSessionKeyRef,
 } from "@/contexts/ChatModelContext";
+import { noteChatPoolMayHaveChanged, noteChatPoolWritten } from "@/gateway/chatPoolChanges";
+import { markModelCatalogChanged } from "@/gateway/modelCatalogRevision";
 
 type Latest = {
   chat: ReturnType<typeof useChatModel>;
@@ -148,7 +150,8 @@ describe("ChatModelContext: the chat's account pool", () => {
   // A blank chat has its key from the start (AgentRuntimeProvider restores it on mount), so its route is asked and
   // answered for that key before any pick. These cases run in that order.
   const BLANK_KEY = "agent:main:aa:blank-1";
-  let stored = false;
+  /** The pool on the chat's row, as the runtime has it. */
+  let stored: string | null = null;
 
   function routeFor(params?: Record<string, unknown>) {
     const context = (params?.context ?? {}) as { chatSessionKey?: string };
@@ -157,15 +160,15 @@ describe("ChatModelContext: the chat's account pool", () => {
           ok: true,
           payload: {
             ...GENERIC_ROUTE,
-            route: { ...GENERIC_ROUTE.route, poolId: "g1" },
-            sessionPool: { poolId: "g1", assignedBy: "operator", coversChildren: true },
+            route: { ...GENERIC_ROUTE.route, poolId: stored },
+            sessionPool: { poolId: stored, assignedBy: "operator", coversChildren: true },
           },
         }
       : { ok: true, payload: GENERIC_ROUTE };
   }
 
   async function mountBlankChat() {
-    stored = false;
+    stored = null;
     state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) =>
       method === "routing.test" ? routeFor(params) : { ok: true, payload: {} },
     );
@@ -199,18 +202,50 @@ describe("ChatModelContext: the chat's account pool", () => {
     expect(latest.chat.poolId).toBe("g1");
   });
 
-  it("keeps it once the first message has gone out, until its first run has started", async () => {
+  const accept = () =>
+    act(async () => {
+      latest.chat.consumePendingSessionSettings({ poolId: "g1", poolCoversChildren: true }, BLANK_KEY);
+    });
+
+  it("goes by the chat's own pool once the server has accepted the first message, though no run has started", async () => {
     await mountBlankChat();
-    await act(async () => {
-      await latest.chat.selectPool("g1");
+    await act(async () => void (await latest.chat.selectPool("g1")));
+    stored = "g1";
+    await accept();
+    await waitFor(() => expect(latest.chat.poolDraft).toBeNull());
+    expect(latest.chat.poolId).toBe("g1");
+
+    // The message still waits, and another pool is set for the chat: that one pays for it.
+    stored = "claude-code";
+    await act(async () => noteChatPoolMayHaveChanged(BLANK_KEY));
+    await waitFor(() => expect(latest.chat.poolId).toBe("claude-code"));
+    expect(latest.chat.poolContext.sessionPool).toMatchObject({ poolId: "claude-code" });
+  });
+
+  it("keeps the picked pool until a route asked for after the first message was accepted answers", async () => {
+    await mountBlankChat();
+    await act(async () => void (await latest.chat.selectPool("g1")));
+    const answers: Array<() => void> = [];
+    state.gateway.request.mockImplementation((method: string, params?: Record<string, unknown>) => {
+      const chatSessionKey = (params?.context as { chatSessionKey?: string } | undefined)?.chatSessionKey;
+      if (method !== "routing.test" || !chatSessionKey) return Promise.resolve({ ok: true, payload: GENERIC_ROUTE });
+      // What the row holds as the read is asked for, not as it is answered.
+      const answer = routeFor(params);
+      return new Promise((resolve) => answers.push(() => resolve(answer)));
     });
-    act(() => {
-      latest.chat.consumePendingSessionSettings();
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
+    // Asked before the message is accepted, so it knows nothing of the pool.
+    await act(async () => markModelCatalogChanged());
+    expect(answers).toHaveLength(1);
+
+    stored = "g1";
+    await accept();
+    expect(answers.length).toBeGreaterThan(1);
+    await act(async () => answers[0]());
     expect(latest.chat.poolDraft).toMatchObject({ poolId: "g1", sent: true });
+    expect(latest.chat.poolId).toBe("g1");
+
+    await act(async () => answers.slice(1).forEach((answer) => answer()));
+    expect(latest.chat.poolDraft).toBeNull();
     expect(latest.chat.poolId).toBe("g1");
   });
 
@@ -246,7 +281,7 @@ describe("ChatModelContext: the chat's account pool", () => {
     act(() => {
       latest.chat.consumePendingSessionSettings();
     });
-    stored = true;
+    stored = "g1";
     act(() => {
       latest.chat.notifyRunState(true);
     });
@@ -305,6 +340,107 @@ describe("ChatModelContext: the chat's account pool", () => {
       expect(asked().every((context) => !("projectId" in context))).toBe(true);
       view.unmount();
     }
+  });
+
+  describe("a route from before the chat's pool changed", () => {
+    const LIVE = "agent:main:aa:changed";
+    const open = async () => {
+      mount();
+      act(() => {
+        latest.chat.restoreChatChoice({ sessionKey: LIVE, pin: null, chosenBy: null });
+      });
+      await waitFor(() => expect(latest.chat.poolContext.activePool).not.toBeNull());
+      await act(async () => {});
+      expect(latest.chat.poolContextOutdated).toBe(false);
+    };
+    const failRoute = (fails: boolean) =>
+      state.gateway.request.mockImplementation(async (method: string) =>
+        method !== "routing.test"
+          ? { ok: true, payload: {} }
+          : fails
+            ? { ok: false, error: { message: "busy" } }
+            : { ok: true, payload: GENERIC_ROUTE },
+      );
+
+    it("says that the newest read failed, whether it was refused or never answered, until one answers", async () => {
+      await open();
+      expect(latest.chat.poolRouteFailed).toBe(false);
+      failRoute(true);
+      await act(async () => markModelCatalogChanged());
+      expect(latest.chat.poolRouteFailed).toBe(true);
+      failRoute(false);
+      await act(async () => markModelCatalogChanged());
+      await waitFor(() => expect(latest.chat.poolRouteFailed).toBe(false));
+
+      // Only the chat's own read: the default's is shared by the whole tab.
+      state.gateway.request.mockImplementation(async (method: string, params?: { context?: { agentId?: string } }) => {
+        if (params?.context?.agentId) throw new Error(`Request ${method} timed out`);
+        return { ok: true, payload: method === "routing.test" ? GENERIC_ROUTE : {} };
+      });
+      await act(async () => markModelCatalogChanged());
+      await waitFor(() => expect(latest.chat.poolRouteFailed).toBe(true));
+    });
+
+    it("doesn't take one chat's failed read for the next chat's, nor for a new chat's other project", async () => {
+      const project = (scopeProjectId: string) => ({ enabled: true, allProjects: false, scopeProjectId });
+      const tree = (
+        <ChatModelProvider agentId="main">
+          <Probe />
+        </ChatModelProvider>
+      );
+      state.project = project("p-one");
+      failRoute(true);
+      const view = render(tree);
+      const openChat = (sessionKey: string) =>
+        act(async () => latest.chat.restoreChatChoice({ sessionKey, pin: null, chosenBy: null }));
+      await openChat(LIVE);
+      await waitFor(() => expect(latest.chat.poolRouteFailed).toBe(true));
+
+      // The next reads stay open: nothing is known about them yet.
+      state.gateway.request.mockImplementation(() => new Promise(() => {}));
+      await openChat("agent:main:aa:another");
+      expect(latest.chat.poolRouteFailed).toBe(false);
+
+      failRoute(true);
+      await act(async () => markModelCatalogChanged());
+      await waitFor(() => expect(latest.chat.poolRouteFailed).toBe(true));
+      state.gateway.request.mockImplementation(() => new Promise(() => {}));
+      state.project = project("p-two");
+      await act(async () =>
+        view.rerender(
+          <ChatModelProvider agentId="main">
+            <Probe />
+          </ChatModelProvider>,
+        ),
+      );
+      expect(latest.chat.poolRouteFailed).toBe(false);
+    });
+
+    it("is outdated after a write until a route asked for since then answers", async () => {
+      await open();
+      failRoute(true);
+      await act(async () => {
+        noteChatPoolWritten(LIVE);
+        markModelCatalogChanged();
+      });
+      expect(latest.chat.poolContextOutdated).toBe(true);
+      failRoute(false);
+      await act(async () => markModelCatalogChanged());
+      await waitFor(() => expect(latest.chat.poolContextOutdated).toBe(false));
+    });
+
+    it("is read again after a change elsewhere, and outdated only when that read fails", async () => {
+      await open();
+      failRoute(true);
+      // A failed read with no change before it says nothing about the pool.
+      await act(async () => markModelCatalogChanged());
+      expect(latest.chat.poolContextOutdated).toBe(false);
+      await act(async () => noteChatPoolMayHaveChanged(LIVE));
+      expect(latest.chat.poolContextOutdated).toBe(true);
+      failRoute(false);
+      await act(async () => noteChatPoolMayHaveChanged(LIVE));
+      await waitFor(() => expect(latest.chat.poolContextOutdated).toBe(false));
+    });
   });
 
   it("says so, and takes no effect, when the runtime refuses the pick", async () => {

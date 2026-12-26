@@ -22,6 +22,18 @@ export function effortLevelNote(level: string | null): string {
   return (level && LEVEL_NOTES[level]) || GENERIC_NOTE;
 }
 
+/**
+ * The model's own note from the catalogue. Its sentences about Fast mode, its price among them, go where there is no
+ * Fast switch. They stay in the catalogue, which releases that say Fast's cost nowhere else read too.
+ */
+export function modelEffortNote(note: string | undefined, hasFastSwitch: boolean): string {
+  if (!note || hasFastSwitch) return note ?? "";
+  return note
+    .split(/(?<=[.!?])\s+/)
+    .filter((sentence) => !/\bfast mode\b/i.test(sentence))
+    .join(" ");
+}
+
 /** The line under the Thinking switch: what on and off each mean. */
 export function thinkingNote(on: boolean): string {
   return on

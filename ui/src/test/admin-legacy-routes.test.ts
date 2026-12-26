@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { adminRouteForLegacyPath, LEGACY_ROUTE_MAP } from "@/lib/legacy-routes";
+import { voiceServicePartOf } from "@/components/voice-page/voice-page-tabs";
 import { ADMIN_NAV, filterNavTree } from "@/components/nav/nav-tree";
 
 /**
@@ -24,7 +25,7 @@ describe("legacy route redirects", () => {
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "gateway"))).toBe("/admin/gateway");
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "models"))).toBe("/admin/routing");
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "images"))).toBe("/admin/routing/other/images");
-    expect(adminRouteForLegacyPath(legacy(SETTINGS, "voice"))).toBe("/admin/routing/other/voice");
+    expect(adminRouteForLegacyPath(legacy(SETTINGS, "voice"))).toBe("/admin/voice/services");
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "search"))).toBe("/admin/search");
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "appearance"))).toBe("/admin/branding");
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "development-testing")))
@@ -49,7 +50,7 @@ describe("legacy route redirects", () => {
     expect(adminRouteForLegacyPath(legacy("debug", "logs"))).toBe("/admin/logs");
   });
 
-  it("redirects all 19 consolidated model, kind, voice, image, profile, and settings routes to /admin/routing tabs", () => {
+  it("redirects all 14 consolidated model, kind, image, profile, and settings routes to /admin/routing tabs", () => {
     const expected: ReadonlyArray<readonly [string, string]> = [
       [legacy("admin", "models"), "/admin/routing"],
       [legacy("admin", "models", "effort"), "/admin/routing/effort"],
@@ -60,18 +61,13 @@ describe("legacy route redirects", () => {
       [legacy("admin", "images", "vision"), "/admin/routing/other/vision"],
       [legacy("admin", "embedding-models"), "/admin/routing/other/embeddings"],
       [legacy("admin", "memory-models"), "/admin/routing/other/embeddings"],
-      [legacy("admin", "voice"), "/admin/routing/other/voice"],
-      [legacy("admin", "voice", "transcription"), "/admin/routing/other/voice/transcription"],
-      [legacy("admin", "voice", "calls"), "/admin/routing/other/voice/calls"],
-      [legacy("admin", "voice", "health"), "/admin/routing/other/voice/health"],
       [legacy("admin", "decision-models"), "/admin/routing/other/decisions"],
       [legacy("admin", "judgement-models"), "/admin/routing/other/decisions"],
       [legacy("admin", "harnesses", "profiles"), "/admin/routing/profiles"],
       [legacy(SETTINGS, "models"), "/admin/routing"],
       [legacy(SETTINGS, "images"), "/admin/routing/other/images"],
-      [legacy(SETTINGS, "voice"), "/admin/routing/other/voice"],
     ];
-    expect(expected).toHaveLength(19);
+    expect(expected).toHaveLength(14);
     for (const [from, to] of expected) {
       expect(adminRouteForLegacyPath(from), from).toBe(to);
     }
@@ -85,7 +81,22 @@ describe("legacy route redirects", () => {
     expect(app).not.toContain(`<Route path="${legacy("admin", "decision-models")}"`);
     expect(app).not.toContain(`<Route path="${legacy("admin", "models")}"`);
     expect(app).not.toContain(`<Route path="${legacy("admin", "images")}"`);
-    expect(app).not.toContain(`<Route path="${legacy("admin", "voice")}"`);
+    // Voice is a page of its own again, so its old address is not a redirect.
+    expect(adminRouteForLegacyPath(legacy("admin", "voice"))).toBeNull();
+    expect(app).toContain(`<Route path="${legacy("admin", "voice")}" element={<AdminVoice />} />`);
+  });
+
+  it("opens what each old voice tab held, from every address it ever had", () => {
+    for (const base of [["admin", "voice"], [SETTINGS, "voice"], ["admin", "routing", "other", "voice"]]) {
+      expect(adminRouteForLegacyPath(legacy(...base, "transcription"))).toBe("/admin/voice/services?open=text");
+      expect(adminRouteForLegacyPath(legacy(...base, "calls"))).toBe("/admin/voice/services?open=allowed");
+      expect(adminRouteForLegacyPath(legacy(...base, "health"))).toBe("/admin/voice/services?open=checks");
+    }
+    expect(adminRouteForLegacyPath(legacy("admin", "routing", "other", "voice"))).toBe("/admin/voice/services");
+    for (const [from, to] of LEGACY_ROUTE_MAP) {
+      const open = /^\/admin\/voice\/services\?open=(.+)$/.exec(to)?.[1];
+      if (open) expect(voiceServicePartOf(open), from).toBe(open);
+    }
   });
 
   it("sends the renamed Providers page to Accounts", () => {
@@ -109,7 +120,7 @@ describe("legacy route redirects", () => {
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "images", "vision")))
       .toBe("/admin/routing/other/vision");
     expect(adminRouteForLegacyPath(legacy(SETTINGS, "voice", "calls")))
-      .toBe("/admin/routing/other/voice/calls");
+      .toBe("/admin/voice/services?open=allowed");
     expect(adminRouteForLegacyPath(legacy(MANAGE, "vault", "requests")))
       .toBe("/admin/vault/requests");
     expect(adminRouteForLegacyPath(legacy(MANAGE, "engram", "history")))

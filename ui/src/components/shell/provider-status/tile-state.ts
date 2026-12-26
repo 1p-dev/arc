@@ -13,7 +13,7 @@ import {
   type ProviderUsageWindow,
 } from "@/gateway/providerUsage";
 import { isAccountNotUsedInArc } from "@/lib/accountUse";
-import { isModelScopedCooldown } from "@/lib/cooldown-copy";
+import { isModelScopedCooldown, isOneOffAllowanceUsedUp } from "@/lib/cooldown-copy";
 import {
   formatRemaining,
   formatTokenCount,
@@ -28,8 +28,8 @@ export type HeaderTileState =
   | { kind: "meter"; percent: number; label: string; reads?: "used" | "left" }
   /** Explicitly blocked window reported by the provider (e.g. cpa-key-billing). */
   | { kind: "blocked"; label: string; retryAt?: number }
-  /** On a cooldown: paused until `until`. */
-  | { kind: "paused"; until: number }
+  /** On a cooldown: paused until `until`, or for good when a one-off allowance is used up. */
+  | { kind: "paused"; until: number; usedUp?: true }
   | { kind: "signed-out" }
   /** Any other problem the account reports, by its own title. */
   | { kind: "problem"; title: string }
@@ -102,7 +102,11 @@ export function headerChipTileState(
     return { kind: "problem", title: "Error" };
   }
   if (alert?.kind === "cooldown" && !isModelScopedCooldown(alert.cooldown)) {
-    return { kind: "paused", until: alert.cooldown.until };
+    return {
+      kind: "paused",
+      until: alert.cooldown.until,
+      ...(isOneOffAllowanceUsedUp(alert.cooldown) ? { usedUp: true as const } : {}),
+    };
   }
 
   if (isTokenChip(chip)) {
@@ -176,7 +180,7 @@ export function tileValueText(state: HeaderTileState): string {
 
 /** The small line under the value, where a meter has none: when a pause ends, and what a figure counts. */
 export function tileCaptionText(state: HeaderTileState, now: number): string | null {
-  if (state.kind === "paused") return backIn(state.until - now);
+  if (state.kind === "paused") return state.usedUp ? "used up" : backIn(state.until - now);
   if (state.kind === "blocked") return state.retryAt ? backIn(state.retryAt - now) : null;
   if (state.kind === "tokens") return "last 24 hours";
   if (state.kind === "balance") return "balance";
@@ -204,7 +208,7 @@ export function tileStateWords(state: HeaderTileState, now: number): string {
     case "blocked":
       return state.retryAt ? `blocked, ${backIn(state.retryAt - now)}` : "blocked";
     case "paused":
-      return `paused, ${backIn(state.until - now)}`;
+      return state.usedUp ? "paused, allowance used up" : `paused, ${backIn(state.until - now)}`;
     case "tokens":
       return `${formatTokenCount(state.count)} tokens in the last 24 hours`;
     case "balance":

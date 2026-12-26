@@ -26,6 +26,7 @@ export function choiceWords(position: number): string {
 export const USED_FOR_WORDS = {
   on: "Used automatically.",
   off: "Only when you pick it.",
+  modelsOff: "Not used automatically: its models for this are switched off on the kind's page.",
   held: "Waiting for your OK: not used automatically until you allow it.",
   needsOk: "Needs your OK: it can bill, so switch it on to use it automatically.",
   notUsedInArc: "Not used: this account is switched off in Arc.",
@@ -41,6 +42,48 @@ export function allowedWords(row: UsedForRow): string | undefined {
   if (!row.canBill || !row.allowed) return undefined;
   const day = DAY.format(new Date(row.allowed.at));
   return row.allowed.by === "upgrade" ? `On before ${day}.` : `Allowed by you on ${day}.`;
+}
+
+/** A key on for its plan's models only: what is used, what still waits, and how to allow it. */
+export function planInUseWords(planLabel: string, kind: RoutingKind): string {
+  return (
+    `Used automatically for ${planLabel} models. Other models on this key bill per use and need your OK.` +
+    ` To allow them, switch ${ROUTING_KIND_LABELS[kind]} off and on again.`
+  );
+}
+
+/**
+ * What a corrected plan answer switched off besides the uses: the models allowed one by one, each only for a use that
+ * is off now. The runtime names a model once for each use it was allowed for; here it counts once.
+ */
+export function clearedWithPlanAnswer(cleared: readonly string[], providerName: string): string | undefined {
+  const count = new Set(cleared).size;
+  if (count === 0) return undefined;
+  const models = count === 1 ? "the model you allowed on its own" : `the ${count} models you allowed one by one`;
+  return `For the uses that are off now, Arc no longer uses ${models} on ${providerName} by itself.`;
+}
+
+/** A kind's label inside a sentence: "chat", "reading PDFs". */
+export function midSentence(label: string): string {
+  return label ? label.charAt(0).toLowerCase() + label.slice(1) : label;
+}
+
+/**
+ * Under Chat on an account whose plan answer is no: what its Chat switch means for the coding harnesses. Said only
+ * where the use can bill, since one that can't is no matter of a yes.
+ */
+export const HARNESSES_FOLLOW_CHAT =
+  "Coding harnesses on an account pool use this account only while Chat is on, unless you allowed it for that harness.";
+
+/** Why a use another plan covers is off, naming those plans' accounts where they can be named. */
+export function coveredWords(
+  kind: RoutingKind,
+  coveredBy: readonly string[],
+  nameOf: (profileId: string) => string | undefined,
+): string {
+  const names = [...new Set(coveredBy.map(nameOf).filter((name): name is string => Boolean(name)))];
+  const covers = names.length === 0 ? "A plan you have covers" : `${listSentence(names)} ${names.length === 1 ? "covers" : "cover"}`;
+  return `${USED_FOR_WORDS.off} ${covers} ${ROUTING_KIND_LABELS[kind]} automatically.`;
 }
 
 /** What a switch that is on means for the bound kinds, where the order chooses once. */
@@ -68,7 +111,11 @@ export function usedForNote(
   inStep = false,
   routerName?: string,
 ): string {
+  if (row.planInUse && !inStep) {
+    return on ? planInUseWords(row.planInUse.label, row.kind) : USED_FOR_WORDS.off;
+  }
   if (on) {
+    if (row.routable && row.modelsOff && !inStep) return USED_FOR_WORDS.modelsOff;
     const position = row.routable ? row.position : undefined;
     const lead = boundOnWords(row.kind, position) ?? (position ? choiceWords(position) : USED_FOR_WORDS.on);
     // The record speaks only for the use as the runtime has it: not for a switch the person just moved.
@@ -82,20 +129,13 @@ export function usedForNote(
   if (trimmedRouter && !inStep) {
     return `${trimmedRouter} covers ${ROUTING_KIND_LABELS[row.kind]}.`;
   }
-  if (row.why === "plan_covers") {
-    const names = [...new Set((row.coveredBy ?? []).map(nameOf).filter((name): name is string => Boolean(name)))];
-    const kind = ROUTING_KIND_LABELS[row.kind];
-    if (names.length > 0) {
-      return `Only when you pick it. ${listSentence(names)} ${names.length === 1 ? "covers" : "cover"} ${kind} automatically.`;
-    }
-    return `Only when you pick it. A plan you have covers ${kind} automatically.`;
-  }
+  if (row.why === "plan_covers") return coveredWords(row.kind, row.coveredBy ?? [], nameOf);
   return USED_FOR_WORDS.off;
 }
 
 /** The closed panel's one line: "Used for Chat, Describing images and Reading PDFs. All in your plan." */
 export function usedForSummary(rows: readonly UsedForRow[]): string {
-  const on = rows.filter((row) => row.routable).map((row) => ROUTING_KIND_LABELS[row.kind]);
+  const on = rows.filter((row) => row.routable && !row.modelsOff).map((row) => ROUTING_KIND_LABELS[row.kind]);
   const lead = on.length > 0 ? `Used for ${listSentence(on)}.` : "Used only when you pick it.";
   const phrases = new Set(rows.map((row) => row.phrase));
   const only = phrases.size === 1 ? [...phrases][0] : undefined;
@@ -123,6 +163,20 @@ export function billingUsesLine(count: number, extra: boolean): string {
 }
 
 /**
+ * The last step's title. Only a key its provider checked, or a sign-in, "is connected"; a key linked without a check
+ * "is added", and so is an account the runtime couldn't answer for (null). While the answer is on its way the title is
+ * the name alone.
+ */
+export function lastStepTitle(accountName: string, answer: UsedForAnswer | null | undefined): string {
+  if (answer === undefined) return accountName;
+  return `${accountName} is ${answer === null || answer.keyUnchecked ? "added" : "connected"}`;
+}
+
+/** Under that title, straight after the add. A step opened again later leaves it out: Test may have been pressed since. */
+export const LAST_STEP_KEY_UNCHECKED =
+  "Arc hasn't confirmed yet that this key works. To check it, press Test in its window on Accounts & Pools.";
+
+/**
  * The last step's primary button, always: beside "Use it only when I pick it" it says what it does, whether or not
  * anything can bill (operator, 17 Nov: "Just write 'Use automatically'"). Only the line above the buttons changes.
  */
@@ -143,6 +197,27 @@ export function lastStepNothingOn(rows: readonly UsedForRow[], on: Readonly<Part
 export function lastStepBillingLine(rows: readonly UsedForRow[], on: Readonly<Partial<Record<RoutingKind, boolean>>>): string | undefined {
   const { count, extra } = billingUsesOn(rows, on);
   return count === 0 ? undefined : billingUsesLine(count, extra);
+}
+
+/** Why a key that bills per use starts where it does in the last step: beside the free trial, it also starts on for Chat. */
+export function lastStepPerUseWhy(rows: readonly UsedForRow[]): string {
+  return rows.some((row) => row.endsTrial && row.proposed === "routable")
+    ? "This key bills per use, so it starts on only for Chat, in place of your free trial, and where nothing in your plans can do the job."
+    : "This key bills per use, so it is on only where nothing in your plans can do the job.";
+}
+
+/** What “Use automatically” ends while Chat is switched on beside the free trial. */
+export const AUTOMATIC_ENDS_TRIAL = `“${LAST_STEP_AUTOMATIC}” with Chat on ends your Player One free trial.`;
+
+/** What the Chat switch itself ends, where a switch saves at once. */
+export const CHAT_ON_ENDS_TRIAL = "Switching Chat on ends your Player One free trial.";
+
+/** Said above the last step's buttons while Chat is switched on beside the free trial: confirming it ends the trial. */
+export function lastStepEndsTrial(
+  rows: readonly UsedForRow[],
+  on: Readonly<Partial<Record<RoutingKind, boolean>>>,
+): string | undefined {
+  return rows.some((row) => row.endsTrial && on[row.kind]) ? AUTOMATIC_ENDS_TRIAL : undefined;
 }
 
 /** What one answer says, as a string two answers can be compared by: each kind, whether it is on, and how it bills. */

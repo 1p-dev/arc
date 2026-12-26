@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Copy, FileJson, Pencil, Play, RefreshCw, Save, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -45,14 +45,15 @@ type ConfigRow = {
  *  `FlowLibraryTable` already reads; kept minimal here rather than shared,
  *  because widening it is how two surfaces start disagreeing about a build. */
 type FlowConfigBuild = {
-  workspaceId: string;
-  flowName: string;
-  sourceHash: string | null;
   entryPointInputSchema?: Record<string, unknown> | null;
   /** #590, same signal as FlowLibraryTable: one detector, not two. */
   sourceDeclaresEntryPoint?: boolean;
   status: "built" | "failed";
-  createdAt: string;
+  /** Set when the flow was deleted: no run starts from this build any more. */
+  retiredAt?: string | null;
+  /** With the artifact's seal: where the build's runs read their settings. */
+  artifactAvailable?: boolean;
+  artifact?: { integrityHash?: string };
 };
 
 type EditorState = {
@@ -63,6 +64,10 @@ type EditorState = {
   loading: boolean;
   saving: boolean;
   error: string | null;
+  /** The save the text still stands as, from its start to the next edit: an answer about any other save is late. */
+  saveId?: number;
+  /** The saved setting waits for the flow's next build. */
+  waitsForBuild?: boolean;
 };
 
 export interface FlowConfigsTableProps {
@@ -77,12 +82,8 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
   const { providers, loading: providersLoading, error: providersError, refresh: refreshProviders } = useFlowProviders();
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<EditorState | null>(null);
+  const lastSaveId = useRef(0);
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
-  /** Latest built build per `${workspaceId}::${flowName}`, for the Entry Point
-   *  check below. `ConfigRow` carries only a name and a workspace, so without
-   *  this the table cannot tell a flow that declares parameters from one that
-   *  does not -- which is how this Run came to send `input: {}` to both. */
-  const [latestBuilds, setLatestBuilds] = useState<Map<string, FlowConfigBuild>>(new Map());
   const [inputPrompt, setInputPrompt] = useState<{
     row: ConfigRow;
     fields: EntryPointField[];
@@ -157,6 +158,29 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
     }
   }, [workspaceApi]);
 
+  /** The build a run of this flow would start from, read when it's needed: one can be accepted while the page is open. */
+  const readBuildForNextRun = useCallback(async (row: ConfigRow): Promise<FlowConfigBuild | undefined> => {
+    try {
+      const res = await gw.request("flow.builds.list", {
+        workspaceId: row.workspaceId,
+        flowName: row.name,
+        status: "built",
+      });
+      if (!res.ok) return undefined;
+      return buildForNextRun((res.payload as { builds?: FlowConfigBuild[] } | undefined)?.builds ?? []);
+    } catch {
+      // Unknown, not an error of its own: a save stands either way, and the runtime checks a run's inputs itself.
+      return undefined;
+    }
+  }, [gw]);
+
+  /** Says in the open editor that a saved flow setting waits for a build, where the flow's runs read a stored copy. */
+  const noteIfWaitsForBuild = useCallback(async (row: ConfigRow, saveId: number) => {
+    if (row.kind !== "flow-binding") return;
+    if (!runsReadStoredCopy(await readBuildForNextRun(row))) return;
+    setEditor((current) => current?.saveId === saveId ? { ...current, waitsForBuild: true } : current);
+  }, [readBuildForNextRun]);
+
   const saveEditor = useCallback(async () => {
     if (!editor) return;
 
@@ -169,7 +193,8 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
       return;
     }
 
-    setEditor((current) => current ? { ...current, saving: true, error: null } : current);
+    const saveId = ++lastSaveId.current;
+    setEditor((current) => current ? { ...current, saving: true, error: null, saveId, waitsForBuild: false } : current);
     try {
       await workspaceApi.uploadNamedWorkspaceFile(
         editor.row.workspaceId,
@@ -188,19 +213,20 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
             error: null,
           }
         : current);
+      void noteIfWaitsForBuild(editor.row, saveId);
     } catch (err) {
       setEditor((current) => current
         ? { ...current, saving: false, error: errorMessage(err) ?? "Failed to save config" }
         : current);
       toast.error(errorMessage(err) ?? "Failed to save config");
     }
-  }, [editor, workspaceApi]);
+  }, [editor, noteIfWaitsForBuild, workspaceApi]);
 
   const formatDraft = useCallback(() => {
     setEditor((current) => {
       if (!current) return current;
       try {
-        return { ...current, draft: `${JSON.stringify(JSON.parse(current.draft), null, 2)}\n`, error: null };
+        return { ...withDraft(current, `${JSON.stringify(JSON.parse(current.draft), null, 2)}\n`), error: null };
       } catch (err) {
         return { ...current, error: errorMessage(err) ?? "Invalid JSON" };
       }
@@ -220,39 +246,6 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
       return next;
     });
   }, []);
-
-  // The builds this table's rows point at. `FlowLibraryTable` already fetches
-  // these; the schema was on the wire for this surface too and simply never
-  // read (#591). Failing to load leaves the map empty, which degrades to the
-  // one-click Run this table has always had rather than blocking it.
-  const loadBuilds = useCallback(async () => {
-    if (gw.status !== "connected") {
-      setLatestBuilds(new Map());
-      return;
-    }
-    try {
-      const res = await gw.request("flow.builds.list", { limit: 500 });
-      if (!res.ok) return;
-      const builds = ((res.payload as { builds?: FlowConfigBuild[] } | undefined)?.builds ?? [])
-        .filter((build) => build.status === "built");
-      const next = new Map<string, FlowConfigBuild>();
-      for (const build of builds) {
-        const key = `${build.workspaceId}::${build.flowName}`;
-        const current = next.get(key);
-        if (!current || Date.parse(build.createdAt) > Date.parse(current.createdAt)) {
-          next.set(key, build);
-        }
-      }
-      setLatestBuilds(next);
-    } catch {
-      // Same reasoning as the library table: build visibility is helpful, but
-      // the configs list must still render through a runtime restart.
-    }
-  }, [gw]);
-
-  useEffect(() => {
-    void loadBuilds();
-  }, [loadBuilds]);
 
   const startRun = useCallback(async (
     row: ConfigRow,
@@ -304,20 +297,28 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
     // `input: {}` is what #582 refuses, and before #582 it produced a green run
     // that did nothing. A build with none keeps the one click it always had --
     // most flows have no Entry Point, and a dialog in front of those would be
-    // worse than the bug this fixes.
-    const build = latestBuilds.get(`${row.workspaceId}::${row.name}`);
-    if (build && buildPredatesInputSchema(build)) {
-      toast.error(REBUILD_FOR_INPUTS_MESSAGE, { duration: 12_000 });
-      return;
+    // worse than the bug this fixes. When the build can't be read, Run stays
+    // that one click and the runtime decides.
+    const id = `run:${row.id}`;
+    markBusy(id, true);
+    try {
+      const build = await readBuildForNextRun(row);
+      if (build && buildPredatesInputSchema(build)) {
+        toast.error(REBUILD_FOR_INPUTS_MESSAGE, { duration: 12_000 });
+        return;
+      }
+      const schema = build?.entryPointInputSchema;
+      const fields = readEntryPointFields(schema);
+      if (fields) {
+        // A prompt another row opened meanwhile stays: it may hold typed values.
+        setInputPrompt((open) => open ?? { row, fields, schema, refusal: null });
+        return;
+      }
+      await startRun(row, {}, false);
+    } finally {
+      markBusy(id, false);
     }
-    const schema = build?.entryPointInputSchema;
-    const fields = readEntryPointFields(schema);
-    if (fields) {
-      setInputPrompt({ row, fields, schema, refusal: null });
-      return;
-    }
-    await startRun(row, {}, false);
-  }, [latestBuilds, startRun]);
+  }, [markBusy, readBuildForNextRun, startRun]);
 
   const loading = flowsLoading || providersLoading;
   const error = flowsError || providersError;
@@ -509,11 +510,15 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
 
               <Textarea
                 value={editor.draft}
-                onChange={(event) => setEditor((current) => current ? { ...current, draft: event.target.value } : current)}
+                onChange={(event) => setEditor((current) => current ? withDraft(current, event.target.value) : current)}
                 className="min-h-[440px] resize-y font-mono text-xs leading-5"
                 spellCheck={false}
                 disabled={editor.loading || editor.saving}
               />
+
+              {editor.waitsForBuild && (
+                <p role="status" className="text-xs text-muted-foreground">{SETTING_WAITS_FOR_BUILD}</p>
+              )}
 
               <DialogFooter className="gap-2 sm:justify-between">
                 <div className="flex items-center gap-2">
@@ -542,6 +547,31 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
       </Dialog>
     </>
   );
+}
+
+/** The editor with its text changed, typed or formatted: what was said about the last save no longer stands. */
+function withDraft(editor: EditorState, draft: string): EditorState {
+  return draft === editor.draft ? editor : { ...editor, draft, saveId: undefined, waitsForBuild: false };
+}
+
+const SETTING_WAITS_FOR_BUILD =
+  "Saved. This flow runs on the settings from its last build, so this change can't take effect until it's built again.";
+
+/**
+ * The build a run of the flow starts from, out of that flow's own list. The list comes in the order a run picks its
+ * build (accepted revision, newest first), and a run passes over a deleted flow's builds.
+ */
+function buildForNextRun(builds: FlowConfigBuild[]): FlowConfigBuild | undefined {
+  return builds.find((candidate) => candidate.status === "built" && !candidate.retiredAt);
+}
+
+/**
+ * Whether the flow's runs read the settings copied into its build, not the file in the flow's folder. The runtime
+ * seals a build (`integrityHash`) as it stores its copy; one with no seal reads the folder, where a saved setting
+ * reaches the next run.
+ */
+function runsReadStoredCopy(build: FlowConfigBuild | undefined): boolean {
+  return Boolean(build?.artifact?.integrityHash) && build?.artifactAvailable === true;
 }
 
 function flowToConfigRow(flow: FlowSummary): ConfigRow {

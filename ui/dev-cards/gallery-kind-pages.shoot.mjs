@@ -7,7 +7,7 @@
  *
  *   node dev-cards/gallery-kind-pages.shoot.mjs http://127.0.0.1:3434 /path/to/out
  *
- * SHOOT_PAGES=vision,speech shoots only those pages, with their checks, and skips the moves.
+ * SHOOT_PAGES=vision,voice-speaks shoots only those pages, with their checks, and skips the moves.
  *
  * Meant for a runner (RUN_ON_IMAGE=browser): never start vite on the dev machine. Exits 1 when a check fails.
  */
@@ -22,7 +22,7 @@ const base = process.argv[2] ?? "http://127.0.0.1:3434";
 const out = process.argv[3] ?? "shots";
 mkdirSync(out, { recursive: true });
 
-const ALL_PAGES = ["decision", "web-search", "images", "vision", "speech", "transcription", "calls", "embedding"];
+const ALL_PAGES = ["decision", "web-search", "images", "vision", "voice-speaks", "voice-text", "voice-calls", "embedding"];
 const only = process.env.SHOOT_PAGES?.split(",").filter(Boolean);
 const PAGES = only ? ALL_PAGES.filter((page) => only.includes(page)) : ALL_PAGES;
 const SIZES = [
@@ -88,7 +88,8 @@ async function checks(tab, tag, phone) {
   if (result.unnamed.length > 0) failures.push(`${tag}: unnamed controls ${result.unnamed.join(" | ")}`);
   if (result.small.length > 0) failures.push(`${tag}: targets under 44 px ${result.small.join(", ")}`);
   if (result.overflow > 1) failures.push(`${tag}: scrolls sideways by ${result.overflow}px`);
-  if (result.rightNow === 0) failures.push(`${tag}: no Right now`);
+  // Voice > Services says what each service does now in its own row, so its lists have no Right now.
+  if (result.rightNow === 0 && !tag.startsWith("voice-")) failures.push(`${tag}: no Right now`);
 }
 
 for (const [size, width, height, touch] of SIZES) {
@@ -101,7 +102,7 @@ for (const [size, width, height, touch] of SIZES) {
     if (errors.length > 0) failures.push(`${tag}: ${errors.join(" | ")}`);
     await tab.close();
   }
-  for (const page of ["images", "speech"].filter((page) => PAGES.includes(page))) {
+  for (const page of ["images", "voice-speaks"].filter((page) => PAGES.includes(page))) {
     const { tab } = await open(context, page, "dark");
     await shootWhole(tab, width, `${page}-${size}-dark.png`);
     await tab.close();
@@ -252,16 +253,16 @@ const writes = (tab) => tab.evaluate(() => window.__writes.map((w) => ({ method:
 
 {
   // The voice model on a provider's row.
-  const { tab } = await open(context, "speech", "light");
+  const { tab } = await open(context, "voice-speaks", "light");
   await tab.getByRole("button", { name: /^Voice model for OpenAI/ }).click();
   await tab.getByRole("menu").waitFor();
   await tab.waitForTimeout(250);
-  await tab.screenshot({ path: path.join(out, "speech-desktop-voice-model.png") });
+  await tab.screenshot({ path: path.join(out, "voice-speaks-desktop-voice-model.png") });
   await tab.close();
 }
 
 {
-  // A phone: the question as a sheet-sized dialog, and the Voice tab strip's More menu.
+  // A phone: the question as a sheet-sized dialog.
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const { tab } = await open(phone, "images", "light");
   await tab.getByRole("button", { name: "Options: gpt-image-1" }).tap();

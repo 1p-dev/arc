@@ -96,6 +96,8 @@ export function cardDataOf(approval: PendingExecApproval): Record<string, unknow
     ...(request.recursiveForceDelete ? { recursiveForceDelete: true } : {}),
     ...(request.deleteTargets ? { deleteTargets: request.deleteTargets } : {}),
     openCommand: true,
+    ...(request.limitReset ? { limitReset: request.limitReset } : {}),
+    ...(request.turnOn ? { turnOn: request.turnOn } : {}),
   };
 }
 

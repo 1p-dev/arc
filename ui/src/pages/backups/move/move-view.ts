@@ -75,7 +75,7 @@ export function moveHeadline(status: MoveStatusResponse): { tone: MoveTone; text
     case "done":
       return {
         tone: "done",
-        text: `Moved: all ${status.partsConfirmed} ${status.partsConfirmed === 1 ? "part" : "parts"} confirmed. Stop this instance before you press Go live on the new one.`,
+        text: `Moved: all ${status.partsConfirmed} ${status.partsConfirmed === 1 ? "part" : "parts"} confirmed. If the backup has a passphrase or unlock code, make sure you have it outside this Arc. Then stop this Arc, before you restore on the new one.`,
       };
     case "expired":
       return {

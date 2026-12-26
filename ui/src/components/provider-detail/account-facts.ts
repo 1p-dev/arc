@@ -1,4 +1,5 @@
 import type { ProviderAccount } from "@/gateway/jobsApi";
+import { formatPoolPlanLabel } from "@/lib/accountPoolDisplay";
 
 /**
  * The facts the provider detail modal lists about one account, sorted into the
@@ -112,7 +113,8 @@ const isChatGPT = (p: string) => /codex|chatgpt|openai|gpt/i.test(p);
 const kept = (facts: (Fact | null)[]): Fact[] =>
   facts.filter((f): f is Fact => f != null && f.value != null && f.value !== "");
 
-export function buildAccountFacts(account: ProviderAccount): AccountFacts {
+/** `credits` is the account's credit balance as the provider's reading sends it ("$4.20"), apart from the plan. */
+export function buildAccountFacts(account: ProviderAccount, credits?: string): AccountFacts {
   const d = account.details ?? {};
   const service = account.provider;
   const consumed = new Set<string>();
@@ -136,6 +138,8 @@ export function buildAccountFacts(account: ProviderAccount): AccountFacts {
   const yesNo = (label: string, value: boolean | undefined): Fact | null =>
     value == null ? null : { label, value: value ? "Yes" : "No" };
 
+  // The plan's name as the badge in the window's title has it: a stored label can carry a credit balance.
+  const planName = formatPoolPlanLabel(account, account.planLabel);
   const signIn =
     account.profileSource === "oauth" ? "OAuth" : account.profileSource === "api_key" ? "API key" : account.profileSource;
 
@@ -156,7 +160,7 @@ export function buildAccountFacts(account: ProviderAccount): AccountFacts {
     group("Account", [
       text("Email", account.email),
       text("Name", account.name ?? displayName),
-      text("Plan", account.planLabel),
+      text("Plan", planName),
       text("Status", prettify(str("subscriptionStatus"))),
       text("Member since", fmtDate(str("createdAt"))),
       text("Sign-in", signIn),
@@ -178,7 +182,8 @@ export function buildAccountFacts(account: ProviderAccount): AccountFacts {
     const verified = bool("emailVerified");
     group("Account", [
       account.email ? { label: "Email", value: account.email, ...(verified ? { verified: true } : {}) } : null,
-      text("Plan", account.planLabel),
+      text("Plan", planName),
+      text("Credits", credits),
       text("Plan type", prettify(str("planType"))),
       yesNo("Email verified", verified),
       text("Sign-in", signIn),
@@ -191,7 +196,7 @@ export function buildAccountFacts(account: ProviderAccount): AccountFacts {
   } else {
     group("Account", [
       text("Email", account.email),
-      text("Plan", account.planLabel),
+      text("Plan", planName),
       text("Sign-in", signIn),
     ]);
     group("Identifiers", [text("Account ID", account.accountId ?? str("accountId"), true)]);

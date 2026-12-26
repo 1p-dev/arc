@@ -32,6 +32,7 @@ import { isToolResultOmission } from "@/lib/tool-result-omission";
 import { friendlyToolName } from "@/lib/tool-names";
 import { isConsoleTool } from "@/lib/progress-entries";
 import { ChatHistoryOmissionNotice } from "@/components/chat/ChatHistoryOmissionNotice";
+import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
 import { CopyablePre } from "./disclosure";
 // Collapsibles rather than <details>: a body opens and closes as a whole, never appearing at once (the operator's
 // principles of 25 Nov 2026, "expand and collapse never jump").
@@ -57,7 +58,7 @@ export const CliConsole = ({
   isRunning?: boolean;
 }) => {
   // Reads as "cli_mirror · <command head>".
-  const detail = command ? command.replace(/\s+/g, " ").slice(0, 80) : "";
+  const detail = command ? maskSecrets(command).replace(/\s+/g, " ").slice(0, 80) : "";
   const text =
     result == null ? "" : typeof result === "string" ? result : JSON.stringify(result, null, 2);
   const lines = useMemo(() => maskSecrets(text).split(/\r?\n/), [text]);
@@ -230,7 +231,7 @@ export const ReasoningDetail = ({
 }) => (
   <ActivityDetail icon={icon} label={label}>
     <div className="prose prose-sm dark:prose-invert max-w-none text-muted-foreground prose-p:my-0.5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{maskSecrets(text)}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} components={OUTSIDE_LINK_COMPONENTS}>{maskSecrets(text)}</ReactMarkdown>
     </div>
   </ActivityDetail>
 );
@@ -268,7 +269,7 @@ const ReasoningPart: ReasoningMessagePartComponent = ({ text, status }) => {
       <CollapsibleContent>
         <div className="mt-1 border-l-2 border-muted pl-3">
           <div className="prose prose-base dark:prose-invert max-w-none text-muted-foreground prose-p:my-1 prose-p:leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-            <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{text}</ReactMarkdown>
+            <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} components={OUTSIDE_LINK_COMPONENTS}>{text}</ReactMarkdown>
           </div>
         </div>
       </CollapsibleContent>

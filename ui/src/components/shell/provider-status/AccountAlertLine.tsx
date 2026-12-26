@@ -6,6 +6,7 @@ import { useGateway } from "@/gateway/hooks";
 import type { CooldownRouterHold, ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/providerUsage";
 import {
   isModelScopedCooldown,
+  isOneOffAllowanceUsedUp,
   modelScopedCooldownLabel,
   modelScopedCooldownSentence,
 } from "@/lib/cooldown-copy";
@@ -149,6 +150,10 @@ export function AccountAlertLine({
           <>
             <span className="font-semibold">{modelScopedCooldownLabel(alert.cooldown)}:</span>{" "}
             {modelScopedCooldownSentence(alert.cooldown, now)}{" "}
+          </>
+        ) : isOneOffAllowanceUsedUp(alert.cooldown) ? (
+          <>
+            <span className="font-semibold">Paused</span>, its allowance is used up.{" "}
           </>
         ) : (
           <>

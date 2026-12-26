@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, FolderOpen, Loader2, Pencil, Play, X } from "lu
 import { useNavigate } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
 import { toast } from "sonner";
 import { useGateway } from "@/gateway/hooks";
 import { useJobsApi } from "@/gateway/jobsApi";
@@ -15,6 +16,7 @@ import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
 import { flowdownContextBus } from "@/components/flowdown/flowdownContextBus";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
+import { QuietScroller } from "@/components/QuietScroller";
 import {
   useFlows,
   setTriggerState,
@@ -657,6 +659,7 @@ export default function FlowdownPane({ frame, mode, onClose }: FlowdownPaneProps
         <>
           {activeInfoTab && (
           <div className="fd-flow-info" data-tab={activeInfoTab}>
+            <QuietScroller frameClassName="flex-auto" className="fd-flow-info-scroll">
             <button
               type="button"
               className="fd-flow-info-folder"
@@ -689,7 +692,7 @@ export default function FlowdownPane({ frame, mode, onClose }: FlowdownPaneProps
                 {parsedFlow.description && <p>{parsedFlow.description}</p>}
                 {parsedFlow.descriptionLong && (
                   <div className="fd-flow-info-long">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{parsedFlow.descriptionLong}</ReactMarkdown>
+                    <ReactMarkdown remarkPlugins={[remarkGfm]} components={OUTSIDE_LINK_COMPONENTS}>{parsedFlow.descriptionLong}</ReactMarkdown>
                   </div>
                 )}
                 {!parsedFlow.description && !parsedFlow.descriptionLong && (
@@ -814,7 +817,7 @@ export default function FlowdownPane({ frame, mode, onClose }: FlowdownPaneProps
                     <div className="fd-flow-info-trigger">
                       <b>Trigger:</b>
                       <div className="fd-flow-info-trigger-md">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{prose}</ReactMarkdown>
+                        <ReactMarkdown remarkPlugins={[remarkGfm]} components={OUTSIDE_LINK_COMPONENTS}>{prose}</ReactMarkdown>
                       </div>
                     </div>
                   );
@@ -896,6 +899,7 @@ export default function FlowdownPane({ frame, mode, onClose }: FlowdownPaneProps
                 )}
               </>
             )}
+            </QuietScroller>
           </div>
           )}
 
@@ -914,7 +918,7 @@ export default function FlowdownPane({ frame, mode, onClose }: FlowdownPaneProps
                   <X className="h-3 w-3" />
                 </button>
               </div>
-              <div className="fd-questions-list">
+              <QuietScroller frameClassName="flex-auto" className="fd-questions-list">
                 {q1Questions.map((q, i) => (
                   <div key={`${q.step}-${i}`} className="fd-question">
                     <div
@@ -927,7 +931,7 @@ export default function FlowdownPane({ frame, mode, onClose }: FlowdownPaneProps
                     <div className="fd-question-text">{q.message}</div>
                   </div>
                 ))}
-              </div>
+              </QuietScroller>
             </div>
           )}
           {q1Questions.length > 0 && !questionsOpen && (

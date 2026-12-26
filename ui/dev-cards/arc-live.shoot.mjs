@@ -33,6 +33,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = process.env.APP_DIR ? path.resolve(process.env.APP_DIR) : path.resolve(here, "../../runtime/assets/apps/arc-live");
 // What the runtime serves under `__ui/` in any app folder (`runtime/src/apps/app-ui-assets.ts`): Arc's shipped org chart.
 const shippedDir = path.resolve(here, "../../runtime/assets/apps");
+// Arc's scrollbar script, which the page names by its address in the web UI (`ui/public/`).
+const SCROLLBAR = "html-preview-scrollbar.js";
+const scrollbarFile = path.resolve(here, "../public", SCROLLBAR);
 // `SAMPLE=<file>` shoots over another sample with the same globals (a real arc's journal, kept out of the repo).
 const sampleFile = process.env.SAMPLE ? path.resolve(process.env.SAMPLE) : path.resolve(here, "arc-live-sample.js");
 // Times read as the person reads them: Frank is in Malta (`SHOT_TZ` to change it). `CLOCK=<ISO time>` stands the page's
@@ -114,7 +117,7 @@ async function open({ width, height, theme, calm, query = "", init = null }) {
         return route.fulfill({ status: 404, body: "" });
       }
     }
-    const file = name.startsWith("__ui/") ? path.join(shippedDir, path.basename(name)) : path.join(appDir, path.basename(name));
+    const file = name === SCROLLBAR ? scrollbarFile : name.startsWith("__ui/") ? path.join(shippedDir, path.basename(name)) : path.join(appDir, path.basename(name));
     try {
       await route.fulfill({ status: 200, body: readFileSync(file), headers: { "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream", "Content-Security-Policy": CSP } });
     } catch {

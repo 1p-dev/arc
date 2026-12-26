@@ -72,37 +72,6 @@ function FieldError({ error }: { error?: string }) {
   return <p className="text-xs text-destructive mt-1">{error}</p>;
 }
 
-/**
- * Wrapper that forces pointer-events back on document.body while the
- * ModelPickerModal is open. Radix Dialog (Sheet) sets pointer-events:none
- * on body, which blocks the picker's portal. We override it here and
- * restore the original value on unmount.
- */
-function ModelPickerPortal({ models, providers, currentModel, onSelect, onClear, onClose }: {
-  models: Parameters<typeof ModelPickerModal>[0]["models"];
-  providers: Parameters<typeof ModelPickerModal>[0]["connectedProviders"];
-  currentModel?: string;
-  onSelect: (id: string) => void;
-  onClear?: () => void;
-  onClose: () => void;
-}) {
-  useEffect(() => {
-    const prev = document.body.style.pointerEvents;
-    document.body.style.pointerEvents = "auto";
-    return () => { document.body.style.pointerEvents = prev; };
-  }, []);
-  return (
-    <ModelPickerModal
-      models={models}
-      connectedProviders={providers}
-      currentModel={currentModel}
-      onSelect={onSelect}
-      onClear={onClear}
-      onClose={onClose}
-    />
-  );
-}
-
 /** Textarea that auto-expands to fit content (no scrollbar). */
 function AutoTextarea({ value, onChange, placeholder, id, className }: {
   value: string;
@@ -846,12 +815,10 @@ export default function CronJobForm({
       </SheetContent>
     </Sheet>
 
-    {/* ModelPickerModal portals to document.body, but Radix Sheet
-        sets pointer-events:none on body. Override it while picker is open. */}
     {showModelPicker && (
-      <ModelPickerPortal
+      <ModelPickerModal
         models={models}
-        providers={providers}
+        connectedProviders={providers}
         currentModel={form.payloadModel || undefined}
         onSelect={(modelId) => {
           patch({ payloadModel: modelId });

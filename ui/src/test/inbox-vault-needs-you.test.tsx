@@ -201,7 +201,7 @@ describe("Vault access and capability requests under Needs you", () => {
     await waitFor(() => expect(mocks.capabilityRequests).toHaveBeenCalledTimes(1));
     expect(mocks.accessRequests).toHaveBeenCalledWith(undefined, { allProjects: true });
     expect(mocks.capabilityRequests).toHaveBeenCalledWith(undefined);
-    expect(tray()).toHaveAccessibleName("Inbox, 2 need you");
+    expect(tray()).toHaveAccessibleName("Inbox, 2 unread, 2 waiting for you");
 
     openPanel();
     const needsYou = section("Needs you");
@@ -223,7 +223,7 @@ describe("Vault access and capability requests under Needs you", () => {
     expect(mocks.claimOperatorRequestAction).not.toHaveBeenCalled();
     expect(mocks.finaliseOperatorRequestAction).not.toHaveBeenCalled();
     expect(document.querySelector("[data-vault-request-detail]")).toBeNull();
-    expect(tray()).toHaveAccessibleName("Inbox, 2 need you");
+    expect(tray()).toHaveAccessibleName("Inbox, 2 unread, 2 waiting for you");
 
     // Pressing the capability request behaves the same way.
     openPanel();
@@ -233,7 +233,7 @@ describe("Vault access and capability requests under Needs you", () => {
     expect(mocks.claimOperatorRequestAction).not.toHaveBeenCalled();
     expect(mocks.finaliseOperatorRequestAction).not.toHaveBeenCalled();
     expect(document.querySelector("[data-vault-request-detail]")).toBeNull();
-    expect(tray()).toHaveAccessibleName("Inbox, 2 need you");
+    expect(tray()).toHaveAccessibleName("Inbox, 2 unread, 2 waiting for you");
   });
 
   it("excludes expired and decided access and capability requests from Needs you and shows expired rows in Updates with expired text", async () => {
@@ -277,10 +277,42 @@ describe("Vault access and capability requests under Needs you", () => {
 
     await waitFor(() => expect(mocks.accessRequests).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(mocks.capabilityRequests).toHaveBeenCalledTimes(1));
-    expect(tray()).toHaveAccessibleName("Inbox, 2 need you");
+    expect(tray()).toHaveAccessibleName("Inbox, 2 unread, 2 waiting for you");
     openPanel();
     expect(section("Needs you").querySelector('[data-inbox-row="entry:op-vault-access-1"]')).not.toBeNull();
     expect(section("Needs you").querySelector('[data-inbox-row="entry:op-vault-cap-1"]')).not.toBeNull();
+  });
+
+  it("reads the Vault again after a failed read, and stops after a few tries", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mocks.accessRequests.mockRejectedValueOnce(new Error("vault locked"));
+      mocks.accessRequests.mockResolvedValue([vaultAccessRecord("vreq-access-1", { status: "expired" })]);
+      mocks.capabilityRequests.mockRejectedValue(new Error("vault locked"));
+      setInboxEntries([fixtureEntry("access"), fixtureEntry("capability")]);
+      renderInboxApp();
+      await waitFor(() => expect(mocks.accessRequests).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(mocks.capabilityRequests).toHaveBeenCalledTimes(1));
+      expect(tray()).toHaveAccessibleName("Inbox, 2 unread, 2 waiting for you");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6_000);
+      });
+      // The request that had expired leaves; the one that still can't be read stays.
+      await waitFor(() => expect(tray()).toHaveAccessibleName("Inbox, 1 unread, 1 waiting for you"));
+      expect(mocks.accessRequests).toHaveBeenCalledTimes(2);
+
+      for (const wait of [31_000, 121_000, 600_000]) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(wait);
+        });
+      }
+      expect(mocks.accessRequests).toHaveBeenCalledTimes(2);
+      expect(mocks.capabilityRequests).toHaveBeenCalledTimes(4);
+      expect(tray()).toHaveAccessibleName("Inbox, 1 unread, 1 waiting for you");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("drops either kind from Needs you and the badge when it expires while open, without reloading or re-reading the Vault", async () => {
@@ -293,12 +325,12 @@ describe("Vault access and capability requests under Needs you", () => {
 
       await waitFor(() => expect(mocks.accessRequests).toHaveBeenCalledTimes(1));
       await waitFor(() => expect(mocks.capabilityRequests).toHaveBeenCalledTimes(1));
-      expect(tray()).toHaveAccessibleName("Inbox, 2 need you");
+      expect(tray()).toHaveAccessibleName("Inbox, 2 unread, 2 waiting for you");
 
       await act(async () => {
         vi.advanceTimersByTime(6_000);
       });
-      await waitFor(() => expect(tray()).toHaveAccessibleName("Inbox, 1 needs you"));
+      await waitFor(() => expect(tray()).toHaveAccessibleName("Inbox, 1 unread, 1 waiting for you"));
 
       await act(async () => {
         vi.advanceTimersByTime(3_000);
@@ -323,7 +355,7 @@ describe("Vault access and capability requests under Needs you", () => {
     act(() => setInboxEntries([questionEntry("q-1"), fixtureEntry("capability")]));
     await waitFor(() => expect(mocks.capabilityRequests).toHaveBeenCalledTimes(1));
     expect(mocks.accessRequests).not.toHaveBeenCalled();
-    expect(tray()).toHaveAccessibleName("Inbox, 2 need you");
+    expect(tray()).toHaveAccessibleName("Inbox, 2 unread, 2 waiting for you");
 
     // Unrelated refresh adds another question -> no Vault re-read.
     act(() => setInboxEntries([questionEntry("q-1"), questionEntry("q-2"), fixtureEntry("capability")]));
@@ -336,7 +368,7 @@ describe("Vault access and capability requests under Needs you", () => {
     act(() => setInboxEntries([questionEntry("q-1"), fixtureEntry("capability"), fixtureEntry("access")]));
     await waitFor(() => expect(mocks.accessRequests).toHaveBeenCalledTimes(1));
     expect(mocks.capabilityRequests).toHaveBeenCalledTimes(1);
-    expect(tray()).toHaveAccessibleName("Inbox, 3 need you");
+    expect(tray()).toHaveAccessibleName("Inbox, 3 unread, 3 waiting for you");
   });
 
   it("rings and updates the tray when a new pending Vault request arrives", async () => {
@@ -347,7 +379,7 @@ describe("Vault access and capability requests under Needs you", () => {
 
     act(() => setInboxEntries([fixtureEntry("access")]));
     await waitFor(() => expect(mocks.accessRequests).toHaveBeenCalledTimes(1));
-    expect(tray()).toHaveAccessibleName("Inbox, 1 needs you");
+    expect(tray()).toHaveAccessibleName("Inbox, 1 unread, 1 waiting for you");
     expect(mocks.play).toHaveBeenCalledWith("negative");
   });
 });

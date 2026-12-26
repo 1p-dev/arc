@@ -21,6 +21,7 @@ import {
   INSTANCE_ENTITY_TYPE,
   describeBackupError,
   useBackupApi,
+  wholeBackupImportWords,
   type CollisionResolution,
   type EntityType,
   type ImportChatKind,
@@ -31,6 +32,7 @@ import {
   type ImportWarning,
 } from "@/gateway/backupApi";
 import { useAgentList } from "@/monitors/hooks";
+import { ImportPoolLines } from "./ImportPoolLines";
 import { ItemProblems } from "./restore/PreviewLists";
 import { countedEntities } from "./restore/restore-state";
 import {
@@ -139,6 +141,51 @@ function describePlanWarning(warning: ImportWarning, projectName: (sourceProject
     const matches = candidateCount ? `${candidateCount} local Fold sources match it` : "more than one local Fold source matches it";
     return `The import will skip the knowledge-source connection for ${source}: ${matches}.`;
   }
+  // The agent's card says the same (runtime `import-confirm-card.ts`): keep the words alike.
+  const listed = warning.sourceName ?? "unnamed";
+  const build = warning.neverBuilt ? "build it" : "build it again";
+  if (warning.code === "contact_list_other_id") {
+    return `The contact list ‘${listed}’ is already here under another id. A flow from this backup that uses it won't find it. Ask an agent to set the flow to the list that's here and ${build}.`;
+  }
+  if (warning.code === "flow_provider_other_id") {
+    return `The flow provider ‘${listed}’ is already here under another id. A flow from this backup that uses it by its id won't find it. Ask an agent to set the flow to the provider that's here and ${build}.`;
+  }
+  if (warning.code === "flow_provider_new_id") {
+    return `The flow provider ‘${listed}’ gets a new id here, because another provider already has its id. A flow from this backup that uses it by its id won't find it. Ask an agent to set the flow to ‘${listed}’ and ${build}.`;
+  }
+  if (warning.code === "agent_files_replaced") {
+    return `${listed}'s own files, such as its role, and its skills are replaced by the backup's. That includes any file at the top of its workspace with the same name. Everything else in the workspace stays.`;
+  }
+  if (warning.code === "agent_joins_folder") {
+    return `${listed} will work in a workspace that is already here. Of ${listed}'s own files, such as its role, and its skills, only what is missing there is added. Flows and Memory Spaces you import into that workspace are added or replaced as you chose for each.`;
+  }
+  if (warning.code === "agent_joins_replaced") {
+    return `${listed} will work in a workspace that is already here. Files in it that are also in the backup are replaced, except where something else here stays.`;
+  }
+  if (warning.code === "flow_replaces_other") {
+    const others = (warning.replacedFlows ?? []).map((flow) => `‘${flow}’`);
+    const names = others.length > 1 ? `${others.slice(0, -1).join(", ")} and ${others[others.length - 1]}` : (others[0] ?? "");
+    return `The flow ‘${listed}’ from this backup uses the same folder as ${others.length > 1 ? "other flows" : "another flow"} here, ${names}, and will replace ${others.length > 1 ? "them" : "it"}. To keep ${names}, choose “Keep what's here” for ‘${listed}’.`;
+  }
+  if (warning.code === "workspace_beside") {
+    return `The backup's workspace ‘${listed}’ comes in as a workspace of its own, beside the one ${warning.agentName ?? "its agent"} uses here. Look there for the files it brings.`;
+  }
+  if (warning.code === "agent_shares_folder") {
+    const other = warning.agentName ?? "unnamed";
+    return `${listed} and ${other} use the same folder here. Overwriting ${listed} also replaces ${other}'s role and other files of its own.`;
+  }
+  if (warning.code === "workspace_is_memory") {
+    return `‘${listed}’ is also the Memory Space ‘${warning.memoryName ?? "unnamed"}’ here, which this import doesn't replace. So no files from the backup are written there.`;
+  }
+  if (warning.code === "agent_in_memory") {
+    return `${listed} works in the folder of the Memory Space ‘${warning.memoryName ?? "unnamed"}’, which this import doesn't replace. So ${listed}'s role, other files and skills from the backup aren't written there.`;
+  }
+  if (warning.code === "agent_stays") {
+    return `${warning.agentName ?? "The agent"} stays as it is. So the backup's files for its role, knowledge and skills aren't written, nor any other file at the top of its workspace. The backup's other files for this workspace are written, except where something else here stays.`;
+  }
+  if (warning.code === "agent_memory_taken") {
+    return `${warning.agentName ?? "An agent"} already has its own Memory Space here, ‘${warning.memoryName ?? "unnamed"}’, and an agent can have only one. To import the rest, leave out the Memory Space ‘${listed}’ from this backup.`;
+  }
   if (warning.code === "orphan_agent") {
     const item = warning.entityKey ?? "An item";
     const agent = warning.dependencyKey?.replace(/^agent:/, "") || "a deleted agent";
@@ -165,9 +212,10 @@ function projectMappingWords(
 ): string {
   const creating = selectedTarget !== undefined && !projects.some((project) => project.id === selectedTarget);
   if (creating) {
-    return plan && !plan.createdProjects.includes(mapping.sourceProjectId)
-      ? "Won't be created: nothing you chose belongs to it"
-      : "Will be created";
+    if (!plan || plan.createdProjects.includes(mapping.sourceProjectId)) return "Will be created";
+    return plan.accountPools?.defaultProjectChats.some((row) => row.sourceProjectId === mapping.sourceProjectId)
+      ? "Won't be created: chats alone don't create a project"
+      : "Won't be created: nothing you chose belongs to it";
   }
   if (mapping.status === "automatic") return "Matched";
   if (mapping.status === "create") return "Goes into the project you chose";
@@ -340,6 +388,9 @@ export default function ImportsPanel({
   const mappingsIncomplete = preview.projectMappings.some((mapping) => !projectIdMap[mapping.sourceProjectId]);
   const picked = pickedCount(selection, eligibleTotal);
   const nothingPicked = picked === 0;
+  const wholeBackupWords = plan?.wholeBackup
+    ? wholeBackupImportWords([defaultCollision, ...Object.values(exceptions)], preview.counts.missingDep > 0)
+    : null;
 
   const runPlan = async () => {
     setWorking("plan");
@@ -357,7 +408,9 @@ export default function ImportsPanel({
     if (!plan) return;
     const reauth = await askReauth({
       title: "Import the chosen items",
-      description: `${plan.counts.create} new, ${plan.counts.overwrite} overwritten, ${plan.counts.keep + plan.counts.skip} left as they are. Nothing else is changed or deleted.`,
+      description:
+        wholeBackupWords ??
+        `${plan.counts.create} new, ${plan.counts.overwrite} overwritten, ${plan.counts.keep + plan.counts.skip} left as they are. Nothing else is changed or deleted.`,
       confirmLabel: "Import",
     });
     if (!reauth) return;
@@ -695,9 +748,13 @@ export default function ImportsPanel({
           <div className="space-y-1">
             <div className="font-medium">Exact import plan</div>
             <div className="text-xs text-muted-foreground">
-              {plan.counts.create} create · {plan.counts.overwrite} overwrite · {plan.counts.keep} use existing · {plan.counts.skip} skip ·{" "}
-              {plan.counts.memberships} project link{plan.counts.memberships === 1 ? "" : "s"} · {plan.counts.foldSourceConnections} knowledge-source connection
-              {plan.counts.foldSourceConnections === 1 ? "" : "s"}
+              {wholeBackupWords ?? (
+                <>
+                  {plan.counts.create} create · {plan.counts.overwrite} overwrite · {plan.counts.keep} use existing · {plan.counts.skip} skip ·{" "}
+                  {plan.counts.memberships} project link{plan.counts.memberships === 1 ? "" : "s"} · {plan.counts.foldSourceConnections} knowledge-source connection
+                  {plan.counts.foldSourceConnections === 1 ? "" : "s"}
+                </>
+              )}
             </div>
             {planExcludedSummary ? (
               <div className="text-xs text-muted-foreground">Leaves out {planExcludedSummary}.</div>
@@ -710,6 +767,10 @@ export default function ImportsPanel({
                   .join(", ")}
               </div>
             ) : null}
+            <ImportPoolLines
+              facts={plan.accountPools}
+              fixedMatches={new Set(preview.projectMappings.flatMap((mapping) => (mapping.status === "automatic" ? [mapping.sourceProjectId] : [])))}
+            />
             {plan.warnings.map((warning, index) => (
               <div key={`${warning.code}-${index}`} className={warning.blocking ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
                 {describePlanWarning(

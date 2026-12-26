@@ -43,6 +43,7 @@ import { ContactAvatarEditor, type ContactPicture } from "@/components/contacts/
 import { ContactFace } from "@/components/contacts/ContactFace";
 import { notifyOperatorCardChanged } from "@/contexts/OperatorIdentityContext";
 import { applyChangedContacts, onContactsChanged } from "@/gateway/contactsApi";
+import { contactTrustSet } from "@/gateway/contactTrustApi";
 import {
   AGENT_CARD_CHANNEL,
   OWN_AGENT_CARD_KIND,
@@ -55,6 +56,7 @@ import {
 import { relativeTime } from "@/lib/relativeTime";
 import { ContactHandle } from "@/components/contacts/ContactHandle";
 import { ContactMergeDialog } from "@/components/contacts/ContactMergeDialog";
+import { ContactTrustSection, useContactTrustDraft } from "@/components/contacts/ContactTrustSection";
 import { OperatorCardAgentFields, type OperatorCardFieldRefusal } from "@/components/contacts/OperatorCardAgentFields";
 import { formatBytes, utf8ByteLength } from "@/lib/bytes";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -71,7 +73,6 @@ import {
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
 import { isEntityInProject, useProjectLinksState } from "@/hooks/useProjectLinks";
-import { reconcileProjectEntities } from "@/monitors/projects";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
 import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 import { Notice, NoticeText } from "@/components/ui/notice";
@@ -508,11 +509,6 @@ export default function Contacts() {
     [gw],
   );
 
-  useEffect(() => {
-    if (!projectScopeReady || !projectsEnabled || gw.status !== "connected" || lists.length === 0) return;
-    void reconcileProjectEntities(gw, "contact_list", lists.map((list) => list.id)).catch(() => undefined);
-  }, [gw, lists, projectScopeReady, projectsEnabled]);
-
   const projectLists = useMemo(
     () => !projectScopeReady || (projectsEnabled && !allProjects && !projectLinksReady)
       ? []
@@ -569,7 +565,7 @@ export default function Contacts() {
           description="People your agents can reach over channels. Organise them into lists and link them to identities."
           titleAction={
             <AssistExplainButton
-              prompt="Explain what Contacts are in Player One: what a contact and a contact list are for, how agents reach people over channels, and how identities link to them."
+              prompt="Explain what Contacts are in Arc: what a contact and a contact list are for, how agents reach people over channels, and how identities link to them."
               title="Help with contacts"
             />
           }
@@ -590,9 +586,9 @@ export default function Contacts() {
       <div className="flex flex-col gap-6 pt-2 md:pt-0">
         {error && (() => {
           const isMissingMethod = /unknown method:/i.test(error);
-          const title = isMissingMethod ? "Runtime plugin not loaded" : "Couldn't reach the runtime";
+          const title = isMissingMethod ? "Contacts needs a newer version of Arc" : "Couldn't reach the runtime";
           const detail = isMissingMethod
-            ? "The Player One plugin (where Contacts lives) isn't loaded on your runtime. Restart the runtime from the Player One repo to enable this page."
+            ? "Update Arc, then reload this page."
             : error;
           return (
             <div className="rounded-lg border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-4 py-3 flex items-start gap-3">
@@ -1124,6 +1120,13 @@ function ContactEditor({
   // Beside the name in the title, as drafted, like the name itself.
   const titleEmoji = agentCardEmoji({ agentId, emoji });
 
+  // The Trusted switch, on a person's card only. It is read again when the card's channels change.
+  const trust = useContactTrustDraft(
+    gw,
+    operatorCard || agentId || contact.isAgent || contact.kind === "operator" ? undefined : contact.id,
+    (contact.channels ?? []).map((c) => `${c.id}:${c.channel}:${c.address}:${c.account ?? ""}:${c.verifiedBy ?? ""}`).join("|"),
+  );
+
   // The row linking an agent's card to its agent is shown, never drafted: only
   // the runtime writes it, so it is neither edited, reordered nor removed here.
   const agentLinks = (contact.channels ?? []).filter(isAgentCardLink);
@@ -1252,6 +1255,11 @@ function ContactEditor({
 
   const save = async () => {
     if (notesOverLimit) return;
+    // Asked before anything is saved, so the card is never half applied.
+    if (trust.dirty && trust.trusted && !trust.chat) {
+      setErr("Choose which of your chats their messages reach, then save.");
+      return;
+    }
     setSaving(true);
     setErr(null);
     setTimezoneRefusal(null);
@@ -1287,6 +1295,21 @@ function ContactEditor({
       } catch (e) {
         const error = e as Error & { code?: string; payload?: Record<string, unknown> };
         if (!showCardFieldRefusal(error)) setErr(`Contact details were not saved: ${error.message}`);
+        setSaving(false);
+        return;
+      }
+    }
+
+    // Beside the details and before the channels, for the same reason: a refusal keeps the editor open.
+    if (trust.dirty) {
+      try {
+        await contactTrustSet(
+          gw,
+          contact.id,
+          trust.trusted ? { trusted: true, messageSessionKey: trust.chat } : { trusted: false },
+        );
+      } catch (e) {
+        setErr(`Trusted was not changed: ${(e as Error).message}`);
         setSaving(false);
         return;
       }
@@ -1361,7 +1384,7 @@ function ContactEditor({
       }
     }
 
-    if (!metaDirty && tasks.length === 0) {
+    if (!metaDirty && !trust.dirty && tasks.length === 0) {
       setSaving(false);
       onClose();
       return;
@@ -1490,6 +1513,8 @@ function ContactEditor({
             </RouterLink>
           </div>
         ) : null}
+
+        <ContactTrustSection name={displayName.trim() || "This contact"} draft={trust} />
 
         {/* Details */}
         <section className="space-y-3">
@@ -1743,7 +1768,7 @@ function AgentCardLinkRow({ channel }: { channel: ContactChannel }) {
         <code className="min-w-0 truncate text-xs text-muted-foreground">{channel.address}</code>
         <VerifiedTick channel={channel} className="w-4 h-4" />
       </div>
-      <p className="text-xs text-muted-foreground">Links this card to its agent. Only Player One changes it.</p>
+      <p className="text-xs text-muted-foreground">Links this card to its agent. Only Arc changes it.</p>
     </div>
   );
 }

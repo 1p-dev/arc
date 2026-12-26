@@ -19,7 +19,7 @@ export type InboxEntryViewProps = {
   form: InboxEntryForm;
   /** Back to the list (the top bar's back button calls this too). */
   onBack: () => void;
-  /** The entry changed (answered, dismissed, replied, marked unread): the list reads again. */
+  /** The entry changed (read, answered, dismissed, replied, marked unread): the list reads again. */
   onChanged: () => void;
   /** The entry's title for the top bar, once the entry has read it. */
   onTitle: (title: string) => void;

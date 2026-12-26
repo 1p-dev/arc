@@ -13,6 +13,7 @@ import UiSurface from "../UiSurface";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "./canon";
 
 export { readDoneLabels } from "./canon";
+export { updateDraft } from "./draft";
 
 export { UiSurface };
 export { default as AnsweredTag } from "../components/AnsweredTag";

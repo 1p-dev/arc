@@ -5,7 +5,6 @@ import { Link } from "react-router-dom";
 import { CompactLayoutContext, OutboardAvatarsContext } from "@/components/assistant-ui/thread/contexts";
 import { useHeightReveal } from "@/components/ui-cards/components/reveal";
 import { useReduce } from "@/components/ui-cards/components/motion";
-import { loadPastCompactions } from "@/components/chat-settings/compaction/compaction-history";
 import { readCompaction } from "@/components/chat-settings/compaction/compaction-read";
 import { useChatSettingsRoute } from "@/components/chat-settings/useChatSettingsRoute";
 import { useGateway } from "@/gateway/hooks";
@@ -14,6 +13,7 @@ import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useChatPresenceSurface } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { cacheNoticeAt, nextCacheNoticeChangeMs, simpleTime, type CacheLifetimeInput, type CacheNotice } from "@/lib/cache-notice";
 import { cn } from "@/lib/utils";
+import { useNewestIdleCompaction } from "./useNewestIdleCompaction";
 
 /** Chat settings at this chat's "While idle" compaction setting (`?settings=compaction/settings/idle`). */
 export const IDLE_SETTING_ADDRESS = "compaction/settings/idle";
@@ -56,8 +56,9 @@ export function newChatPathFor(sessionKey: string): string {
  *
  * It reads the chat's compaction settings (`sessions.compaction.get`: the cache's lifetime on the last request's route
  * when that request started and how large it was, and the idle timer's last check), and the past compactions when the timer's own
- * memory of a check is gone (after a gateway restart). It reads again when a reply ends, when a compaction ends, and
- * when the person comes back to the page.
+ * memory of a check is gone (after a gateway restart). It reads the settings again when a reply ends, when a compaction
+ * ends, when the person comes back to the page and when the connection comes back; the past compactions, a large list,
+ * only on opening and after the two that can change them (`useNewestIdleCompaction`).
  */
 export function CacheNoticeLine({ sessionKey }: { sessionKey: string }) {
   const gateway = useGateway();
@@ -68,6 +69,7 @@ export function CacheNoticeLine({ sessionKey }: { sessionKey: string }) {
   const [now, setNow] = useState(() => Date.now());
   const alive = useRef(true);
   const reads = useRef(0);
+  const { read: readNewestIdleCompaction, forget: forgetPastCompactions } = useNewestIdleCompaction(gateway, sessionKey);
 
   const load = useCallback(async () => {
     const mine = ++reads.current;
@@ -76,9 +78,7 @@ export function CacheNoticeLine({ sessionKey }: { sessionKey: string }) {
       let idleCompactedAt = read.idle.lastCheck?.outcome === "compacted" ? read.idle.lastCheck.at : null;
       if (idleCompactedAt === null && read.idle.lastRequestStartedAt !== null) {
         // The timer remembers its checks only since the gateway started: the past compactions say it after a restart.
-        const newestIdle = (await loadPastCompactions(gateway, sessionKey).catch(() => [])).find((row) => row.startedBy === "idle");
-        const madeAt = newestIdle?.createdAt ? Date.parse(newestIdle.createdAt) : Number.NaN;
-        if (Number.isFinite(madeAt)) idleCompactedAt = madeAt;
+        idleCompactedAt = await readNewestIdleCompaction().catch(() => null);
       }
       if (!alive.current || mine !== reads.current) return;
       setFacts({
@@ -93,7 +93,7 @@ export function CacheNoticeLine({ sessionKey }: { sessionKey: string }) {
     } catch {
       // Nothing to say without the facts: the line stays as it was.
     }
-  }, [gateway, sessionKey]);
+  }, [gateway, readNewestIdleCompaction, sessionKey]);
 
   useEffect(() => {
     alive.current = true;
@@ -140,10 +140,22 @@ export function CacheNoticeLine({ sessionKey }: { sessionKey: string }) {
       (event: OrchestrationEvent) => {
         if (event.type !== "chat.compaction.end") return;
         if (event.entityId !== sessionKey && event.payload?.sessionKey !== sessionKey) return;
+        forgetPastCompactions();
         void load();
       },
-      [load, sessionKey],
+      [forgetPastCompactions, load, sessionKey],
     ),
+  );
+
+  // The connection coming back: the gateway may have restarted, and compacted the chat, while the page was away.
+  useEffect(
+    () =>
+      gateway.onStatus?.((status) => {
+        if (status !== "connected") return;
+        forgetPastCompactions();
+        void load();
+      }),
+    [forgetPastCompactions, gateway, load],
   );
 
   // Wake when the line next changes: the countdown's start, each minute, each second in the last two, zero.

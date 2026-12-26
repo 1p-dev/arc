@@ -16,6 +16,7 @@ import {
   endKeyOf,
   holdPrependAgain,
   isTopInsertion,
+  isReplyWrittenDown,
   listEndKeyOf,
   pickAnchorRow,
   PrependAnchorHold,
@@ -629,5 +630,18 @@ describe("the hold in the commit", () => {
     const settled = list("a", "b", "c", "d");
     view.rerender(<Thread messages={[message("o1", [0]), ...settled]} heights={heights} onHeld={onHeld} viewportRef={viewportRef} topRoomRef={topRoomRef} active={false} />);
     expect(onHeld).not.toHaveBeenCalled();
+  });
+});
+
+describe("isReplyWrittenDown", () => {
+  const running = { end: "seq:60+live", count: 4 };
+
+  it("tells the running reply becoming a transcript row from a next message", () => {
+    expect(isReplyWrittenDown(running, { end: "seq:61", count: 4, role: "assistant" })).toBe(true);
+    // A next message, with the reply written down in the same commit or not.
+    expect(isReplyWrittenDown(running, { end: "seq:62", count: 5, role: "user" })).toBe(false);
+    expect(isReplyWrittenDown({ end: "seq:60", count: 4 }, { end: "seq:61", count: 5, role: "assistant" })).toBe(false);
+    // The run goes on.
+    expect(isReplyWrittenDown(running, { end: "seq:61+live", count: 4, role: "assistant" })).toBe(false);
   });
 });

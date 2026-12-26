@@ -10,7 +10,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
 import { useInboxApi, type InboxApi } from "@/gateway/inboxApi";
 import type { OperatorInboxThreadResult } from "@/gateway/inbox-conversation-wire";
-import { isUpdatedEntry } from "./inbox-model";
+import { isEntrySettled } from "./inbox-entry-thread";
+import { isUpdatedEntry, type InboxRequest } from "./inbox-model";
 import { INBOX_REREAD_DELAY_MS } from "./useInboxList";
 import {
   NO_REPLY_RUNS,
@@ -53,6 +54,8 @@ export type InboxEntryState = {
    * says whether another run is ahead of it, which is the only case the sign says it waits its turn.
    */
   noteReplyRun: (runId: string, sessionKey?: string) => void;
+  /** He marks the open entry unread (or, with false, that failed): nothing here reads it until he opens it again or writes. */
+  keepUnread: (keep: boolean) => void;
   /** The agent is working on a reply sent here: its run is starting, waiting its turn, or running. */
   replyWork: ReplyWork | null;
 };
@@ -81,7 +84,18 @@ function chatEventSessionKey(event: unknown): string {
 /** How many recently ended run ids are remembered, so a reply whose run ended before its accept came back shows nothing. */
 const ENDED_RUNS_KEPT = 50;
 
-export function useInboxEntry(params: { entryId: string; allProjects: boolean }): InboxEntryState {
+export type InboxEntryParams = {
+  entryId: string;
+  allProjects: boolean;
+  /**
+   * The server has marked a waiting entry read. It announces that to nobody, so the list has to be read again for the
+   * badge. Not said for a settled entry (information): the badge never counts it, and once read it leaves the list,
+   * which would take its row from under the pointer that just opened it.
+   */
+  onRead?: () => void;
+};
+
+export function useInboxEntry(params: InboxEntryParams): InboxEntryState {
   const gw = useGateway();
   const api = useInboxApi();
   const sources = useMemo<InboxEntrySources>(
@@ -99,7 +113,7 @@ export function useInboxEntry(params: { entryId: string; allProjects: boolean })
 
 export function useInboxEntryFrom(
   sources: InboxEntrySources,
-  { entryId, allProjects }: { entryId: string; allProjects: boolean },
+  { entryId, allProjects, onRead }: InboxEntryParams,
 ): InboxEntryState {
   const { api, onArcChanged, onChat, onAgent, onStatus } = sources;
   const now = sources.now ?? Date.now;
@@ -121,8 +135,14 @@ export function useInboxEntryFrom(
     currentRuns = { key, runs: NO_REPLY_RUNS };
     setRuns(currentRuns);
   }
+  const onReadRef = useRef(onRead);
+  onReadRef.current = onRead;
   const epoch = useRef(0);
+  /** The entry whose first read since it was opened is in, and the agent's last reply seen in it (its time, "" for none). */
+  const opened = useRef<{ key: string; reply: string } | null>(null);
   const markedRead = useRef<string | null>(null);
+  /** The entry he marked unread while it is open. */
+  const keptUnread = useRef<string | null>(null);
   const replyRuns = useRef(new Set<string>());
   const endedRuns = useRef(new Map<string, number>());
   // The runs the sign shows, for the event handlers.
@@ -169,7 +189,9 @@ export function useInboxEntryFrom(
     }
     const thread = res.payload;
     setState((prev) => (prev.key === key ? { key, thread, loading: false, error: "" } : prev));
-    // Opening an unread or updated entry reads it, once per open.
+    // Opening an unread or updated entry reads it, once per open, and so does an edit or a reply that arrives while it
+    // is open. One that only turns unread later was marked so by him ("Mark unread"), and a re-read must not undo that;
+    // after his own press here (`keepUnread`), neither must an edit or a reply.
     const request = (thread.request ?? {}) as {
       unread?: unknown;
       updated?: boolean | null;
@@ -177,10 +199,19 @@ export function useInboxEntryFrom(
       conversationState?: unknown;
       replyTurnRunId?: unknown;
       replyTurnAt?: unknown;
+      agentRepliedAt?: unknown;
     };
-    if (markedRead.current !== key && (thread.unread || request.unread === true || isUpdatedEntry(request))) {
+    const reply = typeof request.agentRepliedAt === "string" ? request.agentRepliedAt : "";
+    const before = opened.current?.key === key ? opened.current : null;
+    const newReply = before !== null && reply !== "" && reply !== before.reply;
+    opened.current = { key, reply: reply || (before?.reply ?? "") };
+    const unread = (before === null || newReply) && (thread.unread || request.unread === true);
+    const edited = markedRead.current !== key && isUpdatedEntry(request);
+    if (keptUnread.current !== key && (unread || edited)) {
       markedRead.current = key;
-      void api.markRead(entryId);
+      void api.markRead(entryId).then((read) => {
+        if (read.ok && !isEntrySettled(request as InboxRequest)) onReadRef.current?.();
+      });
     }
     // The server's word on a reply: still being answered after a reload or from another device (its run is tracked
     // from here, as running, since its start may have gone by), or answered (no run of it shows any more).
@@ -207,7 +238,9 @@ export function useInboxEntryFrom(
   refreshRef.current = refresh;
 
   useEffect(() => {
+    opened.current = null;
     markedRead.current = null;
+    keptUnread.current = null;
     replyRuns.current.clear();
     endedRuns.current.clear();
     void refreshRef.current();
@@ -268,8 +301,17 @@ export function useInboxEntryFrom(
     };
   }, [onArcChanged, onChat, onAgent, onStatus, noteEnded, updateRuns]);
 
+  const keepUnread = useCallback(
+    (keep: boolean) => {
+      keptUnread.current = keep ? key : null;
+    },
+    [key],
+  );
+
   const noteReplyRun = useCallback(
     (runId: string, sessionKey?: string) => {
+      // He is back in the conversation: its next reply is read as it arrives.
+      keptUnread.current = null;
       if (runId) {
         replyRuns.current.add(runId);
         // A run that already ended (a quick answer that beat the accept back) shows nothing.
@@ -301,5 +343,5 @@ export function useInboxEntryFrom(
   });
   const replyWork = replyWorkOf(shownRuns, now());
 
-  return { thread: current.thread, loading: current.loading, error: current.error, refresh, noteReplyRun, replyWork };
+  return { thread: current.thread, loading: current.loading, error: current.error, refresh, noteReplyRun, keepUnread, replyWork };
 }

@@ -12,14 +12,14 @@ import { DETAIL_CARD, DetailSection, FactRow } from "./DetailSection";
  * uses when they differ. Where the page has no phrase for the account (a key
  * from the environment, a caller with no Used for answer), the catalogue's
  * billing note takes the lead row instead. Then the billing facts: whether the
- * operator put the account on a plan, and what the provider reports (rate
+ * account is on a plan, with "Change" where the operator can correct it, and what the provider reports (rate
  * tier, extra usage, billing type).
  */
 export function BillingSection({
   lines,
   note,
   meaning,
-  onPlan,
+  planFact,
   facts,
 }: {
   lines: BillingLine[];
@@ -27,13 +27,12 @@ export function BillingSection({
   note?: string;
   /** What the one billing line means, where the account's own words replace the phrase's shared meaning. */
   meaning?: string;
-  /** Whether the operator marked this account as on a plan; undefined where the provider asks no such question. */
-  onPlan?: boolean;
+  /** Whether the account is on a plan; undefined where the provider asks no such question. */
+  planFact?: Fact;
   facts: Fact[];
 }) {
   const noteRow = lines.length === 0 ? note : undefined;
-  const planFact: Fact[] = onPlan === undefined ? [] : [{ label: "On a plan", value: onPlan ? "Yes" : "No" }];
-  if (lines.length === 0 && !noteRow && planFact.length === 0 && facts.length === 0) return null;
+  if (lines.length === 0 && !noteRow && !planFact && facts.length === 0) return null;
   return (
     <DetailSection title="Billing" description="How each use is paid for.">
       <dl className={DETAIL_CARD} data-provider-billing>
@@ -54,7 +53,7 @@ export function BillingSection({
             <dd className="text-sm leading-relaxed text-foreground">{noteRow}</dd>
           </div>
         ) : null}
-        {[...planFact, ...facts].map((fact) => (
+        {[...(planFact ? [planFact] : []), ...facts].map((fact) => (
           <FactRow key={fact.label} fact={fact} />
         ))}
       </dl>

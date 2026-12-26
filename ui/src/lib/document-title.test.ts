@@ -37,7 +37,7 @@ describe("the browser tab title", () => {
 
     it("names a page under a menu row by that row, the deepest match", () => {
       expect(title("/manage/flows/flow/ws-1/nightly")).toBe("Acme | Flows");
-      expect(title("/admin/routing/other/voice")).toBe("Acme | Routing & Models");
+      expect(title("/admin/routing/other/images")).toBe("Acme | Routing & Models");
       expect(title("/agents/scarlett/settings")).toBe("Acme | Agents");
     });
 

@@ -1,20 +1,45 @@
 import { Check, ChevronDown, Sparkles } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
 import { CHIP_BASE, CHIP_NEUTRAL, ROW_CURRENT, ROW_HOVER } from "@/components/chat/model-picker/pickerStyles";
+import {
+  refusedOverOwnSignIn,
+  useEligibleHarnesses,
+  type EligibleHarnessWireRow,
+} from "@/components/chat/model-picker/useEligibleHarnesses";
 import { ResponsivePopover } from "@/components/ui/responsive-popover";
-import { CHAIN_ENTRY_AUTO_HARNESS_TOKEN, type ChainEntryHarness } from "@/lib/chainEntry";
+import {
+  CHAIN_ENTRY_AUTO_HARNESS_TOKEN,
+  CHAIN_ENTRY_NATIVE_HARNESS,
+  type ChainEntryHarness,
+} from "@/lib/chainEntry";
 import { RUN_ON_OPTIONS, runOnOption, type RunOnOption } from "@/lib/chainEntryHarness";
+import { localizeInstantsInText } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
 import { HarnessLogo } from "@/pages/admin/harnesses/HarnessVisualParts";
+
+export interface RunOnEligibilityContext {
+  agentId?: string;
+  projectId?: string;
+  poolId?: string;
+}
 
 export interface RunOnButtonProps {
   /** Human-readable model name for accessible labels. */
   modelName: string;
+  /** Raw chain entry (e.g. `anthropic/claude-opus-4-6`) used to query `routing.eligibleHarnesses`. */
+  entry?: string;
+  /** Optional rule-fixed context (only sent when the rule itself fixes an agent, project, or pool). */
+  context?: RunOnEligibilityContext;
   /** The entry's harness preference (`undefined` / `null` means Auto). */
   harness: ChainEntryHarness | null;
   /** Called with a canonical harness id, or `null` for Auto. */
   onChange: (harness: ChainEntryHarness | null) => void;
   disabled?: boolean;
+  /**
+   * Offer a coding harness only once the runtime has said it can run: while that is read, or when the read fails, only
+   * Auto and Arc can be picked. An agent's own settings set this; a rule's menu, whose agent may be unknown, does not.
+   */
+  requireAnswer?: boolean;
 }
 
 function OptionMark({ option, className }: { option: RunOnOption; className?: string }) {
@@ -31,28 +56,85 @@ function OptionMark({ option, className }: { option: RunOnOption; className?: st
  * `ResponsivePopover`. Kept visually distinct from model Auto ("Choose where
  * to run") and never silently clears a saved harness.
  */
-export function RunOnButton({ modelName, harness, onChange, disabled = false }: RunOnButtonProps) {
+export function RunOnButton({
+  modelName,
+  entry,
+  context,
+  harness,
+  onChange,
+  disabled = false,
+  requireAnswer = false,
+}: RunOnButtonProps) {
   const [open, setOpen] = useState(false);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const current = runOnOption(harness ?? undefined);
   const currentId = harness ?? CHAIN_ENTRY_AUTO_HARNESS_TOKEN;
+  const trimmedEntry = entry?.trim() || undefined;
+
+  const eligibility = useEligibleHarnesses({
+    enabled: open && Boolean(trimmedEntry),
+    entry: trimmedEntry,
+    agentId: context?.agentId,
+    projectId: context?.projectId,
+    poolId: context?.poolId,
+    requirePool: false,
+  });
+
+  // An answer that is still being read, failed, or belongs to a previous entry greys nothing out by itself; with
+  // `requireAnswer` it keeps every coding harness from being picked.
+  const eligibilityActive =
+    !eligibility.loading &&
+    !eligibility.error &&
+    eligibility.data !== null &&
+    (!eligibility.data.entry || !trimmedEntry || eligibility.data.entry === trimmedEntry);
+  const rowByHarness = new Map<string, EligibleHarnessWireRow>();
+  if (eligibilityActive && eligibility.data) {
+    for (const row of eligibility.data.harnesses) {
+      rowByHarness.set(row.harness, row);
+    }
+  }
+
+  const rowForOption = (option: RunOnOption): EligibleHarnessWireRow | undefined =>
+    option.id === CHAIN_ENTRY_AUTO_HARNESS_TOKEN ? undefined : rowByHarness.get(option.id);
+  // A rule outlives a coder's own sign-in that has expired or is at its limit now, so that stays on offer, with its
+  // reason. An ordinary agent's app is refused with its pool's codes instead, and is greyed out at a limit too.
+  const isOptionRefused = (option: RunOnOption): boolean => {
+    const row = rowForOption(option);
+    if (row) return !row.eligible && !refusedOverOwnSignIn(row);
+    return requireAnswer && option.id !== CHAIN_ENTRY_AUTO_HARNESS_TOKEN && option.id !== CHAIN_ENTRY_NATIVE_HARNESS;
+  };
+  const answerStatus =
+    requireAnswer && !eligibilityActive ? (eligibility.error ?? "Checking where this agent can run…") : null;
+
+  const enabledIndices: number[] = [];
+  for (let i = 0; i < RUN_ON_OPTIONS.length; i++) {
+    if (!isOptionRefused(RUN_ON_OPTIONS[i])) enabledIndices.push(i);
+  }
+  const currentIndex = RUN_ON_OPTIONS.findIndex((option) => option.id === currentId);
+  const activeTabIndex =
+    currentIndex >= 0 && enabledIndices.includes(currentIndex)
+      ? currentIndex
+      : (enabledIndices[0] ?? 0);
 
   const pick = (option: RunOnOption) => {
+    if (isOptionRefused(option)) return;
     onChange(option.id === CHAIN_ENTRY_AUTO_HARNESS_TOKEN ? null : option.id);
     setOpen(false);
   };
 
   const handleOptionKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const count = RUN_ON_OPTIONS.length;
+    if (enabledIndices.length === 0) return;
+    const pos = enabledIndices.indexOf(index);
+    const currentPos = pos >= 0 ? pos : 0;
     let nextIndex: number | null = null;
     if (event.key === "ArrowDown" || event.key === "ArrowRight") {
-      nextIndex = (index + 1) % count;
+      nextIndex = enabledIndices[(currentPos + 1) % enabledIndices.length];
     } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
-      nextIndex = (index - 1 + count) % count;
+      nextIndex = enabledIndices[(currentPos - 1 + enabledIndices.length) % enabledIndices.length];
     } else if (event.key === "Home") {
-      nextIndex = 0;
+      nextIndex = enabledIndices[0];
     } else if (event.key === "End") {
-      nextIndex = count - 1;
+      nextIndex = enabledIndices[enabledIndices.length - 1];
     }
     if (nextIndex === null) return;
     event.preventDefault();
@@ -107,6 +189,11 @@ export function RunOnButton({ modelName, harness, onChange, disabled = false }: 
               Optional harness preference for this model.
             </p>
           )}
+          {answerStatus ? (
+            <p role="status" data-run-on-status className="shrink-0 px-2.5 pb-1.5 text-xs text-muted-foreground">
+              {answerStatus}
+            </p>
+          ) : null}
           <div
             role="radiogroup"
             aria-label={`Choose where to run ${modelName}`}
@@ -114,6 +201,12 @@ export function RunOnButton({ modelName, harness, onChange, disabled = false }: 
           >
             {RUN_ON_OPTIONS.map((option, index) => {
               const selected = option.id === currentId;
+              const row = rowForOption(option);
+              const refused = isOptionRefused(option);
+              const said = (row?.eligible ? row.warning : row?.reason)?.trim();
+              const words = said ? localizeInstantsInText(said) : undefined;
+              const refusalReason = refused ? words : undefined;
+              const warning = refused ? undefined : words;
               return (
                 <button
                   key={option.id}
@@ -123,23 +216,51 @@ export function RunOnButton({ modelName, harness, onChange, disabled = false }: 
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  tabIndex={selected ? 0 : -1}
+                  aria-disabled={refused || undefined}
+                  disabled={refused}
+                  tabIndex={!refused && index === activeTabIndex ? 0 : -1}
                   data-run-on-option={option.id}
                   onClick={() => pick(option)}
                   onKeyDown={(event) => handleOptionKeyDown(event, index)}
                   className={cn(
-                    "flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-1.5 text-left text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11",
-                    selected ? ROW_CURRENT : ROW_HOVER,
+                    "flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11",
+                    refused
+                      ? cn("cursor-not-allowed text-muted-foreground", selected && ROW_CURRENT)
+                      : cn("text-foreground", selected ? ROW_CURRENT : ROW_HOVER),
                   )}
                 >
-                  <OptionMark option={option} className="size-4" />
+                  <OptionMark option={option} className={cn("size-4", refused && "opacity-50")} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium leading-tight">{option.label}</span>
-                    {option.note ? (
+                    <span
+                      className={cn(
+                        "block truncate text-sm font-medium leading-tight",
+                        refused && "text-muted-foreground",
+                      )}
+                    >
+                      {option.label}
+                    </span>
+                    {refused ? (
+                      refusalReason ? (
+                        <span data-run-on-refusal className="block text-xs text-muted-foreground">
+                          {refusalReason}
+                        </span>
+                      ) : option.note ? (
+                        <span className="block truncate text-xs text-muted-foreground">{option.note}</span>
+                      ) : null
+                    ) : warning ? (
+                      <span data-run-on-warning className="block text-xs text-muted-foreground">
+                        {warning}
+                      </span>
+                    ) : option.note ? (
                       <span className="block truncate text-xs text-muted-foreground">{option.note}</span>
                     ) : null}
                   </span>
-                  {selected ? <Check className="size-4 shrink-0 text-foreground" aria-hidden="true" /> : null}
+                  {selected ? (
+                    <Check
+                      className={cn("size-4 shrink-0", refused ? "text-muted-foreground" : "text-foreground")}
+                      aria-hidden="true"
+                    />
+                  ) : null}
                 </button>
               );
             })}

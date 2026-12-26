@@ -38,6 +38,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import rough from "roughjs/bin/rough";
 import { Shield, X } from "lucide-react";
+import { QuietScroller } from "@/components/QuietScroller";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
   buildOrbitPanels,
@@ -494,7 +495,7 @@ function ExpandedIdentityCard({
           <X className="h-4 w-4" />
         </button>
       </div>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3.5 py-3">
+      <QuietScroller frameClassName="flex-auto" className="space-y-3 overflow-y-auto px-3.5 py-3">
         {template.sandbox && (
           <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-[11px] text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
             <Shield className="h-3 w-3" />
@@ -512,7 +513,7 @@ function ExpandedIdentityCard({
             </div>
           ))}
         </dl>
-      </div>
+      </QuietScroller>
     </motion.div>
   );
 }
@@ -604,7 +605,7 @@ function ExpandedCard({
           <X className="h-4 w-4" />
         </button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3">{panel.body}</div>
+      <QuietScroller frameClassName="flex-auto" className="overflow-y-auto px-3.5 py-3">{panel.body}</QuietScroller>
     </motion.div>
   );
 }
@@ -615,7 +616,7 @@ function ExpandedCard({
 
 function MobileStack({ template, panels }: { template: TemplateFull; panels: OrbitPanel[] }) {
   return (
-    <div className="flex-1 overflow-y-auto bg-background">
+    <QuietScroller frameClassName="flex-1" className="overflow-y-auto bg-background">
       <div className="flex items-start gap-4 px-5 pb-3 pt-5">
         <Avatar
           template={template}
@@ -656,6 +657,6 @@ function MobileStack({ template, panels }: { template: TemplateFull; panels: Orb
           ))}
         </div>
       )}
-    </div>
+    </QuietScroller>
   );
 }

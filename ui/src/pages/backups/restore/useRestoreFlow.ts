@@ -55,6 +55,8 @@ export interface RestoreFlow {
   resume: () => void;
   /** Stop, forget the files and cancel the import on the runtime. */
   reset: () => Promise<void>;
+  /** Clears the import from the page and its address, and leaves it on the runtime as it is. */
+  close: () => void;
   /**
    * Ask the runtime where the import is now, without waiting for the next
    * poll: after a press that moves it (Import, Check again, the passphrase),
@@ -358,7 +360,7 @@ export function useRestoreFlow({
     }
   }, [api]);
 
-  const reset = useCallback(async () => {
+  const close = useCallback(() => {
     const current = stateRef.current;
     uploadAbort.current?.abort();
     for (const key of Object.keys(current.uploads)) {
@@ -368,10 +370,15 @@ export function useRestoreFlow({
     previewRequested.current = null;
     dispatch({ type: "reset" });
     onImportId?.(null);
-    if (current.importId && current.phase !== "done") {
-      await api.cancelImport(current.importId).catch(() => undefined);
+  }, [onImportId]);
+
+  const reset = useCallback(async () => {
+    const { importId: leaving, phase } = stateRef.current;
+    close();
+    if (leaving && phase !== "done") {
+      await api.cancelImport(leaving).catch(() => undefined);
     }
-  }, [api, onImportId]);
+  }, [api, close]);
 
   // Keep the screen awake while parts move or the restore runs: a phone that
   // sleeps mid-upload stops sending.
@@ -391,5 +398,5 @@ export function useRestoreFlow({
     return () => window.removeEventListener("beforeunload", warn);
   }, [state.importId, uploading]);
 
-  return { state, dispatch, addFiles, unlock, pause, resume, reset, confirmPull, checkAgain, refreshStatus, restoreEverything, goLive };
+  return { state, dispatch, addFiles, unlock, pause, resume, reset, close, confirmPull, checkAgain, refreshStatus, restoreEverything, goLive };
 }

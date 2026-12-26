@@ -285,7 +285,7 @@ export function PromptConfigEditor({
       <Section title="Base System Prompt">
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">
-            Player One uses a custom system prompt built by the plugin. Leave blank to use the default builder, or override below.
+            Arc uses a custom system prompt built by the plugin. Leave blank to use the default builder, or override below.
           </p>
           <textarea
             value={draft.basePrompt.customText ?? ""}

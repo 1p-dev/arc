@@ -139,7 +139,7 @@ export function SignedDestinationForm({
       </div>
       {editing ? null : (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span>Start from a service Player One knows:</span>
+          <span>Start from a service Arc knows:</span>
           <Button type="button" variant="outline" size="sm" className={SIGNED_ACTION_BUTTON_CLASS} onClick={fillMeme}>
             Meme
           </Button>

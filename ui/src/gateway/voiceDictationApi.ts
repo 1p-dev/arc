@@ -58,6 +58,10 @@ export async function startVoiceDictation(
     agentId?: string;
     sampleRate?: number;
     context?: DictationContext;
+    /** The pool picked for a chat that has not started; the runtime reads it only while no chat is stored. */
+    poolId?: string;
+    /** The project that chat will be filed under, read under the same rule. */
+    projectId?: string;
   },
 ): Promise<DictationStartResult> {
   const res = (await gateway.request(

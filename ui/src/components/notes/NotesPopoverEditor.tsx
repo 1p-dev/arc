@@ -15,6 +15,7 @@ import { useNotes, type NoteEntry } from "@/contexts/useNotes";
 import { cn } from "@/lib/utils";
 import { EditorBody } from "./EditorBody";
 import { NotesToolbar } from "./NotesToolbar";
+import "./note-editor.css";
 
 /**
  * The header popover's note editor. It carries the rich editor, so it loads as
@@ -133,7 +134,7 @@ export function NotesPopoverEditor({ note, pinned, onClose, onTogglePin, onDelet
       <EditorBody className="h-[min(22rem,calc(100vh-14rem))] flex-none">
         <MarkdownEditorContent
           placeholder="Type your note..."
-          className="prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-full px-3 py-2 text-sm"
+          className="note-editor prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-full px-3 py-2 text-sm"
         />
       </EditorBody>
     </MarkdownEditorRoot>

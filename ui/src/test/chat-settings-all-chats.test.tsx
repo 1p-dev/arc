@@ -4,12 +4,13 @@
 // all the settings we have already (like compact mode for team chat, etc) - and some settings that we dont yet have
 // like a font-size setting for the chat"). Display: the chat's text size (new: Small, Default, Large, kept in the
 // instance's ui.prefs and on the document root), how messages between agents show (the operator's card), helper chats
-// inline and the working animation (this browser). Messages: the voice messages' playback speed (this browser); the
+// inline and the working animation (this browser). Messages: the way to the voice messages' settings; the
 // chat's agent's own voice has its own page, Voice (chat-settings-voice.test.tsx). The warning before sending a key
 // moved to Security (chat-settings-security.test.tsx). What the size does to a chat is measured in a browser
 // (e2e/chat-text-size.spec.ts).
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fake = vi.hoisted(() => {
@@ -45,7 +46,6 @@ import { ChatTextSizeSync } from "@/components/ChatTextSizeSync";
 import { SubagentInlineProvider } from "@/contexts/SubagentInlineContext";
 import { clearUiPrefsCache } from "@/gateway/uiPrefsCache";
 import type { GatewayClient } from "@/gateway/client";
-import { AUDIO_PLAYBACK_RATE_STORAGE_KEY, subscribeAudioPlaybackRate } from "@/lib/audio-playback-rate";
 import {
   CHAT_TEXT_SIZE_STORAGE_KEY,
   CHAT_TEXT_SIZE_UNSENT_KEY,
@@ -166,25 +166,14 @@ describe("All chats › Display", () => {
 });
 
 describe("All chats › Messages", () => {
-  it("sets the voice messages' playback speed from the player's speeds, and the clips already loaded hear it", () => {
-    window.localStorage.setItem(AUDIO_PLAYBACK_RATE_STORAGE_KEY, "1.25");
-    const heard: number[] = [];
-    const stop = subscribeAudioPlaybackRate((rate) => heard.push(rate));
-    render(<AllChatsMessagesPage sessionKey={KEY} readOnly={false} />);
-    const speed = within(region("Playback speed"));
-    expect(speed.getAllByRole("radio").map((choice) => choice.textContent)).toEqual(["0.5×", "0.75×", "1×", "1.25×", "1.5×", "2×"]);
-    expect(speed.getByRole("radio", { name: "1.25×" })).toHaveAttribute("aria-checked", "true");
-
-    fireEvent.click(speed.getByRole("radio", { name: "2×" }));
-    expect(window.localStorage.getItem(AUDIO_PLAYBACK_RATE_STORAGE_KEY)).toBe("2");
-    expect(heard).toEqual([2]);
-    expect(speed.getByRole("radio", { name: "2×" })).toHaveAttribute("aria-checked", "true");
-    stop();
-  });
-
-  it("points to the voice options for recording and whether an agent answers aloud", () => {
-    render(<AllChatsMessagesPage sessionKey={KEY} readOnly={false} />);
-    expect(screen.getByText(/the voice options beside the chat input/)).toBeInTheDocument();
+  it("leads to the voice settings for how voice messages play and are recorded", () => {
+    render(
+      <MemoryRouter>
+        <AllChatsMessagesPage sessionKey={KEY} readOnly={false} />
+      </MemoryRouter>,
+    );
+    expect(region("Voice messages")).toHaveTextContent("How fast they play");
+    expect(screen.getByRole("link", { name: "Open your voice settings" })).toHaveAttribute("href", "/admin/voice/you");
   });
 });
 

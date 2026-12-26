@@ -449,6 +449,8 @@ const TOOL_ACTION_LABELS: Record<string, ToolActionLabels> = {
       // (T-1207): the step says so, so the wait never reads as "Checking providers".
       account_use: accountSwitchLabel,
       agent_use: accountSwitchLabel,
+      // The card it raises doesn't hold the turn.
+      use_reset: "Asking to use a limit reset",
     },
   },
   cron: {

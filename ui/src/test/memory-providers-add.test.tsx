@@ -152,7 +152,7 @@ describe("the Memory Accounts Add an account dialog", () => {
     expect(screen.getByRole("button", { name: "Use automatically" })).toBeInTheDocument();
     expect(screen.getByText("1 use bills per use.")).toBeInTheDocument();
     // Fold takes no saves from Player One yet, and the step says so rather than offering it as a place to save.
-    expect(screen.getByText(/Saving to it from Player One is still to come/)).toBeInTheDocument();
+    expect(screen.getByText(/Saving to it from Arc is still to come/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Use it only when I pick it" }));
     await waitFor(() =>
       expect(calls("memory_accounts.set_place")).toEqual([{ id: "fold-cloud:1", place: "when-picked", confirm: true }]),

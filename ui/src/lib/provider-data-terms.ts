@@ -118,7 +118,7 @@ export function providerDataTermsCopy(
         "I understand that whoever runs this endpoint handles my data under their terms, not Player One's. " +
         "I have checked how they use my data, including whether they train on it, and I accept that.",
       detail:
-        "Everything sent to this endpoint (messages, files, tool results) leaves your Player One and is processed " +
+        "Everything sent to this endpoint (messages, files, tool results) leaves your Arc and is processed " +
         "by whoever hosts it.",
     };
   }
@@ -127,7 +127,7 @@ export function providerDataTermsCopy(
     `I understand that ${name} handles my data under its own terms, not Player One's. ` +
     `I have checked how ${name} uses my data, including whether it trains on it, and I accept that.`;
   const shared =
-    `Everything sent to this provider (messages, files, tool results) leaves your Player One and is processed by ${name}. ` +
+    `Everything sent to this provider (messages, files, tool results) leaves your Arc and is processed by ${name}. ` +
     (opts.judgement ? `${JUDGEMENT_DATA_SENTENCE} ` : "");
   return {
     label,

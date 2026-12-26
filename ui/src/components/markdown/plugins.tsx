@@ -22,6 +22,7 @@ import { TableCellHeaderPlugin, TableCellPlugin, TablePlugin, TableRowPlugin } f
 import remarkGfm from "remark-gfm";
 import { isLoadablePictureUrl, useMarkdownImageUrl } from "@/lib/markdown-image-url";
 import { MarkdownAssetsContext } from "./assets-context";
+import { ListItemElement } from "./list-item";
 import { RAW_BLOCK, RAW_INLINE, RULES, STRINGIFY, remarkKeepRaw } from "./round-trip";
 
 /**
@@ -137,7 +138,7 @@ export const MARKDOWN_EDITOR_PLUGINS = [
   H3Plugin,
   BlockquotePlugin,
   HrPlugin,
-  ListPlugin,
+  ListPlugin.configure({ render: { belowNodes: ({ element }) => (element.listStyleType ? ListItemElement : undefined) } }),
   CodeBlockPlugin,
   CodeLinePlugin,
   CodeSyntaxPlugin,

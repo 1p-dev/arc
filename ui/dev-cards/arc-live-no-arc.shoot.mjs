@@ -15,6 +15,9 @@ import { chromium } from "@playwright/test";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(here, "../../runtime/assets/apps/arc-live");
 const shippedDir = path.resolve(here, "../../runtime/assets/apps");
+// Arc's scrollbar script, which the page names by its address in the web UI (`ui/public/`).
+const SCROLLBAR = "html-preview-scrollbar.js";
+const scrollbarFile = path.resolve(here, "../public", SCROLLBAR);
 const out = path.resolve(process.argv[2] ?? "arc-live-no-arc-shots");
 mkdirSync(out, { recursive: true });
 
@@ -85,7 +88,7 @@ async function shootCase({ name, theme, context: appContext, tab, sessions, next
   await page.route(`${ORIGIN}/**`, async (route) => {
     const reqPath = new URL(route.request().url()).pathname.replace(/^\/+/, "") || "index.html";
     if (reqPath.startsWith("__avatars__/")) return route.fulfill({ status: 404, body: "" });
-    const file = reqPath.startsWith("__ui/") ? path.join(shippedDir, path.basename(reqPath)) : path.join(appDir, path.basename(reqPath));
+    const file = reqPath === SCROLLBAR ? scrollbarFile : reqPath.startsWith("__ui/") ? path.join(shippedDir, path.basename(reqPath)) : path.join(appDir, path.basename(reqPath));
     try {
       await route.fulfill({
         status: 200,

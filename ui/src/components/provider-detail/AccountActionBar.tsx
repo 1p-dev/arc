@@ -59,6 +59,8 @@ export interface AccountDetailActions {
   extensionNotInstalled?: boolean;
   /** Provider itself has been retired (D-1215): show only the plain retired notice and a single Remove button. */
   extensionRetired?: boolean;
+  /** An API key its provider never uses: the notice says so and advises no extension. */
+  keyNeverUsed?: boolean;
   /** Operator-facing hint from `onboard.status` explaining which extension is missing or retired. */
   missingExtensionHint?: string;
   /** External manager label for synced virtual accounts (e.g. "CLIProxyAPI"), replacing Remove with "Managed in <label>". */
@@ -482,8 +484,9 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
           {extMissing ? (
             <Notice tone="warning" compact data-extension-not-installed-notice={actions.profileId}>
               <NoticeText>
-                {extMissingTooltip} Your saved credentials and pool position are preserved; reinstall the extension to
-                resume routing, or remove this account.
+                {actions.keyNeverUsed
+                  ? `${extMissingTooltip} You can remove this account.`
+                  : `${extMissingTooltip} Your saved credentials and pool position are preserved; reinstall the extension to resume routing, or remove this account.`}
               </NoticeText>
             </Notice>
           ) : null}

@@ -19,6 +19,7 @@ import { ConnectedProviderDetailModal } from "@/components/provider-detail/Conne
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { PassthroughIndicatorView, PassthroughTabLabel } from "@/components/PassthroughIndicator";
 import { providerStatusTabClassName } from "@/lib/provider-status-tabs";
+import { formatPoolPlanLabel } from "@/lib/accountPoolDisplay";
 import { providerDisplayName } from "@/lib/provider-display";
 import {
   getProviderAlertMuteMode,
@@ -428,7 +429,10 @@ export function ProviderStatusDetails({ status }: { status: ProviderStatus }) {
       detailsChip.family ||
       providerDisplayName(detailsChip.account.provider),
   );
-  const planTier = planTierLabel(detailsChip.account) ?? detailsChip.provider?.plan;
+  const readPlan = formatPoolPlanLabel(detailsChip.account, detailsChip.provider?.plan);
+  const planTier =
+    planTierLabel(detailsChip.account) ??
+    (readPlan ? planTierLabel({ ...detailsChip.account, planLabel: readPlan }) : undefined);
   if (!profileId) {
     return (
       <ProviderDetailModal

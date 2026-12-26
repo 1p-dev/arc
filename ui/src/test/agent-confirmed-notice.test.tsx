@@ -25,6 +25,20 @@ function renderEntry(data: Record<string, unknown>) {
 }
 
 describe("a confirmed call in the chat", () => {
+  it("shows the operator's own words when the entry carries them", () => {
+    renderEntry({
+      kind: "harness:agent-use",
+      tool: "providers",
+      summary: "that this would stop your agents using vendor:acct-1a2b3c4d5e",
+      operatorSummary: "that this would stop your agents using vendor:pat-work",
+      reason: "not for agents",
+    });
+
+    const notice = screen.getByRole("status");
+    expect(notice).toHaveTextContent("vendor:pat-work");
+    expect(notice).not.toHaveTextContent("acct-1a2b3c4d5e");
+  });
+
   it("shows what the agent confirmed and its reason", () => {
     renderEntry({
       kind: "workspace:cross-project",

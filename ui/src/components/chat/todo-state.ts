@@ -82,3 +82,40 @@ export function parseTodoToolResult(value: unknown): ConversationTodoState | nul
     items,
   };
 }
+
+/** The list a `todo` call worked on, as far as the call and its result say. */
+export type TodoCallList =
+  | { kind: "unnamed" }
+  | { kind: "shown"; name: string }
+  | { kind: "hidden"; name: string; state: ConversationTodoState }
+  /** A named list whose result has not said yet, or cannot say, that the person may see it. */
+  | { kind: "unknown" };
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+/** A hidden list sits a level down under `hiddenList`, in the result or in the list a refused edit answers with. */
+function readHiddenList(result: Record<string, unknown> | null): TodoCallList | null {
+  const hidden = result?.hiddenList ?? asRecord(result?.current)?.hiddenList;
+  if (hidden === undefined) return null;
+  const name = asRecord(hidden)?.list;
+  const state = parseTodoToolResult(hidden);
+  return typeof name === "string" && state ? { kind: "hidden", name, state } : { kind: "unknown" };
+}
+
+/**
+ * Only the result says whether a named list is shown: the call need not repeat that the list is hidden. So a named
+ * list is `unknown` until its result is in, and nothing draws for it before then.
+ */
+export function readTodoCallList(args: unknown, result: unknown): TodoCallList {
+  const settled = asRecord(unwrapToolResult(result));
+  const hidden = readHiddenList(settled);
+  if (hidden) return hidden;
+  if (settled?.status === "ok" && typeof settled.list === "string") return { kind: "shown", name: settled.list };
+  const call = asRecord(args);
+  // A viewer who joined while the call ran has neither its arguments nor, until the row lands, its result.
+  if (result === "" && call?.action === undefined) return { kind: "unknown" };
+  const named = call?.list;
+  return named === undefined || named === null ? { kind: "unnamed" } : { kind: "unknown" };
+}

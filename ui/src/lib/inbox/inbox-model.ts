@@ -62,7 +62,11 @@ export type InboxRequest = {
   channels?: unknown[] | null;
   answer?: string | null;
   answeredVia?: string | null;
-  answeredFrom?: { displayName?: string | null; [key: string]: unknown } | null;
+  answeredFrom?: {
+    displayName?: string | null;
+    person?: { id?: string | null; name?: string | null } | null;
+    [key: string]: unknown;
+  } | null;
   cancelReason?: string | null;
   /** Vault request identity sent by the server (`vault-access:` / `vault-capability:`), never the stored dedupeKey. */
   vaultRequest?: { kind: "access" | "capability"; id: string } | null;
@@ -167,7 +171,7 @@ export const DISMISS_UNDO_MS = 10000;
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const SYSTEM_TAG_PREFIXES = ["source:", "kind:", "recipient:", "channel:", "flow:", "project:"];
+const SYSTEM_TAG_PREFIXES = ["source:", "kind:", "recipient:", "channel:", "flow:", "project:", "scope:"];
 const PRIORITY_RANK: Record<InboxPriority, number> = { high: 0, normal: 1, low: 2 };
 const MACHINE_CANCEL_REASONS: Record<string, true> = {
   cancelled_by_operator: true,
@@ -814,6 +818,7 @@ function historyOutcomeKindOf(req: Req): HistoryOutcomeKind {
   if (vaultRequestIdOf(req)) {
     if (reason === "access_request_approve" || reason === "capability_request_approve") return "approved";
     if (reason === "access_request_deny" || reason === "capability_request_deny") return "denied";
+    if (reason === "access_request_expired" || reason === "capability_request_expired") return "expired";
   }
   if (reason === "action_opened") return "opened";
   if (reason === "test_send" || reason === "runtime_tool_probe") return "test";
@@ -853,7 +858,18 @@ function historyOutcomeSummary(req: Req, kind: HistoryOutcomeKind, agentName: st
 
   if (kind === "answered") {
     const via = viaLabel(req && req.answeredVia, req && req.answeredFrom);
-    const by = atClock ? "you, " + atClock + (via ? ", from " + via : "") : via ? "from " + via : "you";
+    const personName =
+      req && req.answeredFrom && req.answeredFrom.person && typeof req.answeredFrom.person.name === "string"
+        ? req.answeredFrom.person.name.replace(/\s+/g, " ").trim()
+        : "";
+    const who = personName || "you";
+    const by = atClock
+      ? who + ", " + atClock + (via ? ", from " + via : "")
+      : via
+        ? personName
+          ? personName + ", from " + via
+          : "from " + via
+        : who;
     return (answerText || "Answered") + " · " + by;
   }
   if (kind === "settled_in_conversation") {
@@ -867,6 +883,7 @@ function historyOutcomeSummary(req: Req, kind: HistoryOutcomeKind, agentName: st
     const base = "Dismissed · " + agentName + " was told";
     return reasonText ? base + " · " + reasonText : base;
   }
+  if (kind === "expired" && vaultRequestIdOf(req)) return "Nobody decided it in time";
   if (kind === "expired") {
     return (atClock ? "Expired unanswered at " + atClock : "Expired unanswered") + " · " + agentName + " was told";
   }

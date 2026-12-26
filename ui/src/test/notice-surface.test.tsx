@@ -103,6 +103,12 @@ describe("the notice stylesheet", () => {
     expect(rule(".notice-thread {")).toMatch(/margin-block:\s*12px/);
   });
 
+  it("stacks one-line notices in the thread, where two of them flowed side by side like words", () => {
+    expect(rule(".notice-compact.notice-thread {")).toMatch(/display:\s*grid;/);
+    // Elsewhere one still sizes to its words within a line.
+    expect(rule(".notice-compact {")).toMatch(/display:\s*inline-grid;/);
+  });
+
   it("defines each tone's hue once and its shade for both themes, as the cards' tone text", () => {
     for (const tone of ["info", "success", "warning", "danger"]) {
       expect(light, tone).toMatch(new RegExp(`--tone-${tone}:`));

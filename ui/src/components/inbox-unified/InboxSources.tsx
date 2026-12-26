@@ -24,6 +24,7 @@ import { useRefreshShares, useShareJoinRequests } from "@/components/sharing/use
 import type { InboxScope } from "@/gateway/inboxApi";
 import { useInboxList, type InboxListState } from "@/lib/inbox/useInboxList";
 import { closeInbox, useInboxPanelState } from "@/lib/inbox/inbox-open";
+import { inboxBadgeOf } from "./inbox-badge";
 import { InboxSourcesContext, type InboxSourcesValue } from "./inbox-sources-context";
 import {
   entryAction,
@@ -354,6 +355,7 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
   // The count: Needs you only. Unknown (blank) only while nothing has been read and the read failed or is pending.
   const entriesKnown = list.loaded;
   const needsYouCount = entriesKnown || inboxItems.needsYou.length > 0 ? inboxItems.needsYou.length : null;
+  const badge = useMemo(() => inboxBadgeOf(inboxItems.needsYou), [inboxItems.needsYou]);
 
   // --- Arrivals: a new item shakes the tray (unless the Inbox is in view) and rings, as the bell did ---
   const seenIds = useRef<Set<string> | null>(null);
@@ -490,6 +492,7 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
       historyItems,
       othersItems,
       needsYouCount,
+      badge,
       flash,
       flashKey,
       sound,
@@ -509,6 +512,7 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
     [
       agentNameOf,
       approvals,
+      badge,
       flash,
       flashKey,
       goTo,

@@ -37,11 +37,7 @@ function tallyOf(cards: readonly { row: LayoutRow; cls: RowClass }[], ownAgentId
   for (const { cls } of cards) {
     if (cls.kind !== "team") continue;
     agents.push(...cls.agentIds);
-    // An agent from outside speaks to the chat's own agent.
-    if (cls.names.length > 0) {
-      names.push(...cls.names);
-      if (ownAgentId) agents.push(ownAgentId);
-    }
+    names.push(...cls.names);
   }
   const unique = [...new Set(agents)];
   const runId = cards[0].row.id;

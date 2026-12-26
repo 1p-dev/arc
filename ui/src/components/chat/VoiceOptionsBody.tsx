@@ -1,7 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { AudioLines, Gauge, Loader2, Mic, Repeat2, Speech } from "lucide-react";
 
-import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { Checkbox } from "@/components/ui/checkbox";
 import { MicrophoneSelect } from "@/components/voice/MicrophoneSelect";
 import { VoiceShortcutOption } from "@/components/chat/VoiceShortcutOption";
@@ -12,18 +11,6 @@ import { AUTO_SUBMIT_SENSITIVITY_OPTIONS, type AutoSubmitSensitivity } from "@/l
 import { cn } from "@/lib/utils";
 import type { VoiceShortcut } from "@/lib/voice-shortcut";
 
-/**
- * Where the body is drawn: `panel`, the Voice options dialog beside the chat input (icon tiles, the checkbox at the
- * row's end, two columns on a desktop); `rows`, a Chat settings tab, as the house's settings rows on one surface (the
- * name and what it does at the left, the control at the right, as `ChatWideSettingRow` lays a row out), so its
- * controls line up with the rows it shares the surface with.
- */
-export type VoiceOptionsLayout = "panel" | "rows";
-
-/** The house's settings row text, as `ChatWideSettingRow` sets it. */
-const ROW_TITLE_CLASS = "block text-sm font-medium leading-5 text-foreground";
-const ROW_HELP_CLASS = "mt-0.5 block max-w-[30rem] text-xs leading-[18px] text-muted-foreground";
-
 interface VoiceOptionRowProps {
   id: string;
   icon: ReactNode;
@@ -33,9 +20,6 @@ interface VoiceOptionRowProps {
   disabled?: boolean;
   pending?: boolean;
   onCheckedChange: (checked: boolean) => void;
-  layout: VoiceOptionsLayout;
-  /** What belongs to the row under it (Auto send's pause), in the rows layout. */
-  children?: ReactNode;
 }
 
 function VoiceOptionRow({
@@ -47,33 +31,26 @@ function VoiceOptionRow({
   disabled = false,
   pending = false,
   onCheckedChange,
-  layout,
-  children,
 }: VoiceOptionRowProps) {
   const titleId = `${id}-title`;
   const descriptionId = `${id}-description`;
-  const rows = layout === "rows";
 
-  const label = (
+  return (
     <label
       htmlFor={id}
       className={cn(
-        rows
-          ? "flex min-w-0 cursor-pointer items-center justify-between gap-x-6"
-          : "flex min-h-14 cursor-pointer items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-accent/70",
+        "flex min-h-14 cursor-pointer items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-accent/70",
         disabled && "cursor-not-allowed opacity-60",
       )}
     >
-      {rows ? null : (
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-          {icon}
-        </span>
-      )}
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+        {icon}
+      </span>
       <span className="min-w-0 flex-1">
-        <span id={titleId} className={rows ? ROW_TITLE_CLASS : "block text-sm font-medium text-foreground"}>
+        <span id={titleId} className="block text-sm font-medium text-foreground">
           {title}
         </span>
-        <span id={descriptionId} className={rows ? ROW_HELP_CLASS : "block text-xs leading-4 text-muted-foreground"}>
+        <span id={descriptionId} className="block text-xs leading-4 text-muted-foreground">
           {description}
         </span>
       </span>
@@ -92,13 +69,6 @@ function VoiceOptionRow({
         ) : null}
       </span>
     </label>
-  );
-  if (!rows) return label;
-  return (
-    <div data-voice-option-row className="min-w-0 px-5 py-4">
-      {label}
-      {children ? <div className="mt-3">{children}</div> : null}
-    </div>
   );
 }
 
@@ -156,30 +126,13 @@ function MicrophoneOption({
   devices,
   value,
   onChange,
-  layout,
 }: {
   id: string;
   devices: ReturnType<typeof useAudioInputDevices>;
   value: string;
   onChange: (deviceId: string) => void;
-  layout: VoiceOptionsLayout;
 }) {
   const titleId = `${id}-microphone-title`;
-  if (layout === "rows") {
-    return (
-      <section aria-labelledby={titleId} data-voice-option-row className="min-w-0 px-5 py-4">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0 flex-1 basis-60">
-            <p id={titleId} className={ROW_TITLE_CLASS}>
-              Microphone
-            </p>
-            <p className={ROW_HELP_CLASS}>Applies straight away to dictation and voice notes.</p>
-          </div>
-          <MicrophoneSelect devices={devices} value={value} onChange={onChange} className="w-60 max-w-full" />
-        </div>
-      </section>
-    );
-  }
   return (
     <section
       aria-labelledby={titleId}
@@ -206,12 +159,10 @@ function ComposerMicModeRow({
   id,
   mode,
   onChange,
-  layout,
 }: {
   id: string;
   mode: ComposerMicMode;
   onChange: (mode: ComposerMicMode) => void;
-  layout: VoiceOptionsLayout;
 }) {
   const titleId = `${id}-mic-mode-title`;
   const options: {
@@ -271,18 +222,6 @@ function ComposerMicModeRow({
     </div>
   );
 
-  if (layout === "rows") {
-    return (
-      <section aria-labelledby={titleId} data-voice-option-row className="min-w-0 px-5 py-4">
-        <div className="mb-2.5">
-          <p id={titleId} className={ROW_TITLE_CLASS}>When you tap the mic</p>
-          <p className={ROW_HELP_CLASS}>Applies to the composer mic, shortcut, and options below.</p>
-        </div>
-        <div className="max-w-xl">{segmented}</div>
-      </section>
-    );
-  }
-
   return (
     <section aria-labelledby={titleId} className="mt-3 border-t pt-3">
       <div className="px-1">
@@ -319,18 +258,13 @@ export interface VoiceOptionsBodyProps {
   /** Desktop keyboard shortcut for a voice note. The row only renders where a setter is given. */
   voiceShortcut?: VoiceShortcut | null;
   onVoiceShortcutChange?: (shortcut: VoiceShortcut | null) => void;
-  /** Where it is drawn (`VoiceOptionsLayout`); the dialog beside the chat input by default. */
-  layout?: VoiceOptionsLayout;
-  /** Rows of the host's own on the same surface, after these (the playback speed), in the rows layout. */
-  children?: ReactNode;
 }
 
 /**
  * The voice message options themselves: Speak back, Continue listening, Auto send and its pause, the shortcut and the
- * microphone. One body for both of its homes, the Voice options dialog beside the chat input (`VoiceRecordingOptions`)
- * and Chat settings › All chats › Voice › Voice messages (Frank, 2026-11-16: "we need the voice message settings (the
- * whole thing) in the voice settings for chat modal too"), so the two never drift: two equal columns on desktop (the
- * toggles left, the shortcut and the microphone right), one column on a small screen.
+ * microphone, in the Voice options dialog beside the chat input (`VoiceRecordingOptions`). Admin > Voice > You sets the
+ * same settings, kept in this browser. Two equal columns on desktop (the toggles left, the shortcut and the microphone
+ * right), one column on a small screen.
  */
 export function VoiceOptionsBody({
   composerMicMode = "dictate",
@@ -352,16 +286,13 @@ export function VoiceOptionsBody({
   onInputDeviceChange,
   voiceShortcut = null,
   onVoiceShortcutChange,
-  layout = "panel",
-  children,
 }: VoiceOptionsBodyProps) {
   const id = useId();
   // A phone has no keyboard to bind, so there the shortcut row is not rendered at all.
   const shortcutSupported = useVoiceShortcutSupported();
   const showShortcut = shortcutSupported && typeof onVoiceShortcutChange === "function";
   const showMicrophone = inputDevices.length > 1;
-  const twoColumn = layout === "panel" && (showShortcut || showMicrophone);
-  const rows = layout === "rows";
+  const twoColumn = showShortcut || showMicrophone;
 
   const toggles = (
     <>
@@ -375,7 +306,6 @@ export function VoiceOptionsBody({
           disabled={speakBackPending}
           pending={speakBackPending}
           onCheckedChange={onSpeakBackChange}
-          layout={layout}
         />
       ) : null}
       <VoiceOptionRow
@@ -385,29 +315,8 @@ export function VoiceOptionsBody({
         description="Listen again after every agent reply."
         checked={continueListeningEnabled}
         onCheckedChange={onContinueListeningChange}
-        layout={layout}
-      >
-        {rows && continueListeningEnabled && typeof onPauseAfterHandsFreeTurnsChange === "function" ? (
-          <label
-            htmlFor={`${id}-pause-after-turns`}
-            className="mt-3 flex max-w-sm cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-xs transition-colors hover:bg-muted/60"
-          >
-            <span className="min-w-0">
-              <span className="block font-medium text-foreground">Pause after a few hands-free turns</span>
-              <span className="mt-0.5 block text-muted-foreground">
-                Pause after 3 hands-free turns until you tap the mic.
-              </span>
-            </span>
-            <Checkbox
-              id={`${id}-pause-after-turns`}
-              checked={pauseAfterHandsFreeTurns}
-              onCheckedChange={(next) => onPauseAfterHandsFreeTurnsChange(next === true)}
-              className="shrink-0"
-            />
-          </label>
-        ) : null}
-      </VoiceOptionRow>
-      {!rows && continueListeningEnabled && typeof onPauseAfterHandsFreeTurnsChange === "function" ? (
+      />
+      {continueListeningEnabled && typeof onPauseAfterHandsFreeTurnsChange === "function" ? (
         <label
           htmlFor={`${id}-pause-after-turns`}
           className="ml-10 mr-2 flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-xs transition-colors hover:bg-muted/60"
@@ -433,17 +342,8 @@ export function VoiceOptionsBody({
         description="Send after you pause (pauses if you edit)."
         checked={autoSubmitEnabled}
         onCheckedChange={onAutoSubmitChange}
-        layout={layout}
-      >
-        {rows && autoSubmitEnabled ? (
-          <PauseBeforeSending
-            sensitivity={autoSubmitSensitivity}
-            onChange={onAutoSubmitSensitivityChange}
-            className="max-w-sm"
-          />
-        ) : null}
-      </VoiceOptionRow>
-      {!rows && autoSubmitEnabled ? (
+      />
+      {autoSubmitEnabled ? (
         <PauseBeforeSending
           sensitivity={autoSubmitSensitivity}
           onChange={onAutoSubmitSensitivityChange}
@@ -453,7 +353,7 @@ export function VoiceOptionsBody({
     </>
   );
   const shortcut = showShortcut ? (
-    <VoiceShortcutOption value={voiceShortcut} onChange={onVoiceShortcutChange!} layout={layout} />
+    <VoiceShortcutOption value={voiceShortcut} onChange={onVoiceShortcutChange!} />
   ) : null;
   const microphone = showMicrophone ? (
     <MicrophoneOption
@@ -461,7 +361,6 @@ export function VoiceOptionsBody({
       devices={inputDevices}
       value={inputDeviceId}
       onChange={onInputDeviceChange}
-      layout={layout}
     />
   ) : null;
 
@@ -470,21 +369,8 @@ export function VoiceOptionsBody({
       id={id}
       mode={composerMicMode}
       onChange={onComposerMicModeChange}
-      layout={layout}
     />
   ) : null;
-
-  if (rows) {
-    return (
-      <div data-testid="voice-options-body" data-layout="rows" className={SECTION_LIST_CLASS}>
-        {modeRow}
-        {toggles}
-        {shortcut}
-        {microphone}
-        {children}
-      </div>
-    );
-  }
 
   return (
     <>

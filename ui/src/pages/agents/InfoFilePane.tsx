@@ -2,6 +2,7 @@ import { Link as RouterLink } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
 import { Button } from "@/components/ui/button";
 import { agentCardPath } from "@/lib/agentCard";
 
@@ -85,7 +86,7 @@ export function InfoFilePane({
     <div className="bg-card shadow-surface rounded-xl">
       <div className="p-6">
         <div className="prose prose-base dark:prose-invert max-w-none min-h-[200px] prose-headings:text-foreground prose-strong:text-foreground prose-table:text-sm">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{file.content ?? ""}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={OUTSIDE_LINK_COMPONENTS}>{file.content ?? ""}</ReactMarkdown>
         </div>
       </div>
     </div>

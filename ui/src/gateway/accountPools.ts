@@ -82,6 +82,8 @@ export type AccountPool = {
   allowedHarnessesError?: string;
   /** Resolved machine sign-in references held by this pool (`pools.list` only). */
   harnessSignIns?: PoolHarnessSignInRefView[];
+  /** The sign-in list was set and is empty, so it lets none in; absent when the pool never had a list. */
+  harnessSignInsEmptied?: true;
   /** Present when stored harness sign-in references on this pool were unreadable or invalid. */
   harnessSignInRefsError?: string;
   readyCount?: number;
@@ -102,6 +104,10 @@ export type AccountPoolsListResult = {
   agentPools: Record<string, string>;
   /** Eligible accounts currently in no pool (e.g. newly synced router accounts on multi-pool installs). */
   unpooledProfileIds: string[];
+  /** The runtime can't open its pool store: the list is Default Pool alone, and a pool missing from it isn't known to be deleted. */
+  storeUnavailable?: boolean;
+  /** The pools were lost with their store and none was written since. Any write of pools ends that for the whole install. */
+  poolsLost?: boolean;
   supported: boolean;
 };
 
@@ -316,6 +322,9 @@ export function parseAccountPool(raw: unknown): AccountPool | null {
     ...(allowedHarnessesPolicy ? { allowedHarnessesPolicy } : {}),
     ...(allowedHarnessesError ? { allowedHarnessesError } : {}),
     ...(harnessSignIns ? { harnessSignIns } : {}),
+    ...(Array.isArray(raw.harnessSignInRefs) && raw.harnessSignInRefs.length === 0
+      ? { harnessSignInsEmptied: true as const }
+      : {}),
     ...(harnessSignInRefsError ? { harnessSignInRefsError } : {}),
     ...(readyCount !== undefined ? { readyCount } : {}),
     accountCount,
@@ -373,7 +382,7 @@ export async function listAccountPools(gw: PoolsGateway): Promise<AccountPoolsLi
       throw new Error(msg ?? "pools.list failed");
     }
     const payload = res.payload as
-      | { pools?: unknown; defaultPoolId?: unknown; agentPools?: unknown; unpooledProfileIds?: unknown }
+      | { pools?: unknown; defaultPoolId?: unknown; agentPools?: unknown; unpooledProfileIds?: unknown; storeUnavailable?: unknown; poolsLost?: unknown }
       | undefined;
     if (!payload || !Array.isArray(payload.pools)) {
       return {
@@ -401,6 +410,8 @@ export async function listAccountPools(gw: PoolsGateway): Promise<AccountPoolsLi
       defaultPoolId,
       agentPools: parseAgentPools(payload.agentPools),
       unpooledProfileIds: parseUnpooledProfileIds(payload.unpooledProfileIds),
+      ...(payload.storeUnavailable === true ? { storeUnavailable: true } : {}),
+      ...(payload.poolsLost === true ? { poolsLost: true } : {}),
       supported: true,
     };
   } catch (err) {
@@ -686,6 +697,10 @@ export type UseAccountPoolsState = {
   agentPools: Record<string, string>;
   /** Eligible accounts currently in no pool. */
   unpooledProfileIds: string[];
+  /** The runtime can't open its pool store, so a pool missing from `pools` isn't known to be deleted. */
+  storeUnavailable: boolean;
+  /** The pools were lost with their store and none was written since. */
+  poolsLost: boolean;
   supported: boolean;
   loading: boolean;
   error: string | null;
@@ -702,6 +717,8 @@ export function useAccountPools(): UseAccountPoolsState {
   const [defaultPoolId, setDefaultPoolId] = useState<string>(DEFAULT_POOL_ID);
   const [agentPools, setAgentPools] = useState<Record<string, string>>({});
   const [unpooledProfileIds, setUnpooledProfileIds] = useState<string[]>([]);
+  const [storeUnavailable, setStoreUnavailable] = useState<boolean>(false);
+  const [poolsLost, setPoolsLost] = useState<boolean>(false);
   const [supported, setSupported] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -717,6 +734,8 @@ export function useAccountPools(): UseAccountPoolsState {
       setDefaultPoolId(result.defaultPoolId);
       setAgentPools(result.agentPools);
       setUnpooledProfileIds(result.unpooledProfileIds);
+      setStoreUnavailable(result.storeUnavailable === true);
+      setPoolsLost(result.poolsLost === true);
       setSupported(result.supported);
       setError(null);
       return result;
@@ -748,6 +767,8 @@ export function useAccountPools(): UseAccountPoolsState {
     defaultPoolId,
     agentPools,
     unpooledProfileIds,
+    storeUnavailable,
+    poolsLost,
     supported,
     loading,
     error,

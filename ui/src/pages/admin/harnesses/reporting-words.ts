@@ -18,7 +18,7 @@ export function reportingHelp(name: string, settings: HarnessSettingsView): stri
     return settings.noReporting ?? `${name} sends no reports of its own.`;
   }
   return [
-    `Usage and error reports ${name} sends ${settings.maker} itself, outside Arc. While it is off, Arc turns them off on every session, on any computer (${reporting.switches}).`,
+    `Telemetry and error reports ${name} sends ${settings.maker} itself, outside Arc. While it is off, Arc turns them off on every session, on any computer (${reporting.switches}).`,
     reporting.alsoStops,
     reporting.note,
     settingBecause(reporting),

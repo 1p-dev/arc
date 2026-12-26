@@ -62,10 +62,19 @@ export type PoolAttemptedEdit =
       harnesses: string[];
     };
 
-export type PoolConflictState = {
-  poolId: string;
+/** One refused save: the pool as this person last had it, and as someone else had changed it by then. */
+export type PoolRefusedRows = {
   beforePool: AccountPool;
   freshPool: AccountPool;
+};
+
+export type PoolConflictState = PoolRefusedRows & {
+  poolId: string;
+  /**
+   * The refusals this banner already showed, oldest first. Each keeps its own pair of rows, so what the person saved
+   * between two refusals is in neither comparison and is never listed as someone else's.
+   */
+  earlierRefusals?: PoolRefusedRows[];
   /** The change that was in flight when the server refused the save. */
   attempt: PoolAttemptedEdit;
   /** All unsaved changes in order (the refused change(s) plus any queued changes waiting behind it). */
@@ -259,6 +268,15 @@ export function describePoolChanges(before: AccountPool, fresh: AccountPool, ctx
   return changes;
 }
 
+/** What someone else changed, over every refusal the banner stands for, in the order it happened. */
+export function describeConflictChanges(
+  conflict: Pick<PoolConflictState, "beforePool" | "freshPool" | "earlierRefusals">,
+  ctx: PoolConflictFormatContext,
+): string[] {
+  const refusals: PoolRefusedRows[] = [...(conflict.earlierRefusals ?? []), conflict];
+  return [...new Set(refusals.flatMap((rows) => describePoolChanges(rows.beforePool, rows.freshPool, ctx)))];
+}
+
 /** Plain-English description of the change the person tried to save. */
 export function describeAttemptedEdit(
   attempt: PoolAttemptedEdit,
@@ -324,16 +342,16 @@ export function detectSingleKindToggle(
 
 /**
  * Derive the exact allowed-harnesses intent from the previous pool policy and
- * the new value passed to `onChangeAllowedHarnesses`.
+ * the new value passed to `onChangeAllowedHarnesses`. `null` (all compatible) is
+ * also what switching the last blocked harness back on sends: that is kept as the
+ * one switch it was, so a Redo never lifts a block someone else made meanwhile.
  */
 export function buildAllowedHarnessesAttempt(pool: AccountPool, next: string[] | null): PoolAttemptedEdit {
-  if (next === null) {
-    return { kind: "allowed-harnesses-reset" };
-  }
   const prevSet = allowedHarnessesSetFor(pool);
   if (prevSet) {
-    const nextSet = new Set(next);
-    const added = next.filter((id) => !prevSet.has(id));
+    const nextIds = next ?? allowedHarnessesIdsFor(pool);
+    const nextSet = new Set(nextIds);
+    const added = nextIds.filter((id) => !prevSet.has(id));
     const removed = [...prevSet].filter((id) => !nextSet.has(id));
     if (added.length === 1 && removed.length === 0) {
       return { kind: "allowed-harnesses-toggle", harnessId: added[0], enabled: true };
@@ -342,7 +360,9 @@ export function buildAllowedHarnessesAttempt(pool: AccountPool, next: string[] |
       return { kind: "allowed-harnesses-toggle", harnessId: removed[0], enabled: false };
     }
   }
-  return { kind: "allowed-harnesses-set", harnesses: [...next] };
+  return next === null
+    ? { kind: "allowed-harnesses-reset" }
+    : { kind: "allowed-harnesses-set", harnesses: [...next] };
 }
 
 /** Plain-English summary of one or more unsaved changes (for error and post-unmount notices). */

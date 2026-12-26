@@ -389,7 +389,7 @@ describe("map pop-up and the Inbox panel stay open across chat and session event
 
     const view = render(<ChatHarness gw={fake.gw} queryClient={queryClient} running={false} messages={messages} onCancel={onCancel} />);
 
-    const tray = screen.getByRole("button", { name: "Inbox, 1 needs you" });
+    const tray = screen.getByRole("button", { name: "Inbox, 1 unread, 1 waiting for you" });
     fireEvent.click(tray);
 
     const panel = await waitFor(() => {

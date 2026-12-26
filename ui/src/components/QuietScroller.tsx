@@ -7,14 +7,16 @@ import { cn } from "@/lib/utils";
  * (`OverlayScrollbar`) is drawn over the content's edge while it scrolls, so nothing shifts when the content grows past
  * the box (the operator's principles of 25 Nov 2026, "quiet scroll bars", dev-skills/router-design).
  *
- * Two boxes: the frame, `relative`, takes the scroller's place in its parent's layout (`frameClassName`: `h-full`,
- * `min-h-0 flex-1`); the scroller fills it and scrolls (`className`: its overflow and padding). Other props, a
- * forwarded ref included, go to the scroller. `axis="both"` adds a bar along the bottom for wide content (a table, a
- * long code line); each bar shows only when its axis overflows.
+ * Two boxes: the frame, a `relative` flex column, takes the scroller's place in its parent's layout (`frameClassName`:
+ * `h-full`, `flex-1`, or `flex-auto` inside a `max-height`-only flex parent); the scroller (`min-h-0 flex-auto`) fills
+ * fixed frames, keeps natural height when unconstrained, and shrinks to scroll when a `max-height` parent clamps it.
+ * Other props, a forwarded ref included, go to the scroller. `axis="both"` adds a bar along the bottom for wide
+ * content (a table, a long code line), and `axis="x"` draws only that bottom bar; each bar shows only when its axis
+ * overflows.
  */
 export const QuietScroller = forwardRef<
   HTMLDivElement,
-  HTMLAttributes<HTMLDivElement> & { frameClassName?: string; axis?: "y" | "both"; [data: `data-${string}`]: string | undefined }
+  HTMLAttributes<HTMLDivElement> & { frameClassName?: string; axis?: "x" | "y" | "both"; [data: `data-${string}`]: string | undefined }
 >(function QuietScroller({ frameClassName, className, axis = "y", children, ...rest }, ref) {
   const own = useRef<HTMLDivElement | null>(null);
   const setRef = useCallback(
@@ -25,12 +27,12 @@ export const QuietScroller = forwardRef<
     [ref],
   );
   return (
-    <div className={cn("relative min-h-0", frameClassName)}>
-      <div ref={setRef} className={cn("scrollbar-none h-full", className)} {...rest}>
+    <div className={cn("relative flex min-h-0 flex-col", frameClassName)}>
+      <div ref={setRef} className={cn("scrollbar-none min-h-0 flex-auto", className)} {...rest}>
         {children}
       </div>
-      <OverlayScrollbar scrollRef={own} />
-      {axis === "both" && <OverlayScrollbar scrollRef={own} axis="x" />}
+      {axis !== "x" && <OverlayScrollbar scrollRef={own} />}
+      {(axis === "x" || axis === "both") && <OverlayScrollbar scrollRef={own} axis="x" />}
     </div>
   );
 });

@@ -91,9 +91,9 @@ export function HarnessModelSection({
         // A harness fails over between accounts (the pool above), so the list's "no automatic failover" would be wrong here.
         showNoFailoverNotice={false}
         addLabel="Add a model"
-        onSetSwitch={async (modelKey, value) => {
+        onSetSwitch={async (modelKey, value, asked) => {
           try {
-            await routingApi.setModelSwitch(modelKey, value);
+            await routingApi.setModelSwitch(modelKey, value, "chat", asked);
             return true;
           } catch (error) {
             toast.error(`Couldn't change the model's switch: ${error instanceof Error ? error.message : String(error)}`);

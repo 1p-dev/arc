@@ -5,6 +5,8 @@
  * of its own.
  */
 
+import { readDamagedChat } from "@/lib/damaged-chat";
+
 /** Sentinel active-pool id returned by the runtime when the pool store could not be read. */
 export const UNREADABLE_ACTIVE_POOL_ID = "__unreadable__";
 
@@ -143,9 +145,12 @@ function parseProjectPolicy(raw: unknown): ProjectPoolPolicy | null {
   };
 }
 
-/** The pool facts of a `routing.test` payload; every part is null when the runtime did not send it. */
+/**
+ * The pool facts of a `routing.test` payload; every part is null when the runtime did not send it. A chat whose stored
+ * settings are damaged has none: the route in that answer is what a chat with no pool of its own would get.
+ */
 export function parsePoolContext(payload: unknown): PoolContext {
-  if (!isRecord(payload)) return NO_POOL_CONTEXT;
+  if (!isRecord(payload) || readDamagedChat(payload)) return NO_POOL_CONTEXT;
   return {
     activePool: parseActivePool(payload.activePool),
     sessionPool: parseSessionPool(payload.sessionPool),

@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import type { SessionMessage } from "@/contexts/SessionContext";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { useGateway } from "@/gateway/hooks";
+import { noteChatStarted } from "@/gateway/sessionIndexReadCache";
 import { recordAgentUsage } from "@/hooks/useAgentUsage";
 import { VoiceSendProvider, type VoiceSendFn } from "@/contexts/VoiceSendContext";
 import {
@@ -23,6 +24,7 @@ import {
   type RunCompleteInfo,
   type QueuedChatMessagePreview,
   type SendMessageOptions,
+  type SendOutcome,
 } from "@/hooks/useChatSync";
 import { ChatCooldownWaitProvider } from "@/components/chat/WaitingForResetNotice";
 import { convertToThreadMessages } from "@/lib/message-converter";
@@ -31,12 +33,16 @@ import {
   type QueuePauseReason,
 } from "@/lib/server-composer-queue";
 import { INITIAL_WINDOW, WINDOW_STEP, sliceTailWindow } from "@/lib/message-window";
+import { withoutModelOnlyRows } from "@/lib/model-only-rows";
+import { usePageToDrawnRow } from "@/components/assistant-ui/usePageToDrawnRow";
 import { indexTelephonyCalls } from "@/lib/telephony-calls";
 import { clearTelephonyCalls, publishTelephonyCalls } from "@/lib/telephony-call-store";
 import { TelephonyCallsContext, type TelephonyCallsContextValue } from "@/components/assistant-ui/thread/contexts";
 import type { RawChatMessage, ThreadMessageLike } from "@/lib/message-converter";
 import { chatDebug } from "@/lib/chat-debug";
+import { keepMessageAsDraft } from "@/lib/chat-draft-handoff";
 import { writeComposerDraft } from "@/lib/composer-drafts";
+import { appliedPicksOf, hasNewerPicks } from "@/lib/newer-picks";
 import {
   entryNavigationKey,
   type EntryNavigationTarget,
@@ -66,12 +72,14 @@ import {
   useChatModelChatStartedRef,
   useChatModelSessionSettingsCancelRef,
   useChatModelSessionSettingsQueueRef,
+  useChatModelSettingsWaitRef,
   useChatModelSessionSettingsAppliedRef,
   useChatModelSessionKeyRef,
 } from "@/contexts/ChatModelContext";
 import { useServerPinSync } from "@/lib/sessionPinSync";
 import { InboxEntryRuntime, type InboxEntryRuntimeSource } from "@/components/assistant-ui/InboxEntryRuntime";
 import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
+import { useStartTurns, type StartTurn } from "@/hooks/useStartTurns";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSurfacePresence, type PresenceSurface } from "@/hooks/useSurfacePresence";
@@ -84,6 +92,7 @@ import { useAgentList } from "@/monitors/hooks";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { useRemoteReplyWaiting } from "@/hooks/useRemoteReplyWaiting";
 import { useHostedChatView } from "@/hooks/useHostedChatView";
+import type { DamagedChat } from "@/lib/damaged-chat";
 import { useSessionSpeakers } from "@/hooks/useSessionSpeakers";
 import { HostedChatContext } from "@/components/chat/hosted-chat-context";
 import { ChatSpeakerContactsContext } from "@/components/chat/chat-speakers-context";
@@ -100,6 +109,7 @@ import {
   reconcileChatAudioAutoplayState,
   reconcileChatReplyContinuationState,
 } from "@/lib/chat-audio-autoplay";
+import type { ReplyStuck } from "@/lib/reply-stuck";
 
 const attachmentAdapter = new ChatAttachmentAdapter();
 
@@ -209,22 +219,27 @@ function resolvedEntryNavigationState(
 }
 
 // Authoritative history state for Thread's loading and confirmed-empty gates.
-// `messageCount` comes directly from useChatSync, so Thread can distinguish a
-// genuinely empty result from the brief handoff before assistant-ui has
-// published fetched messages into its own store.
 export interface ChatHistoryState {
+  /** The first read, or paging back past rows that draw nothing to one that does. */
   loading: boolean;
+  /** The transcript rows loaded, straight from useChatSync. Some may draw nothing. */
   messageCount: number;
+  /** The messages handed to assistant-ui, so Thread can tell a chat with nothing to show from the brief handoff before
+   *  assistant-ui has published them into its own store. */
+  drawnMessageCount: number;
   historyKey: string;
   /** Mount painted from the revisit transcript cache: rows are the exact tail
    *  rendered moments ago, so Thread reveals without the settle heuristic. */
   seededFromRevisitCache: boolean;
   /** True when the opened session no longer exists on the server (`session_not_found`). */
   sessionNotFound?: boolean;
+  /** Set when the runtime can't read the chat's stored settings and won't run it (`lib/damaged-chat.ts`). */
+  damagedChat?: DamagedChat | null;
 }
 const ChatHistoryContext = createContext<ChatHistoryState>({
   loading: false,
   messageCount: 0,
+  drawnMessageCount: 0,
   historyKey: "",
   seededFromRevisitCache: false,
   sessionNotFound: false,
@@ -255,9 +270,10 @@ export function useChatRemoteReplyWaiting() { return useContext(ChatRemoteReplyW
 /**
  * True while the runtime says this chat's turn has made no progress for its
  * stuck threshold (#778; `useChatSync`'s `replyStuck`). The thread draws one
- * quiet line from it pointing at Stop; nothing else changes and nothing stops.
+ * quiet line from it, pointing at Stop unless it is "starting" (the turn has not
+ * made its first request yet); nothing else changes and nothing stops.
  */
-const ChatReplyStuckContext = createContext<boolean>(false);
+const ChatReplyStuckContext = createContext<ReplyStuck>(false);
 export function useChatReplyStuck() { return useContext(ChatReplyStuckContext); }
 
 /** Whether this chat's agent runs on another installation, as the provider asked `isRemoteAgent`. */
@@ -312,13 +328,12 @@ export interface ChatComposerCtx {
   stopEditingQueued: () => void;
   pauseQueue: () => void;
   resumeQueue: () => void;
-  /**
-   * Bumped each time the user presses Stop. The composer watches this to undo
-   * assistant-ui's restore-the-cancelled-message-into-the-input behaviour.
-   */
-  stopNonce: number;
+  /** The person pressed Stop and has sent nothing in this chat since: their last message has no reply on its way. */
+  stoppedSinceSend?: boolean;
   /** True when the chat cannot use start-time Run on (remote agent, hosted chat, or read-only). */
   runOnBlocked?: boolean;
+  /** A new chat whose first message has not been accepted yet. An opened chat is never one, from its first render on. */
+  isDraft?: boolean;
   /** Send a message programmatically (a card press). */
   sendMessage: (
     text: string,
@@ -326,7 +341,7 @@ export interface ChatComposerCtx {
     attachments?: RpcAttachment[],
     displayText?: string,
     options?: SendMessageOptions,
-  ) => Promise<void>;
+  ) => Promise<SendOutcome>;
 }
 
 const ChatComposerContext = createContext<ChatComposerCtx>({
@@ -347,10 +362,15 @@ const ChatComposerContext = createContext<ChatComposerCtx>({
   stopEditingQueued: () => {},
   pauseQueue: () => {},
   resumeQueue: () => {},
-  stopNonce: 0,
   runOnBlocked: false,
   sendMessage: async () => {},
 });
+
+/** The place a first message was sent with, or null when none was picked. */
+function sentRunOn(overrides: Record<string, unknown> | undefined): string | null {
+  const runOn = overrides?.runOn;
+  return typeof runOn === "string" && runOn !== "auto" ? runOn : null;
+}
 
 const ignoreChatMutation = () => {};
 const ignoreAsyncChatMutation = async () => false;
@@ -572,7 +592,7 @@ export function ChatRuntimeContextStack({
   remoteAgent: boolean;
   remoteReplyWaitingFor: string | null;
   cooldownWait?: CooldownWaitInfo | null;
-  replyStuck: boolean;
+  replyStuck: ReplyStuck;
   isRunning: boolean;
   hostedChatView: ComponentProps<typeof HostedChatContext.Provider>["value"];
   speakerContacts: ComponentProps<typeof ChatSpeakerContactsContext.Provider>["value"];
@@ -594,7 +614,7 @@ export function ChatRuntimeContextStack({
       <ChatAgentIsRemoteContext.Provider value={remoteAgent}>
       <ChatRemoteReplyWaitingContext.Provider value={remoteReplyWaitingFor}>
       <ChatCooldownWaitProvider value={readOnly || isRunning ? null : cooldownWait}>
-      <ChatReplyStuckContext.Provider value={replyStuck && isRunning}>
+      <ChatReplyStuckContext.Provider value={isRunning ? replyStuck : false}>
       <HostedChatContext.Provider value={hostedChatView}>
       <ChatSpeakerContactsContext.Provider value={speakerContacts}>
       <ChatCompactionBannerContext.Provider value={isCompacting && !readOnly}>
@@ -716,13 +736,10 @@ function ChatSessionRuntime({
     scopeProjectId,
   } = useProject();
   const chatActiveFiredRef = useRef(false);
-  // Guards against a second send arriving while the first start is still in
-  // flight: only the first start attempt carries start-time sessionOverrides
-  // (e.g. `runOn`), follow-ups wait until that start has handed off to
-  // `submitMessage` (or finished/failed) so they cannot overtake it during
-  // project stamping or upload, and refusal clears the flag for retry.
-  const firstStartInFlightRef = useRef(false);
-  const firstStartHandoffRef = useRef<Promise<void> | null>(null);
+  // Only the send that starts the chat carries start-time sessionOverrides
+  // (e.g. `runOn`); later ones wait until it has handed off to `submitMessage`,
+  // or take its place if it failed before that.
+  const takeStartTurn = useStartTurns(chatActiveFiredRef);
   const onChatStartedRef = useRef(onChatStarted);
   onChatStartedRef.current = onChatStarted;
   const [uploadProgress, setUploadProgress] = useState<ChatUploadProgressState>(idleUploadProgress);
@@ -732,6 +749,7 @@ function ChatSessionRuntime({
   const chatModelSendRef = useChatModelSendRef();
   const chatStartedRef = useChatModelChatStartedRef();
   const chatSessionSettingsQueueRef = useChatModelSessionSettingsQueueRef();
+  const chatSettingsWaitRef = useChatModelSettingsWaitRef();
   const chatSessionSettingsAppliedRef = useChatModelSessionSettingsAppliedRef();
   const chatSessionSettingsCancelRef = useChatModelSessionSettingsCancelRef();
   const chatSessionKeyRef = useChatModelSessionKeyRef();
@@ -752,8 +770,12 @@ function ChatSessionRuntime({
     peekPendingSessionSettings,
     consumePendingSessionSettings,
     awaitPendingSessionSettings,
+    heldPick,
     revertQueuedModel,
+    confirmQueuedSettings,
   } = useChatModel();
+  // The picks the send that is starting the chat left with; the chat's later ones are told from them.
+  const sentPicksRef = useRef<Record<string, unknown>>({});
 
   const [baseNewKey] = useState(() => newChatSessionKey(agentName));
   const [startedNewKey, setStartedNewKey] = useState<string | null>(null);
@@ -824,6 +846,88 @@ function ChatSessionRuntime({
       if (signal && onAbort) signal.removeEventListener("abort", onAbort);
     }
   }, [allProjects, effectiveKey, gateway, projectsEnabled, scopeProjectId, sessionKey]);
+  // A send that waited its turn starts the chat as it is now: "Run on" may have moved the key meanwhile.
+  const latestStartRef = useRef({ effectiveKey, stampNewChatProject });
+  latestStartRef.current = { effectiveKey, stampNewChatProject };
+  // Called only once the gateway has accepted the first turn, so a refused start keeps pending overrides (e.g. Run on)
+  // and the unstarted picker intact for retry.
+  const markChatStarted = useCallback((
+    startedKey: string,
+    sentPicks: Record<string, unknown>,
+    appliedPicks?: readonly string[],
+  ) => {
+    chatActiveFiredRef.current = true;
+    chatStartedRef.current = true;
+    if (!sessionKey) {
+      noteChatStarted(gateway, startedKey, sentRunOn(sentPicks));
+      setStartedNewKey(startedKey);
+      // An agent on another installation takes no picks, so there is none to write to its chat.
+      if (remoteAgent) consumePendingSessionSettings();
+      else consumePendingSessionSettings(sentPicks, startedKey, appliedPicks);
+    }
+    // These three re-render the page, so they wait until the composer's
+    // clear and the message have committed together (see afterSendFlush).
+    afterSendFlush(() => {
+      setChatActive(true);
+      onChatStartedRef.current?.(startedKey);
+      // Operator actually started a chat with this agent -> record usage
+      // (ranks the selector / agents page / quick-switch row). Fires once
+      // per chat thanks to the chatActiveFiredRef guard.
+      recordAgentUsage(gateway, parseAgentIdFromKey(startedKey) ?? agentName);
+    });
+  }, [agentName, chatStartedRef, consumePendingSessionSettings, gateway, remoteAgent, sessionKey, setChatActive]);
+
+  // Another chat was opened: this one's box is gone, and only its saved draft can still take a message back.
+  const leftRef = useRef(false);
+  useEffect(() => {
+    leftRef.current = false;
+    return () => {
+      leftRef.current = true;
+    };
+  }, []);
+
+  /**
+   * A send's turn, once the chat's settings are where the person put them. Null when they could not be: the person has
+   * been told, and the message must not go. A pick made after the first message left is written only once that message
+   * is accepted, so a send behind it waits for that. A pick still being checked is in no settings yet, so it is waited
+   * for first, also in a chat that has not started. If the first message is refused meanwhile, this one starts the chat.
+   * Once the chat is left, a pick that waits for the first message can't be written, so a send that counts on it stops.
+   */
+  const takeSendTurn = useCallback(async (): Promise<StartTurn | null> => {
+    const picksWait = () =>
+      !sessionKey &&
+      !remoteAgent &&
+      !chatStartedRef.current &&
+      hasNewerPicks(sentPicksRef.current, peekPendingSessionSettings());
+    // Read as the message is sent: by its turn, behind other messages, a pick may have failed or the chat have started.
+    const heldAtSend = heldPick();
+    const waitedAtSend = picksWait();
+    const turn = await takeStartTurn();
+    let saved = heldAtSend ? await heldAtSend : true;
+    const heldAtTurn = heldPick();
+    if (heldAtTurn && !(await heldAtTurn)) saved = false;
+    const held = heldAtSend !== null || heldAtTurn !== null;
+    const waits = held || picksWait();
+    if (saved && waits && !turn.isFirst && !sessionKey && !remoteAgent && !chatStartedRef.current) {
+      await turn.afterStart();
+      const heldSince = heldPick();
+      if (heldSince) saved = await heldSince;
+    }
+    if (leftRef.current && (waits || waitedAtSend)) saved = false;
+    // Read after a pick that was not saved too: a refusal the queue left there stops this message and not the next.
+    const applied = !chatStartedRef.current || (await awaitPendingSessionSettings());
+    if (saved && applied) return turn;
+    turn.end();
+    return null;
+  }, [
+    awaitPendingSessionSettings,
+    chatStartedRef,
+    heldPick,
+    peekPendingSessionSettings,
+    remoteAgent,
+    sessionKey,
+    takeStartTurn,
+  ]);
 
   // Tell the runtime a viewer of this kind has the session open (feeds the
   // agent's standing [Active surfaces: ...] prompt line).
@@ -908,6 +1012,7 @@ function ChatSessionRuntime({
     liveCompaction,
     replyStuck,
     sessionNotFound = false,
+    damagedChat = null,
     isLoadingHistory,
     initialHistoryReady,
     seededFromRevisitCache,
@@ -936,6 +1041,7 @@ function ChatSessionRuntime({
     clearEntryWindow,
     sendMessage,
     enqueueSessionSettingsChange,
+    settingsChangeMustQueue,
     cancelSessionSettingsChange,
     removeQueuedMessage,
     updateQueuedMessage,
@@ -959,6 +1065,7 @@ function ChatSessionRuntime({
     onInlineUserTurnRejected: handleInlineUserTurnRejected,
     onHostedOwnerRefused: setHostedOwnerRefusal,
     onQueuedSessionSettingsRemoved: revertQueuedModel,
+    onQueuedSessionSettingsApplied: confirmQueuedSettings,
   });
 
   const waitingForRemoteReply = useRemoteReplyWaiting({
@@ -1051,6 +1158,9 @@ function ChatSessionRuntime({
     requestedNavigationKey,
   ]);
 
+  // The chat in which Stop was pressed with nothing sent since. It goes by the press and the send, not by the message:
+  // the saved message that takes the place of the one on screen can have another time and another id.
+  const [stoppedChat, setStoppedChat] = useState<string | null>(null);
   const submitMessage = useCallback<ChatComposerCtx["sendMessage"]>(async (
     text,
     extraSystemPrompt,
@@ -1059,22 +1169,28 @@ function ChatSessionRuntime({
     options,
   ) => {
     if (readOnly) return;
-    await sendMessage(text, extraSystemPrompt, attachments, displayText, options);
+    // In a task of its own, so the emptied composer never paints before the message (see afterSendFlush).
+    afterSendFlush(() => setStoppedChat(null));
+    return await sendMessage(text, extraSystemPrompt, attachments, displayText, options);
   }, [readOnly, sendMessage]);
 
   useEffect(() => {
     chatSessionSettingsQueueRef.current = readOnly ? null : enqueueSessionSettingsChange;
+    chatSettingsWaitRef.current = readOnly ? null : settingsChangeMustQueue;
     chatSessionSettingsAppliedRef.current = readOnly ? null : notifyDirectSessionSettingsApplied;
     chatSessionSettingsCancelRef.current = readOnly ? null : cancelSessionSettingsChange;
     return () => {
       chatSessionSettingsQueueRef.current = null;
+      chatSettingsWaitRef.current = null;
       chatSessionSettingsAppliedRef.current = null;
     };
   }, [
     chatSessionSettingsQueueRef,
+    chatSettingsWaitRef,
     chatSessionSettingsAppliedRef,
     chatSessionSettingsCancelRef,
     enqueueSessionSettingsChange,
+    settingsChangeMustQueue,
     notifyDirectSessionSettingsApplied,
     cancelSessionSettingsChange,
     readOnly,
@@ -1196,11 +1312,20 @@ function ChatSessionRuntime({
   // Sync the session's effective effort/fast state from the server into the
   // picker (chat.activity now returns them). Server value is authoritative;
   // optimistic picks are corrected by their own patch responses anyway.
+  // No fast mode from the server is also what a chat not read yet says. It is
+  // passed on only once the server has named one for this chat: then it was
+  // cleared (Auto picked the model, or the chat was reset).
+  const reportedFastRef = useRef<{ key: string | null; fast: boolean | null }>({ key: null, fast: null });
   useEffect(() => {
+    const reported = reportedFastRef.current;
+    const fastCleared =
+      sessionFastMode === null && reported.fast !== null && reported.key === (effectiveKey ?? null);
+    reportedFastRef.current = { key: effectiveKey ?? null, fast: sessionFastMode };
     if (
       sessionThinkingLevel !== null ||
       sessionThinkingLevelIsOverride !== null ||
-      sessionFastMode !== null
+      sessionFastMode !== null ||
+      fastCleared
     ) {
       restoreSettings({
         ...(sessionThinkingLevel !== null ? { thinkingLevel: sessionThinkingLevel } : {}),
@@ -1213,10 +1338,11 @@ function ChatSessionRuntime({
         ...(sessionThinkingLevel !== null
           ? { thinkingLevelSource: sessionThinkingLevelSource, routeThinking: sessionRouteThinking }
           : {}),
-        ...(sessionFastMode !== null ? { fastMode: sessionFastMode } : {}),
+        ...(sessionFastMode !== null || fastCleared ? { fastMode: sessionFastMode } : {}),
       });
     }
   }, [
+    effectiveKey,
     sessionThinkingLevel,
     sessionThinkingLevelIsOverride,
     sessionThinkingLevelSource,
@@ -1261,18 +1387,48 @@ function ChatSessionRuntime({
       voiceSendRef.current = null;
       return;
     }
+    // The setup card's button can send a new chat's first message, which carries the picks like any other.
+    const startWith = async (text: string, extraSystemPrompt: string, displayText: string) => {
+      const turn = await takeSendTurn();
+      if (!turn) return;
+      try {
+        const start = latestStartRef.current;
+        const picks = turn.isFirst ? peekPendingSessionSettings() : {};
+        if (turn.isFirst) sentPicksRef.current = picks;
+        if (turn.isFirst) await start.stampNewChatProject();
+        const outcome = await submitMessage(
+          text,
+          extraSystemPrompt,
+          undefined,
+          displayText,
+          Object.keys(picks).length > 0 ? { sessionOverrides: picks } : undefined,
+        );
+        if (turn.isFirst && outcome !== "refused") {
+          markChatStarted(start.effectiveKey, picks, appliedPicksOf(outcome));
+        }
+      } catch (error) {
+        // The person has been told already; the picks stay for the next message.
+        if (!(error instanceof SendPreAcceptError)) throw error;
+      } finally {
+        turn.end();
+      }
+    };
     voiceSendRef.current = (text: string, extraSystemPrompt: string, displayText: string) => {
-      void submitMessage(text, extraSystemPrompt, undefined, displayText);
+      if (sessionKey) void submitMessage(text, extraSystemPrompt, undefined, displayText);
+      else void startWith(text, extraSystemPrompt, displayText);
     };
     return () => { voiceSendRef.current = null; };
-  }, [submitMessage, readOnly]);
+  }, [markChatStarted, peekPendingSessionSettings, readOnly, sessionKey, submitMessage, takeSendTurn]);
 
   // -------------------------------------------------------------------------
   // Message windowing -- only feed the last N messages into the runtime so
-  // threads with hundreds/thousands of messages don't choke the DOM.
+  // threads with hundreds/thousands of messages don't choke the DOM. The window
+  // counts the rows that can draw: a chat can end in more rows for the model
+  // alone than a whole window holds, and it would then open on nothing.
   // -------------------------------------------------------------------------
   const [windowSize, setWindowSize] = useState(INITIAL_WINDOW);
-  const totalMessages = messages.length;
+  const drawableMessages = useMemo(() => withoutModelOnlyRows(messages), [messages]);
+  const totalMessages = drawableMessages.length;
 
   // When total messages changes (new messages arrive), keep the window at
   // least as large as it was so "load older" progress isn't lost.
@@ -1304,16 +1460,16 @@ function ChatSessionRuntime({
       // scroll to the unrelated tail. A resolved entry gets bounded context.
       if (navigationMessageIndex < 0) return [];
       const navigationWindowSize = Math.min(windowSize, INITIAL_WINDOW);
-      if (totalMessages <= navigationWindowSize) return messages;
+      if (messages.length <= navigationWindowSize) return messages;
       const desiredStart = Math.max(
         0,
         navigationMessageIndex - Math.floor(navigationWindowSize / 2),
       );
-      const start = Math.min(desiredStart, totalMessages - navigationWindowSize);
+      const start = Math.min(desiredStart, messages.length - navigationWindowSize);
       return messages.slice(start, start + navigationWindowSize);
     }
-    return sliceTailWindow(messages, windowSize);
-  }, [messages, navigationMessageIndex, navigationOwnsWindow, totalMessages, windowSize]);
+    return sliceTailWindow(drawableMessages, windowSize);
+  }, [drawableMessages, messages, navigationMessageIndex, navigationOwnsWindow, windowSize]);
 
   // "Older" exists either locally (within the loaded set, beyond the window) or
   // on the server (older pages not yet fetched via chat.history.page).
@@ -1355,6 +1511,15 @@ function ChatSessionRuntime({
     },
     [windowedMessages, totalMessages, liveCompaction],
   );
+  // Nothing loaded draws, and there is history before it: page back to a row that does, still loading meanwhile. Not in
+  // a damaged chat: its card says what is wrong, and the runtime may answer its older pages as those of no chat at all.
+  const pagingToDrawnRow =
+    !damagedChat &&
+    !isLoadingHistory &&
+    messages.length > 0 &&
+    threadMessages.length === 0 &&
+    hasOlderMessages;
+  usePageToDrawnRow({ needed: pagingToDrawnRow, loadedRows: messages.length, loadOlder: loadOlderMessages });
   const navigationTarget = useMemo(
     () => navigationFocusEntryId
       ? findThreadNavigationTargetByEntryId(threadMessages, navigationFocusEntryId)
@@ -1448,17 +1613,6 @@ function ChatSessionRuntime({
     audioPlaybackEvents.emitReplyComplete(replyContinuationTarget);
   }, [audioPlaybackEvents, replyContinuationTarget]);
 
-  // Bumped whenever the user presses Stop. assistant-ui restores the cancelled
-  // message back into the composer on cancel; the composer watches this nonce to
-  // undo that (see StopRestoreGuard). Keyed off the actual Stop press (not
-  // isRunning going false) so a natural run-end never trips the guard.
-  const [stopNonce, setStopNonce] = useState(0);
-  const handleStopRun = useCallback(() => {
-    if (readOnly) return;
-    setStopNonce((n) => n + 1);
-    return cancelRun();
-  }, [cancelRun, readOnly]);
-
   // The restore below runs from callbacks the runtime itself owns, so it
   // cannot close over `runtime` (declared after). A ref keeps one restore
   // implementation for both callers rather than two that can drift.
@@ -1481,7 +1635,18 @@ function ChatSessionRuntime({
     text: string,
     attachments: ReadonlyArray<{ file?: File; name?: string }> | undefined,
   ): Promise<void> => {
-    runtimeRef.current?.thread.composer.setText(text);
+    // The composer empties in a task of its own. Put back before that, the text would still count as sent, and its saved
+    // draft would stay deleted (ComposerDraftPersister in thread/composer.tsx).
+    await new Promise<void>((resolve) => afterSendFlush(resolve));
+    // Beside what is there: an earlier message that failed too, or one being typed.
+    const left = leftRef.current;
+    if (left) {
+      if (text) keepMessageAsDraft(draftId, text);
+    } else {
+      const composer = runtimeRef.current?.thread.composer;
+      const current = composer?.getState().text;
+      if (text) composer?.setText(current ? `${current}\n\n${text}` : text);
+    }
     const lost: string[] = [];
     for (const attachment of attachments ?? []) {
       const name = attachment.name ?? "An attachment";
@@ -1489,7 +1654,7 @@ function ChatSessionRuntime({
       // adapter, but rebuilds anything else from a whitelist that drops
       // `file`; the upload step filters on `att.file`, so a restored
       // attachment without it is discarded with no error (#536).
-      if (!attachment.file) {
+      if (left || !attachment.file) {
         lost.push(name);
         continue;
       }
@@ -1506,7 +1671,21 @@ function ChatSessionRuntime({
           : `${lost.length} attachments could not be put back in the draft. Attach them again before sending.`,
       );
     }
-  }, []);
+  }, [draftId]);
+
+  const handleStopRun = useCallback(() => {
+    if (readOnly) return;
+    // assistant-ui puts the stopped message back into an empty box to edit and resend. A person who pressed Stop did
+    // not ask for that, so the box goes back to what it held. The library does it in the same call, right after this
+    // handler returns, so a microtask undoes that and nothing else: text Arc puts back later (a refused send) stays.
+    const composer = runtimeRef.current?.thread.composer;
+    const kept = composer?.getState().text ?? "";
+    queueMicrotask(() => {
+      if (composer && composer.getState().text !== kept) composer.setText(kept);
+    });
+    setStoppedChat(effectiveKey);
+    return cancelRun();
+  }, [cancelRun, effectiveKey, readOnly]);
 
   const runtime: ReturnType<typeof useExternalStoreRuntime> = useExternalStoreRuntime({
     // Cast: our ThreadMessageLike carries a custom audio part shape that we
@@ -1518,7 +1697,8 @@ function ChatSessionRuntime({
     onCancel: handleStopRun,
     onNew: async (message) => {
       if (readOnly) return;
-      if (chatStartedRef.current && !(await awaitPendingSessionSettings())) {
+      const turn = await takeSendTurn();
+      if (!turn) {
         const text = message.content
           .filter((part): part is { type: "text"; text: string } => part.type === "text")
           .map((part) => part.text)
@@ -1526,40 +1706,25 @@ function ChatSessionRuntime({
         await restoreDraftToComposer(text, message.attachments);
         return;
       }
-      const uploadAbort = new AbortController();
-      uploadAbortRef.current = uploadAbort;
-
       // Session-mode overrides (model/effort/fast/runOn/...) the user picked
-      // before typing. Only the first in-flight start attempt carries them;
-      // follow-up sends arriving while it is in flight wait for its handoff to
-      // `submitMessage` (so they cannot overtake it during stamp/upload) and
-      // then queue normally without `runOn`. Peek here and drain only after
-      // `submitMessage` accepts so a refused start retries with the same pick.
-      const isFirstStartAttempt = !chatActiveFiredRef.current && !firstStartInFlightRef.current;
-      const pendingFirstStart = !isFirstStartAttempt ? firstStartHandoffRef.current : null;
-      let firstTurnOverrides: Record<string, unknown> | undefined;
-      let releaseFirstStartHandoff: (() => void) | null = null;
-      if (isFirstStartAttempt) {
-        firstStartInFlightRef.current = true;
-        const handoff = new Promise<void>((resolve) => {
-          releaseFirstStartHandoff = () => {
-            if (firstStartHandoffRef.current === handoff) {
-              firstStartHandoffRef.current = null;
-            }
-            resolve();
-          };
-        });
-        firstStartHandoffRef.current = handoff;
-        if (!sessionKey) {
-          const peeked = peekPendingSessionSettings();
-          if (Object.keys(peeked).length > 0) firstTurnOverrides = peeked;
-        }
-      }
-
+      // before typing. Only the send that starts the chat carries them; the
+      // ones behind it queue normally without `runOn`. Peek here and drain only
+      // after `submitMessage` accepts so a refused start retries with the same
+      // pick.
+      const isFirstStartAttempt = turn.isFirst;
+      const { effectiveKey, stampNewChatProject } = latestStartRef.current;
       const textParts = message.content.filter(
         (p): p is { type: "text"; text: string } => p.type === "text",
       );
       const rawText = textParts.map((p) => p.text).join("\n");
+      const uploadAbort = new AbortController();
+      uploadAbortRef.current = uploadAbort;
+      let firstTurnOverrides: Record<string, unknown> | undefined;
+      if (isFirstStartAttempt && !sessionKey) {
+        const peeked = peekPendingSessionSettings();
+        if (Object.keys(peeked).length > 0) firstTurnOverrides = peeked;
+        sentPicksRef.current = peeked;
+      }
 
       // Upload attachments to the agent workspace before sending so the
       // message can persist stable refs in chat history and survive reloads.
@@ -1580,20 +1745,18 @@ function ChatSessionRuntime({
           attachmentRefs.push(...uploaded.attachmentRefs);
         }
 
-        if (pendingFirstStart) {
-          await pendingFirstStart;
-        }
-
         // Nothing attached through the paperclip needs runtime preprocessing.
         // Every file, images included, reaches the agent as a workspace path it
         // can open on demand, so none of it belongs in the LLM request. Only
         // the microphone recorder asks for the durable route, and it sets
         // `requireDurableOutbox` itself on its own send.
-        const sendOptions = firstTurnOverrides
-          ? { sessionOverrides: firstTurnOverrides }
-          : undefined;
+        // `typedInComposer`: this is the composer's own send, and a page's transform left the words as they were typed.
+        const sendOptions = (typedInComposer: boolean): SendMessageOptions => ({
+          ...(firstTurnOverrides ? { sessionOverrides: firstTurnOverrides } : {}),
+          ...(typedInComposer ? { typedInComposer } : {}),
+        });
 
-        let submitPromise: Promise<void>;
+        let submitPromise: Promise<SendOutcome>;
         if (transformUserMessage) {
           const transformed = transformUserMessage({
             text: rawText,
@@ -1622,7 +1785,7 @@ function ChatSessionRuntime({
             extraSystemPrompt,
             attachments.length > 0 ? attachments : undefined,
             displayText,
-            sendOptions,
+            sendOptions(text === rawText),
           );
         } else {
           submitPromise = submitMessage(
@@ -1630,40 +1793,21 @@ function ChatSessionRuntime({
             undefined,
             attachments.length > 0 ? attachments : undefined,
             rawText,
-            sendOptions,
+            sendOptions(true),
           );
         }
-        if (releaseFirstStartHandoff) {
-          // Let `submitMessage`'s initial microtask (`prepareVoiceMediaAttachments`
-          // with no voice jobs) enter `sendIdleAgentMessage` and set `isRunningRef`
-          // before releasing follow-ups to queue behind it.
-          const release = releaseFirstStartHandoff;
-          void Promise.resolve()
-            .then(() => Promise.resolve())
-            .then(release);
-        }
-        await submitPromise;
+        // Let `submitMessage`'s initial microtask (`prepareVoiceMediaAttachments`
+        // with no voice jobs) enter `sendIdleAgentMessage` and set `isRunningRef`
+        // before the next send queues behind it.
+        void Promise.resolve()
+          .then(() => Promise.resolve())
+          .then(turn.handOff);
+        // Refused, and shown in the chat: the picks stay for the next message.
+        const outcome = await submitPromise;
+        if (outcome === "refused") return;
 
-        // Signal that a conversation has started only after the gateway accepts
-        // the turn, so a refused start keeps pending overrides (e.g. Run on)
-        // and the unstarted picker intact for retry.
         if (isFirstStartAttempt && !chatActiveFiredRef.current) {
-          chatActiveFiredRef.current = true;
-          chatStartedRef.current = true;
-          if (!sessionKey) {
-            setStartedNewKey(effectiveKey);
-            consumePendingSessionSettings();
-          }
-          // These three re-render the page, so they wait until the composer's
-          // clear and the message have committed together (see afterSendFlush).
-          afterSendFlush(() => {
-            setChatActive(true);
-            onChatStartedRef.current?.(effectiveKey);
-            // Operator actually started a chat with this agent -> record usage
-            // (ranks the selector / agents page / quick-switch row). Fires once
-            // per chat thanks to the chatActiveFiredRef guard.
-            recordAgentUsage(gateway, parseAgentIdFromKey(effectiveKey) ?? agentName);
-          });
+          markChatStarted(effectiveKey, firstTurnOverrides ?? {}, appliedPicksOf(outcome));
         }
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") {
@@ -1680,10 +1824,7 @@ function ChatSessionRuntime({
         }
         throw error;
       } finally {
-        if (isFirstStartAttempt) {
-          releaseFirstStartHandoff?.();
-          firstStartInFlightRef.current = false;
-        }
+        turn.end();
         uploadAbortRef.current = null;
         setUploadProgress(idleUploadProgress);
       }
@@ -1706,32 +1847,20 @@ function ChatSessionRuntime({
     draftAttachments?: ReadonlyArray<{ file?: File; name?: string; contentType?: string }>,
   ) => {
     if (readOnly) throw new Error("This chat is read-only, so the voice note was not sent.");
-    if (chatStartedRef.current && !(await awaitPendingSessionSettings())) {
+    const turn = await takeSendTurn();
+    if (!turn) {
       throw new Error("The voice note is still saved, but the chat settings were not ready. Try sending it again.");
     }
-    // Peek deferred overrides only for the first in-flight start attempt;
-    // drain and mark started only once accepted so a refused voice send
-    // retries with the same pick, while follow-ups wait for handoff and queue
-    // without `runOn`.
-    const isFirstStartAttempt = !chatActiveFiredRef.current && !firstStartInFlightRef.current;
-    const pendingFirstStart = !isFirstStartAttempt ? firstStartHandoffRef.current : null;
+    // Peek deferred overrides only for the send that starts the chat; drain and
+    // mark started only once accepted so a refused voice send retries with the
+    // same pick, while the ones behind it queue without `runOn`.
+    const isFirstStartAttempt = turn.isFirst;
+    const { effectiveKey, stampNewChatProject } = latestStartRef.current;
     let firstTurnOverrides: Record<string, unknown> | undefined;
-    let releaseFirstStartHandoff: (() => void) | null = null;
-    if (isFirstStartAttempt) {
-      firstStartInFlightRef.current = true;
-      const handoff = new Promise<void>((resolve) => {
-        releaseFirstStartHandoff = () => {
-          if (firstStartHandoffRef.current === handoff) {
-            firstStartHandoffRef.current = null;
-          }
-          resolve();
-        };
-      });
-      firstStartHandoffRef.current = handoff;
-      if (!sessionKey) {
-        const peeked = peekPendingSessionSettings();
-        if (Object.keys(peeked).length > 0) firstTurnOverrides = peeked;
-      }
+    if (isFirstStartAttempt && !sessionKey) {
+      const peeked = peekPendingSessionSettings();
+      if (Object.keys(peeked).length > 0) firstTurnOverrides = peeked;
+      sentPicksRef.current = peeked;
     }
 
     const audioUploadAbort = new AbortController();
@@ -1851,11 +1980,7 @@ function ChatSessionRuntime({
         }
       }
 
-      if (pendingFirstStart) {
-        await pendingFirstStart;
-      }
-
-      await submitMessage(
+      const outcome = await submitMessage(
         "",
         undefined,
         [...draftUploads.attachments, attachment],
@@ -1865,23 +1990,23 @@ function ChatSessionRuntime({
           ...(firstTurnOverrides ? { sessionOverrides: firstTurnOverrides } : {}),
         },
       );
+      if (outcome === "refused") return;
 
       if (isFirstStartAttempt && !chatActiveFiredRef.current) {
         chatActiveFiredRef.current = true;
         chatStartedRef.current = true;
         if (!sessionKey) {
+          noteChatStarted(gateway, effectiveKey, sentRunOn(firstTurnOverrides));
           setStartedNewKey(effectiveKey);
-          consumePendingSessionSettings();
+          if (remoteAgent) consumePendingSessionSettings();
+          else consumePendingSessionSettings(firstTurnOverrides ?? {}, effectiveKey, appliedPicksOf(outcome));
         }
         setChatActive(true);
         onChatStartedRef.current?.(effectiveKey);
         recordAgentUsage(gateway, parseAgentIdFromKey(effectiveKey) ?? agentName);
       }
     } finally {
-      if (isFirstStartAttempt) {
-        releaseFirstStartHandoff?.();
-        firstStartInFlightRef.current = false;
-      }
+      turn.end();
       if (uploadAbortRef.current === audioUploadAbort) {
         uploadAbortRef.current = null;
       }
@@ -1889,16 +2014,15 @@ function ChatSessionRuntime({
   }, [
     baseNewKey,
     draftId,
-    effectiveKey,
     gateway,
     submitMessage,
     setChatActive,
     sessionKey,
     peekPendingSessionSettings,
     consumePendingSessionSettings,
-    awaitPendingSessionSettings,
     chatStartedRef,
-    stampNewChatProject,
+    remoteAgent,
+    takeSendTurn,
     readOnly,
     agentName,
     uploadComposerAttachments,
@@ -1971,8 +2095,9 @@ function ChatSessionRuntime({
     stopEditingQueued: readOnly ? ignoreChatMutation : stopEditingQueued,
     pauseQueue: readOnly ? ignoreChatMutation : pauseQueue,
     resumeQueue: readOnly ? ignoreChatMutation : resumeQueue,
-    stopNonce,
+    stoppedSinceSend: stoppedChat === effectiveKey,
     runOnBlocked: Boolean(readOnly || remoteAgent || hostedChat),
+    isDraft: !sessionKey && startedNewKey === null,
     sendMessage: submitMessage,
   }), [
     effectiveKey,
@@ -1992,22 +2117,26 @@ function ChatSessionRuntime({
     stopEditingQueued,
     pauseQueue,
     resumeQueue,
-    stopNonce,
+    stoppedChat,
     remoteAgent,
     hostedChat,
     submitMessage,
     readOnly,
+    sessionKey,
+    startedNewKey,
   ]);
 
   const chatHistoryState = useMemo<ChatHistoryState>(() => ({
-    loading: isLoadingHistory,
+    loading: isLoadingHistory || pagingToDrawnRow,
     messageCount: messages.length,
+    drawnMessageCount: threadMessages.length,
     historyKey: effectiveKey,
     seededFromRevisitCache,
     // Only surface a missing-chat state for an explicitly opened session (not a
     // blank New Chat landing page whose client-minted key has not sent yet).
     sessionNotFound: sessionNotFound && Boolean(sessionKey),
-  }), [effectiveKey, isLoadingHistory, messages.length, seededFromRevisitCache, sessionKey, sessionNotFound]);
+    damagedChat,
+  }), [damagedChat, effectiveKey, isLoadingHistory, messages.length, pagingToDrawnRow, seededFromRevisitCache, sessionKey, sessionNotFound, threadMessages.length]);
 
   return (
     <ChatRuntimeContextStack

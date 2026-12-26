@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
 import {
+  HARNESS_REFUSAL_FIELD,
   convertToThreadMessages,
   extractSeedMeta,
   mapRawChatMessages,
@@ -11,6 +14,7 @@ import { wrapSayBlock } from "@/components/assistant-ui/thread/parsing";
 import { hydrateMediaPathBlocks } from "@/lib/chat-attachment-row";
 import type { CompactionEpisode } from "@/lib/compaction-episode";
 import { withHiddenKickoff } from "@/lib/hiddenKickoff";
+import { localizeInstantsInText } from "@/lib/modelAvailability";
 
 const scheduledToolsLoadResult = JSON.stringify({
   status: "ok",
@@ -3005,5 +3009,30 @@ describe("message-converter keeps a team-chat record apart from the reply around
   it("still folds two replies of one agent into one", () => {
     const rows = convertToThreadMessages([reply("First half.", "a1", 1), reply("Second half.", "a2", 2)]);
     expect(rows).toHaveLength(1);
+  });
+});
+
+describe("Arc's sentence on a message a coding harness refused", () => {
+  const until = new Date(Date.now() + 3_600_000).toISOString();
+  const sentence = `Antigravity CLI was not started: it is at its limit until ${until}.`;
+  const textOf = (row: Record<string, unknown>) => JSON.stringify(mapRawChatMessages([row])[0]?.content);
+  const blocks = [{ type: "text", text: sentence }];
+
+  it("shows its times as the reader's own", () => {
+    for (const content of [blocks, sentence]) {
+      const shown = textOf({ role: "assistant", content, [HARNESS_REFUSAL_FIELD]: true });
+      expect(shown).toContain(localizeInstantsInText(sentence));
+      expect(shown).not.toContain(until);
+    }
+  });
+
+  it("changes nothing in a reply without the mark, or in a person's message", () => {
+    expect(textOf({ role: "assistant", content: blocks })).toContain(sentence);
+    expect(textOf({ role: "user", content: blocks, [HARNESS_REFUSAL_FIELD]: true })).toContain(sentence);
+  });
+
+  it("goes by the runtime's own mark", () => {
+    const source = readFileSync(resolve(process.cwd(), "..", "runtime/src/sessions/harness-refusal-row.ts"), "utf8");
+    expect(source).toContain(`export const HARNESS_REFUSAL_FIELD = "${HARNESS_REFUSAL_FIELD}";`);
   });
 });

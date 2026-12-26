@@ -5,6 +5,7 @@
 import type { MessageState } from "@assistant-ui/react";
 import { extractTeammateReplyFromToolResult } from "@/components/chat/TeamChatMessageCard";
 import { a2aCopyBoxesFromToolResult, type A2aToolCopyBox } from "@/lib/a2a-copy-box";
+import { readTodoCallList } from "@/components/chat/todo-state";
 import { todoCallRenderKey } from "@/components/chat/todo-visibility";
 import { isConsoleTool, splitProgressNotes } from "@/lib/progress-entries";
 import { readUiId } from "@/components/ui-cards/chat/UiCardEntry";
@@ -16,7 +17,8 @@ export type Segment =
   /** A light rule between two messages of the same reply (operator, 2026-09-05). */
   | { kind: "divider"; key: string }
   | { kind: "media"; key: string; parts: UserContentPart[] }
-  | { kind: "todo"; key: string; renderKey: string; result: unknown; isRunning: boolean }
+  /** A todo list, with its name where it has one. A list the person is not shown is no segment. */
+  | { kind: "todo"; key: string; renderKey: string; list?: string; result: unknown; isRunning: boolean }
   /** An old `user_prompt` call from history, drawn read-only. */
   | { kind: "user-prompt"; key: string; args: Record<string, unknown>; result: unknown }
   /** An agent card (`ui_show`), drawn by the ui-cards mount (private-repo/1p/plans/ui-cards/details/build-seams.md S7). */
@@ -177,14 +179,20 @@ export function buildReplySegments(
       });
       cardIndex += 1;
     } else if (part.type === "tool-call" && part.toolName === "todo") {
+      const key = `todo:${part.toolCallId ?? todoIndex}`;
+      const renderKey = todoCallRenderKey(messageId, part.toolCallId, todoIndex);
+      todoIndex += 1;
+      // A hidden list, and a named one whose result is not in yet, hold no place in the reply and ask for no rule.
+      const list = readTodoCallList(part.args, part.result);
+      if (list.kind === "hidden" || list.kind === "unknown") continue;
       push({
         kind: "todo",
-        key: `todo:${part.toolCallId ?? todoIndex}`,
-        renderKey: todoCallRenderKey(messageId, part.toolCallId, todoIndex),
+        key,
+        renderKey,
+        ...(list.kind === "shown" ? { list: list.name } : {}),
         result: part.result,
         isRunning: part.result === undefined && !part.isError && isRunning,
       });
-      todoIndex += 1;
     } else if (part.type === "tool-call") {
       const args = (part.args ?? {}) as Record<string, unknown>;
       const toolRunning = part.result === undefined && !part.isError && isRunning;
@@ -274,22 +282,27 @@ function withoutDanglingDividers(segments: Segment[]): Segment[] {
   );
 }
 
+/** Two todo lists stand one under the other by their own spacing, with no rule between them. */
+function withoutRulesBetweenLists(segments: Segment[]): Segment[] {
+  return segments.filter(
+    (segment, index) =>
+      segment.kind !== "divider" || segments[index - 1]?.kind !== "todo" || segments[index + 1]?.kind !== "todo",
+  );
+}
+
 /**
- * The segments that draw: only the latest todo list shows (`latestTodoCallKey`), and one that confirmed itself empty
- * does not. A rule only ever sits between two visible things.
+ * The segments that draw: of each todo list only the latest call shows (`latestTodoCallKeys`; null draws every call),
+ * and one that confirmed itself empty does not. A rule only ever sits between two visible things.
  */
 export function visibleReplySegments(
   segments: Segment[],
-  latestTodoCallKey: string | null | undefined,
-  confirmedEmptyTodoCallKey: string | null,
+  latestTodoCallKeys: ReadonlySet<string> | null,
+  confirmedEmptyTodoCallKeys?: ReadonlySet<string>,
 ): Segment[] {
-  return withoutDanglingDividers(
-    latestTodoCallKey
-      ? segments.filter(
-          (segment) =>
-            segment.kind !== "todo" ||
-            (segment.renderKey === latestTodoCallKey && segment.renderKey !== confirmedEmptyTodoCallKey),
-        )
-      : segments.filter((segment) => segment.kind !== "todo" || segment.renderKey !== confirmedEmptyTodoCallKey),
+  const drawn = segments.filter(
+    (segment) =>
+      segment.kind !== "todo" ||
+      ((latestTodoCallKeys?.has(segment.renderKey) ?? true) && !confirmedEmptyTodoCallKeys?.has(segment.renderKey)),
   );
+  return withoutRulesBetweenLists(withoutDanglingDividers(drawn));
 }

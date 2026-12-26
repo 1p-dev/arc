@@ -105,12 +105,12 @@ export const ROUTING_KIND_PAGES: Readonly<Record<RoutingKind, string>> = {
   "image-description": "/admin/images/vision",
   "video-description": "/admin/images/vision",
   "pdf-reading": "/admin/images/vision",
-  transcription: "/admin/voice/transcription",
-  "spoken-replies": "/admin/voice",
-  "live-voice": "/admin/voice/calls",
+  transcription: "/admin/voice/services?open=text",
+  "spoken-replies": "/admin/voice/services?open=speaks",
+  "live-voice": "/admin/voice/services?open=allowed",
   // A call's lists are no account use (the runtime's `accountUseOf`), so no account row links them; their pages.
-  "call-listening": "/admin/voice/transcription",
-  realtime: "/admin/voice/calls",
+  "call-listening": "/admin/voice/services?open=text",
+  realtime: "/admin/voice/services?open=fast-calls",
   embedding: "/admin/embedding-models",
 };
 

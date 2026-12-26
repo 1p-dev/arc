@@ -7,6 +7,7 @@ import {
   type PoolFallback,
   type ProjectPoolPolicy,
 } from "@/gateway/poolContext";
+import { poolHarnessLabel } from "@/lib/accountPoolDisplay";
 
 /**
  * The words and the small decisions behind the account pool chooser, kept out of the components so the rows, the chip
@@ -49,13 +50,33 @@ export function chipSourceTag(source: ActivePoolSource): string | null {
   }
 }
 
-/** The chip's words and its tone: quiet while nothing chose a pool but the Default tier, full strength otherwise. */
+/**
+ * The chip's words and its tone: quiet on the Default Pool unless the chat or its agent set it, full strength otherwise.
+ * A project that allows only the Default Pool answers with source `project`, and that is no override.
+ */
 export function chipPresentation(active: ActivePoolInfo | null): { name: string; tag: string | null; quiet: boolean } {
   if (!active) return { name: "Default", tag: null, quiet: true };
   if (isActivePoolUnreadable(active)) return { name: "Account pools", tag: "Unavailable", quiet: false };
   if (!active.exists) return { name: active.name, tag: "Deleted", quiet: false };
-  if (active.source === "default") return { name: "Default", tag: null, quiet: true };
+  const projectOnDefault = active.source === "project" && active.id === "default";
+  if (active.source === "default" || projectOnDefault) return { name: "Default", tag: null, quiet: true };
   return { name: active.name, tag: chipSourceTag(active.source), quiet: false };
+}
+
+/** Why a pool is in force, in the few words that follow its name. */
+export function inForceReason(source: ActivePoolSource): string {
+  switch (source) {
+    case "session_explicit":
+      return "set on this chat";
+    case "session_inherited":
+      return "inherited from the chat that started this one";
+    case "agent":
+      return "this agent's own pool";
+    case "project":
+      return "this project's pool";
+    case "default":
+      return "no chat, agent or project pool is set";
+  }
 }
 
 /** Why a pool is in force, in a sentence for the chip's tooltip. */
@@ -66,18 +87,7 @@ export function inForceSentence(active: ActivePoolInfo): string {
       : "The account pool settings couldn't be read, so this chat is paused until that's fixed.";
   }
   if (!active.exists) return `The account pool set here (${active.id}) was deleted, so nothing runs on it.`;
-  switch (active.source) {
-    case "session_explicit":
-      return `${active.name} is in force: set on this chat.`;
-    case "session_inherited":
-      return `${active.name} is in force: inherited from the chat that started this one.`;
-    case "agent":
-      return `${active.name} is in force: this agent's own pool.`;
-    case "project":
-      return `${active.name} is in force: this project's pool.`;
-    case "default":
-      return `${active.name} is in force: no chat, agent or project pool is set.`;
-  }
+  return `${active.name} is in force: ${inForceReason(active.source)}.`;
 }
 
 /**
@@ -88,6 +98,17 @@ export function isOutsideProject(policy: ProjectPoolPolicy | null | undefined, p
   if (!policy || policy.effectiveAllowedPools.length === 0) return false;
   return !policy.effectiveAllowedPools.includes(poolId.trim().toLowerCase());
 }
+
+/**
+ * Said when a pick is refused because the runtime sent no project settings for the chat: they couldn't be read, or the
+ * project is gone. The runtime sends the same for both, so the words hold for both.
+ */
+export const PROJECT_SETTINGS_UNREAD_MESSAGE =
+  "This chat's project settings couldn't be read, so its account pool wasn't changed. Reload the page and try again. If that doesn't help, move the chat to another project.";
+
+/** Said when a pick is refused because the account pool settings turned out unreadable as it was being saved. */
+export const POOL_SETTINGS_UNREAD_MESSAGE =
+  "The account pool settings couldn't be read, so this chat's account pool wasn't changed. Reload the page and try again.";
 
 /** The pool a pick would run on: the pool itself, or what clearing the chat's own pool falls back to. */
 export function pickTarget(
@@ -111,6 +132,8 @@ export type PoolRow = {
   outsideProject: boolean;
   /** Chat is switched off in this pool, so a chat on it could not run: shown, not offered. */
   chatOff: boolean;
+  /** Why the chat's coding harness can't run on this pool: shown, not offered. */
+  harnessRefusal: string | null;
   /** Nothing in it to serve. */
   empty: boolean;
   /** The line under the name. */
@@ -130,6 +153,18 @@ export function poolCountWords(pool: Pick<AccountPool, "accountCount" | "readyCo
   return plural(pool.accountCount, "account", "accounts");
 }
 
+/** Why a chat on `harness` can't run on this pool, or null when it can. A chat on Arc itself names no harness. */
+export function poolHarnessRefusal(
+  pool: Pick<AccountPool, "allowedHarnessesPolicy"> | undefined,
+  harness: string | null | undefined,
+): string | null {
+  const policy = pool?.allowedHarnessesPolicy;
+  if (!harness || !policy || policy.mode === "all-compatible") return null;
+  if (policy.mode === "invalid") return policy.reason;
+  const id = harness.trim().toLowerCase();
+  return policy.harnesses.includes(id) ? null : `Doesn't allow ${poolHarnessLabel(id)}`;
+}
+
 /**
  * The pool rows of a chooser, Default first as `useAccountPools` sorts them, each with what to say about it.
  *
@@ -137,6 +172,7 @@ export function poolCountWords(pool: Pick<AccountPool, "accountCount" | "readyCo
  * default, a project's default, a harness), so a pool that cannot run chat is left out of the list, not shown greyed
  * (Frank, 6 Dec 2026: off must mean not offered). The one exception is a pool the setting holds or runs on now
  * (`keepIds`), which stays listed with a plain warning so the person can see why the chat cannot run and move off it.
+ * A pool that doesn't allow the chat's coding harness is treated the same way.
  */
 export function buildPoolRows(params: {
   pools: readonly AccountPool[];
@@ -147,14 +183,19 @@ export function buildPoolRows(params: {
   keepIds?: ReadonlyArray<string | null | undefined>;
   /** Include pools with Chat switched off as selectable options (used when placing accounts into pools). */
   includeChatOff?: boolean;
+  /** The coding harness the chat runs on; none on Arc itself. */
+  harness?: string | null;
 }): PoolRow[] {
   const keep = new Set((params.keepIds ?? []).filter((id): id is string => typeof id === "string"));
-  const offered = params.includeChatOff
-    ? [...params.pools]
-    : params.pools.filter((pool) => pool.disabledKinds?.chat !== true || keep.has(pool.id));
+  const offered = params.pools.filter(
+    (pool) =>
+      keep.has(pool.id) ||
+      ((params.includeChatOff || pool.disabledKinds?.chat !== true) && !poolHarnessRefusal(pool, params.harness)),
+  );
   return offered.map((pool) => {
     const outsideProject = isOutsideProject(params.policy, pool.id);
     const chatOff = pool.disabledKinds?.chat === true;
+    const harnessRefusal = poolHarnessRefusal(pool, params.harness);
     const empty = pool.accountCount === 0;
     const parts = [chatOff && !params.includeChatOff ? "Chat is off in this pool" : poolCountWords(pool)];
     if (chatOff && params.includeChatOff) parts.push("Chat is off");
@@ -168,15 +209,17 @@ export function buildPoolRows(params: {
       inForce: params.inForceId === pool.id,
       outsideProject,
       chatOff,
+      harnessRefusal,
       empty,
-      detail: parts.join(" · "),
+      detail: harnessRefusal && !chatOff ? harnessRefusal : parts.join(" · "),
     };
   });
 }
 
 /**
  * What the chat's pool facts read as while a pool picked before its first message is still on its way: the draft in
- * force as the chat's own pool, with what the chat followed before as what clearing it would fall back to.
+ * force as the chat's own pool, with what the chat followed before as what clearing it would fall back to. When the pool
+ * settings couldn't be read, they still can't be with a draft: the chat reads as unreadable, whatever the pool list says.
  */
 export function withPoolDraft(
   context: PoolContext,
@@ -191,13 +234,15 @@ export function withPoolDraft(
       ? before.inheritedFallback
       : { id: before.id, name: before.name, source: before.source }
     : null;
+  const unreadable = isActivePoolUnreadable(before);
   return {
     ...context,
     activePool: {
       id: draft.poolId,
       name: pool?.name ?? draft.poolId,
       source: "session_explicit",
-      exists: pool !== undefined,
+      exists: !unreadable && pool !== undefined,
+      ...(unreadable ? { storeUnavailableFenced: true } : {}),
       payerSummary: pool?.payerSummary ?? null,
       inheritedFallback: fallback,
     },
@@ -208,6 +253,14 @@ export function withPoolDraft(
 /** What the Inherit row names: where clearing the setting lands, so clearing is never blind. */
 export function inheritTargetName(fallback: PoolFallback | null | undefined): string {
   return fallback?.name ?? DEFAULT_POOL_NAME;
+}
+
+/**
+ * What a harness agent's chats land on where no chat, agent or project pool is set: the harness's own pool on a coding
+ * harness, the Default Pool on Arc. `poolId` is the harness's pool, null while it isn't known.
+ */
+export function harnessInheritName(harnessName: string, poolId: string | null | undefined): string {
+  return poolId === DEFAULT_POOL_ID ? DEFAULT_POOL_NAME : `${harnessName}'s pool, or ${DEFAULT_POOL_NAME} on Arc`;
 }
 
 /** Minimal project pool fields shared by project cards, agent rows, pool usage, and the Coders tab. */

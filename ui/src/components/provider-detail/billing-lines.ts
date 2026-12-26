@@ -1,4 +1,4 @@
-import type { UsedForRow } from "@/gateway/accountUsedFor";
+import { phraseInUse, type UsedForRow } from "@/gateway/accountUsedFor";
 import type { BillingPhrase } from "@/lib/billingPhrase";
 import { ROUTING_KIND_LABELS } from "@/lib/provider-kinds";
 
@@ -12,13 +12,14 @@ export type BillingLine = { phrase: BillingPhrase; kinds: string[] };
  * from the account's kind. No answer gives no lines, and the modal then says
  * nothing about billing it cannot back.
  */
-export function billingLines(rows: ReadonlyArray<Pick<UsedForRow, "kind" | "phrase">> | undefined): BillingLine[] {
+export function billingLines(rows: ReadonlyArray<Pick<UsedForRow, "kind" | "phrase" | "planInUse">> | undefined): BillingLine[] {
   const lines: BillingLine[] = [];
   for (const row of rows ?? []) {
     const label = ROUTING_KIND_LABELS[row.kind];
-    const line = lines.find((entry) => entry.phrase === row.phrase);
+    const phrase = phraseInUse(row);
+    const line = lines.find((entry) => entry.phrase === phrase);
     if (line) line.kinds.push(label);
-    else lines.push({ phrase: row.phrase, kinds: [label] });
+    else lines.push({ phrase, kinds: [label] });
   }
   return lines;
 }

@@ -7,7 +7,7 @@
  * the user can keep using the picker or switch back off Arc), and switching
  * back off Arc restores the `:acp:` key, HarnessPoolChip, and harness models.
  */
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -32,6 +32,20 @@ const mocks = vi.hoisted(() => {
     models: [] as ModelChoice[],
     sessionKey: "agent:coder-claude:acp:new-1",
     ctx: null as Record<string, unknown> | null,
+    agentName: "coder-claude",
+    /** The chat's own row, as session_index.get answers it. */
+    row: undefined as { harness?: string } | undefined,
+    messages: [] as unknown[],
+    /** How far the row has been read (useSessionIndexRead). */
+    read: { answered: 1, failed: false } as {
+      answered: number;
+      failed: boolean;
+      failedRequest?: number;
+      start?: { runOn: string | null; readsBefore: number };
+    },
+    /** The chat's first message has not been accepted yet (useChatComposer). */
+    isDraft: true,
+    readAgain: vi.fn(),
     ctxListeners: new Set<() => void>(),
   };
 });
@@ -52,6 +66,7 @@ vi.mock("@/gateway/hooks", () => ({
 vi.mock("@/monitors/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/monitors/hooks")>()),
   useAgentList: () => [
+    { id: "dina", name: "Dina", executionKind: "embedded" },
     {
       id: "coder-claude",
       name: "Coder Claude",
@@ -98,7 +113,7 @@ vi.mock("@assistant-ui/store", () => {
     useAuiState: (selector: (value: unknown) => unknown) =>
       selector({
         composer: { isEditing: true, isEmpty: true, text: "", attachments: [] },
-        thread: { isRunning: false, messages: [], capabilities: {} },
+        thread: { isRunning: false, messages: mocks.messages, capabilities: {} },
         attachment: undefined,
       }),
   };
@@ -121,8 +136,8 @@ vi.mock("@/components/pools/ChatPoolChip", () => ({
   ChatPoolChip: () => <div data-testid="chat-pool-chip" />,
 }));
 vi.mock("@/components/pools/HarnessPoolChip", () => ({
-  HarnessPoolChip: ({ harness }: { harness: string }) => (
-    <div data-testid="harness-pool-chip" data-harness={harness} />
+  HarnessPoolChip: ({ harness, sessionKey }: { harness: string; sessionKey?: string | null }) => (
+    <div data-testid="harness-pool-chip" data-harness={harness} data-chat={sessionKey ?? ""} />
   ),
 }));
 vi.mock("@/hooks/useAudioRecorder", () => ({
@@ -155,16 +170,20 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
     queuedCount: 0,
     sessionKey: mocks.sessionKey,
     draftId: "agent:coder-claude:acp:new-1",
-    agentName: "coder-claude",
+    agentName: mocks.agentName,
     isQueuePaused: false,
     queuedMessages: [],
     runOnBlocked: false,
+    isDraft: mocks.isDraft,
   }),
   useChatUploadProgress: () => ({ active: false, label: "", value: 0, canCancel: false }),
   useChatIsCompacting: () => false,
   useChatRemoteReplyWaiting: () => null,
 }));
-vi.mock("@/gateway/sessionIndexReadCache", () => ({ useSessionIndexEntry: () => undefined }));
+vi.mock("@/gateway/sessionIndexReadCache", () => ({
+  useSessionIndexEntry: () => mocks.row,
+  useSessionIndexRead: () => ({ failedRequest: 0, start: null, ...mocks.read, readAgain: mocks.readAgain }),
+}));
 vi.mock("@/hooks/useStartAgentChat", () => ({ useStartAgentChat: () => vi.fn() }));
 vi.mock("@/contexts/SidebarCollapseContext", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/contexts/SidebarCollapseContext")>();
@@ -180,7 +199,7 @@ vi.mock("@/components/chat/AudioRecorder", () => ({ AudioRecorder: () => null })
 vi.mock("@/components/chat/SlashCommandPalette", () => ({ SlashCommandPalette: () => null }));
 vi.mock("@/components/chat/ContextUsageIndicator", () => ({
   ContextUsageGaugeIcon: () => null,
-  ContextUsageIndicator: () => null,
+  ContextUsageIndicator: () => <div data-testid="context-gauge" />,
 }));
 vi.mock("@/components/assistant-ui/thread/queued-messages", () => ({
   QueuedMessagesPanel: () => null,
@@ -204,6 +223,7 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
 }));
 
 import { Composer } from "@/components/assistant-ui/thread/composer";
+import { SIDEBAR_SCOPE_CACHE } from "@/components/sidebar/recent-chats/session-rows";
 
 let FLAGSHIP: ModelChoice;
 
@@ -268,6 +288,7 @@ function makeChatModel(runOn: string | null) {
     notifyRunState: vi.fn(),
     peekPendingSessionSettings: () => (runOn ? { runOn } : {}),
     consumePendingSessionSettings: () => (runOn ? { runOn } : {}),
+    confirmQueuedSettings: vi.fn(),
     applyPendingSessionSettings: async () => null,
     confirmPendingSessionSettings: vi.fn(),
   };
@@ -278,6 +299,11 @@ beforeEach(() => {
   FLAGSHIP = { ...fixtureModel("api-flagship"), connected: true } as ModelChoice;
   mocks.models = [FLAGSHIP];
   mocks.sessionKey = "agent:coder-claude:acp:new-1";
+  mocks.agentName = "coder-claude";
+  mocks.row = undefined;
+  mocks.messages = [];
+  mocks.read = { answered: 1, failed: false };
+  mocks.isDraft = true;
   mocks.gateway.request.mockImplementation(async (method: string) => {
     if (method === "agent.harness.models") {
       return {
@@ -343,5 +369,351 @@ describe("Composer with a harness agent picking Run on Arc", () => {
     await waitFor(() => expect(queryByTestId("harness-pool-chip")).not.toBeNull());
     expect(queryByTestId("chat-pool-chip")).toBeNull();
     expect(document.querySelector("[data-composer-model-trigger]")).not.toBeNull();
+  });
+
+  it("still reads the harness's models while Arc is picked, so the picker can go back to the usual place", async () => {
+    mocks.sessionKey = "agent:coder-claude:aa:new-1";
+    setCtx(makeChatModel("arc"));
+    render(
+      <MemoryRouter>
+        <Composer keyboardOpen={false} />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(mocks.gateway.request).toHaveBeenCalledWith("agent.harness.models", {
+        sessionKey: "agent:coder-claude:acp:new-1",
+      }),
+    );
+  });
+
+  it("knows it is a harness agent's chat when that read fails, and reads again as the picker opens", async () => {
+    mocks.sessionKey = "agent:coder-claude:aa:new-1";
+    mocks.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "agent.harness.models") return { ok: false };
+      const harnesses = ["arc", "claude", "codex"].map((harness) => ({ harness, eligible: true }));
+      return { ok: true, payload: method === "routing.eligibleHarnesses" ? { harnesses } : {} };
+    });
+    setCtx(makeChatModel("arc"));
+    render(
+      <MemoryRouter>
+        <Composer keyboardOpen={false} />
+      </MemoryRouter>,
+    );
+    const reads = () => mocks.gateway.request.mock.calls.filter(([method]) => method === "agent.harness.models").length;
+    await waitFor(() => expect(reads()).toBe(1));
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>("[data-composer-model-trigger]")!.click();
+    });
+    await waitFor(() => expect(reads()).toBe(2));
+    // The usual place is the agent's own harness, not Arc.
+    const press = async (selector: string) => {
+      const button = await waitFor(() => {
+        const found = document.querySelector<HTMLButtonElement>(selector);
+        expect(found).not.toBeNull();
+        return found!;
+      });
+      await act(async () => button.click());
+    };
+    await press("[data-run-on-toggle]");
+    await press('[data-run-on-option="auto"]');
+    expect(document.querySelector("[data-run-on-section]")?.textContent).toContain("usual place (Claude Code)");
+  });
+});
+
+describe("Composer of a started chat", () => {
+  /** Opens the model window of a started chat whose recorded target is Claude Code. */
+  async function openModelWindow() {
+    const chatKey = mocks.sessionKey;
+    const answer = mocks.gateway.request.getMockImplementation()!;
+    mocks.gateway.request.mockImplementation(async (method: string, params?: unknown) =>
+      method === "sessions.list"
+        ? {
+            ok: true,
+            payload: {
+              sessions: [{ key: chatKey, sessionTarget: { kind: "harness", harness: "claude", place: "gateway" } }],
+            },
+          }
+        : answer(method, params),
+    );
+    mocks.isDraft = false;
+    setCtx({ ...makeChatModel(null), agentId: chatKey.split(":")[1], isChatStarted: () => true });
+    render(
+      <MemoryRouter>
+        <Composer keyboardOpen={false} started />
+      </MemoryRouter>,
+    );
+    const trigger = await waitFor(() => {
+      const button = document.querySelector<HTMLButtonElement>("[data-composer-model-trigger]");
+      expect(button).not.toBeNull();
+      return button!;
+    });
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
+    await waitFor(() => expect(document.querySelector("[data-model-picker-panel]")).not.toBeNull());
+  }
+
+  it.each([
+    ["a harness key", "agent:coder-claude:acp:new-1", undefined],
+    ["an ordinary agent's key and a harness on its own record", "agent:dina:aa:new-1", { harness: "claude" }],
+  ])("says where a chat with %s runs", async (_name, sessionKey, row) => {
+    mocks.sessionKey = sessionKey;
+    mocks.agentName = sessionKey.split(":")[1];
+    mocks.row = row;
+    await openModelWindow();
+    await waitFor(() =>
+      expect(document.querySelector("[data-running-on-section]")).toHaveTextContent(
+        "Running on Claude Code · this installation",
+      ),
+    );
+    expect(document.querySelector("[data-running-on-new-chat]")).not.toBeNull();
+  });
+
+  it("asks nothing more for an ordinary Arc chat", async () => {
+    mocks.sessionKey = "agent:coder-claude:aa:new-1";
+    mocks.row = {};
+    await openModelWindow();
+    await act(async () => {});
+    expect(document.querySelector("[data-running-on-section]")).toBeNull();
+    expect(mocks.gateway.request.mock.calls.filter(([method]) => method === "sessions.list")).toHaveLength(0);
+  });
+});
+
+describe("Composer in an ordinary agent's chat", () => {
+  const text = (selector: string) => document.querySelector(selector)?.textContent ?? null;
+  const box = () => (
+    <MemoryRouter>
+      <Composer keyboardOpen={false} />
+    </MemoryRouter>
+  );
+  const reply = { id: "a1", role: "assistant", metadata: { custom: { provider: "antigravity", model: "gemini-4-neon" } } };
+  const started = { isChatStarted: () => true, accountBilling: [] };
+  /** The chat was opened, or its first message was accepted: no draft any more. */
+  const setStarted = () => {
+    mocks.isDraft = false;
+    setCtx({ ...makeChatModel(null), ...started });
+  };
+  const listRow = (row: Record<string, unknown>) =>
+    SIDEBAR_SCOPE_CACHE.set("t", {
+      sessions: [{ key: mocks.sessionKey, ...row }], pinned: [], hasMore: false, nextCursor: null, folderStats: {}, folderPages: {},
+    } as never);
+  afterEach(() => SIDEBAR_SCOPE_CACHE.clear());
+  const asked = () => mocks.gateway.request.mock.calls.filter(([method]) => method === "agent.harness.models").length;
+
+  beforeEach(() => {
+    mocks.sessionKey = "agent:dina:aa:one";
+    mocks.agentName = "dina";
+    mocks.gateway.request.mockImplementation(async (method: string) =>
+      method === "agent.harness.models"
+        ? {
+            ok: true,
+            payload: {
+              agentId: "dina",
+              harness: "antigravity",
+              models: ["antigravity/gemini-4-neon"],
+              source: "harness",
+              running: `${FLAGSHIP.provider}/${FLAGSHIP.id}`,
+            },
+          }
+        : { ok: true, payload: {} },
+    );
+  });
+
+  it("names the harness and the model that answered, with nothing of Arc's, when its record names a harness", async () => {
+    mocks.row = { harness: "antigravity" };
+    mocks.messages = [reply];
+    setStarted();
+    const { queryByTestId } = render(box());
+    await waitFor(() => expect(queryByTestId("harness-pool-chip")?.getAttribute("data-harness")).toBe("antigravity"));
+    expect(text("[data-composer-run-on-label]")).toBe("Antigravity");
+    expect(text("[data-composer-model-label]")).toBe("Gemini 4 Neon");
+    expect(document.querySelector("[data-composer-model-billing]")).toBeNull();
+    expect(queryByTestId("chat-pool-chip")).toBeNull();
+    expect(queryByTestId("context-gauge")).toBeNull();
+    expect(asked()).toBeGreaterThan(0);
+  });
+
+  it("never falls back to Arc between the start on a harness and the read of its record", async () => {
+    setCtx(makeChatModel("antigravity"));
+    const { rerender, queryByTestId } = render(box());
+    expect(queryByTestId("harness-pool-chip")).toBeNull();
+
+    // The first message took the pick with it, and the record isn't read yet.
+    await act(async () => {
+      mocks.read = { answered: 1, failed: false, start: { runOn: "antigravity", readsBefore: 1 } };
+      setStarted();
+      rerender(box());
+    });
+    expect(text("[data-composer-run-on-label]")).toBe("Antigravity");
+    expect(document.querySelector("[data-composer-model-label]")).toBeNull();
+    expect(queryByTestId("chat-pool-chip")).toBeNull();
+    expect(queryByTestId("context-gauge")).toBeNull();
+  });
+
+  it("follows the record, not the pick, once it is read after the start", async () => {
+    mocks.read = { answered: 1, failed: false, start: { runOn: "antigravity", readsBefore: 1 } };
+    setStarted();
+    const { rerender, queryByTestId } = render(box());
+    expect(text("[data-composer-run-on-label]")).toBe("Antigravity");
+
+    // The pick was refused and the chat ran on Arc.
+    mocks.read = { answered: 2, failed: false, start: { runOn: "antigravity", readsBefore: 1 } };
+    mocks.row = {};
+    rerender(box());
+    await waitFor(() => expect(queryByTestId("chat-pool-chip")).not.toBeNull());
+    expect(document.querySelector("[data-composer-run-on-label]")).toBeNull();
+    expect(queryByTestId("harness-pool-chip")).toBeNull();
+  });
+
+  it("holds the controls' room, names nothing and still takes a message until its row is read", async () => {
+    mocks.read = { answered: 0, failed: false };
+    setStarted();
+    const { rerender, queryByTestId } = render(box());
+    const pending = document.querySelector("[data-composer-place-pending]");
+    expect(pending).toHaveClass("h-7", "flex-1");
+    expect(pending?.textContent).toBe("");
+    expect(document.querySelector("[data-composer-model-trigger]")).toBeNull();
+    expect(queryByTestId("chat-pool-chip")).toBeNull();
+    expect(queryByTestId("context-gauge")).toBeNull();
+    expect(document.querySelector("textarea")).toBeEnabled();
+
+    mocks.read = { answered: 1, failed: false };
+    rerender(box());
+    await waitFor(() => expect(queryByTestId("chat-pool-chip")).not.toBeNull());
+    expect(document.querySelector("[data-composer-place-pending]")).toBeNull();
+  });
+
+  it("says it couldn't read the model when its row can't be read, and tries again on a click", () => {
+    mocks.read = { answered: 0, failed: true, failedRequest: 1 };
+    setStarted();
+    const { queryByTestId } = render(box());
+    const button = document.querySelector<HTMLButtonElement>("[data-composer-place-failed]");
+    expect(button?.textContent).toBe("Couldn't read the model. Try again");
+    expect(queryByTestId("chat-pool-chip")).toBeNull();
+    button!.click();
+    expect(mocks.readAgain).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps its controls through the first message, and changes once when a rule sent it to a harness", async () => {
+    setCtx(makeChatModel(null));
+    const { rerender, queryByTestId } = render(box());
+    await waitFor(() => expect(queryByTestId("chat-pool-chip")).not.toBeNull());
+
+    const start = { runOn: null, readsBefore: 1 };
+    await act(async () => {
+      mocks.read = { answered: 1, failed: false, start };
+      setStarted();
+      rerender(box());
+    });
+    expect(queryByTestId("chat-pool-chip")).not.toBeNull();
+    expect(text("[data-composer-model-label]")).toBe(FLAGSHIP.name);
+    expect(document.querySelector("[data-composer-place-pending]")).toBeNull();
+
+    mocks.read = { answered: 2, failed: false, start };
+    mocks.row = { harness: "antigravity" };
+    rerender(box());
+    await waitFor(() => expect(text("[data-composer-run-on-label]")).toBe("Antigravity"));
+    expect(queryByTestId("chat-pool-chip")).toBeNull();
+  });
+
+  it("keeps an Arc chat's controls before, during and after the read its start asks for", async () => {
+    setCtx(makeChatModel(null));
+    const { rerender, queryByTestId } = render(box());
+    const chip = await waitFor(() => {
+      expect(queryByTestId("chat-pool-chip")).not.toBeNull();
+      return queryByTestId("chat-pool-chip");
+    });
+    const start = { runOn: null, readsBefore: 1 };
+    await act(async () => {
+      mocks.read = { answered: 1, failed: false, start };
+      setStarted();
+      rerender(box());
+    });
+    expect(queryByTestId("chat-pool-chip")).toBe(chip);
+    mocks.read = { answered: 2, failed: false, start };
+    mocks.row = {};
+    rerender(box());
+    expect(queryByTestId("chat-pool-chip")).toBe(chip);
+  });
+
+  it("names nothing of Arc's while a failed read after the start is tried again", async () => {
+    // One read failed before the start: that says nothing about the chat.
+    const start = { runOn: null, readsBefore: 1 };
+    mocks.read = { answered: 0, failed: true, failedRequest: 1, start };
+    setStarted();
+    const { rerender, queryByTestId } = render(box());
+    await waitFor(() => expect(queryByTestId("chat-pool-chip")).not.toBeNull());
+
+    mocks.read = { answered: 0, failed: true, failedRequest: 2, start };
+    rerender(box());
+    expect(queryByTestId("chat-pool-chip")).toBeNull();
+    expect(document.querySelector("[data-composer-place-failed]")).not.toBeNull();
+
+    // Trying again clears the failure, not what it said about the draft.
+    mocks.read = { answered: 0, failed: false, failedRequest: 2, start };
+    rerender(box());
+    expect(document.querySelector("[data-composer-place-pending]")).not.toBeNull();
+    expect(document.querySelector("[data-composer-model-label]")).toBeNull();
+    expect(queryByTestId("chat-pool-chip")).toBeNull();
+
+    mocks.read = { answered: 3, failed: false, failedRequest: 2, start };
+    mocks.row = { harness: "antigravity" };
+    rerender(box());
+    await waitFor(() => expect(text("[data-composer-run-on-label]")).toBe("Antigravity"));
+    expect(queryByTestId("chat-pool-chip")).toBeNull();
+  });
+
+  it("doesn't wait when the chat list already has its row, or when it was sent to Arc", () => {
+    mocks.read = { answered: 0, failed: false };
+    listRow({});
+    setStarted();
+    const first = render(box());
+    expect(first.queryByTestId("chat-pool-chip")).not.toBeNull();
+    first.unmount();
+    SIDEBAR_SCOPE_CACHE.clear();
+
+    mocks.read = { answered: 0, failed: false, start: { runOn: "arc", readsBefore: 0 } };
+    expect(render(box()).queryByTestId("chat-pool-chip")).not.toBeNull();
+  });
+
+  it("tells the pool chip which chat it is when only the chat list names the harness yet", async () => {
+    mocks.read = { answered: 0, failed: false };
+    listRow({ harness: "antigravity" });
+    setStarted();
+    const { queryByTestId } = render(box());
+    await waitFor(() => expect(queryByTestId("harness-pool-chip")).not.toBeNull());
+    expect(queryByTestId("harness-pool-chip")?.getAttribute("data-chat")).toBe(mocks.sessionKey);
+  });
+
+  it("never takes a chat on a harness's key for one on Arc, and names its harness once known", async () => {
+    mocks.sessionKey = "agent:dina:acp:one";
+    mocks.read = { answered: 0, failed: false };
+    setStarted();
+    const { rerender, queryByTestId } = render(box());
+    expect(document.querySelector("[data-composer-place-pending]")).not.toBeNull();
+    expect(queryByTestId("chat-pool-chip")).toBeNull();
+
+    mocks.read = { answered: 0, failed: true, failedRequest: 1 };
+    rerender(box());
+    expect(document.querySelector("[data-composer-place-failed]")).not.toBeNull();
+    expect(queryByTestId("chat-pool-chip")).toBeNull();
+
+    mocks.read = { answered: 2, failed: false, failedRequest: 1 };
+    mocks.row = { harness: "antigravity" };
+    rerender(box());
+    await waitFor(() => expect(text("[data-composer-run-on-label]")).toBe("Antigravity"));
+    expect(queryByTestId("chat-pool-chip")).toBeNull();
+  });
+
+  it("is unchanged on Arc itself, and shows its controls at once when its row is known", async () => {
+    mocks.row = {};
+    setStarted();
+    const { queryByTestId } = render(box());
+    await waitFor(() => expect(queryByTestId("chat-pool-chip")).not.toBeNull());
+    expect(text("[data-composer-model-label]")).toBe(FLAGSHIP.name);
+    expect(document.querySelector("[data-composer-run-on-label]")).toBeNull();
+    expect(queryByTestId("harness-pool-chip")).toBeNull();
+    expect(queryByTestId("context-gauge")).not.toBeNull();
+    expect(asked()).toBe(0);
   });
 });

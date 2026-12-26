@@ -108,6 +108,19 @@ describe("TodoCard", () => {
     expect(within(rows[2]).getByText(/^, Pending$/)).toHaveClass("sr-only");
   });
 
+  it("titles a named list with its name and asks for that list by name", async () => {
+    render(<TodoCard isRunning={false} list="Winter market stall" result={{ ...laptop, list: "Winter market stall" }} />);
+
+    expect(screen.getByRole("list", { name: "Winter market stall" })).toBeInTheDocument();
+    expect(screen.queryByText("To-do")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(mocks.gateway.request).toHaveBeenCalledWith("todo.get", {
+        sessionKey: "agent:main:test",
+        list: "Winter market stall",
+      }),
+    );
+  });
+
   it("turns the current item's mark only while the agent is working, so a settled chat runs no loop", () => {
     const { container, rerender } = render(<TodoCard isRunning={false} live result={laptop} />);
     const spinning = () => [...container.querySelectorAll(`.todo-items [class*="animate-"]`)];

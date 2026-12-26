@@ -6,9 +6,13 @@ import type { PurposeLists } from "@/gateway/modelPurposesApi";
 export function chatMeaningModelName(model: ChatMeaningModel, lists: PurposeLists | undefined) {
   // The vectors' key carries the length asked for (`@768`); the list's row key does not.
   const key = model.key.replace(/@\d+$/, "");
-  const row = [...(lists?.routable ?? []), ...(lists?.notRoutable ?? [])].find((candidate) => candidate.key === key);
+  const row = [...(lists?.routable ?? []), ...(lists?.notRoutable ?? []), ...(lists?.off ?? [])].find(
+    (candidate) => candidate.key === key,
+  );
+  // A model written by hand (Ollama, a custom connection) has a row named for its provider: its own id names it.
+  const byHand = row !== undefined && row.label === row.provider;
   return {
-    name: row?.name ?? model.model,
-    provider: row?.label ?? resolveProviderFamily(model.provider).label,
+    name: byHand ? model.model : (row?.name ?? model.model),
+    provider: byHand ? resolveProviderFamily(model.provider).label : (row?.label ?? resolveProviderFamily(model.provider).label),
   };
 }

@@ -78,22 +78,28 @@ function parsedPage(html: string): Document | null {
   return doc;
 }
 
+/** What a page loads, as its HTML writes it. */
+export function htmlAssetRefs(html: string): string[] {
+  const refs: string[] = [];
+  const doc = parsedPage(html);
+  if (!doc) return refs;
+  eachAssetAttribute(doc, (_element, attribute, value) => {
+    if (attribute === "srcset") refs.push(...srcsetCandidates(value).map(([ref]) => ref));
+    else refs.push(value);
+  });
+  return refs;
+}
+
 /**
  * The workspace files a page loads, as workspace paths: the ones `rewriteHtmlAssets` would point at the workspace. The
  * file tab redraws the page when one of these changes, and for no other file beside it.
  */
 export function htmlAssetPaths(html: string, baseDir: string): Set<string> {
   const paths = new Set<string>();
-  const doc = parsedPage(html);
-  if (!doc) return paths;
-  const add = (raw: string) => {
-    const link = classifyMarkdownLink(baseDir, raw);
+  for (const ref of htmlAssetRefs(html)) {
+    const link = classifyMarkdownLink(baseDir, ref);
     if (link?.kind === "workspace") paths.add(link.path);
-  };
-  eachAssetAttribute(doc, (_element, attribute, value) => {
-    if (attribute === "srcset") for (const [ref] of srcsetCandidates(value)) add(ref);
-    else add(value);
-  });
+  }
   return paths;
 }
 

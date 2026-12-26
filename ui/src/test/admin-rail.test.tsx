@@ -146,7 +146,7 @@ describe("the Admin rail", () => {
     const menu = await screen.findByRole("menu");
     const items = within(menu).getAllByRole("menuitem");
     expect(items.map((item) => item.textContent?.trim())).toEqual([
-      "AI Providers", "Accounts & Pools", "Routing & Models", "Harnesses",
+      "AI Providers", "Accounts & Pools", "Routing & Models", "Voice", "Harnesses",
     ]);
     expect(items[0]).toHaveAttribute("href", "/admin/ai-providers");
     expect(items[1]).toHaveAttribute("aria-current", "page");

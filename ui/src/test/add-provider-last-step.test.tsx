@@ -43,10 +43,10 @@ const SIGN_IN_ROWS: Row[] = [
   { kind: "image-description", place: "routable", routable: true, phrase: "in_your_plan", canBill: false },
 ];
 
-function fakeGateway(rows: Row[], confirm: { ok: boolean } = { ok: true }) {
+function fakeGateway(rows: Row[], confirm: { ok: boolean } = { ok: true }, answer: Row = {}) {
   const request = vi.fn(async (method: string, params: Record<string, unknown> = {}) => {
     if (method === "providers.usedFor") {
-      return { ok: true, payload: { ok: true, profileId: params.profileId, stepOpen: rows.some((row) => row.held), rows } };
+      return { ok: true, payload: { ok: true, profileId: params.profileId, stepOpen: rows.some((row) => row.held), rows, ...answer } };
     }
     if (method === "providers.confirmPlaces") {
       return confirm.ok
@@ -159,6 +159,70 @@ describe("the last step for a key added beside two subscriptions", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Use automatically" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The store is locked.");
     expect(onFinished).not.toHaveBeenCalled();
+  });
+});
+
+describe("the last step for a key added beside the free trial", () => {
+  const TRIAL_ROWS = [{ ...held("chat", "routable"), endsTrial: true }, held("embedding", "routable")];
+  const ENDS_TRIAL = /with Chat on ends your Player One free trial\./;
+
+  it("says why Chat starts on, and that confirming with it on ends the trial", async () => {
+    renderStep(TRIAL_ROWS, "OpenAI API key");
+    const automatic = await screen.findByRole("button", { name: "Use automatically" });
+    expect(switchFor("Chat")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText(/starts on only for Chat, in place of your free trial/)).toBeInTheDocument();
+    expect(screen.getByText(ENDS_TRIAL)).toBeInTheDocument();
+    expect(automatic).toHaveAccessibleDescription(ENDS_TRIAL);
+    // With Chat off the trial stays, so nothing is said of it above the buttons.
+    fireEvent.click(switchFor("Chat"));
+    expect(screen.queryByText(ENDS_TRIAL)).toBeNull();
+    expect(screen.getByText("1 use bills per use.")).toBeInTheDocument();
+  });
+
+  it("says nothing of a trial where there is none", async () => {
+    renderStep(KEY_ROWS, "OpenAI API key");
+    expect(await screen.findByText(/on only where nothing in your plans can do the job/)).toBeInTheDocument();
+    fireEvent.click(switchFor("Chat"));
+    expect(screen.queryByText(ENDS_TRIAL)).toBeNull();
+  });
+});
+
+describe("the last step's title", () => {
+  const NOT_CONFIRMED = "Arc hasn't confirmed yet that this key works. To check it, press Test in its window on Accounts & Pools.";
+  const renderTitle = (answer: Row, keyJustAdded?: boolean) =>
+    render(
+      <Dialog open>
+        <DialogContent>
+          <AddProviderLastStep
+            gateway={fakeGateway(KEY_ROWS, { ok: true }, answer)}
+            profileId="openai:default"
+            accountName="OpenAI"
+            keyJustAdded={keyJustAdded}
+            onFinished={vi.fn()}
+          />
+        </DialogContent>
+      </Dialog>,
+    );
+
+  it("says a key nothing checked is added, and how to check it", async () => {
+    renderTitle({ keyUnchecked: true }, true);
+    // The name alone until the answer is here: neither word is known to be true yet.
+    expect(screen.getByRole("heading")).toHaveTextContent(/^OpenAI$/);
+    expect(await screen.findByText("OpenAI is added")).toBeInTheDocument();
+    expect(screen.getByText(NOT_CONFIRMED)).toBeInTheDocument();
+    expect(screen.queryByText(/is connected/)).toBeNull();
+  });
+
+  it("leaves the second sentence out when the step is opened again later", async () => {
+    renderTitle({ keyUnchecked: true });
+    expect(await screen.findByText("OpenAI is added")).toBeInTheDocument();
+    expect(screen.queryByText(NOT_CONFIRMED)).toBeNull();
+  });
+
+  it("says a key its provider checked is connected", async () => {
+    renderTitle({}, true);
+    expect(await screen.findByText("OpenAI is connected")).toBeInTheDocument();
+    expect(screen.queryByText(NOT_CONFIRMED)).toBeNull();
   });
 });
 

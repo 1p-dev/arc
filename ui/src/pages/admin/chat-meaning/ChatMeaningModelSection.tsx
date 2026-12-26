@@ -28,6 +28,13 @@ const ROW_CLASS = "flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:
 /** The section's buttons: the toolbar's h-8 from 640px and a 44px press on a phone, one size for all (ui-design). */
 const ACTION_CLASS = "h-11 shrink-0 gap-1.5 px-3 text-xs sm:h-8";
 
+/** What the operator did to the bound model, and what undoes it, as this section says it. */
+const MODEL_OFF = {
+  "turned-off": { is: "Turned off for Memory search", undo: (name: string) => `turn ${name} back on` },
+  ignored: { is: "Ignored", undo: (name: string) => `stop ignoring ${name}` },
+  "turned-off-and-ignored": { is: "Turned off for Memory search and ignored", undo: () => "undo both" },
+};
+
 export function ChatMeaningModelSection({
   status,
   lists,
@@ -43,6 +50,8 @@ export function ChatMeaningModelSection({
   const first = status.first ? chatMeaningModelName(status.first, lists) : null;
   const to = status.rebuildTo ? chatMeaningModelName(status.rebuildTo, lists) : null;
   const billed = bound ?? first;
+  const off = status.modelOff ? MODEL_OFF[status.modelOff] : null;
+  const paused = status.on ? off : null;
 
   return (
     <section aria-labelledby="chat-meaning-model-heading" className="space-y-4" data-chat-meaning-model>
@@ -50,7 +59,7 @@ export function ChatMeaningModelSection({
         headingId="chat-meaning-model-heading"
         title="Model"
         testId="chat-meaning-model-header"
-        description="Meaning search stays on the model it was built with. Changing the order on Embedding Models moves nothing by itself."
+        description="Meaning search stays on the model it was built with. Changing the order on Memory search moves nothing by itself."
       />
       <div className={SECTION_LIST_CLASS}>
         <div className={ROW_CLASS}>
@@ -59,18 +68,20 @@ export function ChatMeaningModelSection({
               {bound
                 ? `Built on ${bound.name} (${bound.provider}).`
                 : first
-                  ? `Starts on ${first.name} (${first.provider}), the first model on Embedding Models.`
+                  ? `Starts on ${first.name} (${first.provider}), the first model on Memory search.`
                   : "No embedding model can serve right now."}
             </p>
             <p className="text-sm text-muted-foreground">
-              {billed
-                ? `It bills your ${billed.provider} account${status.account ? ` (${status.account})` : ""}, for embeddings only.`
-                : "Connect a provider that embeds on the Accounts page, then switch this on."}
+              {off
+                ? `${off.is}, so it isn't used now.`
+                : billed
+                  ? `It bills your ${billed.provider} account${status.account ? ` (${status.account})` : ""}, for embeddings only.`
+                  : "Connect a provider that embeds on the Accounts page, then switch this on."}
             </p>
           </div>
           <Button asChild size="sm" variant="outline" className={ACTION_CLASS}>
             <Link to={billed ? "/admin/routing/other/embeddings" : "/admin/accounts"}>
-              {billed ? "Embedding Models" : "Open Accounts"}
+              {billed ? "Open Memory search" : "Open Accounts"}
             </Link>
           </Button>
         </div>
@@ -79,7 +90,9 @@ export function ChatMeaningModelSection({
             <div className="min-w-0 space-y-0.5">
               <p className="text-sm font-medium text-foreground">Your first embedding model is now {to.name}.</p>
               <p className="text-sm text-muted-foreground">
-                Search stays on {bound.name} until you rebuild on {to.name}.
+                {paused
+                  ? `Searching by meaning stays paused until you ${paused.undo(bound.name)} or rebuild on ${to.name}.`
+                  : `Search stays on ${bound.name} until you rebuild on ${to.name}.`}
               </p>
             </div>
             <Button type="button" size="sm" variant="outline" className={ACTION_CLASS} onClick={() => setAsking(true)}>
@@ -100,7 +113,7 @@ export function ChatMeaningModelSection({
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Keep {bound.name}</AlertDialogCancel>
+              <AlertDialogCancel>{paused ? "Stay paused" : `Keep ${bound.name}`}</AlertDialogCancel>
               <AlertDialogAction
                 onClick={() => {
                   const target = status.rebuildTo?.key;

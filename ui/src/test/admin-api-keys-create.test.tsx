@@ -515,6 +515,31 @@ describe("Admin > API keys: pool binding and allowed models", () => {
     resolvePools?.({ ok: true, payload: { pools: MULTI_POOLS, defaultPoolId: "default", agentPools: {} } });
   });
 
+  it("shows Pool not loaded, not a deleted pool, while the runtime can't open its pool store", async () => {
+    state.poolsListHandler = async () => ({
+      ok: true,
+      payload: {
+        pools: [
+          { id: "default", name: "Default Pool", isDefault: true, accountOrder: [], accountCount: 0, readyCount: 0 },
+        ],
+        defaultPoolId: "default",
+        agentPools: {},
+        storeUnavailable: true,
+      },
+    });
+    state.keys = [record({ id: "ak_1p", name: "1p-only backend", poolId: "pool-1p", allowedModels: null })];
+
+    render(
+      <MemoryRouter>
+        <ApiKeys />
+      </MemoryRouter>,
+    );
+
+    const row = (await screen.findByText("1p-only backend")).closest("article") as HTMLElement;
+    expect(await within(row).findByText("Pool not loaded")).toBeTruthy();
+    expect(within(row).queryByText("Blocked: pool deleted")).toBeNull();
+  });
+
   it("shows Pool not loaded when the pools list fails, keeps expired/unbound rows intact, disables pool fields, and saves model changes without poolId", async () => {
     const FAILED_SENTENCE =
       "The account pools couldn't be loaded, so this key's pool can't be shown. Reload the page to try again.";

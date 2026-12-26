@@ -1,11 +1,11 @@
 import type { AccountPool } from "@/gateway/accountPools";
 import type { GatewayClient } from "@/gateway/client";
 import { parsePoolContext } from "@/gateway/poolContext";
-import { DEFAULT_PROJECT_ID, getEntityProjectIds } from "@/monitors/projects";
+import { DEFAULT_PROJECT_ID, getAgentChatProjectIds } from "@/monitors/projects";
 import type { CrossPayerRequest } from "./CrossPayerPoolDialog";
 import { AGENT_APPLIES_TO, isOutsideProject, projectHasPoolSettings } from "./pool-chooser-model";
 
-/** A project an agent works in whose allowed pools leave a picked pool out. */
+/** A project an agent's chats are in, or can be filed in, whose allowed pools leave a picked pool out. */
 export type ProjectOutsidePool = {
   projectId: string;
   projectName: string;
@@ -38,11 +38,12 @@ export class ProjectPoolPolicyUnreadableError extends Error {
 }
 
 /**
- * The projects an agent works in whose allowed pools do not include `poolId`. An agent's pool holds in projects that
- * allow it or have no pool settings; in a project with pool settings that leave `poolId` out, chats use that project's
- * own pool instead (`hasPoolSettings` tells the two apart so the confirmation dialog explains both accurately). An
- * agent in no project works in the Default Project. The rule that says which pools a project allows is the runtime's,
- * read per project from `routing.test`'s `projectPoolPolicy`; nothing here recomputes it.
+ * The projects an agent works in whose allowed pools do not include `poolId`: those its chats are in or can be filed
+ * in, member or not (`project.chatProjects.get`). An agent's pool holds in projects that allow it or have no pool
+ * settings; in a project with pool settings that leave `poolId` out, chats use that project's own pool instead
+ * (`hasPoolSettings` tells the two apart so the confirmation dialog explains both accurately). An agent in no project
+ * works in the Default Project. The rule that says which pools a project allows is the runtime's, read per project from
+ * `routing.test`'s `projectPoolPolicy`; nothing here recomputes it.
  *
  * It refuses to answer (throws) when it cannot tell: a pick that might cross a payer boundary is never saved on a
  * guess. If the runtime omits `projectPoolPolicy` for any project, it throws `ProjectPoolPolicyUnreadableError` so the
@@ -52,13 +53,16 @@ export async function projectsOutsidePool(
   gw: Pick<GatewayClient, "request">,
   params: { agentId: string; poolId: string; projectNames?: ReadonlyMap<string, string> },
 ): Promise<ProjectOutsidePool[]> {
-  const ids = await getEntityProjectIds(gw as GatewayClient, "agent", params.agentId);
-  const projectIds = (ids.length > 0 ? ids : [DEFAULT_PROJECT_ID]).slice(0, MAX_PROJECTS_READ);
+  const ids = await getAgentChatProjectIds(gw as GatewayClient, params.agentId);
+  // The runtime names the Default Project for an agent in no project, so an empty answer is not one to trust.
+  if (ids.length === 0) {
+    throw new ProjectPoolPolicyUnreadableError();
+  }
   if (ids.length > MAX_PROJECTS_READ) {
     throw new Error("This agent works in too many projects to check each one's allowed pools.");
   }
   const answers = await Promise.all(
-    projectIds.map(async (projectId) => {
+    ids.map(async (projectId) => {
       const res = await gw.request("routing.test", { context: { agentId: params.agentId, projectId } });
       if (!res?.ok) {
         throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not read a project's allowed pools.");

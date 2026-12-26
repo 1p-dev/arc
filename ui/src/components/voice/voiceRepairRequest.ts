@@ -23,7 +23,7 @@ export function voiceRepairRequest(message: string, agentId?: string): VoiceRepa
       'Use voice(action: "explain"' +
       agentArg +
       ") to see what the agent's calls listen and speak with, which level decided, and the call that changes it; voice(action: \"test\", function: \"call\") checks a call would start. " +
-      "If the provider's key needs replacing, it is the provider's connection on the Accounts page (Admin → Accounts): load the voice-router skill for how to get it connected. " +
+      "If the provider's key needs replacing, it is the provider's connection on the Accounts page (Admin → Accounts & Pools): load the voice-router skill for how to get it connected. " +
       "Do not ask the user to paste an API key into ordinary chat.",
     displayText: VOICE_REPAIR_LABEL,
   };
@@ -31,17 +31,19 @@ export function voiceRepairRequest(message: string, agentId?: string): VoiceRepa
 
 /**
  * Why a tap on Voice call could not start the call: no voice provider is
- * connected (`connect`), or the agent has no voice (`voice`). The thread shows
- * a card for it (VoiceSetupCard), and only its button sends the request below.
+ * connected (`connect`), the chat's account pool holds none of the connected
+ * ones (`pool`, with the pool's name when the runtime sent it), or the agent
+ * has no voice (`voice`). The thread shows a card for it (VoiceSetupCard), and
+ * only its button sends the request below; the pool card has none.
  */
-export type VoiceSetupNeed = { kind: "connect" | "voice"; agentId?: string };
+export type VoiceSetupNeed = { kind: "connect" | "voice" | "pool"; agentId?: string; poolName?: string };
 
-export const VOICE_SETUP_LABEL: Record<VoiceSetupNeed["kind"], string> = {
+export const VOICE_SETUP_LABEL: Record<"connect" | "voice", string> = {
   connect: "Set up voice calling",
   voice: "Pick a voice",
 };
 
-export function voiceSetupRequest(need: VoiceSetupNeed): VoiceRepairRequest {
+export function voiceSetupRequest(need: VoiceSetupNeed & { kind: "connect" | "voice" }): VoiceRepairRequest {
   const label = VOICE_SETUP_LABEL[need.kind];
   if (need.kind === "connect") {
     return {

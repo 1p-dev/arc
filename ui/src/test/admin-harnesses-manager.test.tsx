@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountPool } from "@/gateway/accountPools";
@@ -474,6 +474,77 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     );
   });
 
+  it("says the projects couldn't be read instead of calling every coder Unassigned, and groups again once they can", async () => {
+    const project: CoderProjectRef = {
+      id: "proj-a",
+      name: "Project Alpha",
+      defaultPoolId: null,
+      defaultPoolName: null,
+    };
+    const answer = (unreadable: boolean): HarnessesOverviewResponse => ({
+      now: NOW,
+      // The list of projects can be read while the links to them can't.
+      projects: [project],
+      ...(unreadable ? { projectsUnreadable: true } : {}),
+      availableMachines: [{ name: "local", kind: "local", online: true }],
+      coders: [
+        {
+          agentId: "coder-a",
+          name: "Coder A",
+          harnessId: "claude",
+          harnessName: "Claude Code",
+          transportMode: "endpoint-routed",
+          machine: null,
+          machineKind: "local",
+          machineOnline: true,
+          mayChange: "folder",
+          projects: unreadable ? [] : [project],
+          agentPoolId: null,
+          effectivePool: { poolId: "default", poolName: "Default Pool", source: "harness", unreadable: false },
+          seat: null,
+          runningCount: 1,
+          runningSessions: [{ sessionKey: "agent:coder-a:acp:s1", projectId: "proj-a", lastActivityAt: NOW }],
+        },
+      ],
+    });
+    let unreadable = true;
+    const source: HarnessManagerDataSource = {
+      ...makeUnsupportedSource(),
+      getOverview: async () => ({ supported: true, data: answer(unreadable) }),
+    };
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Coder A");
+    const notice = container.querySelector("[data-coders-projects-unreadable]") as HTMLElement;
+    expect(notice.textContent).toContain("The projects couldn't be read");
+    expect(container.querySelector('[data-coder-group="unassigned"]')).toBeNull();
+    expect(container.textContent).not.toContain("Unassigned");
+    expect(container.querySelector('[data-coder-group="all"] [data-coder-row="coder-a"]')).not.toBeNull();
+    // No project to pick, and no pool named that a project could overrule.
+    expect(container.querySelector("[data-coders-project-filter]")).toBeNull();
+    const row = container.querySelector('[data-coder-row="coder-a"]') as HTMLElement;
+    expect(row.textContent).toContain("Depends on its project");
+    expect(row.querySelector('[data-coder-pool-select="coder-a"]')?.textContent).toBe("Inheritdepends on project");
+    expect(row.textContent).not.toContain("from harness");
+    expect(row.textContent).not.toContain("Default Pool");
+    // Nor on its live chat, whose project may have a pool of its own.
+    const chatPays = () => container.querySelector('[data-coder-session-pays="agent:coder-a:acp:s1"]')?.textContent;
+    expect(chatPays()).toBe("Depends on its project");
+
+    unreadable = false;
+    fireEvent.click(within(notice).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(container.querySelector('[data-coder-group="proj-a"]')).not.toBeNull());
+    expect(container.querySelector("[data-coders-projects-unreadable]")).toBeNull();
+    expect(container.querySelector("[data-coders-project-filter]")).not.toBeNull();
+    expect(chatPays()).toBe("Default Pool");
+  });
+
   it("says a machine-signed-in coder with no account is not signed in, naming its computer and home, and keeps Not available yet when nothing is known", async () => {
     const coder = (agentId: string, machineSignIn: HarnessesOverviewResponse["coders"][number]["machineSignIn"]) => ({
       agentId,
@@ -669,7 +740,7 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     ).toEqual({ id: "claude-code", onLimit: "wait" });
   });
 
-  it("shows the restart note before moving a coder and keeps mayChange unchanged on confirm", async () => {
+  it("says what another computer does to a coder's chats before changing it, and keeps mayChange on confirm", async () => {
     vi.stubGlobal("PointerEvent", MouseEvent);
     if (!HTMLElement.prototype.hasPointerCapture) {
       HTMLElement.prototype.hasPointerCapture = () => false;
@@ -688,18 +759,22 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
 
     await screen.findByText("Coder Alpha");
     const trigger = container.querySelector('[data-coder-machine-select="coder-alpha"]') as HTMLElement;
+    expect(trigger.getAttribute("aria-label")).toBe("Choose where Coder Alpha's new chats start");
     fireEvent.click(trigger);
     const option = await screen.findByRole("option", { name: "workstation-win" });
+    expect(screen.getByRole("group", { name: "New chats start on" }).contains(option)).toBe(true);
     fireEvent.click(option);
 
-    // Confirm dialog opens with HARNESS_RESTART_NOTE and no RPC sent yet.
-    const dialog = await screen.findByRole("alertdialog");
-    expect(dialog.textContent).toContain("Saving restarts its open sessions at their next message.");
-    expect(dialog.textContent).toContain("anything");
+    // The dialog says what happens to its chats, and no RPC is sent yet.
+    const dialog = await screen.findByRole("alertdialog", { name: "Start Coder Alpha's new chats on workstation-win?" });
+    expect(dialog.textContent).toContain(
+      "A reply Coder Alpha is writing now stops. Chats already started on workstation-linux can't continue unless you move Coder Alpha back.",
+    );
+    expect(dialog.textContent).toContain("Its access (anything) stays the same.");
     expect(state.gateway.request.mock.calls.filter(([m]) => m === "agent.harness.set")).toHaveLength(0);
 
     // Confirm sends machine + preserves mayChange: "anything" unchanged (never downgraded to "folder").
-    fireEvent.click(within(dialog).getByRole("button", { name: "Move coder" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Change computer" }));
     await waitFor(() =>
       expect(state.gateway.request.mock.calls.filter(([m]) => m === "agent.harness.set")).toHaveLength(1),
     );
@@ -709,6 +784,73 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
       agentId: "coder-alpha",
       harness: { machine: "workstation-win", mayChange: "anything" },
     });
+    await waitFor(() =>
+      expect(state.toast.success).toHaveBeenCalledWith("Coder Alpha's new chats start on workstation-win."),
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it("names Arc's own computer in words, and no old computer for a coder that had none set", async () => {
+    vi.stubGlobal("PointerEvent", MouseEvent);
+    HTMLElement.prototype.hasPointerCapture ??= () => false;
+    HTMLElement.prototype.scrollIntoView ??= () => {};
+    const base = {
+      machine: null,
+      machineKind: "local" as const,
+      machineOnline: true,
+      mayChange: "folder" as const,
+      projects: [],
+      agentPoolId: null,
+      seat: { running: 0, limit: null },
+      runningCount: 0,
+      runningSessions: [],
+    };
+    const overview: HarnessesOverviewResponse = {
+      now: NOW,
+      projects: [],
+      availableMachines: [{ name: "workstation-linux", kind: "sidekick", online: true }],
+      coders: [
+        {
+          ...base,
+          agentId: "here",
+          name: "Here",
+          harnessId: "claude",
+          harnessName: "Claude Code",
+          transportMode: "endpoint-routed",
+        },
+        {
+          ...base,
+          agentId: "unplaced",
+          name: "Unplaced",
+          harnessId: "antigravity",
+          harnessName: "Antigravity CLI",
+          transportMode: "machine-signed-in",
+        },
+      ],
+    };
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider
+          value={{ ...makeUnsupportedSource(), getOverview: async () => ({ supported: true, data: overview }) }}
+        >
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByText("Here");
+    const askedFor = async (agentId: string) => {
+      fireEvent.click(container.querySelector(`[data-coder-machine-select="${agentId}"]`) as HTMLElement);
+      fireEvent.click(await screen.findByRole("option", { name: "workstation-linux" }));
+      const dialog = await screen.findByRole("alertdialog");
+      const text = dialog.textContent ?? "";
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      return text;
+    };
+    expect(await askedFor("here")).toContain("Chats already started on Arc's own computer can't continue");
+    const unplaced = await askedFor("unplaced");
+    expect(unplaced).toContain("A reply Unplaced is writing now stops.");
+    expect(unplaced).not.toContain("Chats already started");
     vi.unstubAllGlobals();
   });
 
@@ -736,10 +878,12 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
       { id: "proj-a", name: "Project Alpha" },
       { id: "proj-b", name: "Project Beta" },
     ];
+    // The agent is a member of the first only: its chats are filed in the others too.
     let projectIds = ["proj-a", "proj-b"];
     const baseImpl = state.gateway.request.getMockImplementation();
     state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
-      if (method === "project.membership.get") return { ok: true, payload: { projectIds } };
+      if (method === "project.membership.get") return { ok: true, payload: { projectIds: projectIds.slice(0, 1) } };
+      if (method === "project.chatProjects.get") return { ok: true, payload: { projectIds } };
       if (method === "routing.test") {
         const pid = (params?.context as { projectId?: string } | undefined)?.projectId ?? "";
         const policy = policies[pid];
@@ -863,6 +1007,64 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     expect(state.gateway.request.mock.calls.filter(([m]) => m === "pools.assignAgent")).toEqual([]);
   });
 
+  it("saves a coder's pool after the cross-payer question, and says so once the pool is cleared", async () => {
+    let agentPools: Record<string, string> = { "coder-alpha": "team-b" };
+    state.contextProjects = [{ id: "proj-a", name: "Project Alpha" }];
+    const baseImpl = state.gateway.request.getMockImplementation();
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "pools.list") return { ok: true, payload: { defaultPoolId: "default", pools: POOLS, agentPools } };
+      if (method === "project.membership.get" || method === "project.chatProjects.get") {
+        return { ok: true, payload: { projectIds: ["proj-a"] } };
+      }
+      if (method === "routing.test") {
+        const projectPoolPolicy = {
+          projectId: "proj-a",
+          projectName: "Project Alpha",
+          defaultPoolId: null,
+          allowedPools: ["default"],
+          effectiveAllowedPools: ["default"],
+        };
+        return { ok: true, payload: { route: {}, projectPoolPolicy } };
+      }
+      if (method === "pools.assignAgent") {
+        agentPools = typeof params?.poolId === "string" ? { "coder-alpha": params.poolId } : {};
+        return { ok: true, payload: { ok: true } };
+      }
+      return baseImpl ? baseImpl(method, params) : { ok: false };
+    });
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider value={makeUnsupportedSource()}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByText("Coder Alpha");
+    const pick = async (option: string) => {
+      fireEvent.click(container.querySelector('[data-coder-pool-select="coder-alpha"]') as HTMLElement);
+      const row = await waitFor(() => {
+        const found = document.querySelector(`[data-pool-option="${option}"]`);
+        expect(found).toBeTruthy();
+        return found as HTMLElement;
+      });
+      fireEvent.click(row);
+    };
+    const writes = () => state.gateway.request.mock.calls.filter(([m]) => m === "pools.assignAgent").map(([, p]) => p);
+
+    await pick("inherit");
+    await waitFor(() =>
+      expect(state.toast.success).toHaveBeenCalledWith("Coder Alpha no longer has a pool of its own."),
+    );
+    expect(writes()).toEqual([{ agentId: "coder-alpha", poolId: null }]);
+
+    await pick("team-b");
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(dialog.querySelector("[data-cross-payer-confirm]") as HTMLElement);
+    await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith("Coder Alpha's account pool updated."));
+    expect(writes().at(-1)).toEqual({ agentId: "coder-alpha", poolId: "team-b" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
   it("uses already-loaded project allowedPools for CodersTab groups, project banner, mixed-pool warning, and Inherit target (never naming the coder's own pool)", async () => {
     vi.stubGlobal("PointerEvent", MouseEvent);
     if (!HTMLElement.prototype.hasPointerCapture) {
@@ -979,7 +1181,7 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
       projectById: new Map([["proj-none", { id: "proj-none", name: "Plain Project", defaultPoolId: null }]]),
       pools: POOLS,
     });
-    expect(noProjectInherit.name).toBe("Claude Code's pool");
+    expect(noProjectInherit.name).toBe("Claude Code's pool, or Default Pool on Arc");
     expect(noProjectInherit.name).not.toBe("Team B Pool");
 
     vi.unstubAllGlobals();
@@ -1053,7 +1255,7 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
         ]),
         pools: POOLS,
       }).name,
-    ).toBe("Claude Code's pool");
+    ).toBe("Claude Code's pool, or Default Pool on Arc");
 
     // 3. No project: follows Default Project's pool first.
     expect(
@@ -1096,13 +1298,29 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
         projectById: new Map([[DEFAULT_PROJECT, { id: DEFAULT_PROJECT, name: "Default Project", defaultPoolId: null }]]),
         pools: POOLS,
       }).name,
-    ).toBe("Claude Code's pool");
+    ).toBe("Claude Code's pool, or Default Pool on Arc");
+
+    // A harness still on its own account list: that list pays on a coding harness only.
+    expect(
+      coderInheritTarget({
+        coder: {
+          ...baseCoder,
+          projects: [projB],
+          effectivePoolByProject: {
+            "proj-b": { poolId: null, poolName: null, source: "legacy", unreadable: false },
+          },
+        },
+        selectedProject: null,
+        projectById: new Map([["proj-b", projB]]),
+        pools: POOLS,
+      }),
+    ).toEqual({ id: "", name: "Legacy account list, or Default Pool on Arc", source: "default" });
 
     // 5. Several projects, none chosen:
     //    - all share one pool -> that pool
     //    - all have a pool, not all the same -> "each project's pool"
-    //    - some have a pool, some have none -> "each project's pool, or <Harness>'s pool"
-    //    - none has a pool -> "<Harness>'s pool" (never Default Project's effectivePool)
+    //    - some have a pool, some have none -> "depends on project"
+    //    - none has a pool -> "<Harness>'s pool, or Default Pool on Arc" (never Default Project's effectivePool)
     const projDefaultPool = { id: "proj-d", name: "Project D", defaultPoolId: "default" };
     expect(
       coderInheritTarget({
@@ -1150,7 +1368,7 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
         ]),
         pools: POOLS,
       }).name,
-    ).toBe("each project's pool, or Claude Code's pool");
+    ).toBe("depends on project");
 
     expect(
       coderInheritTarget({
@@ -1167,7 +1385,204 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
         ]),
         pools: POOLS,
       }).name,
-    ).toBe("Claude Code's pool");
+    ).toBe("Claude Code's pool, or Default Pool on Arc");
+  });
+
+  describe("a coder whose harness has damaged or unreadable saved settings", () => {
+    const CASES = [
+      ["damaged", { state: "damaged", resetKeeps: "nothing" }, "Saved settings are damaged", "Claude Code's saved settings are damaged.", "Choose a pool and reset"],
+      ["only its pool damaged", { state: "damaged", resetKeeps: "rest" }, "Saved pool is damaged", "Claude Code's saved pool is damaged.", "Choose a pool and reset"],
+      ["unreadable", { state: "unavailable" }, "Settings couldn't be read", "Couldn't read Claude Code's settings.", "Open its settings to try again"],
+    ] as const;
+
+    function answerClaude(answer: unknown) {
+      const before = state.gateway.request.getMockImplementation()!;
+      state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) =>
+        method === "harnesses.pool.get" && params?.harness === "claude" ? answer : before(method, params),
+      );
+    }
+    const faulty = (storedSettings: unknown) => ({
+      ok: true,
+      payload: { ...CLAUDE_VIEW, poolId: undefined, poolName: undefined, readyAccounts: [], sessions: [], storedSettings },
+    });
+
+    async function openCoders(source: HarnessManagerDataSource) {
+      const { container } = render(
+        <MemoryRouter initialEntries={["/admin/harnesses"]}>
+          <HarnessManagerSourceProvider value={source}>
+            <AdminHarnesses />
+          </HarnessManagerSourceProvider>
+        </MemoryRouter>,
+      );
+      await screen.findByText("Coder Alpha");
+      return container.querySelector('[data-coder-row="coder-alpha"]') as HTMLElement;
+    }
+    function expectFault(row: HTMLElement, label: string, title: string, action: string) {
+      expect(row.querySelector("[data-coder-warning-chip]")?.textContent).toBe(label);
+      expect(row.querySelector("[data-coder-pool-select]")?.textContent).toContain("Pool unavailable");
+      const links = [...row.querySelectorAll("[data-coder-settings-fault]")];
+      expect(links.length).toBeGreaterThan(0);
+      for (const link of links) {
+        expect(link.textContent).toBe(action);
+        expect(link).toHaveAttribute("href", "/admin/harnesses/claude");
+        // The reason, naming the harness, stands beside the way out: on the phone's line and under the desktop's chooser.
+        expect(link.parentElement?.textContent).toContain(title);
+      }
+      expect(row.textContent).toContain("Unavailable");
+      expect(row.textContent).not.toContain("Default Pool");
+    }
+
+    it.each(CASES)("names no pool when the list is built from the older calls (%s)", async (_name, stored, label, title, action) => {
+      answerClaude(faulty(stored));
+      expectFault(await openCoders(makeUnsupportedSource()), label, title, action);
+    });
+
+    const UNREADABLE_OVERVIEW: HarnessesOverviewResponse = {
+      now: NOW,
+      projects: [],
+      availableMachines: [{ name: "local", kind: "local", online: true }],
+      coders: [
+        {
+          agentId: "coder-alpha",
+          name: "Coder Alpha",
+          harnessId: "claude",
+          harnessName: "Claude Code",
+          transportMode: "endpoint-routed",
+          machine: null,
+          machineKind: "local",
+          machineOnline: true,
+          mayChange: "folder",
+          projects: [],
+          agentPoolId: null,
+          effectivePool: { poolId: null, poolName: null, source: "harness", unreadable: true },
+          seat: { running: 0, limit: null },
+          runningCount: 0,
+          runningSessions: [],
+        },
+      ],
+    };
+    const withOverview = () => ({
+      ...makeUnsupportedSource(),
+      getOverview: vi.fn(async () => ({ supported: true as const, data: UNREADABLE_OVERVIEW })),
+    });
+    const refresh = () => fireEvent.click(screen.getByRole("button", { name: /^Refresh$/i }));
+
+    it.each(CASES)("gives the reason when the overview says only that the pool is unreadable (%s)", async (_name, stored, label, title, action) => {
+      answerClaude(faulty(stored));
+      const row = await openCoders(withOverview());
+      await waitFor(() => expectFault(row, label, title, action));
+    });
+
+    it("shows the list at once, without waiting for the reason", async () => {
+      answerClaude(new Promise(() => {}));
+      const row = await openCoders(withOverview());
+      expect(row.querySelector("[data-coder-warning-chip]")?.textContent).toBe("Pool unavailable");
+      expect(row.querySelector("[data-coder-settings-fault]")).toBeNull();
+    });
+
+    it("keeps the reason while it is read again, and drops it once the settings read well", async () => {
+      const [, stored, label] = CASES[0];
+      const chip = () => document.querySelector("[data-coder-warning-chip]")?.textContent;
+      answerClaude(faulty(stored));
+      const source = withOverview();
+      await openCoders(source);
+      await waitFor(() => expect(chip()).toBe(label));
+
+      let answer: (value: unknown) => void = () => {};
+      answerClaude(new Promise((resolve) => (answer = resolve)));
+      refresh();
+      await waitFor(() => expect(source.getOverview).toHaveBeenCalledTimes(2));
+      await act(async () => {});
+      expect(chip()).toBe(label);
+
+      await act(async () => answer(faulty({ state: "ok" })));
+      expect(chip()).toBe("Pool unavailable");
+    });
+
+    it("names no pool either when the harness's settings didn't load", async () => {
+      answerClaude({ ok: false, error: { message: "gateway unavailable" } });
+      const row = await openCoders(makeUnsupportedSource());
+      expect(row.textContent).toContain("Pool unavailable");
+      expect(row.textContent).not.toContain("Default Pool");
+      expect(row.querySelector("[data-coder-settings-fault]")).toBeNull();
+    });
+  });
+
+  it("keeps every long label under Pays with inside its column, and readable in full on hover", async () => {
+    const poolName = "Client accounts for the northern region";
+    const email = "northern-region-workshop@accounts.example.com";
+    const project = { id: "proj-a", name: "Northern region storefront", defaultPoolId: null, defaultPoolName: null };
+    const base = {
+      machine: "workstation-linux",
+      machineKind: "sidekick" as const,
+      machineOnline: true,
+      mayChange: "folder" as const,
+      projects: [project],
+      agentPoolId: null,
+      seat: { running: 0, limit: null },
+      runningCount: 0,
+      runningSessions: [],
+    };
+    const overview: HarnessesOverviewResponse = {
+      now: NOW,
+      projects: [project],
+      availableMachines: [{ name: "workstation-linux", kind: "sidekick", online: true }],
+      coders: [
+        {
+          ...base,
+          agentId: "on-a-pool",
+          name: "On a pool",
+          harnessId: "claude",
+          harnessName: "Claude Code",
+          transportMode: "endpoint-routed",
+          effectivePool: {
+            poolId: "north",
+            poolName,
+            source: "project",
+            sourceProjectName: project.name,
+            unreadable: false,
+          },
+        },
+        {
+          ...base,
+          agentId: "own-sign-in",
+          name: "Own sign-in",
+          harnessId: "antigravity",
+          harnessName: "Antigravity CLI",
+          transportMode: "machine-signed-in",
+          machineSignIn: { storeId: "home:northern-region-home", email, isolated: true },
+        },
+      ],
+    };
+    // Without `pools.list` the pool is a plain name in place of the chooser.
+    const answer = state.gateway.request.getMockImplementation()!;
+    state.gateway.request.mockImplementation(async (method, params) =>
+      method === "pools.list"
+        ? { ok: false, error: { message: "unknown method: pools.list" } }
+        : answer(method, params),
+    );
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider
+          value={{ ...makeUnsupportedSource(), getOverview: async () => ({ supported: true, data: overview }) }}
+        >
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByText("On a pool");
+    const labels = (agentId: string) =>
+      [...container.querySelectorAll<HTMLElement>(`[data-coder-row="${agentId}"] [data-coder-pays-column] [title]`)].map(
+        (el) => {
+          // `truncate` cuts nothing on an inline element.
+          expect(el.tagName === "P" || el.classList.contains("block")).toBe(true);
+          expect(el.classList.contains("truncate")).toBe(true);
+          expect(el.textContent).toBe(el.title);
+          return el.title;
+        },
+      );
+    expect(labels("on-a-pool")).toEqual([poolName, `from ${project.name}`]);
+    expect(labels("own-sign-in")).toEqual([email, "workstation-linux · ~/northern-region-home"]);
   });
 
   it("lays out Coders rows from the table container width rather than viewport breakpoints", async () => {

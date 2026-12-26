@@ -624,6 +624,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       unread: false,
       unreadAgentCount: 0,
       pinLabel: null,
+      ...(standInRoot.acp ? { harness: standInRoot.acp.agent } : {}),
     };
   }, [standInRoot]);
   const teamAnchorKey = teamAnchor.anchorKey;

@@ -308,7 +308,17 @@ export function usePoolSaveQueue(options: UsePoolSaveQueueOptions): UsePoolSaveQ
 
   const startDrain = useCallback(
     (entry: PoolSaveQueueEntry) => {
+      // Closing or reloading the tab drops what still waits behind the save in flight, so the browser asks first. Tied to
+      // the queue and not to the page, since a queue goes on draining after its page is left.
+      const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+        if (entry.queued.length === 0) return;
+        event.preventDefault();
+        event.returnValue = "";
+      };
+      window.addEventListener("beforeunload", warnBeforeUnload);
+
       const finishEntry = (ok: boolean) => {
+        window.removeEventListener("beforeunload", warnBeforeUnload);
         if (queuesRef.current.get(entry.poolId) === entry) {
           queuesRef.current.delete(entry.poolId);
         }

@@ -49,6 +49,10 @@ import { formatAvailabilityUntil, isModelNotUsedInArc, isModelSwitchedOff } from
 import { servedBillingNote } from "@/lib/billingPhrase";
 import { sameModelServedVia } from "@/lib/provider-display";
 import { PlayerOneGatewayOkHeader } from "@/components/chat/PlayerOneGatewayOkHeader";
+import { AccountIdsNote } from "@/components/chat/AccountIdsNote";
+import { NoAnswerCard } from "@/components/chat/NoAnswerCard";
+import { WarningSign } from "@/components/chat/WarningSign";
+import { isNoAnswerFailure } from "@/lib/no-answer/older";
 import { isModelFresh } from "@/components/ModelPickerModal";
 import {
   groupModelsByFamily,
@@ -70,8 +74,10 @@ import { resolveModelRow } from "@/lib/resolveModelRow";
 import { ExecApprovalCard } from "@/components/chat/ExecApprovalCard";
 import { createVaultApi } from "@/gateway/vaultApi";
 import { useGateway } from "@/gateway/hooks";
+import { safeAppPath } from "@/lib/safe-app-path";
 import { canDecideVaultInline } from "@/lib/vault-inline-decide";
 import { openInbox } from "@/lib/inbox/inbox-open";
+import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { useProjectOptional } from "@/contexts/ProjectContext";
 import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
 import { voiceRepairRequest } from "@/components/voice/voiceRepairRequest";
@@ -81,6 +87,7 @@ import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import {
   classifyLLMError,
   describeLLMError,
+  isFixedAtTheProviders,
   isProviderSideFailure,
   parseModelFailureSummary,
   parseTerminalModelFailure,
@@ -101,6 +108,7 @@ import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/noti
 import { useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/hooks";
 import { MessageCallbacksContext, TelephonyCallsContext } from "./contexts";
 import { AnimatedCollapse, CopyablePre, useCardExpanded, useStableToggle } from "./disclosure";
+import { FoldingNotice, FoldingText } from "./folding-notice";
 import { MarkdownText } from "./markdown";
 import {
   ASYNC_COMMAND_RE,
@@ -239,6 +247,7 @@ export const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => 
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
         className="w-full flex items-center gap-2 px-3 py-2 bg-muted/50 text-left cursor-pointer hover:bg-muted/70 transition-colors"
       >
         <div className="w-1.5 h-1.5 rounded-full bg-brand-icon shrink-0" />
@@ -384,11 +393,7 @@ const SentryCheckBadge = () => (
 );
 
 const ScheduledReminderCard = ({ content }: { content: string }) => (
-  <Notice thread tone="warning">
-    <Bell aria-hidden="true" />
-    <NoticeTitle>Scheduled reminder</NoticeTitle>
-    <NoticeText className="whitespace-pre-wrap">{content}</NoticeText>
-  </Notice>
+  <FoldingNotice tone="warning" icon={<Bell aria-hidden="true" />} label="Scheduled reminder" words={content} />
 );
 
 const AsyncCommandCard = () => (
@@ -418,15 +423,9 @@ const AbortNoticeBadge = ({ notice }: { notice: AbortNotice }) => (
 );
 
 const SystemEventCard = ({ content }: { content: string }) => (
-  <Notice thread tone="info">
-    <Activity aria-hidden="true" />
-    <NoticeTitle>System event</NoticeTitle>
-    <NoticeText className="whitespace-pre-wrap">{content}</NoticeText>
-  </Notice>
+  <FoldingNotice tone="info" icon={<Activity aria-hidden="true" />} label="System event" words={content} />
 );
 
-// Collapsed by default: the header line (check + title) is usually all the
-// operator needs; the summary expands on click for the ones they care about.
 const JobTerminalCard = ({
   title,
   summary,
@@ -436,30 +435,15 @@ const JobTerminalCard = ({
   summary: string;
   outcome: "completed" | "cancelled";
 }) => {
-  const [open, setOpen] = useState(false);
-  const hasSummary = !!summary;
   const completed = outcome === "completed";
   return (
-    <Notice thread tone={completed ? "success" : "warning"}>
-      {completed ? <CheckCircle aria-hidden="true" /> : <CircleX aria-hidden="true" />}
-      <button
-        type="button"
-        onClick={() => hasSummary && setOpen((v) => !v)}
-        className={`notice-title flex w-full min-w-0 items-center gap-2 text-left ${hasSummary ? "cursor-pointer" : "cursor-default"}`}
-      >
-        <span className="shrink-0">{completed ? "Job complete" : "Job cancelled"}</span>
-        <span className="ml-auto min-w-0 max-w-[60%] truncate font-normal text-muted-foreground">{title}</span>
-        {hasSummary &&
-          (open ? (
-            <ChevronDown className="w-3 h-3 shrink-0 text-muted-foreground" />
-          ) : (
-            <ChevronRight className="w-3 h-3 shrink-0 text-muted-foreground" />
-          ))}
-      </button>
-      <AnimatedCollapse open={open && hasSummary}>
-        <NoticeText className="whitespace-pre-wrap pt-0.5 text-muted-foreground">{summary}</NoticeText>
-      </AnimatedCollapse>
-    </Notice>
+    <FoldingNotice
+      tone={completed ? "success" : "warning"}
+      icon={completed ? <CheckCircle aria-hidden="true" /> : <CircleX aria-hidden="true" />}
+      label={completed ? "Job complete" : "Job cancelled"}
+      name={title}
+      more={summary}
+    />
   );
 };
 
@@ -472,12 +456,7 @@ const JobCancelledCard = (props: { title: string; summary: string }) => (
 );
 
 const CronTriggerCard = ({ name, prompt }: { name: string; prompt: string }) => (
-  <Notice thread tone="info">
-    <Clock aria-hidden="true" />
-    <NoticeTitle>Cron job</NoticeTitle>
-    <NoticeEnd className="max-w-[14rem] truncate text-muted-foreground">{name}</NoticeEnd>
-    {prompt && <NoticeText className="whitespace-pre-wrap">{prompt}</NoticeText>}
-  </Notice>
+  <FoldingNotice tone="info" icon={<Clock aria-hidden="true" />} label="Scheduled task" name={name} more={prompt} />
 );
 
 /** Work out which provider the failed run was pinned to, so we can offer
@@ -558,23 +537,6 @@ function pickSwitchTargets(models: ModelChoice[], failedProviders: string[]): Mo
  *    no typed `/reset`: text like that is words to the model).
  *
  *  Both affordances only show inside a chat tree (where a send ref is wired). */
-/** Solid warning sign: filled amber triangle with a dark exclamation. An inline
- *  SVG (Twemoji-style) rather than a stroke icon or the ⚠️ emoji, so it renders
- *  large, saturated, and identically on every platform. */
-const WarningSign = ({ className }: { className?: string }) => (
-  <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-    <path
-      d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 22h16a2 2 0 0 0 1.73-4Z"
-      fill="#fbbf24"
-      stroke="#f59e0b"
-      strokeWidth="1"
-      strokeLinejoin="round"
-    />
-    <path d="M12 9.2v4.4" stroke="#451a03" strokeWidth="2.2" strokeLinecap="round" />
-    <path d="M12 17.3h.01" stroke="#451a03" strokeWidth="2.7" strokeLinecap="round" />
-  </svg>
-);
-
 /** The runtime prefixes some error copy with a ⚠️ emoji; the card supplies its
  *  own (better) icon, so strip the leading emoji from display text. */
 function stripLeadingWarningEmoji(text: string): string {
@@ -595,16 +557,27 @@ function stripLeadingWarningEmoji(text: string): string {
 /** The line under "Start a new chat" when the runtime gave no sentence of its own: it did not answer, or refused without a reason. */
 const RESET_FAILED_LINE = "Could not start a new chat. Try again.";
 
+/** The card of a turn no account could answer, with each model by its catalogue name. */
+const NoAnswerNotice = ({ failure, entryId }: { failure: TerminalModelFailurePresentation; entryId?: string }) => {
+  const { models, allModels } = useConnectedModels();
+  return (
+    <NoAnswerCard failure={failure} entryId={entryId} nameOf={(ref) => friendlyModelRef(ref, allModels ?? models)} />
+  );
+};
+
 const ErrorBubbleCard = ({
   message,
   model,
   modelFailure,
   rawDetails,
+  startRefused = false,
 }: {
   message: string;
   model?: string;
   modelFailure?: TerminalModelFailurePresentation;
   rawDetails?: string;
+  /** Arc itself refused or stopped the turn, no provider had a part in it: the card shows its reason alone. */
+  startRefused?: boolean;
 }) => {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const chatModel = useChatModelOptional();
@@ -629,8 +602,8 @@ const ErrorBubbleCard = ({
   );
   const hasModelFailure = !!modelFailure || !!failureSummary;
   const category = useMemo(
-    () => (hasModelFailure ? null : classifyLLMError(message)),
-    [hasModelFailure, message],
+    () => (hasModelFailure || startRefused ? null : classifyLLMError(message)),
+    [hasModelFailure, message, startRefused],
   );
   const copy = useMemo(() => (category ? describeLLMError(category) : null), [category]);
   const isCorrupt = category?.type === "transcript_corrupt";
@@ -642,10 +615,12 @@ const ErrorBubbleCard = ({
   // continue. Offer Continue here too (alongside switch-model), so the user can
   // just resume rather than only switching provider.
   const isOverloaded = category?.type === "overloaded";
+  // A failure no account or model can fix shows the runtime's title and words, without the providers' parts.
+  const notTheProviders = !!modelFailure && !isFixedAtTheProviders(modelFailure);
   // Whether to reassure the user that Player One itself is fine and the fault is at
   // their provider. Centralised in the classifier so the policy lives in one
   // place across every error surface that reuses this card.
-  const providerSide = hasModelFailure || isProviderSideFailure(category);
+  const providerSide = (hasModelFailure && !notTheProviders) || isProviderSideFailure(category);
 
   const routedProvider = chatModel?.routedModel?.split("/")[0] ?? null;
   const failedProvider = useMemo(
@@ -670,27 +645,16 @@ const ErrorBubbleCard = ({
   );
 
   const cleanMessage = stripLeadingWarningEmoji(message);
-  // A "no provider connected" refusal (noConnectedProviderFailure: reason "auth",
-  // 0 attempts, action "/admin/accounts") must never contradict itself by showing
-  // "Switch model: <X>" chips if a provider connects while this row stays in the
-  // transcript. Its action is Open Accounts.
-  const isNoConnectedProvider =
-    modelFailure?.reason === "auth" &&
-    failureAttempts.length === 0 &&
-    modelFailure.action?.path === "/admin/accounts";
   const canSwitch =
-    !isCorrupt && !isIncomplete && !isNoConnectedProvider && !!chatModel && switchTargets.length > 0;
+    !startRefused &&
+    !notTheProviders &&
+    !isCorrupt &&
+    !isIncomplete &&
+    !!chatModel &&
+    switchTargets.length > 0;
   const canReset = isCorrupt && !!chatModel;
-  // A card with its own ways on (the Player One AI used-up card: Connect your own
-  // AI, Buy a plan) offers those instead of Continue, which would meet the same limit.
   const failureLinks = modelFailure?.links ?? [];
-  const canContinue =
-    (isIncomplete ||
-      isOverloaded ||
-      modelFailure?.reason === "overloaded" ||
-      modelFailure?.reason === "rate_limit") &&
-    failureLinks.length === 0 &&
-    !!chatModel;
+  const canContinue = (isIncomplete || isOverloaded) && !!chatModel;
   // The runtime's own title wins whenever it sent one; this literal is the
   // fallback for a summary with no structured modelFailure. It is a UI COPY of
   // the runtime's wording for the same situation (model-fallback-failure.ts,
@@ -758,13 +722,14 @@ const ErrorBubbleCard = ({
               strong headline for the eyebrow to sit above, and the strip does
               not. The WORDS are the constant; the weight answers to whatever
               else is on the card. */}
-          {hasModelFailure && (
+          {hasModelFailure && !notTheProviders && (
             <div className="text-xs font-semibold text-muted-foreground">
               {ROUTING_CARD_TITLE}
             </div>
           )}
-          <div className={cn("notice-title", hasModelFailure && "mt-0.5")}>{headline}</div>
+          <div className={cn("notice-title", hasModelFailure && !notTheProviders && "mt-0.5")}>{headline}</div>
           {failureHint && <div className="mt-0.5 text-muted-foreground">{failureHint}</div>}
+          {modelFailure?.accountIdsShown === "message" && <AccountIdsNote className="mt-0.5" />}
           {copy?.hint && <div className="mt-0.5 text-muted-foreground">{copy.hint}</div>}
           {model && (
             <div className="mt-1 text-[11px] font-mono text-muted-foreground/80 break-all">
@@ -783,6 +748,9 @@ const ErrorBubbleCard = ({
               </button>
               <div aria-hidden={!detailsOpen}>
                 <AnimatedCollapse open={detailsOpen}>
+                  {modelFailure?.accountIdsShown === "details" && (
+                    <AccountIdsNote className="mt-1" hidden={!detailsOpen} />
+                  )}
                   {failureAttempts.length > 0 ? (
                     <ol className="mt-1 space-y-2 list-decimal pl-5 text-[11px] text-muted-foreground">
                       {failureAttempts.map((attempt, index) => (
@@ -822,10 +790,11 @@ const ErrorBubbleCard = ({
           {/* Same panel, same fields, same rules as the fallback card -- the
               terminal card is the end of the same walk, so an operator who
               learns to read one can read the other. It differs only in what
-              the data contains: no row ever says "served". */}
+              the data contains: no row ever says "served". Left out where no
+              model can help: its advice always ends in "pick another model". */}
           <WhyExplainer
             data={
-              modelFailure?.why || modelFailure?.errors
+              !notTheProviders && (modelFailure?.why || modelFailure?.errors)
                 ? {
                     ...(modelFailure.why ? { why: modelFailure.why } : {}),
                     ...(modelFailure.trace ? { trace: modelFailure.trace } : {}),
@@ -866,7 +835,7 @@ const ErrorBubbleCard = ({
               )}
             </div>
           )}
-          {(modelFailure?.action?.path === "/admin/models" || isNoConnectedProvider) && failureLinks.length === 0 && modelFailure?.action && (
+          {modelFailure?.action?.path === "/admin/models" && failureLinks.length === 0 && (
             <div className="mt-2">
               <Link
                 to={modelFailure.action.path}
@@ -1026,7 +995,7 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const requestId = text("requestId");
   const itemName = text("itemName") || "Vault item";
   const itemKind = text("itemKind");
-  const reviewPath = text("reviewPath");
+  const reviewPath = safeAppPath(system.data?.reviewPath);
   const reason = text("reason");
   const effect = text("effect") === "deny" ? "deny" : "allow";
   const decision = text("decision");
@@ -1358,6 +1327,19 @@ function hasExplicitNoticeStrip(system: SystemNoticeMeta): boolean {
   }
   return isVisibleSystemNotice(system);
 }
+
+/**
+ * News that also asks something of the person or says how to change it, so it never folds: a question a restart left
+ * open, a chat that runs elsewhere or on another account than expected, a model that isn't used. Told by the source,
+ * since it is all sent as `info`.
+ */
+const NOTICE_SOURCES_KEPT_WHOLE: ReadonlySet<unknown> = new Set([
+  "operator-question-open",
+  "account-pools",
+  "ignored-rule-model",
+  "model-not-used",
+]);
+const keptWhole = (system: SystemNoticeMeta) => NOTICE_SOURCES_KEPT_WHOLE.has(system.data?.source);
 
 const DISK_SAFEGUARD_NOTICE_TITLE = "Work stopped: disk space critically low";
 const DISK_SAFEGUARD_NOTICE_BODY =
@@ -1785,6 +1767,7 @@ const SystemNoticeStrip = ({
   explain,
   technical,
   action,
+  fold = severity === "info",
 }: {
   severity: "info" | "warn" | "error";
   /** Names the FAMILY this card belongs to, not this instance -- "Player One Routing"
@@ -1804,6 +1787,9 @@ const SystemNoticeStrip = ({
   technical?: string;
   /** One way on from the notice, under its words (a folder to open). */
   action?: ReactNode;
+  /** One line, the rest behind an arrow. News folds; what needs the person keeps its words in view, unless its caller
+   *  says the head line is enough. A notice with an action or its own disclosure never folds. */
+  fold?: boolean;
 }) => {
   // The notice surface (components/ui/notice.tsx), as ErrorBubbleCard wears it:
   // the warning tone and its bar for anything that needs attention, with the
@@ -1813,9 +1799,25 @@ const SystemNoticeStrip = ({
   // A headline with no family title is the notice's head; under a title it is
   // the line beneath it.
   const head = headline && !title;
+  const look = { tone: attention ? "warning" : "neutral", accent: attention, role } as const;
+  const icon = attention ? <WarningSign /> : <Bell aria-hidden="true" />;
+  if (fold && !action && !explain && !technical) {
+    const words = stripLeadingWarningEmoji(text);
+    const more = detail && stripLeadingWarningEmoji(detail);
+    if (title) return <FoldingNotice {...look} icon={icon} label={title} words={words} more={more} />;
+    if (head) return <FoldingNotice {...look} icon={icon} label={words} more={more} />;
+    if (!more) {
+      return (
+        <Notice thread {...look}>
+          {icon}
+          <FoldingText text={words} />
+        </Notice>
+      );
+    }
+  }
   return (
-    <Notice thread tone={attention ? "warning" : "neutral"} accent={attention} role={role}>
-      {attention ? <WarningSign /> : <Bell aria-hidden="true" />}
+    <Notice thread {...look}>
+      {icon}
       {/* One body, not two branches. The title/text/detail rows each render
           when they have something to say, so adding the family title did not
           need a third arrangement of the same three lines. */}
@@ -1908,7 +1910,8 @@ const ExecConfirmedNotice = ({ data, text }: { data?: Record<string, unknown>; t
 
 const AgentConfirmedNotice = ({ data, text }: { data?: Record<string, unknown>; text: string }) => {
   const read = (key: string) => (typeof data?.[key] === "string" ? (data[key] as string) : "");
-  const summary = read("summary");
+  // A sandboxed session's record names a stand-in in `summary`; the operator reads the account's own id.
+  const summary = read("operatorSummary") || read("summary");
   const reason = read("reason");
   return (
     <SystemNoticeStrip
@@ -1961,16 +1964,20 @@ const ModeChangeNoticeCard = ({ text, data }: { text: string; data?: Record<stri
 const GuardedNoticeCard = ({ text, data }: { text: string; data?: Record<string, unknown> }) => {
   const toolName = typeof data?.toolName === "string" ? (data.toolName as string) : undefined;
   return (
-    <Notice thread tone="info" accent>
-      <ShieldCheck aria-hidden="true" />
-      <NoticeTitle>Platform stepped in</NoticeTitle>
-      <NoticeText className="whitespace-pre-wrap">{stripLeadingWarningEmoji(text)}</NoticeText>
-      {toolName && (
-        <NoticeText>
-          Tool: <span className="font-mono">{toolName}</span>
-        </NoticeText>
-      )}
-    </Notice>
+    <FoldingNotice
+      tone="info"
+      accent
+      icon={<ShieldCheck aria-hidden="true" />}
+      label="Platform stepped in"
+      words={stripLeadingWarningEmoji(text)}
+      more={
+        toolName && (
+          <>
+            Tool: <span className="font-mono">{toolName}</span>
+          </>
+        )
+      }
+    />
   );
 };
 
@@ -1979,12 +1986,16 @@ const CONNECTION_FAILURE_STATUSES = new Set(["failed", "denied", "expired", "err
 /** The durable first-run trigger. It is deliberately compact: the onboarding
  * conversation itself provides the detail, while this row makes the automatic
  * start visible and distinguishable from an operator message. */
-const OnboardingKickoffCard = () => (
-  <Notice thread tone="info" accent data-onboarding-kickoff="true">
-    <Sparkles aria-hidden="true" />
-    <NoticeTitle>Welcome Player One!</NoticeTitle>
-  </Notice>
-);
+const OnboardingKickoffCard = () => {
+  // Their card's name when sign-up gave one, so it matches the greeting under it; "Player One" until they have one.
+  const { displayName } = useOperatorIdentity();
+  return (
+    <Notice thread tone="info" accent data-onboarding-kickoff="true">
+      <Sparkles aria-hidden="true" />
+      <NoticeTitle>Welcome {displayName}!</NoticeTitle>
+    </Notice>
+  );
+};
 
 function AudioTranscriptReadyCard({ data }: { data?: Record<string, unknown> }) {
   const transcriptPath = typeof data?.path === "string" ? data.path.trim() : "";
@@ -2009,16 +2020,31 @@ function AudioTranscriptReadyCard({ data }: { data?: Record<string, unknown> }) 
       : `${Math.ceil(bytes / 1024).toLocaleString()} KiB`;
 
   return (
-    <Notice thread tone="info" accent role="status" data-audio-transcript-ready="true">
-      <AudioLines aria-hidden="true" />
-      <NoticeTitle>Audio transcript ready</NoticeTitle>
-      <NoticeText>
-        {audioCount > 1 ? `${audioCount} recordings, ` : ""}
-        {size} saved for the agent
-      </NoticeText>
-      <NoticeText className="break-all font-mono text-[12px]">{transcriptPath}</NoticeText>
-    </Notice>
+    <FoldingNotice
+      tone="info"
+      accent
+      role="status"
+      data-audio-transcript-ready="true"
+      icon={<AudioLines aria-hidden="true" />}
+      label="Audio transcript ready"
+      words={`${audioCount > 1 ? `${audioCount} recordings, ` : ""}${size} saved for the agent`}
+      more={<span className="break-all font-mono text-[12px]">{transcriptPath}</span>}
+    />
   );
+}
+
+/** What Arc does about a task refused for unreadable settings (`cron/owner-notice.ts`); a value not known here promises nothing. */
+function settingsRetryWords(retry: unknown): string {
+  switch (retry) {
+    case "scheduled":
+      return "Nothing was started, and Arc will try it again by itself.";
+    case "switched-off":
+      return "Nothing was started. The task is switched off, so run it from its page if you still need it.";
+    case "scheduler-off":
+      return "Nothing was started. Scheduled tasks are switched off on this Arc, so run it from its page if you still need it.";
+    default:
+      return "Nothing was started.";
+  }
 }
 
 /** A calm adapter/account status card. OAuth callbacks use this typed entry so
@@ -2052,6 +2078,12 @@ const ScheduledTaskAlertCard = ({
       ? Math.round(data.timeoutSeconds)
       : undefined;
   const recovered = outcome === "recovered";
+  // A one-time task that may already have done part of its work: Arc does not run it again by itself.
+  const acted = !recovered && data?.acted === true;
+  // It ran in the main chat, whose own turn may be resumed.
+  const chatMayCarryOn = acted && data?.mainChat === true;
+  // Refused before it started, because its agent's settings could not be read.
+  const settingsUnreadable = outcome === "failed" && data?.settingsUnreadable === true;
   const headline = recovered
     ? `${name} is working again`
     : outcome === "timed-out"
@@ -2060,27 +2092,44 @@ const ScheduledTaskAlertCard = ({
         : `${name} ran out of time at its ${ceiling}s limit`
       : outcome === "delivery-failed"
         ? `${name} could not deliver its result`
-        : `${name} did not finish`;
-  const detail = recovered
+        : settingsUnreadable
+          ? `${name} did not run`
+          : `${name} did not finish`;
+  const detail = settingsUnreadable
+    ? `Arc couldn't read its agent's settings. ${settingsRetryWords(data?.settingsRetry)}`
+    : acted
+    ? `Part of its work may already be done, so Arc won't run it again.${chatMayCarryOn ? " The chat may still carry on with the work." : ""} Check what was done, then run it again from its page if you still need it.`
+    : recovered
     ? failures > 1
       ? `It had failed ${failures} times.`
       : undefined
     : failures > 1
       ? `${failures} failures since it last worked.`
       : undefined;
+  // These two end in what to do, which stays in view. Otherwise the head line says it, and the count folds.
+  const saysWhatToDo = acted || settingsUnreadable;
   return (
     <SystemNoticeStrip
       severity={recovered ? "info" : severity}
-      title="Scheduled task"
+      title={saysWhatToDo ? "Scheduled task" : undefined}
       text={headline}
       detail={detail}
       headline
       role="status"
+      fold={!saysWhatToDo}
     />
   );
 };
 
-const ConnectionStatusCard = ({ text, data }: { text: string; data?: Record<string, unknown> }) => {
+const ConnectionStatusCard = ({
+  severity,
+  text,
+  data,
+}: {
+  severity: SystemNoticeMeta["severity"];
+  text: string;
+  data?: Record<string, unknown>;
+}) => {
   const provider =
     typeof data?.provider === "string" && data.provider.trim()
       ? data.provider.trim()
@@ -2103,23 +2152,22 @@ const ConnectionStatusCard = ({ text, data }: { text: string; data?: Record<stri
         : `${provider} connection updated`;
   const showDetail = text.trim().toLowerCase() !== headline.toLowerCase();
 
+  const Icon = connected ? CheckCircle : waiting ? Clock : Link2;
+  const icon = failed ? <WarningSign /> : <Icon aria-hidden="true" />;
+  const look = {
+    tone: connected ? "success" : waiting ? "info" : failed ? "warning" : "neutral",
+    accent: connected || waiting || failed,
+    role: "status",
+    "data-connection-status": status,
+  } as const;
+  // Only news folds. One that failed, or waits for the person, says what to do. The severity tells a failure whose
+  // status has no words of its own here ("refused", "parked").
+  if (severity === "info" && !failed && !waiting) {
+    return <FoldingNotice {...look} icon={icon} label={headline} words={showDetail ? text : undefined} />;
+  }
   return (
-    <Notice
-      thread
-      tone={connected ? "success" : waiting ? "info" : failed ? "warning" : "neutral"}
-      accent={connected || waiting || failed}
-      role="status"
-      data-connection-status={status}
-    >
-      {connected ? (
-        <CheckCircle aria-hidden="true" />
-      ) : waiting ? (
-        <Clock aria-hidden="true" />
-      ) : failed ? (
-        <WarningSign />
-      ) : (
-        <Link2 aria-hidden="true" />
-      )}
+    <Notice thread {...look}>
+      {icon}
       <NoticeTitle>{headline}</NoticeTitle>
       {showDetail && <NoticeText className="whitespace-pre-wrap">{text}</NoticeText>}
     </Notice>
@@ -2152,7 +2200,7 @@ function InlineUserTurnRejectedCard({ data }: { data?: Record<string, unknown> }
         Inline text was {attemptedBytes.toLocaleString()} bytes. The limit is {formattedLimit}.
       </NoticeText>
       <NoticeText>
-        Cut the long text, then paste it into the composer again. Player One will add it as a
+        Cut the long text, then paste it into the composer again. Arc will add it as a
         pasted-text attachment.
       </NoticeText>
     </Notice>
@@ -2245,7 +2293,9 @@ function SystemEventLines({ data }: { data?: Record<string, unknown> }) {
             title={at?.toLocaleString()}
           >
             <Activity className="mt-px h-3 w-3 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 break-words">{event.text}</span>
+            <div className="min-w-0 flex-1">
+              <FoldingText text={event.text} stacked />
+            </div>
           </div>
         );
       })}
@@ -2265,7 +2315,15 @@ export function SystemNoticeCard(
     text,
     createdAt,
     episode,
-  }: { system: SystemNoticeMeta; text: string; createdAt?: Date; episode?: CompactionEpisode },
+    entryId,
+  }: {
+    system: SystemNoticeMeta;
+    text: string;
+    createdAt?: Date;
+    episode?: CompactionEpisode;
+    /** The transcript entry this card is drawn from. */
+    entryId?: string;
+  },
 ) {
   // Entries the operator never sees (surface presence, the voice-interruption
   // duplicate, the share wake). The converter reads the same answer.
@@ -2361,6 +2419,7 @@ export function SystemNoticeCard(
             : "The job was cancelled, so work stopped here."
         }
         headline
+        fold
         role="status"
       />
     );
@@ -2369,7 +2428,7 @@ export function SystemNoticeCard(
     return <OnboardingKickoffCard />;
   }
   if (system.type === "connection-status") {
-    return <ConnectionStatusCard text={text} data={system.data} />;
+    return <ConnectionStatusCard severity={system.severity} text={text} data={system.data} />;
   }
   if (system.type === "scheduled-task-alert") {
     return <ScheduledTaskAlertCard severity={system.severity} data={system.data} />;
@@ -2447,12 +2506,20 @@ export function SystemNoticeCard(
     return <SystemNoticeStrip severity="info" text={text} role="status" />;
   }
   if (system.type === "session-input-failed") {
+    const inboxKind = system.data?.inboxKind;
+    const inboxHeading =
+      inboxKind === "reply"
+        ? "Your Inbox reply wasn't delivered"
+        : inboxKind === "answer"
+          ? "Your Inbox answer wasn't delivered"
+          : null;
     return (
       <SystemNoticeStrip
         severity="warn"
-        text="Automatic update skipped"
+        text={inboxHeading ?? "Automatic update skipped"}
         detail={text}
         headline
+        fold={inboxHeading !== null}
         role="status"
       />
     );
@@ -2525,9 +2592,24 @@ export function SystemNoticeCard(
   ) {
     return <VoiceCallEndedNotice data={system.data} text={text} severity={system.severity} />;
   }
+  // A turn refused because the instance was stopping or restarting: it never began, so the words for a turn that was
+  // cut short would be wrong. The runtime's own say which it was, and what to do.
+  const refusedByRestart =
+    system.type === "gateway-restart" ? parseTerminalModelFailure(system.data?.modelFailure) : null;
+  if (refusedByRestart) {
+    return (
+      <SystemNoticeStrip
+        severity={system.severity}
+        text={refusedByRestart.title}
+        detail={refusedByRestart.message}
+        headline
+      />
+    );
+  }
   if (hasExplicitNoticeStrip(system)) {
     return (
       <SystemNoticeStrip
+        fold={keptWhole(system) ? false : undefined}
         severity={system.severity}
         text={
           system.type === "gateway-restart"
@@ -2536,6 +2618,8 @@ export function SystemNoticeCard(
               ? GATEWAY_RELEASED_NOTICE_TEXT
               : text
         }
+        // What the person had answered, when their card refused it in the end: shown to them alone.
+        detail={system.data?.source === "card-answer" && typeof system.data.answer === "string" ? system.data.answer : undefined}
       />
     );
   }
@@ -2544,12 +2628,16 @@ export function SystemNoticeCard(
     const model =
       typeof system.data?.model === "string" ? (system.data.model as string) : undefined;
     const modelFailure = parseTerminalModelFailure(system.data?.modelFailure);
+    if (modelFailure && system.data?.startRefused !== true && isNoAnswerFailure(modelFailure)) {
+      return <NoAnswerNotice failure={modelFailure} entryId={entryId} />;
+    }
     return (
       <ErrorBubbleCard
         message={text}
         model={model}
         modelFailure={modelFailure ?? undefined}
         rawDetails={raw}
+        startRefused={system.data?.startRefused === true}
       />
     );
   }
@@ -2566,12 +2654,22 @@ export function SystemNoticeCard(
   // A user-pinned account hit a limit and a sibling in the same pool took over
   // (runtime/src/agents/pi-embedded-runner/run.ts, runtime/src/gateway/server-chat.ts).
   if (system.type === "account-failover") {
-    return <SystemNoticeStrip severity={system.severity} text={text} role="status" />;
+    // A sandboxed session's notice names stand-ins in `text`; the operator's own sentence rides in `operatorText`.
+    const operatorText = typeof system.data?.operatorText === "string" ? system.data.operatorText.trim() : "";
+    // Whole: it can end in how to use the first account here, or in the new one costing extra.
+    return <SystemNoticeStrip severity={system.severity} text={operatorText || text} role="status" fold={false} />;
   }
   // The one line a coding harness's `/model` message gets in the chat
   // (runtime/src/gateway/server-methods/chat-send-harness-model.ts).
   if (system.type === "harness-model") {
-    return <SystemNoticeStrip severity={system.severity} text={text} role="status" />;
+    return (
+      <SystemNoticeStrip
+        severity={system.severity}
+        text={text}
+        role="status"
+        fold={keptWhole(system) ? false : undefined}
+      />
+    );
   }
   // A Player One AI plan is running low: one line per usage window cycle
   // (runtime/src/agents/providers/player-one-plan-usage-notice.ts).
@@ -2586,11 +2684,13 @@ export function SystemNoticeCard(
   if (system.type === "model-refused") {
     // Carries `why` but never `trace`: nothing was tried, so there is no walk
     // to show. The explainer renders the sentence alone.
+    // A sandboxed session's `text` leaves the account's name out; `operatorText` keeps it.
+    const operatorText = typeof system.data?.operatorText === "string" ? system.data.operatorText.trim() : "";
     return (
       <SystemNoticeStrip
         severity={system.severity}
         title={ROUTING_CARD_TITLE}
-        text={text}
+        text={operatorText || text}
         explain={system.data}
       />
     );

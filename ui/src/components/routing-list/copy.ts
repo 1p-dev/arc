@@ -33,6 +33,15 @@ export function turnOffFor(use: string): string {
   return `Turn off for ${purposeInSentence(use)}`;
 }
 
+/**
+ * What a row's options say before the model Search chats by meaning is built on is turned off for Memory search:
+ * searching by meaning pauses. `elsewhere`: another model can serve, so a rebuild on it is a way on too.
+ */
+export function meaningIndexTurnOffNote(elsewhere: boolean): string {
+  const until = elsewhere ? "you turn it back on or rebuild on another model" : "you turn it back on";
+  return `Search chats by meaning is built on this model. If you turn it off for memory search, searching by meaning pauses until ${until}. Until then, chat searches use words only.`;
+}
+
 /** The announcement a screen reader hears after a move. */
 export function moveAnnouncement(name: string, place: "routable" | "notRoutable", position: number, count: number): string {
   return place === "routable"
@@ -40,7 +49,13 @@ export function moveAnnouncement(name: string, place: "routable" | "notRoutable"
     : `${name}: only when you pick it, position ${position} of ${count}`;
 }
 
-/** The words on a row held for the operator's OK (the runtime's `needsOk`): what it is waiting for. */
-export function needsOkReason(kind: RoutingKind): string {
+/**
+ * The words on a row held for the operator's OK (the runtime's `needsOk`): what it is waiting for. `ownYes`: the row has
+ * `allowAccounts`, so it waits for a yes of its own, though its account may be on for the kind.
+ */
+export function needsOkReason(kind: RoutingKind, ownYes = false): string {
+  if (ownYes) {
+    return `Needs your OK: you chose to use it automatically, but this model can add to your bill, so it needs an OK of its own for ${ROUTING_KIND_LABELS[kind].toLowerCase()}.`;
+  }
   return `Needs your OK: you chose to use it automatically, but its account is not allowed for ${ROUTING_KIND_LABELS[kind].toLowerCase()} yet, and it bills.`;
 }

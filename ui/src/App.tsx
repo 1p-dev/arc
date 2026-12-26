@@ -89,6 +89,7 @@ const AdminMemoryAccounts = lazyWithRetry(() => import("./pages/admin/AdminMemor
 const RouterPanelOpen = lazyWithRetry(() => import("./pages/admin/RouterPanelOpen"));
 const AdminHarnesses = lazyWithRetry(() => import("./pages/admin/AdminHarnesses"));
 const AdminRouting = lazyWithRetry(() => import("./pages/admin/AdminRouting"));
+const AdminVoice = lazyWithRetry(() => import("./pages/admin/AdminVoice"));
 const AdminChatMeaning = lazyWithRetry(() => import("./pages/admin/AdminChatMeaning"));
 const AdminPhoneLines = lazyWithRetry(() => import("./pages/admin/AdminPhoneLines"));
 const AdminSearch = lazyWithRetry(() => import("./pages/admin/AdminSearch"));
@@ -311,7 +312,8 @@ export const appRoutes = (
       <Route path="/admin/routing/profiles" element={<AdminRouting />} />
       <Route path="/admin/routing/other" element={<AdminRouting />} />
       <Route path="/admin/routing/other/:otherTab" element={<AdminRouting />} />
-      <Route path="/admin/routing/other/voice/:voiceTab" element={<AdminRouting />} />
+      <Route path="/admin/voice" element={<AdminVoice />} />
+      <Route path="/admin/voice/*" element={<AdminVoice />} />
       <Route path="/admin/api-keys" element={<ApiKeys />} />
       <Route path="/admin/api-keys/mcp" element={<ApiKeys />} />
       <Route path="/admin/connections" element={<ExternalConnections />} />

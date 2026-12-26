@@ -26,7 +26,7 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 const DECISION_ASSIST_DEF = defineAssist({
   id: "settings-decision-models",
-  title: "Decision Models",
+  title: "Decisions",
   coverage: {
     level: "partial",
     notes:
@@ -34,7 +34,7 @@ const DECISION_ASSIST_DEF = defineAssist({
       "models on this page is the operator's choice, and Test checks that a model answers right now.",
   },
   summary:
-    "Admin → Decision Models: the models the decide tool answers typed questions with when a call names " +
+    "Admin → Routing & Models → Other Uses → Decisions: the models the decide tool answers typed questions with when a call names " +
     "none. Right now names the model that would answer now and the one that takes over. Used automatically " +
     "is the order the judge tries them in: the first model that can serve answers, and the next takes over " +
     "when it fails. Only when you pick it is never used by itself. A provider that was never connected has " +
@@ -44,7 +44,7 @@ const DECISION_ASSIST_DEF = defineAssist({
   skills: ["ui-decision-models"],
   panel: {
     autoOpen: true,
-    title: "Decision Models",
+    title: "Decisions",
     placeholder: "Ask about decision models…",
     greeting: "I can explain what a decision model does, and which one your agents' judge calls use.",
   },

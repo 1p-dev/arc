@@ -22,6 +22,7 @@ describe("maskSecrets", () => {
       { label: "Slack xoxb- (real 45 chars)", secret: join("xoxb", "-", "1234567890-1234567890-", rep("k1L2", 4)) },
       { label: "Slack xwfp- token", secret: join("xwfp", "-", rep("m3N4", 5)) },
       { label: "Google AIza key", secret: join("AI", "za", rep("SyA1b", 6)) },
+      { label: "Google OAuth client secret", secret: join("GOC", "SPX-", rep("aB3_", 7)) },
       { label: "Google refresh 1//x token", secret: join("1//", "x", rep("Pq9R", 6)) },
       { label: "AWS AWPA key", secret: join("AW", "PA", rep("9X2K", 4)) },
       { label: "Fold API key", secret: join("fold", "_", rep("A1b2", 6)) },
@@ -269,6 +270,103 @@ describe("maskSecrets", () => {
       "foo_bar key: baz",
     ];
     for (const line of readableProse) {
+      expect(maskSecrets(line), line).toBe(line);
+    }
+  });
+
+  it("masks additional credential assignment forms while leaving ordinary settings and code readable", () => {
+    const val = join("s3c", "ret", "99");
+    const maskedCases: Array<{ input: string; expected: string }> = [
+      { input: join("DB_", "PASS=", val), expected: "DB_PASS=******" },
+      { input: join("PG", "PASS=", val), expected: "PGPASS=******" },
+      { input: join("MYSQL_", "PWD=", val), expected: "MYSQL_PWD=******" },
+      { input: join("DB_", "PW=", val), expected: "DB_PW=******" },
+      { input: join("SSH_", "PASSPHRASE=", val), expected: "SSH_PASSPHRASE=******" },
+      { input: join("AZURE_", "PAT=", val), expected: "AZURE_PAT=******" },
+      { input: join("AWS_", "CREDS=", val), expected: "AWS_CREDS=******" },
+      { input: join("DB_PASSWORD_", "1=", val), expected: "DB_PASSWORD_1=******" },
+      { input: join("API_TOKEN_", "VALUE=", val), expected: "API_TOKEN_VALUE=******" },
+      { input: join("OAUTH_TOKEN_", "V2=", val), expected: "OAUTH_TOKEN_V2=******" },
+      { input: join("CLIENT_SECRET_", "VALUE=", val), expected: "CLIENT_SECRET_VALUE=******" },
+      { input: `PASSWORD=\`${val} extra\``, expected: "PASSWORD=****** extra`" },
+      { input: `API_KEY=\`${val} extra\``, expected: "API_KEY=****** extra`" },
+      // Non-env context patterns (Authorization headers) must never inherit env non-secret exemptions.
+      { input: "Authorization: Bearer test", expected: "Authorization: Bearer ******" },
+      { input: "Authorization: Bearer example", expected: "Authorization: Bearer ******" },
+      { input: "Authorization: Bearer 12345", expected: "Authorization: Bearer ******" },
+      { input: "Authorization: Bearer 95/95", expected: "Authorization: Bearer ******/95" },
+      { input: "Authorization: Bearer MyToken123 = foo", expected: "Authorization: Bearer ****** = foo" },
+    ];
+    for (const { input, expected } of maskedCases) {
+      const output = maskSecrets(input);
+      expect(output, input).toBe(expected);
+      expect(maskSecrets(output), `${input} idempotence`).toBe(output);
+    }
+
+    const readable = [
+      "PWD=/home/user/work",
+      "OLDPWD=/tmp",
+      "OLD_PWD=/tmp",
+      "BYPASS=custom-mode-1",
+      "GIT_ASKPASS=/usr/bin/ssh-askpass",
+      "PW_HEADLESS=1",
+      "OAUTH=client-v2",
+      "NO_AUTH=1",
+      "HTTP_AUTH=basic",
+      'auth: "plugin"',
+      "COMPAT=v2-strict",
+      "KEY_ID=kid-1234567890",
+      "TOKEN_LIMIT=4096",
+      "const cred = store.profiles?.[profileId];",
+      "outcome.kind === 'call' ? PASS : FAIL",
+      "auth=${authMode}",
+      "<AuthBadges auth={auth} />",
+      "passphrase={passphrase}",
+      "token === expected",
+      "PASS: the dashboard-owned job's",
+      "PASS: 514 readiness samples",
+      "PASS: 95/95",
+      "**Live check, all PASS:**",
+      "All PASS: (A) realistic test",
+      "since_last_pass=no",
+      "pass=true",
+      "TESTS_PASS=true",
+      "BUILD_PASS=1",
+      "first_pass: true",
+      "use_passphrase: false",
+      "has_creds: true",
+      "key_active: true",
+      "KEY_LOCAL=1",
+      "PW=100",
+      "player-one-vault env GH_PAT=vault:{my-gh-pat}",
+      "player-one-vault env SRV_PASS='vault:{my-srv-pass}'",
+      "HOST_PWD=/mnt/c/Users/dev",
+      "PROJECT_PWD=/home/user/app",
+      "BUILD_PWD=/build",
+      "logServer.info(`Browser control listening on http://127.0.0.1:${port}/ (auth=${authMode})`);",
+      'export const PASS = "PASS";',
+      "const SESSION_KEY_VALUE = /^agent:[A-Za-z0-9_-]+:/u;",
+      "weak_passphrase: `That passphrase is too short. Use at least ${MIN_LEN} characters.`,",
+      String.raw`const BASIC_AUTH = /^\s*basic\s+([A-Za-z0-9+/=_-]+)\s*$/iu;`,
+      "const BEARER_PASS: ValuePassConfig = {",
+      'export const EMPTY_PASSPHRASE: PassphraseDraft = { passphrase: "", confirm: "" };',
+      "<AuthBadge auth={mode ?? 'basic'} />",
+      "<PassField passphrase={isProtected()} />",
+      "<Badge pass={count > 0} />",
+      "<Row pass={1} fail={0} />",
+      "PG_AUTH=scram-sha-256",
+      "POSTGRES_AUTH=trust",
+      "AUTH=client_credentials",
+      "WS_AUTH=device-token",
+      "AUTH=passed",
+      "FILE_PAT=*.tsx",
+      "GLOB_PAT=src/**/*.ts",
+      "REGEX_PAT=^[a-z]+$",
+      "sed -n 's/pat=foo/bar/g'",
+      "const key_value = map.get(k);",
+      "const token_next = lexer.peek();",
+    ];
+    for (const line of readable) {
       expect(maskSecrets(line), line).toBe(line);
     }
   });

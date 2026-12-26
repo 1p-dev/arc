@@ -208,7 +208,7 @@ describe("the voice harness page", () => {
     for (const name of ["Start call", "Stop", "Mute", "Refresh"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
-    expect(screen.getByRole("link", { name: /Voice Models/ })).toHaveAttribute("href", "/admin/voice");
+    expect(screen.getByRole("link", { name: /Admin .* Voice$/ })).toHaveAttribute("href", "/admin/voice/services");
     expect(screen.getByLabelText("Provider", { selector: "#stt-provider" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Stream mic in chunks")).not.toBeInTheDocument();
   });

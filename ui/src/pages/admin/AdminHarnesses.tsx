@@ -13,6 +13,7 @@ import { useProjectOptional } from "@/contexts/ProjectContext";
 import { useCodersOverview, useHarnessesSummary, useMachinesOverview } from "@/gateway/harnessManager";
 import {
   harnessesInTable,
+  harnessSettingsFault,
   setHarnessSetting,
   useHarnessPool,
   type HarnessOnLimit,
@@ -34,6 +35,8 @@ import { HarnessModelSection } from "./harnesses/HarnessModelSection";
 import { HarnessPoolBindingSection } from "./harnesses/HarnessPoolBindingSection";
 import { HarnessReportingSection } from "./harnesses/HarnessReportingSection";
 import { HarnessSessionsSection } from "./harnesses/HarnessSessionsSection";
+import { HarnessSettingsUnavailableNotice } from "./harnesses/HarnessSettingsFaultNotice";
+import { HarnessSettingsReset } from "./harnesses/HarnessSettingsReset";
 import { countHarnessWarnings, HarnessesOverviewTab } from "./harnesses/HarnessesOverviewTab";
 import { HarnessesSkeleton } from "./harnesses/HarnessesSkeleton";
 import { TabWarningBadge } from "./harnesses/HarnessVisualParts";
@@ -58,7 +61,7 @@ import { useDeadlineTick } from "./harnesses/use-deadline-tick";
 /**
  * Admin > AI Providers > Harnesses (`/admin/harnesses`):
  * - Tab 1: Coders (`/admin/harnesses`) — every coding agent grouped by project,
- *   its harness, inline Move machine picker, what pays for it (pool + provenance or
+ *   its harness, a picker for the computer its new chats start on, what pays for it (pool + provenance or
  *   machine sign-in), optional seat readout, and live running chats.
  * - Tab 2: Machines (`/admin/harnesses?tab=machines`) — computers harnesses run on,
  *   optional seat limits (`Limit (optional): None` by default), and Antigravity
@@ -310,7 +313,7 @@ function CodersRouteView() {
           title="Harnesses"
           titleAction={
             <AssistExplainButton
-              prompt="Explain the Coders tab: which account pool or computer sign-in pays for each coder, and how moving a coder to another computer works."
+              prompt="Explain the Coders tab: which account pool or computer sign-in pays for each coder, and what changing the computer its new chats start on does to the chats it already has."
               title="Help with this page"
             />
           }
@@ -374,7 +377,7 @@ function HarnessesOverviewRouteView() {
 
   const endpointIds = useMemo(() => endpointHarnessTabs(inTable), [inTable]);
   const allIds = useMemo(() => [...MACHINE_HARNESSES, ...endpointIds], [endpointIds]);
-  const { views, loading, error, now, reload } = useHarnessesSummary(allIds);
+  const { views, failedIds, loading, error, now, reload } = useHarnessesSummary(allIds);
   const {
     data: machinesData,
     loading: machinesLoading,
@@ -416,6 +419,7 @@ function HarnessesOverviewRouteView() {
         <HarnessesOverviewTab
           endpointIds={endpointIds}
           views={views}
+          failedIds={failedIds}
           loading={loading}
           error={error}
           now={now}
@@ -440,6 +444,7 @@ function HarnessDetailView({ harness }: { harness: string }) {
   const showSkeleton = useDelayedTrue(view === null && error === null, LOADER_DELAY_MS);
   const mode = harnessTransportMode(harness, view);
   const isMachineMode = mode === "machine-signed-in";
+  const fault = harnessSettingsFault(view);
 
   const saveRule = useCallback(
     async (patch: { models?: string[]; onLimit?: HarnessOnLimit }, done: string) => {
@@ -489,6 +494,24 @@ function HarnessDetailView({ harness }: { harness: string }) {
 
   const stickyHeader = <HarnessesTopTabs activeTab="harnesses" onRefresh={() => void reload()} />;
 
+  const staleNotice = error ? (
+    <Notice role="status" tone="warning" accent>
+      <AlertCircle aria-hidden="true" />
+      <NoticeText>{error} What is shown is from the last answer.</NoticeText>
+      <NoticeEnd>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className={ADMIN_ACTION_BUTTON_CLASS}
+          onClick={() => void reload()}
+        >
+          Try again
+        </Button>
+      </NoticeEnd>
+    </Notice>
+  ) : null;
+
   let body: ReactNode;
   if (view === null && error === null) {
     body = showSkeleton ? <HarnessesSkeleton /> : null;
@@ -515,26 +538,24 @@ function HarnessDetailView({ harness }: { harness: string }) {
         />
       </div>
     );
+  } else if (fault) {
+    // The limit option and the model are left out too: they show the built-in profile, which may not be the one saved.
+    body = (
+      <>
+        {staleNotice}
+        {fault.state === "damaged" ? (
+          <HarnessSettingsReset key={harness} view={view} resetKeeps={fault.resetKeeps} reload={reload} />
+        ) : (
+          <HarnessSettingsUnavailableNotice harness={harness} onRetry={() => void reload()} />
+        )}
+        {isMachineMode ? <HarnessMachinesSection key={`${harness}-machines`} view={view} reload={reload} /> : null}
+        <HarnessSessionsSection view={view} now={now} />
+      </>
+    );
   } else if (isMachineMode) {
     body = (
       <>
-        {error ? (
-          <Notice role="status" tone="warning" accent>
-            <AlertCircle aria-hidden="true" />
-            <NoticeText>{error} What is shown is from the last answer.</NoticeText>
-            <NoticeEnd>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className={ADMIN_ACTION_BUTTON_CLASS}
-                onClick={() => void reload()}
-              >
-                Try again
-              </Button>
-            </NoticeEnd>
-          </Notice>
-        ) : null}
+        {staleNotice}
         <HarnessMachinesSection key={harness} view={view} reload={reload} />
         <HarnessReportingSection view={view} onChange={saveSetting} />
         <HarnessSessionsSection view={view} now={now} />
@@ -543,23 +564,7 @@ function HarnessDetailView({ harness }: { harness: string }) {
   } else {
     body = (
       <>
-        {error ? (
-          <Notice role="status" tone="warning" accent>
-            <AlertCircle aria-hidden="true" />
-            <NoticeText>{error} What is shown is from the last answer.</NoticeText>
-            <NoticeEnd>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className={ADMIN_ACTION_BUTTON_CLASS}
-                onClick={() => void reload()}
-              >
-                Try again
-              </Button>
-            </NoticeEnd>
-          </Notice>
-        ) : null}
+        {staleNotice}
         <HarnessPoolBindingSection key={harness} view={view} now={now} reload={reload} />
         <HarnessLimitSection view={view} now={now} onChange={saveOnLimit} />
         <HarnessModelSection view={view} onSave={saveModels} />

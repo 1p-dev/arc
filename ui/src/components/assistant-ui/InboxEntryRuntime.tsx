@@ -18,9 +18,16 @@ import { useInboxApi, type InboxReplyResult } from "@/gateway/inboxApi";
 import type { VoiceSendFn } from "@/contexts/VoiceSendContext";
 import type { AudioRecordingResult } from "@/hooks/useAudioRecorder";
 import type { PresenceSurface } from "@/hooks/useSurfacePresence";
-import { convertToThreadMessages, type RawChatMessage, type ThreadMessageLike } from "@/lib/message-converter";
-import { ChatAttachmentAdapter } from "@/lib/chat-attachment-adapter";
 import {
+  convertToThreadMessages,
+  type ChatContentBlock,
+  type RawChatMessage,
+  type ThreadMessageLike,
+} from "@/lib/message-converter";
+import { ChatAttachmentAdapter } from "@/lib/chat-attachment-adapter";
+import { buildAttachmentContentBlock } from "@/lib/chat-attachment-row";
+import {
+  buildSignedWorkspaceFileUrl,
   describeChatAttachmentUploadError,
   uploadChatAttachment,
   type ChatAttachmentRef,
@@ -53,6 +60,8 @@ const ignore = () => {};
 const ignoreAsync = async () => false;
 const IDLE_NAVIGATION: MessageWindowCtx["entryNavigation"] = { key: "", state: "idle" };
 const NO_SPEAKERS: ComponentProps<typeof ChatSpeakerContactsContext.Provider>["value"] = new Map();
+const NO_ROWS: RawChatMessage[] = [];
+const NO_URLS: ReadonlyMap<string, string> = new Map();
 const NO_AUTOPLAY: ComponentProps<typeof ChatAudioAutoplayTargetsContext.Provider>["value"] = {};
 
 /** The words a refused send shows: nothing left this page. */
@@ -63,6 +72,8 @@ export type InboxEntryRuntimeSource = {
   requestId: string;
   /** The entry's thread as chat rows: its opening body, then what was said about it (lib/inbox/inbox-entry-thread). */
   messages: RawChatMessage[];
+  /** The reply runs whose answer the thread carries (`answeredRunIds`). */
+  answeredRuns?: readonly string[];
   /** True until the entry's thread has been read once. */
   loading: boolean;
   /**
@@ -90,16 +101,94 @@ function DraftWatch({ onDraft }: { onDraft: (text: string) => void }) {
 /**
  * A reply shown before the entry's thread carries it. `sentId` is the reply's message id once the server accepted it
  * (the thread names the operator's message by it), `undefined` while the send is in flight, and `null` when the
- * server gave none.
+ * server gave none. `wordless` is a reply of files or a voice note alone, and `runId` the run that answers it: the
+ * thread may carry no row for such a reply, so it goes once the thread has its answer. The server may name no run;
+ * the thread then names the answer by the reply's message id.
  */
-type PendingReply = { key: string; sentId: string | null | undefined; row: RawChatMessage };
+type PendingReply = { key: string; sentId: string | null | undefined; row: RawChatMessage; wordless: boolean; runId?: string };
 
 /** The row id an operator's reply has in the entry's thread (lib/inbox/inbox-entry-thread `entryThreadRows`). */
 function threadMessageId(sentId: string): string {
   return `inbox-thread:${sentId}`;
 }
 
-type ReplyInput = { message: string; attachments: ChatAttachmentRef[]; displayText: string };
+/** An uploaded file and its signed address. */
+type UploadedFile = { workspaceId?: string; path?: string; url?: string };
+
+/** `uploaded` gives the addresses to draw the attachments from; one without an address isn't drawn. */
+type ReplyInput = {
+  message: string;
+  attachments: ChatAttachmentRef[];
+  displayText: string;
+  uploaded?: readonly UploadedFile[];
+};
+
+/** What a reply's row shows until the thread carries it: its words, then its files as the chat draws a sent file. */
+function replyRowContent({ message, attachments, displayText, uploaded = [] }: ReplyInput): RawChatMessage["content"] {
+  const words = displayText || message;
+  const files = attachments.flatMap((ref) => {
+    const url = uploaded.find((file) => file.workspaceId === ref.workspaceId && file.path === ref.path)?.url;
+    return url ? [buildAttachmentContentBlock(ref, url)] : [];
+  });
+  if (files.length === 0) return words;
+  const text: ChatContentBlock[] = words.trim() ? [{ type: "text", text: words }] : [];
+  return [...text, ...files];
+}
+
+const fileKey = (file: { workspaceId?: string; path?: string }) => `${file.workspaceId}:${file.path}`;
+
+/** A file the thread names by its place in a workspace alone, with no address or bytes to draw it from. */
+function unsignedFile(block: ChatContentBlock): ChatAttachmentRef | null {
+  if (block.type !== "image" && block.type !== "audio" && block.type !== "file") return null;
+  const { workspaceId, path, fileName, mimeType, size } = block as Partial<ChatAttachmentRef>;
+  if (!workspaceId || !path || !fileName || !mimeType) return null;
+  if (block.url || block.source || block.data || block.image_url) return null;
+  return { workspaceId, path, fileName, mimeType, size: size ?? 0, ...(block.origin === "voice-recorder" ? { origin: "voice-recorder" } : {}) };
+}
+
+/**
+ * The thread's rows with the addresses of the operator's files filled in. The thread names a reply's files by their
+ * place alone, and only this browser can sign for it. `urls` starts with the files sent from here, so the thread's row
+ * takes over from the reply's own without a gap.
+ */
+function useSignedFiles(
+  rows: RawChatMessage[],
+  urls: ReadonlyMap<string, string>,
+  addUrl: (key: string, url: string) => void,
+): RawChatMessage[] {
+  const gateway = useGateway();
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    for (const row of rows) {
+      if (row.role !== "user" || !Array.isArray(row.content)) continue;
+      for (const file of row.content.map(unsignedFile)) {
+        if (!file) continue;
+        const key = fileKey(file);
+        if (urls.has(key) || asked.current.has(key)) continue;
+        asked.current.add(key);
+        const download = !file.mimeType.startsWith("image/") && !file.mimeType.startsWith("audio/");
+        buildSignedWorkspaceFileUrl(gateway, file, { download, fileName: file.fileName }).then(
+          (url) => addUrl(key, url),
+          // Asked again at the next read.
+          () => void asked.current.delete(key),
+        );
+      }
+    }
+  }, [addUrl, gateway, rows, urls]);
+  return useMemo(
+    () =>
+      rows.map((row) => {
+        if (row.role !== "user" || !Array.isArray(row.content)) return row;
+        const content = row.content.map((block) => {
+          const file = unsignedFile(block);
+          const url = file && urls.get(fileKey(file));
+          return url ? buildAttachmentContentBlock(file, url) : block;
+        });
+        return { ...row, content };
+      }),
+    [rows, urls],
+  );
+}
 
 let replySeq = 0;
 function newIdempotencyKey(requestId: string): string {
@@ -142,12 +231,22 @@ export function InboxEntryRuntime({
   // reply's own id, never dropped on a re-read that does not have it yet: that made a sent message vanish, then
   // reappear when the turn landed.
   const [pending, setPending] = useState<PendingReply[]>([]);
+  const [fileUrls, setFileUrls] = useState<ReadonlyMap<string, string>>(NO_URLS);
+  const addFileUrl = useCallback(
+    (key: string, url: string) => setFileUrls((current) => new Map(current).set(key, url)),
+    [],
+  );
   const threadIds = useMemo(() => new Set((entry?.messages ?? []).map((m) => m.messageId)), [entry?.messages]);
   const [seenMessages, setSeenMessages] = useState(entry?.messages);
   let pendingNow = pending;
   if (seenMessages !== entry?.messages) {
     // A new read: drop what it now carries, and any reply the server gave no id for (only a read can show it).
-    const kept = pending.filter((p) => p.sentId === undefined || (p.sentId !== null && !threadIds.has(threadMessageId(p.sentId))));
+    const answered = new Set(entry?.answeredRuns ?? []);
+    const kept = pending.filter((p) => {
+      if (p.sentId === undefined) return true;
+      if (p.sentId === null || threadIds.has(threadMessageId(p.sentId))) return false;
+      return !(p.wordless && p.runId && answered.has(p.runId));
+    });
     setSeenMessages(entry?.messages);
     if (kept.length !== pending.length) {
       pendingNow = kept;
@@ -161,34 +260,40 @@ export function InboxEntryRuntime({
    * through `operator.replyToRequest`, or throws.
    */
   const sendReply = useCallback(
-    async ({ message, attachments, displayText }: ReplyInput): Promise<void> => {
+    async (reply: ReplyInput): Promise<void> => {
+      const { message, attachments } = reply;
       const id = requestId;
       if (!id) throw new Error(ENTRY_SEND_REFUSED);
       if (!message.trim() && attachments.length === 0) return;
       const idempotencyKey = newIdempotencyKey(id);
+      for (const file of reply.uploaded ?? []) {
+        if (file.url) addFileUrl(fileKey(file), file.url);
+      }
       // Shown at once, as the chat shows a message it is sending; taken back if the send is refused.
       const row: RawChatMessage = {
         role: "user",
-        content: displayText || message,
+        content: replyRowContent(reply),
         createdAt: new Date(),
         messageId: `inbox-reply-pending:${idempotencyKey}`,
       };
-      setPending((current) => [...current, { key: idempotencyKey, sentId: undefined, row }]);
+      setPending((current) => [...current, { key: idempotencyKey, sentId: undefined, row, wordless: !message.trim() }]);
       const res = await inboxApi.reply({ requestId: id, message, attachments, idempotencyKey });
       if (!res.ok || !res.payload) {
         setPending((current) => current.filter((p) => p.key !== idempotencyKey));
         throw new Error(res.message || "Could not send your reply.");
       }
       const sentId = typeof res.payload.userMessageId === "string" && res.payload.userMessageId ? res.payload.userMessageId : null;
-      setPending((current) => current.map((p) => (p.key === idempotencyKey ? { ...p, sentId } : p)));
+      const runId = res.payload.runId || sentId || undefined;
+      setPending((current) => current.map((p) => (p.key === idempotencyKey ? { ...p, sentId, runId } : p)));
       entryRef.current?.onReplied?.(res.payload);
     },
-    [inboxApi, requestId],
+    [addFileUrl, inboxApi, requestId],
   );
 
+  const threadRows = useSignedFiles(entry?.messages ?? NO_ROWS, fileUrls, addFileUrl);
   const messages = useMemo(
-    () => (pendingRows.length > 0 ? [...(entry?.messages ?? []), ...pendingRows] : (entry?.messages ?? [])),
-    [entry?.messages, pendingRows],
+    () => (pendingRows.length > 0 ? [...threadRows, ...pendingRows] : threadRows),
+    [pendingRows, threadRows],
   );
   const threadMessages = useMemo(() => convertToThreadMessages(messages), [messages]);
 
@@ -220,7 +325,12 @@ export function InboxEntryRuntime({
       try {
         if (!requestId) throw new Error(ENTRY_SEND_REFUSED);
         const uploaded = await uploadComposerAttachments(message.attachments ?? [], uploadAbort);
-        await sendReply({ message: rawText, attachments: uploaded.attachmentRefs, displayText: rawText });
+        await sendReply({
+          message: rawText,
+          attachments: uploaded.attachmentRefs,
+          displayText: rawText,
+          uploaded: uploaded.attachments,
+        });
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") return;
         // Nothing was sent: put the words and files back, as the chat does (#537), and say why. Not rethrown: the
@@ -248,13 +358,18 @@ export function InboxEntryRuntime({
     try {
       const drafts = draftAttachments?.length
         ? await uploadComposerAttachments(draftAttachments, uploadAbort)
-        : { attachmentRefs: [] as ChatAttachmentRef[] };
+        : { attachments: [], attachmentRefs: [] as ChatAttachmentRef[] };
       const mimeType = recording.blob.type || "audio/webm";
       const ext = mimeType.includes("mp4") ? "m4a" : "webm";
       const fileName = `recording-${new Date().toISOString().replace(/[:.]/g, "-")}.${ext}`;
       const ref = await uploadChatAttachment(gateway, agentName, { fileName, mimeType, file: recording.blob, signal: uploadAbort.signal });
       const voiceRef: ChatAttachmentRef = { ...ref, origin: "voice-recorder" };
-      await sendReply({ message: "", attachments: [...drafts.attachmentRefs, voiceRef], displayText: "Voice note" });
+      await sendReply({
+        message: "",
+        attachments: [...drafts.attachmentRefs, voiceRef],
+        displayText: "Voice note",
+        uploaded: drafts.attachments,
+      });
       // Sent: the recorder's saved copy goes, as the chat's outbox clears it, or reopening the entry would offer the
       // same note again. Best effort: a failed delete costs a stale recovery, never a second send.
       if (recording.jobId) await getVoiceMediaStore().deleteJob(recording.jobId).catch(() => undefined);
@@ -281,7 +396,7 @@ export function InboxEntryRuntime({
       size: attachment.size ?? 0,
       ...(attachment.origin ? { origin: attachment.origin } : {}),
     }));
-    await sendReply({ message: text, attachments: refs, displayText: displayText ?? text });
+    await sendReply({ message: text, attachments: refs, displayText: displayText ?? text, uploaded: attachments });
   }, [sendReply]);
 
   // Voice setup sends its prompt to a chat; an entry takes no setup turn.
@@ -305,7 +420,6 @@ export function InboxEntryRuntime({
     stopEditingQueued: ignore,
     pauseQueue: ignore,
     resumeQueue: ignore,
-    stopNonce: 0,
     sendMessage,
   }), [agentName, scopeKey, sendMessage]);
 
@@ -320,10 +434,11 @@ export function InboxEntryRuntime({
   const chatHistoryState = useMemo<ChatHistoryState>(() => ({
     loading,
     messageCount: messages.length,
+    drawnMessageCount: threadMessages.length,
     historyKey: scopeKey,
     seededFromRevisitCache: false,
     sessionNotFound: false,
-  }), [loading, messages.length, scopeKey]);
+  }), [loading, messages.length, scopeKey, threadMessages.length]);
 
   const telephonyCallsCtx = useMemo<TelephonyCallsContextValue>(
     () => ({ sessionKey: scopeKey, index: indexTelephonyCalls(messages) }),

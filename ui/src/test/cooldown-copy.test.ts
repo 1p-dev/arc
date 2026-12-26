@@ -5,9 +5,11 @@ import {
   cooldownToastCopy,
   describeCooldownReason,
   isModelScopedCooldown,
+  isOneOffAllowanceUsedUp,
   modelScopedCooldownLabel,
   modelScopedCooldownSentence,
 } from "@/lib/cooldown-copy";
+import { tileCaptionText, tileStateWords } from "@/components/shell/provider-status/tile-state";
 
 // "Back in 3 hours" is said only while the account is back on the same local day; past local midnight the product says
 // "Back tomorrow at ..." (formatRelativeInstant). A UTC noon is 21:00 at UTC+9 and tomorrow 02:00 at UTC+14, so the
@@ -69,6 +71,23 @@ describe("the operator's words for a cooldown", () => {
       title: "Player One AI paused",
       description: "Plan allowance used up.",
     });
+  });
+
+  it("gives a used-up trial allowance no time it is back, and keeps a paid plan's reset", () => {
+    const trial = { profileId: "player-one-trial:plan-free-trial", reason: "plan-limit", until: NOW + 31 * 24 * 60 * MIN };
+    expect(isOneOffAllowanceUsedUp(trial)).toBe(true);
+    expect(accountCooldownDescription(trial, NOW)).toBe("Allowance used up.");
+    expect(tileCaptionText({ kind: "paused", until: trial.until, usedUp: true }, NOW)).toBe("used up");
+    expect(tileStateWords({ kind: "paused", until: trial.until, usedUp: true }, NOW)).toBe("paused, allowance used up");
+
+    const paid = { profileId: "player-one-provider:plan-pro", reason: "plan-limit", until: NOW + 3 * 60 * MIN };
+    expect(isOneOffAllowanceUsedUp(paid)).toBe(false);
+    expect(accountCooldownDescription(paid, NOW)).toBe("Plan usage limit reached. Back in 3 hours.");
+    // A burst of requests on the trial passes, so it says when.
+    expect(isOneOffAllowanceUsedUp({ ...trial, reason: "rate-limit-burst" })).toBe(false);
+    expect(isOneOffAllowanceUsedUp({ ...trial, reason: "rate-limit" })).toBe(false);
+    // A window that resets says when, on a trial too.
+    expect(isOneOffAllowanceUsedUp({ ...trial, reason: "day-limit" })).toBe(false);
   });
 
   it("uses providerDisplayName and relative cooldown sentence for non-plan providers", () => {

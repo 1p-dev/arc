@@ -52,7 +52,7 @@ const BACKUPS_ASSIST_DEF = defineAssist({
   summary:
     "Backups: the Backup tab prepares one backup of the whole instance. Back up now offers two choices, Download a " +
     "backup or Move to another Arc by code; choosing one shows only that way, Change goes back, and Past backups " +
-    "are listed, folded, below. The Restore tab pulls one by code or takes dropped files, restarts Player One once and arrives " +
+    "are listed, folded, below. The Restore tab pulls one by code or takes dropped files, restarts Arc once and arrives " +
     "paused until Go live. The Log tab lists what was backed up, restored, moved or deleted. The ... menu holds " +
     "Back up or restore everything (the way back to the tabs), the per-type sections and Import chosen items (the " +
     "merge into an instance in use); an open section shows as its own tab. The backup-router skill holds the detail.",

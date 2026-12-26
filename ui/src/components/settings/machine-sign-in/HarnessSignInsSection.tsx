@@ -4,6 +4,7 @@ import { AlertTriangle, LogIn } from "lucide-react";
 import { MODEL_ROW_DIVIDER, MODEL_ROW_HOVER_FILL } from "@/components/model-row-surface";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { PlanTag } from "@/components/provider-detail/PlanTag";
+import { formatPoolPlanLabel } from "@/lib/accountPoolDisplay";
 import { AccountRowName } from "@/components/settings/AccountRowName";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
@@ -110,7 +111,7 @@ export function HarnessSignInsSection({
             const displayName = customName || defaultName;
             const placeContext = signInPlaceContext(signIn);
             const email = signIn.email?.trim() || usage?.signIn?.email?.trim() || undefined;
-            const plan = signIn.plan?.trim() || usage?.plan?.trim() || undefined;
+            const plan = formatPoolPlanLabel({ provider: signIn.harness }, signIn.plan?.trim() || usage?.plan);
             const geminiWeek = geminiWeekRemainingQuota(signIn, quotaByKey, usage);
             const providerLogoId = signIn.harness === "antigravity" ? "google-antigravity" : signIn.harness;
             const showReauth = Boolean(onSignInAgain) && canReauthMachineSignIn(signIn);

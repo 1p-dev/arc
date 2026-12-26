@@ -1,7 +1,15 @@
 import { useState, type ReactNode } from "react";
 import { displayModelName, resolveProviderFamily } from "@/components/modelProviders";
 import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDialog";
+import { accountsToAsk, type CoveredAccount } from "@/lib/coveredAccounts";
 import { chatModelBilling, chatModelKey, switchAsks, type ChatModelRow, type ChatModelSwitch } from "@/lib/chatModelSwitches";
+
+/** Writes a chat model's switch. `asked`: the accounts the question was about, which alone get the model's yes. */
+export type SetChatModelSwitch = (
+  modelKey: string,
+  value: ChatModelSwitch,
+  asked?: readonly CoveredAccount[],
+) => Promise<boolean>;
 
 type Pending = { model: ChatModelRow; value: ChatModelSwitch; then: () => void };
 
@@ -22,9 +30,9 @@ export interface SwitchAsking {
  * it (the routing experience, section 05, "Anything that can bill asks once"):
  * a model's switch on its own, a model added to the default order, a model
  * dragged into it. Allowing a model whose phrase can bill, or is unknown,
- * opens the shared dialog, and nothing is written until the operator says yes.
+ * opens the shared dialog, as does one that would get a yes to bill, and nothing is written until the operator says yes.
  */
-export function useSwitchAsking(onSetSwitch?: (modelKey: string, value: ChatModelSwitch) => Promise<boolean>): SwitchAsking {
+export function useSwitchAsking(onSetSwitch?: SetChatModelSwitch): SwitchAsking {
   const [pending, setPending] = useState<Pending | null>(null);
   const [writing, setWriting] = useState(false);
 
@@ -32,14 +40,16 @@ export function useSwitchAsking(onSetSwitch?: (modelKey: string, value: ChatMode
     if (!onSetSwitch) return;
     setWriting(true);
     try {
-      if (await onSetSwitch(chatModelKey(model), value)) then();
+      const asked = accountsToAsk(value, model);
+      const key = chatModelKey(model);
+      if (await (asked ? onSetSwitch(key, value, asked) : onSetSwitch(key, value))) then();
     } finally {
       setWriting(false);
     }
   };
 
   const run = (model: ChatModelRow, value: ChatModelSwitch, then: () => void = () => undefined, turnsOn = true) => {
-    if (switchAsks(value, chatModelBilling(model), turnsOn)) setPending({ model, value, then });
+    if (switchAsks(value, chatModelBilling(model), turnsOn) || accountsToAsk(value, model)) setPending({ model, value, then });
     else void write({ model, value, then });
   };
 
@@ -51,9 +61,11 @@ export function useSwitchAsking(onSetSwitch?: (modelKey: string, value: ChatMode
         if (!open) setPending(null);
       }}
       biller={pending ? resolveProviderFamily(pending.model.provider).label : ""}
-      // A phrase this build does not know asks as one that bills per use.
-      phrase={phrase === "plan_can_cost_extra" ? "plan_can_cost_extra" : "pay_per_use"}
+      // A phrase this build does not know asks as one that bills per use, and so does a yes for the model itself,
+      // whatever another account makes of its billing.
+      phrase={phrase === "plan_can_cost_extra" && !(pending && accountsToAsk(pending.value, pending.model)) ? "plan_can_cost_extra" : "pay_per_use"}
       uses={[{ label: pending ? `${displayModelName(pending.model)} for chat, by itself and as a fallback` : "" }]}
+      accounts={pending ? accountsToAsk(pending.value, pending.model) : undefined}
       confirmLabel="Allow for chat"
       onConfirm={() => {
         const asked = pending;

@@ -16,7 +16,9 @@ const copied = vi.hoisted(() => vi.fn());
 const selectMock = vi.hoisted(() => ({ placeholder: undefined as string | undefined }));
 vi.mock("sonner", () => ({ toast: toasts }));
 vi.mock("@/lib/copy-text", () => ({ copyText: copied }));
-vi.mock("@/monitors/instances", () => ({ agentsMonitor: { refresh: vi.fn() } }));
+vi.mock("@/monitors/instances", () => ({
+  agentsMonitor: { data: null, loading: false, error: null, on: vi.fn(() => () => {}), refresh: vi.fn() },
+}));
 // The popup select is Radix's business; a native one stands in so the choices can be driven.
 // Radix Select treats `value=""` as nothing selected (showing its placeholder); a native <select> needs a hidden
 // empty option so jsdom does not auto-select the first real <option>.
@@ -247,7 +249,10 @@ describe("Settings > Computer on a harness agent", () => {
     expect(beforeNotice).toHaveTextContent("Moving it to runner-host limits it to its folder. You can set it back after.");
     expect(within(beforeNotice).getByRole("button", { name: "Keep Anything" })).toBeInTheDocument();
     const bar = screen.getByRole("button", { name: "Apply" }).closest("[data-apply-bar]") as HTMLElement;
-    expect(bar).toHaveTextContent(RESTART);
+    expect(bar).toHaveTextContent(
+      "New chats start on runner-host. A reply robin is writing now stops. Chats already started on Arc's own computer can't continue unless you move robin back.",
+    );
+    expect(bar).not.toHaveTextContent(RESTART);
     expect(screen.getByText(/its folder and the extra folders it is given on runner-host/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
@@ -315,6 +320,9 @@ describe("Settings > Computer on a harness agent", () => {
 
     // Moving to Arc's own computer does not narrow Anything.
     fireEvent.change(screen.getByRole("combobox", { name: "Computer" }), { target: { value: "__arc__" } });
+    expect(screen.getByText(/^New chats start on Arc's own computer\./)).toHaveTextContent(
+      "Chats already started on runner-host can't continue unless you move robin back.",
+    );
     expect(document.querySelector('[data-move-scope-notice="before-save"]')).toBeNull();
     expect(radios().getByRole("radio", { name: "Anything" })).toBeChecked();
   });
@@ -408,6 +416,10 @@ describe("Settings > Computer on a harness agent", () => {
       // Choosing the paired computer lets the operator save it.
       fireEvent.change(select, { target: { value: "runner-host" } });
       expect(select).toHaveValue("runner-host");
+      // It ran nowhere before, so there is no old computer to name.
+      expect(screen.getByText(/^New chats start on runner-host\./).textContent).toBe(
+        "New chats start on runner-host. A reply robin is writing now stops.",
+      );
       fireEvent.click(screen.getByRole("button", { name: "Apply" }));
       await waitFor(() => expect(lastSet(request)).toEqual({ agentId: "robin", harness: { machine: "runner-host" } }));
     });

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { createFallbackDefaultPool, parseAccountPool, type AccountPool } from "@/gateway/accountPools";
-import { NO_POOL_CONTEXT, parsePoolContext, type ActivePoolInfo, type ProjectPoolPolicy } from "@/gateway/poolContext";
+import {
+  NO_POOL_CONTEXT,
+  isActivePoolUnreadable,
+  parsePoolContext,
+  type ActivePoolInfo,
+  type ProjectPoolPolicy,
+} from "@/gateway/poolContext";
 import {
   appliesToWords,
   buildPoolRows,
@@ -9,6 +15,7 @@ import {
   isOutsideProject,
   pickTarget,
   poolCountWords,
+  poolHarnessRefusal,
   sourceLabel,
   withPoolDraft,
 } from "@/components/pools/pool-chooser-model";
@@ -68,6 +75,17 @@ describe("the words of the pool chooser", () => {
     expect(chipPresentation(active({ id: "g1", name: "G1", source: "project" })).tag).toBe("Project");
     expect(chipPresentation(active({ id: "g1", name: "G1", source: "agent" })).tag).toBe("Agent");
     expect(chipPresentation(active({ id: "g1", name: "G1", source: "session_inherited" })).tag).toBe("Inherited");
+  });
+
+  it("stays quiet on the Default Pool when the project allows only that, and not when the chat or agent set it", () => {
+    expect(chipPresentation(active({ source: "project" }))).toEqual({ name: "Default", tag: null, quiet: true });
+    expect(chipPresentation(active({ source: "session_explicit" }))).toEqual({
+      name: "Default Pool",
+      tag: "Chat",
+      quiet: false,
+    });
+    expect(chipPresentation(active({ source: "agent" }))).toEqual({ name: "Default Pool", tag: "Agent", quiet: false });
+    expect(chipPresentation(active({ id: "g1", name: "G1", source: "project" })).quiet).toBe(false);
   });
 
   it("stays quiet before the route answers, and says Deleted for a pool that is gone", () => {
@@ -183,6 +201,25 @@ describe("the rows", () => {
     expect(buildPoolRows({ pools: [...POOLS, off], keepIds: [null, undefined] }).map((row) => row.id)).not.toContain("tts");
   });
 
+  it("leaves out a pool that doesn't allow the chat's harness, unless the chat is on it, and says why", () => {
+    const codexOnly = pool("codex-only", "Codex only", {
+      allowedHarnessesPolicy: { mode: "restricted", harnesses: ["codex"] },
+    });
+    const damaged = pool("damaged", "Damaged", { allowedHarnessesPolicy: { mode: "invalid", reason: "Can't be read." } });
+    const any = pool("any", "Any", { allowedHarnessesPolicy: { mode: "all-compatible" } });
+    const pools = [DEFAULT, codexOnly, damaged, any];
+    const ids = (harness: string | null, keepIds?: string[]) =>
+      buildPoolRows({ pools, policy: ONLY_DEFAULT, harness, keepIds }).map((row) => row.id);
+    expect(ids("claude")).toEqual(["default", "any"]);
+    expect(ids("codex")).toEqual(["default", "codex-only", "any"]);
+    expect(ids(null)).toEqual(["default", "codex-only", "damaged", "any"]);
+    expect(ids("claude", ["codex-only"])).toEqual(["default", "codex-only", "any"]);
+    const held = buildPoolRows({ pools, policy: ONLY_DEFAULT, harness: "claude", keepIds: ["codex-only"] });
+    expect(held.find((row) => row.id === "codex-only")?.detail).toBe("Doesn't allow Claude Code");
+    expect(poolHarnessRefusal(damaged, "claude")).toBe("Can't be read.");
+    expect(poolHarnessRefusal(DEFAULT, "claude")).toBeNull();
+  });
+
   it("flags an empty pool", () => {
     const [row] = buildPoolRows({ pools: [pool("e", "Empty", { accountCount: 0, readyCount: 0 })] });
     expect(row).toMatchObject({ empty: true, detail: "No accounts yet" });
@@ -216,6 +253,21 @@ describe("a pool picked before the first message", () => {
     const again = withPoolDraft(chosen, { poolId: "claude-code", coversChildren: false }, POOLS);
     expect(again.activePool?.inheritedFallback?.id).toBe("default");
     expect(again.sessionPool?.coversChildren).toBe(false);
+  });
+
+  it.each([
+    ["fenced on the Default Pool", { storeUnavailableFenced: true as const }],
+    ["the unreadable id", { id: "__unreadable__", name: "Account pools", exists: false }],
+  ])("stays unreadable when the settings couldn't be read (%s), though the pool is in the list", (_name, unread) => {
+    const ctx = withPoolDraft(
+      { ...before, activePool: { ...active(), ...unread } },
+      { poolId: "g1", coversChildren: true },
+      POOLS,
+    );
+    expect(isActivePoolUnreadable(ctx.activePool)).toBe(true);
+    expect(ctx.activePool?.exists).toBe(false);
+    expect(chipPresentation(ctx.activePool)).toMatchObject({ tag: "Unavailable" });
+    expect(isActivePoolUnreadable(withPoolDraft(before, { poolId: "g1", coversChildren: true }, POOLS).activePool)).toBe(false);
   });
 });
 

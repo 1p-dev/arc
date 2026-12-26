@@ -2,6 +2,7 @@ import {
   Inbox as InboxIcon,
   Activity,
   Archive,
+  AudioLines,
   BarChart3,
   Bell,
   Bot,
@@ -102,7 +103,7 @@ export interface NavNode {
    * as it matches the name; nothing shows them.
    */
   keywords?: readonly string[];
-  /** Named live count rendered as a pill; resolved by the sidebar, not here. */
+  /** Named live count rendered as a pill; resolved by the menu that draws it, not here. */
   badge?: "activeFlowRuns" | "inboxNeedsYou";
   /** Desktop-only rows. The mobile drawer drops these (the bottom bar has them). */
   hideInDrawer?: boolean;
@@ -125,7 +126,7 @@ export interface NavGates {
 
 export const MAIN_NAV: NavNode[] = [
   { key: "new-chat", to: "/", label: "New chat", icon: MessageSquare, hideInDrawer: true, gate: "concreteProject" },
-  // The Inbox page; its count is what needs the operator (Needs you), the corner's tray icon's number.
+  // The Inbox page; its badge is the corner's tray icon's (inbox-badge.ts).
   { key: "inbox", to: "/inbox", label: "Inbox", icon: InboxIcon, badge: "inboxNeedsYou" },
   // Dashboard is a link and a section: the row opens /dashboard, and its
   // chevron zone holds the pages for work that runs by itself and the agents
@@ -183,7 +184,7 @@ export const ADMIN_NAV: NavNode[] = [
         key: "admin-routing",
         to: "/admin/routing",
         label: "Routing & Models",
-        description: "Chat strategy, Advanced Routing rules, Simulate, effort defaults, profiles, and Other Uses (images, vision, voice, decisions, web search, embeddings)",
+        description: "Chat strategy, Advanced Routing rules, Simulate, effort defaults, profiles, and Other Uses (images, vision, decisions, web search, embeddings)",
         keywords: [
           "agent models",
           "models",
@@ -199,11 +200,6 @@ export const ADMIN_NAV: NavNode[] = [
           "vision",
           "pdf",
           "video",
-          "voice",
-          "voice models",
-          "speech",
-          "transcription",
-          "calls",
           "decisions",
           "decision models",
           "judgement",
@@ -215,6 +211,14 @@ export const ADMIN_NAV: NavNode[] = [
         icon: Route,
         common: true,
         tileLine: "Chat rules, effort, profiles and other model uses",
+      },
+      {
+        key: "admin-voice",
+        to: "/admin/voice",
+        label: "Voice",
+        description: "What each agent sounds like, what happens when you call it, and the services that speak, listen and run calls",
+        keywords: ["agent voice", "standard voice", "voice models", "spoken replies", "speech", "transcription", "voice notes", "dictation", "calls", "fast call", "realtime", "microphone", "playback speed"],
+        icon: AudioLines,
       },
       {
         key: "admin-harnesses",

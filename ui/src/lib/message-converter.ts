@@ -6,6 +6,7 @@
 
 import { readUiResponseStamp } from "@/components/ui-cards/chat/uiResponseEntry";
 import type { AccountKind } from "@/lib/accountKind";
+import { localizeInstantsInText } from "@/lib/modelAvailability";
 import { readModelInitiatedBy, type ModelInitiatedBy } from "@/lib/modelInitiatedBy";
 import { wrapSayBlock } from "@/components/assistant-ui/thread/parsing";
 import { quoteSpokenParagraphs } from "./audio-say-quote";
@@ -18,9 +19,11 @@ import { LEGACY_TRANSCRIPT_KEYS } from "./legacy-transcript-keys";
 import { isAbortNoticeText } from "./abort-notice";
 import { collapseInterruptionNotices, silenceUnreadableFailedFragments } from "./interrupted-turn-rows";
 import { drawsNothingForOperator } from "./system-entry-visibility";
+import { ARC_ROW_PROVIDER } from "./reply-model";
 import { mergeAssistantUsage } from "./thread-layout/merge-usage";
 import { collapseCompactionSettingsNotices } from "./settings-notices";
 import { isHiddenKickoffMessage } from "./hiddenKickoff";
+import { withoutModelOnlyRows } from "./model-only-rows";
 import {
   CHAT_IMPORT_ENTRY_TYPE,
   IMPORTED_REPLY_PROVIDER,
@@ -49,6 +52,9 @@ import {
   type CompactionStatusEdge,
   type LiveCompaction,
 } from "./compaction-episode";
+
+/** The runtime's mark on Arc's sentence about a refused message (`runtime/src/sessions/harness-refusal-row.ts`). */
+export const HARNESS_REFUSAL_FIELD = "playerOneHarnessRefusal";
 
 // ---------------------------------------------------------------------------
 // Runtime types (matches the shapes returned by `chat.history`)
@@ -352,6 +358,8 @@ export type UiTeamChatRecord = {
    * read as the sender, which is `remoteAuthor`'s job. Absent on older rows.
    */
   remoteRecipient?: UiTeamChatRemoteAuthor;
+  /** The trusted contact who wrote the message: drawn as from them, and not from the agent of the chat they wrote in. */
+  fromContact?: { id: string; name: string };
 };
 
 /** UI-side mirror of the runtime's SystemEntryMeta (kept loose -- the UI only
@@ -449,7 +457,14 @@ function readTeamChatRecord(value: unknown): UiTeamChatRecord | undefined {
     chain,
     remoteAuthor: readTeamChatRemoteAuthor(record.remoteAuthor),
     remoteRecipient: readTeamChatRemoteAuthor(record.remoteRecipient),
+    fromContact: readTeamChatContact(record.fromContact),
   };
+}
+
+function readTeamChatContact(value: unknown): { id: string; name: string } | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const { id, name } = value as Record<string, unknown>;
+  return typeof id === "string" && id && typeof name === "string" && name.trim() ? { id, name: name.trim() } : undefined;
 }
 
 function readUsageLedger(value: unknown): AssistantUsageAccounting | undefined {
@@ -907,6 +922,18 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
     } else {
       if (ocSeq != null) carrySeqs.push(ocSeq);
       continue;
+    }
+
+    // Arc's own sentence on a refused message carries its times in UTC: shown as the reader's. No other reply is touched.
+    if (role === "assistant" && rawMsg[HARNESS_REFUSAL_FIELD] === true) {
+      content =
+        typeof content === "string"
+          ? localizeInstantsInText(content)
+          : content.map((block) =>
+              block.type === "text" && typeof block.text === "string"
+                ? { ...block, text: localizeInstantsInText(block.text) }
+                : block,
+            );
     }
 
     const entry: RawChatMessage = {
@@ -2643,68 +2670,6 @@ function foldApprovalLifecycles(messages: RawChatMessage[]): RawChatMessage[] {
   return result;
 }
 
-/**
- * System entries the runtime writes for the model alone. The web chat draws
- * nothing for them, so they are no row of its own either.
- *
- * `agent-turn-context` is the trailing model context (#888,
- * `runtime/src/agents/pi-embedded-runner/trailing-model-context.ts`): written
- * after the operator's message, and again in the middle of a reply when its
- * text changes, which Speak back makes it do once `audio_say` has spoken (#748).
- * Kept as a row, that second copy stood between the player and the reply text
- * and cut one reply into two: the spoken words were drawn twice and the newest
- * assistant row held no clip, so the player never played (mai, 2026-10-02).
- *
- * `panel-event` is what the person did with the tabs beside the chat
- * (private-repo/1p/plans/panels/): told to the agent silently, never shown (ruling 12). It
- * can be steered into a running turn, where a row of its own would split the
- * reply the same way.
- *
- * `card-edit` says which fields of a card the person changed since the agent last saw them (private-repo task
- * card-edits-reach-the-agent): for the model only, steered into a running turn as `panel-event` is.
- *
- * `share-announcement` is what a share member sent or what happened to a send
- * (private-repo/1p/plans/shared-documents/ D5): for the model only, and it too can be steered
- * into a running turn. `share-wake` is NOT here: it starts a turn and is a row
- * drawn as nothing, so the reply it starts never merges into the one before.
- *
- * `pinned-files` is the full text of the files pinned to a session (arc), written
- * before its first model call and again after each compaction, which can be in
- * the middle of a reply that resumes after one, where a row would split it.
- *
- * `context-notice` tells the agent how full its context is (60, 80, 90%). The
- * runtime places it between two calls of one reply, after a tool batch, as it
- * places the pinned files.
- *
- * `compaction-warning` is the warning that the conversation is near its compaction point: a passive entry for the model
- * alone, placed the same way, between two calls of one reply. It draws no card (`ENTRY_TYPES_WITH_NO_CARD`,
- * system-entry-visibility.ts), but a row that draws nothing still stands between rows, so it is dropped here: it never
- * splits a reply, or a run of settings notices that are collapsed to the newest.
- */
-const MODEL_ONLY_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set([
-  "agent-turn-context",
-  "pinned-files",
-  "context-notice",
-  "compaction-warning",
-  "panel-event",
-  "card-edit",
-  "share-announcement",
-]);
-
-/**
- * An Always wake reaches the agent as the member's input (their provenance, so
- * the turn runs as theirs), marked `sourceTool: "share-wake"`: it is the
- * wake's prompt for the model, not the member's words, which arrive as rows of
- * their own. The chat draws nothing for it, as for Wake now's typed entry
- * (operator, 2026-10-27: "that's not something i want to see in my ui").
- */
-const SHARE_WAKE_SOURCE_TOOL = "share-wake";
-
-function isModelOnlySystemEntry(message: RawChatMessage): boolean {
-  if (message.remotePeer?.sourceTool === SHARE_WAKE_SOURCE_TOOL) return true;
-  return message.system !== undefined && MODEL_ONLY_SYSTEM_ENTRY_TYPES.has(message.system.type);
-}
-
 /** How far from the tail a compaction's entries are looked for: its few entries sit with the last rows. */
 const COMPACTION_EDGE_LOOKBACK = 400;
 
@@ -2822,7 +2787,7 @@ export function convertToThreadMessages(messages: RawChatMessage[], options: Con
   // First pass: drop what is for the model alone, so it can never stand
   // between two rows of one reply; then reduce durable approval and
   // compaction lifecycle rows to their latest visible state.
-  const withApprovals = foldApprovalLifecycles(messages.filter((message) => !isModelOnlySystemEntry(message)));
+  const withApprovals = foldApprovalLifecycles(withoutModelOnlyRows(messages));
   const live = options.liveCompaction;
   const withLive =
     live &&
@@ -3157,6 +3122,9 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
     if (prevBlocks.length > 0 && msgBlocks.length > 0) {
       msgBlocks[0] = { ...msgBlocks[0], messageStart: true };
     }
+    // A row Arc wrote itself, such as the copy of a reply sent to a channel, names no model of its own: the reply keeps
+    // the model that answered it.
+    const answeredBy = msg.provider === ARC_ROW_PROVIDER && prev.provider ? prev : msg;
     result[result.length - 1] = {
       ...prev,
       content: [...prevBlocks, ...msgBlocks],
@@ -3168,8 +3136,8 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
       // Keep the latest timestamp/model identity, but aggregate provider usage
       // across every model call folded into this one cohesive assistant reply.
       createdAt: msg.createdAt ?? prev.createdAt,
-      provider: msg.provider ?? prev.provider,
-      model: msg.model ?? prev.model,
+      provider: answeredBy.provider ?? prev.provider,
+      model: answeredBy.model ?? prev.model,
       usage: mergeAssistantUsage(prev.usage, msg.usage),
       // The ledger is already cumulative within its compaction epoch. The
       // latest snapshot wins; adding snapshots would double-count every prior

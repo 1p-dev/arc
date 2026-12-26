@@ -30,6 +30,8 @@ export interface RoutingRowViewProps {
   compact: boolean;
   /** The row alone in its list: no grip, no rank, nothing to reorder. */
   bare?: boolean;
+  /** Part of a surface (`RoutingListProps.flush`): on a phone its controls share one line, a long model name shortened. */
+  flush?: boolean;
   dragging: boolean;
   dragOffsetY: number;
   /** A line drawn over the row's top or bottom edge: where a dragged row would land. */
@@ -173,17 +175,16 @@ export function RoutingRowView(props: RoutingRowViewProps) {
           <ProviderLogo providerId={row.provider} name={row.name} className="size-9 rounded-lg border border-border" />
           <div className="min-w-0 flex-1">
             {row.title ?? <p className="truncate text-sm font-medium text-foreground">{row.name}</p>}
-            {row.account || row.accountKind || row.accountBilling ? (
-              <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                {row.account ? <span className="truncate">{row.account}</span> : null}
-                <AccountKindLabel kind={row.accountKind} />
-                <BillingChip phrase={row.accountBilling} />
-              </p>
-            ) : null}
+            <AccountLine row={row} />
           </div>
         </div>
 
-        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-1.5 gap-y-1">
+        <div
+          className={cn(
+            "ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-1.5 gap-y-1",
+            props.flush && "max-sm:flex-nowrap max-sm:gap-x-1",
+          )}
+        >
           {row.badges ? (
             <div data-row-badges className="flex flex-wrap items-center justify-end gap-1.5">
               {row.badges}
@@ -256,6 +257,30 @@ export function RoutingRowView(props: RoutingRowViewProps) {
       ) : null}
       {props.footer ? <div className={cn("pb-2.5 pr-3", props.bare ? "pl-3" : "pl-[4.5rem]")}>{props.footer}</div> : null}
     </div>
+  );
+}
+
+/**
+ * The account under the name, with its kind. It is cut short where the row is narrow, or wraps where a page asks
+ * (`accountWraps`): the lines are balanced and the kind follows the text, so a plan's name stays together with it.
+ */
+function AccountLine({ row }: { row: RoutingRow }) {
+  if (!row.account && !row.accountKind && !row.accountBilling) return null;
+  if (row.accountWraps) {
+    return (
+      <p className="min-w-0 text-balance break-words text-xs text-muted-foreground">
+        {row.account}
+        <AccountKindLabel kind={row.accountKind} className="ml-1.5 mt-px inline-block align-top" />
+        <BillingChip phrase={row.accountBilling} className="ml-1.5 align-top" />
+      </p>
+    );
+  }
+  return (
+    <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+      {row.account ? <span className="truncate">{row.account}</span> : null}
+      <AccountKindLabel kind={row.accountKind} />
+      <BillingChip phrase={row.accountBilling} />
+    </p>
   );
 }
 

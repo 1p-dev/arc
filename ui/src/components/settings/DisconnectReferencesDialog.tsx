@@ -172,12 +172,12 @@ export function DisconnectReferencesDialog<L extends ReferencesLeft | AccountDep
               ) : account ? (
                 <p data-disconnect-message>
                   {left?.message ||
-                    "Nothing stops these chats yet. On its next turn, a chat set to this account moves to another account of the same provider, and nothing in the chat says so. A chat whose model was picked on this account may move to another account or to the default model. A different account may pay. A chat on a pool this leaves empty gets no answer until the pool has an account again or the chat is moved to another pool."}
+                    "On its next turn, a chat pinned to this account stops and asks you to pick another. A chat on a pool this leaves empty gets no answer until the pool has an account again or the chat is moved to another pool."}
                 </p>
               ) : (
                 <p data-disconnect-message>
                   {left?.message ||
-                    "Nothing stops these chats yet. On its next turn, a chat on one of its models gets no answer until it is changed; a chat whose model was picked on one of its router accounts moves to the same model elsewhere or to the default model. A different account may pay. To keep them working, ask your agent to move them onto another connection first."}
+                    "On its next turn, a chat pinned to one of its accounts stops and asks you to pick another. A chat with only one of its models picked gets no answer until it is changed, or moves to the default model. If a chat moves, a different account may pay. To keep them working, ask your agent to move them onto another connection first."}
                 </p>
               )}
             </div>

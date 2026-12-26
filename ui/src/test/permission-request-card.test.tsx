@@ -71,6 +71,20 @@ afterEach(() => {
 });
 
 describe("the permission request card", () => {
+  it("sets what approving also switches on under the question, in ordinary weight", () => {
+    const asks = "Nova asks to let Arc use GPT-6 by itself for chat, although it is used only when picked";
+    const also = "This also switches the account on for chat. Arc may then use the account's other models for chat too";
+    render(
+      card({
+        event: "requested",
+        question: `${asks}. ${also}`,
+        change: { kind: "model-allow", routingKind: "chat", provider: "openai", rowKey: "openai/gpt-6", label: "GPT-6" },
+      }),
+    );
+    expect(screen.getByText(asks)).toHaveClass("font-medium");
+    expect(screen.getByText(`${also}.`)).not.toHaveClass("font-medium");
+  });
+
   it("asks the question, says why, shows the mode asked for and links to the Permissions tab", () => {
     render(card({ event: "requested", expiresAtMs: Date.now() + WINDOW_MS }));
 
@@ -95,6 +109,24 @@ describe("the permission request card", () => {
 
     expect(document.querySelector('[data-permission-request-allow="web_fetch"]')).not.toBeNull();
     expect(document.querySelector('[data-permission-request-deny="browser"]')).not.toBeNull();
+  });
+
+  it("says what an agent loses and keeps when its type would change", () => {
+    render(
+      card({
+        event: "requested",
+        expiresAtMs: Date.now() + WINDOW_MS,
+        question: "Nova asks to make Helper a coding agent",
+        change: { kind: "tools", profile: "coding", allow: [], deny: [] },
+      }),
+    );
+
+    const detail = document.querySelector('[data-permission-request-agent-type="coding"]');
+    expect(detail?.textContent).toContain("It loses: Cards, panels");
+    expect(detail?.textContent).toContain("It keeps: Its role, memory, files and chats");
+    expect(detail?.textContent).toContain("tools or skills you added or denied yourself");
+    expect(detail?.textContent).not.toContain("give back a tool");
+    expect(screen.getByRole("button", { name: /Approve/ })).toBeTruthy();
   });
 
   it("answers through the gateway and collapses to one line", async () => {
@@ -127,7 +159,7 @@ describe("the permission request card", () => {
     mocks.request.mockImplementation(async () => ({
       ok: false,
       error: {
-        message: "Nothing was changed: cliproxy's billing changed since this was asked. Ask again.",
+        message: "Nothing was changed: cliproxy's billing changed since this was asked. Tell the agent to ask again.",
         details: { reason: "terms_changed", what: "billing" },
       },
     }));
@@ -137,7 +169,7 @@ describe("the permission request card", () => {
 
     await waitFor(() =>
       expect(document.querySelector("[data-permission-request-stale]")?.textContent).toBe(
-        "Billing changed since this was asked. Ask again.",
+        "Billing changed since this was asked. Tell the agent to ask again.",
       ),
     );
     expect(screen.queryByRole("button", { name: /Allow/ })).toBeNull();
@@ -158,7 +190,7 @@ describe("the permission request card", () => {
   // Review-801 P3-1: a card refused because the account no longer serves a use it asked for says so in the runtime's
   // words, never "Billing changed".
   it("says what changed in the runtime's words when the refusal is not about billing", async () => {
-    const said = "Nothing was changed: what cliproxy can be used for changed since this was asked. Ask again.";
+    const said = "Nothing was changed: what cliproxy can be used for changed since this was asked. Tell the agent to ask again.";
     mocks.request.mockImplementation(async () => ({
       ok: false,
       error: { message: said, details: { reason: "terms_changed", what: "uses" } },
@@ -201,7 +233,7 @@ describe("the permission request card", () => {
 
     await waitFor(() =>
       expect(document.querySelector("[data-permission-request-stale]")?.textContent).toBe(
-        "Billing changed since this was asked. Ask again.",
+        "Billing changed since this was asked. Tell the agent to ask again.",
       ),
     );
     expect(screen.queryByRole("button", { name: /Allow/ })).toBeNull();

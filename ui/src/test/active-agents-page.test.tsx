@@ -212,6 +212,15 @@ describe("ActiveAgents", () => {
     expect(state.stopConversation).toHaveBeenCalledWith(state.conversations[0]);
   });
 
+  it("draws the running dots as circles, not in the site's squircle corners", () => {
+    renderPage();
+
+    const dots = screen.getByRole("link", { name: "Open Launch plan" }).querySelectorAll(".animate-pulse");
+    // On the avatar, in the Running badge and beside the live text.
+    expect(dots).toHaveLength(3);
+    for (const dot of dots) expect(dot).toHaveClass("rounded-full", "[corner-shape:round]");
+  });
+
   it("keeps refresh in the header and leaves project scope to the global selector", () => {
     renderPage();
 

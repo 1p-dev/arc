@@ -7,7 +7,7 @@
  * until the accounts have been read; and the same panel opening below it.
  * The data hooks are stubbed; the chip builder and the popover are real.
  */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import type { ProviderAccountsMap } from "@/gateway/providerAccounts";
@@ -60,6 +60,9 @@ vi.mock("@/components/ProviderDetailModal", () => ({
 
 import { clearAccountCooldown } from "@/gateway/jobsApi";
 import { ProviderStatusIndicator, STATUS_PANEL_WIDTH_CLASS } from "@/components/shell/provider-status/ProviderStatusIndicator";
+import { useProviderStatus } from "@/components/shell/provider-status/useProviderStatus";
+import { markModelCatalogChanged } from "@/gateway/modelCatalogRevision";
+import { setChatPoolOnScreen } from "@/lib/chat-pool-on-screen";
 
 function account(provider: string, profileId: string): ProviderAccountsMap["byProfile"][string] {
   return { provider, profileId, profileSource: "oauth", email: `${profileId}@example.test`, fetchedAt: Date.now() };
@@ -841,5 +844,59 @@ describe("ProviderStatusIndicator chat-header readout with Player One Trial (T-1
     } finally {
       state.usage = prevUsage;
     }
+  });
+});
+
+describe("the tiles' order by the chat's account pool", () => {
+  const owner = Symbol("test chat");
+  const pool = (id: string, accountOrder: string[]) => ({ id, name: id, isDefault: id === "default", accountOrder, strategy: { kind: "inherit" } });
+  const answerPools = (answer: () => unknown) =>
+    state.gateway.request.mockImplementation((async (method: string) =>
+      method === "pools.list" ? answer() : { ok: true, payload: { windows: [] } }) as never);
+  const pools = (local: string[]) => ({
+    ok: true,
+    payload: { defaultPoolId: "default", pools: [pool("default", ["anthropic:default", "openai-codex:default"]), pool("local", local)] },
+  });
+
+  afterEach(() => {
+    act(() => setChatPoolOnScreen(owner, null));
+    state.gateway.request.mockImplementation(async () => ({ ok: true, payload: { windows: [] } }));
+  });
+
+  it("starts with that pool's accounts, and after a failed read holds still until the panel closes", async () => {
+    arrange({ accounts: accounts() });
+    setChatPoolOnScreen(owner, { chat: "c1", poolId: "local" });
+    answerPools(() => pools(["openai-codex:default"]));
+    const { result } = renderHook(() => useProviderStatus(), { wrapper: MemoryRouter });
+    const order = () => result.current.chips.map((chip) => chip.profileId);
+    await waitFor(() => expect(order()).toEqual(["openai-codex:default", "anthropic:default"]));
+
+    const failedRead = vi.fn(() => ({ ok: false, error: { message: "the pools can't be read" } }));
+    answerPools(failedRead);
+    await act(async () => result.current.handleOpenChange(true));
+    expect(failedRead).toHaveBeenCalled();
+    expect(order()).toEqual(["openai-codex:default", "anthropic:default"]);
+    await act(async () => result.current.handleOpenChange(false));
+    await waitFor(() => expect(order()).toEqual(["anthropic:default", "openai-codex:default"]));
+  });
+
+  it("follows a changed pool while the panel is closed, and moves nothing while it is open", async () => {
+    arrange({ accounts: accounts() });
+    setChatPoolOnScreen(owner, { chat: "c1", poolId: "local" });
+    answerPools(() => pools(["openai-codex:default"]));
+    const { result } = renderHook(() => useProviderStatus(), { wrapper: MemoryRouter });
+    const order = () => result.current.chips.map((chip) => chip.profileId);
+    await waitFor(() => expect(order()).toEqual(["openai-codex:default", "anthropic:default"]));
+
+    answerPools(() => pools(["anthropic:default"]));
+    await act(async () => markModelCatalogChanged());
+    await waitFor(() => expect(order()).toEqual(["anthropic:default", "openai-codex:default"]));
+
+    await act(async () => result.current.handleOpenChange(true));
+    answerPools(() => pools(["openai-codex:default"]));
+    await act(async () => markModelCatalogChanged());
+    expect(order()).toEqual(["anthropic:default", "openai-codex:default"]);
+    await act(async () => result.current.handleOpenChange(false));
+    await waitFor(() => expect(order()).toEqual(["openai-codex:default", "anthropic:default"]));
   });
 });

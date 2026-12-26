@@ -2,7 +2,10 @@
 
 import {
   CONTEXT_REDACT_PATTERNS,
+  isNonCredentialSourceContext,
+  isSharedNonSecretValue,
   TOKEN_SHAPE_SPECS,
+  VAULT_REF_VALUE_RE,
   type TokenShapeUiBodyCheck,
 } from "../../../../../runtime/src/canon/token-shapes.js";
 
@@ -91,11 +94,16 @@ function compileUiBodyCheck(
   };
 }
 
-const ENV_NAME_PREFIX = String.raw`\b[A-Z0-9_]*`;
-const ENV_ASSIGNMENT_SEP = String.raw`\b\s*[=:]\s*`;
+type CompiledUiContextPattern = {
+  regex: RegExp;
+  isEnvAssignment: boolean;
+};
 
-function compileUiContextPatterns(sources: readonly string[]): readonly RegExp[] {
-  const compiled: RegExp[] = [];
+const ENV_NAME_PREFIX = String.raw`\b[A-Z0-9_]*`;
+const ENV_ASSIGNMENT_SEP = String.raw`\b(?:[ \t]*=(?![=>])|:)[ \t]*`;
+
+function compileUiContextPatterns(sources: readonly string[]): readonly CompiledUiContextPattern[] {
+  const compiled: CompiledUiContextPattern[] = [];
   for (const source of sources) {
     if (source.startsWith(ENV_NAME_PREFIX) && source.includes(ENV_ASSIGNMENT_SEP)) {
       // Compile the canon ENV assignment pattern in three narrow forms for chat display:
@@ -104,18 +112,24 @@ function compileUiContextPatterns(sources: readonly string[]): readonly RegExp[]
       // 3) Lower/mixed-case names immediately followed by `=` with no space before it (`password=...`).
       // This catches YAML and .env lines while leaving ordinary prose ("Primary key: id",
       // "Password: required for login", "token: 512 max", "password = required") unmasked.
-      compiled.push(new RegExp(source, "g"));
-      compiled.push(new RegExp(source.replace(ENV_NAME_PREFIX, String.raw`\b(?=[A-Za-z0-9_]*_)[A-Z0-9_]*`), "gi"));
-      compiled.push(new RegExp(source.replace(ENV_ASSIGNMENT_SEP, String.raw`\b=\s*`), "gi"));
+      compiled.push({ regex: new RegExp(source, "g"), isEnvAssignment: true });
+      compiled.push({
+        regex: new RegExp(source.replace(ENV_NAME_PREFIX, String.raw`\b(?=[A-Za-z0-9_]*_)[A-Z0-9_]*`), "gi"),
+        isEnvAssignment: true,
+      });
+      compiled.push({
+        regex: new RegExp(source.replace(ENV_ASSIGNMENT_SEP, String.raw`\b=(?![=>])[ \t]*`), "gi"),
+        isEnvAssignment: true,
+      });
     } else {
       // JSON, CLI flag, Authorization header, and run_notice patterns stay case-insensitive.
-      compiled.push(new RegExp(source, "gi"));
+      compiled.push({ regex: new RegExp(source, "gi"), isEnvAssignment: false });
     }
   }
   return compiled;
 }
 
-const CANON_CONTEXT_PATTERNS: readonly RegExp[] = compileUiContextPatterns(CONTEXT_REDACT_PATTERNS);
+const CANON_CONTEXT_PATTERNS: readonly CompiledUiContextPattern[] = compileUiContextPatterns(CONTEXT_REDACT_PATTERNS);
 
 const CANON_SECRET_SHAPES: readonly CompiledTokenShape[] = TOKEN_SHAPE_SPECS.map((spec) => ({
   regex: new RegExp(spec.source, spec.caseSensitive ? "g" : "gi"),
@@ -137,9 +151,35 @@ const UI_EXTRA_SECRET_PATTERNS: readonly RegExp[] = [
 // (`agent:x:<32 mixed>`) still mask here.
 const GENERIC_KEY_RE = /\b[A-Za-z0-9]{32,}\b/g;
 
-const VAULT_REF_RE = /^vault:\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?$/i;
 const ALREADY_MASKED_RE = /^(?:\*{3}|\*{6}|[^…]{6}…[^…]{4})$/;
 const SESSION_KEY_CHARS_RE = /^[A-Za-z0-9:_.-]+$/;
+const ENV_KEY_SEP_RE = /^([A-Za-z0-9_]+)([ \t]*[=:][ \t]*)/u;
+const PASSWORD_KEY_RE = /(?:password|passwd|passphrase)(?:_|$)/iu;
+
+function stripTrailingDelimiters(token: string): string {
+  let end = token.length;
+  while (end > 0) {
+    const ch = token[end - 1];
+    if (ch === "." || ch === "," || ch === ";" || ch === ":" || ch === "!" || ch === "?" || ch === "`" || ch === "'") {
+      end -= 1;
+      continue;
+    }
+    if (ch === ")" && !token.slice(0, end - 1).includes("(")) {
+      end -= 1;
+      continue;
+    }
+    if (ch === "]" && !token.slice(0, end - 1).includes("[")) {
+      end -= 1;
+      continue;
+    }
+    if (ch === "}" && !token.slice(0, end - 1).includes("{")) {
+      end -= 1;
+      continue;
+    }
+    break;
+  }
+  return token.slice(0, end);
+}
 
 function isPureHexDigest(token: string): boolean {
   return (
@@ -149,8 +189,7 @@ function isPureHexDigest(token: string): boolean {
 }
 
 function isVaultRefValue(token: string): boolean {
-  const cleaned = token.replace(/[.,;:!?)\]}]+$/, "");
-  return VAULT_REF_RE.test(cleaned);
+  return VAULT_REF_VALUE_RE.test(stripTrailingDelimiters(token));
 }
 
 /**
@@ -242,12 +281,46 @@ export function maskSecrets(text: string): string {
 
   // 1. Context patterns from the runtime canon (ENV assignments, JSON fields including
   //    stringified JSON, CLI flags, Authorization: Bearer headers, run_notice env vars).
-  for (const pattern of CANON_CONTEXT_PATTERNS) {
-    pattern.lastIndex = 0;
-    masked = masked.replace(pattern, (match: string, ...args: unknown[]) => {
-      const token = lastCapturedValue(match, args);
+  for (const { regex, isEnvAssignment } of CANON_CONTEXT_PATTERNS) {
+    regex.lastIndex = 0;
+    masked = masked.replace(regex, (match: string, ...args: unknown[]) => {
+      let end = args.length;
+      if (end > 0 && typeof args[end - 1] === "object" && args[end - 1] !== null) {
+        end -= 1;
+      }
+      const rawSource = args[end - 1];
+      const rawOffset = args[end - 2];
+      const source = typeof rawSource === "string" ? rawSource : "";
+      const offset = typeof rawOffset === "number" ? rawOffset : 0;
+      const groups = args.slice(0, Math.max(0, end - 2)).map((value) => (typeof value === "string" ? value : ""));
+      const token = groups.filter((value) => value.length > 0).at(-1) ?? match;
       if (ALREADY_MASKED_RE.test(token) || isVaultRefValue(token) || isSessionKeyValue(token)) {
         return match;
+      }
+      if (isEnvAssignment) {
+        const sepMatch = ENV_KEY_SEP_RE.exec(match);
+        if (sepMatch) {
+          const [, keyName, rawSep] = sepMatch;
+          const quote = groups.length >= 2 ? (groups[0] ?? "") : "";
+          const inner = quote ? token : stripTrailingDelimiters(token);
+          if (
+            isNonCredentialSourceContext({
+              rawSep,
+              quote,
+              rawToken: token,
+              inner,
+              offset,
+              matchLength: match.length,
+              source,
+            })
+          ) {
+            return match;
+          }
+          const isPasswordKey = PASSWORD_KEY_RE.test(keyName);
+          if (isSharedNonSecretValue({ quote, value: inner, isPasswordKey })) {
+            return match;
+          }
+        }
       }
       return replaceLastOccurrence(match, token, "******");
     });

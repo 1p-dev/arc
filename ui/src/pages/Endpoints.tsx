@@ -51,7 +51,7 @@ const ENDPOINTS_ASSIST_DEF = defineAssist({
   },
   summary:
     "The LLM Endpoints page (title with the endpoint count in brackets): OpenAI-compatible and Anthropic-compatible HTTP endpoints that give " +
-    "external apps direct access to every model connected to this installation. These are raw model streams, not Player One agents or " +
+    "external apps direct access to every model connected to this installation. These are raw model streams, not Arc agents or " +
     "their sandboxed sessions. An Early access notice heads the page. Each endpoint is a row: its name with its model count (No models " +
     "in amber when no connected account serves it, Off in red when the runtime's settings turn it off), one line on who it is for, then " +
     "the Base URL (with the environment variable it goes in), the Raw HTTP route and the Model list, each with Copy, and a Quickstart " +
@@ -67,7 +67,7 @@ const ENDPOINTS_ASSIST_DEF = defineAssist({
       id: "configure-endpoint-client",
       label: "Connect an external app",
       mode: "draft",
-      prompt: "Help me connect this external app to the Player One LLM endpoint: ",
+      prompt: "Help me connect this external app to the Arc LLM endpoint: ",
     },
     {
       id: "explain-endpoint-keys",
@@ -134,7 +134,7 @@ export default function Endpoints({ stickyHeader }: { stickyHeader?: ReactNode }
         size="lg"
         icon={Unplug}
         title="This runtime has no LLM endpoints yet"
-        description="The page needs a newer Player One runtime. Update the runtime, then reload this page."
+        description="The page needs a newer Arc runtime. Update the runtime, then reload this page."
       />
     );
   } else if (endpoints === null && error !== null) {

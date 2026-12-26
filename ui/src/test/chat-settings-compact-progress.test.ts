@@ -144,6 +144,7 @@ describe("what a compaction that failed says", () => {
     ["summary_request_overflow", /request to summarise.*does not fit the model that does the compacting/],
     ["no compaction model resolved", /no compaction model is connected/],
     ["no API key for the compaction model", /no API key connected/],
+    ["account_pools_unreadable", /account pools can't be read.*choose its pools again under Account pools and save/],
   ])("words the refusal %s, which no retry changes, and never shows the reason", (reason, wording) => {
     const text = compactFailedText(reason);
     expect(text).toMatch(wording);

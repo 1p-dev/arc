@@ -54,13 +54,21 @@ function Fact({ label, value, detail }: { label: string; value: ReactNode; detai
  */
 export function ScheduledJobFailure({ job, recent, now }: { job: CronJob; recent: CronRunLogEntry[]; now: number }) {
   const view = jobView(job, now);
-  if (view.health !== "failing") return null;
+  // Not while a new run of it goes on: the operator started it again.
+  const stoppedAfterActing = job.state.stoppedAfterActing === true && view.health !== "running";
+  if (view.health !== "failing" && !stoppedAfterActing) return null;
   const failure = latestFailure(recent);
   const error = firstLine(job.state.lastError) ?? firstLine(failure?.error);
   return (
     <Notice tone="danger" accent role="alert">
-      <NoticeTitle>{view.status}</NoticeTitle>
+      <NoticeTitle>{stoppedAfterActing ? "Stopped" : view.status}</NoticeTitle>
       {error ? <NoticeText className="break-words">{error}</NoticeText> : null}
+      {stoppedAfterActing ? (
+        <NoticeText>
+          Part of its work may already be done, so Arc won't run it again. Check what was done, then run it again from
+          this page if you still need it.
+        </NoticeText>
+      ) : null}
       {failure ? (
         <NoticeEnd>
           <Link

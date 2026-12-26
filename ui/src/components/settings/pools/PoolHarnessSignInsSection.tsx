@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { MODEL_ROW_DIVIDER, MODEL_ROW_HOVER_FILL } from "@/components/model-row-surface";
 import { PlanTag } from "@/components/provider-detail/PlanTag";
+import { formatPoolPlanLabel } from "@/lib/accountPoolDisplay";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { SectionCount } from "@/components/SectionHeader";
 import { AccountRowName } from "@/components/settings/AccountRowName";
@@ -290,7 +291,7 @@ export function PoolHarnessSignInsSection({
               ? findSignInUsageSnapshot(usageSnapshots, record)
               : usageSnapshots.find((snap) => snap.profileId === ref.profileId);
             const email = record?.email?.trim() || usage?.signIn?.email?.trim() || undefined;
-            const plan = record?.plan?.trim() || usage?.plan?.trim() || undefined;
+            const plan = formatPoolPlanLabel({ provider: harnessId }, record?.plan?.trim() || usage?.plan);
             const geminiWeek = record ? geminiWeekRemainingQuota(record, quotaByKey, usage) : null;
             const logoId = ref.provider || (harnessId === "antigravity" ? "google-antigravity" : harnessId);
 

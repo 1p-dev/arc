@@ -73,43 +73,69 @@ function StatusLine({ progress, now }: { progress: Exclude<ChatMeaningProgress, 
   );
 }
 
+const OPEN_ACCOUNTS = { to: "/admin/accounts", label: "Open Accounts" };
+/** What the operator did to the bound model, and what undoes it. An ignored model is given back by the main assistant. */
+const MODEL_OFF = {
+  "turned-off": { is: "turned off for Memory search", undo: 'turn it back on, under "Turned off" on Memory search' },
+  ignored: { is: "ignored", undo: "ask your main assistant to stop ignoring it" },
+  "turned-off-and-ignored": {
+    is: "turned off for Memory search and ignored",
+    undo: 'turn it back on, under "Turned off" on Memory search, and ask your main assistant to stop ignoring it',
+  },
+};
+const OPEN_MEMORY_SEARCH = { to: "/admin/routing/other/embeddings", label: "Open Memory search" };
+
 /** Why it is paused, in the runtime's words, and what to do about it. */
 function PausedHelp({
   progress,
+  model,
   provider,
   rebuildName,
 }: {
   progress: Extract<ChatMeaningProgress, { kind: "paused" }>;
+  model: string | null;
   provider: string | null;
   rebuildName: string | null;
 }) {
   const account = provider ? `${provider} on the Accounts page` : "the account on the Accounts page";
-  const [why, todo, accounts] =
-    progress.why === "cannot-serve"
+  const [why, todo, link]: [string, string, { to: string; label: string } | null] =
+    progress.why === "turned-off" || progress.why === "ignored" || progress.why === "turned-off-and-ignored"
       ? [
-          progress.reason,
-          rebuildName
-            ? `Searches use words only until it can embed again, or until you rebuild on ${rebuildName} below.`
-            : "Searches use words only until it can embed again.",
-          true,
+          `${model ?? "The model it is built on"} is ${MODEL_OFF[progress.why].is}, so searching by meaning is paused.`,
+          `Chat searches use words only meanwhile. To resume, ${MODEL_OFF[progress.why].undo}${
+            rebuildName ? `, or rebuild on ${rebuildName} below` : ""
+          }. Everything already embedded is kept.`,
+          progress.why === "ignored" ? null : OPEN_MEMORY_SEARCH,
         ]
-      : progress.why === "failed"
-        ? [progress.problem, `It tries again by itself in about a minute. If it keeps failing, check ${account}.`, true]
-        : [
-            "The chat index is not answering, so nothing can be counted or embedded.",
-            "It carries on by itself when the index is back.",
-            false,
-          ];
+      : progress.why === "cannot-serve"
+        ? [
+            progress.reason,
+            rebuildName
+              ? `Chat searches use words only until it can embed again, or until you rebuild on ${rebuildName} below.`
+              : "Chat searches use words only until it can embed again.",
+            OPEN_ACCOUNTS,
+          ]
+        : progress.why === "failed"
+          ? [
+              progress.problem,
+              `It tries again by itself in about a minute. If it keeps failing, check ${account}.`,
+              OPEN_ACCOUNTS,
+            ]
+          : [
+              "The chat index is not answering, so nothing can be counted or embedded.",
+              "It carries on by itself when the index is back.",
+              null,
+            ];
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4" data-chat-meaning-paused={progress.why}>
       <div className="min-w-0 space-y-0.5 text-sm">
         {why ? <p className="break-words text-[hsl(var(--tone-warning-fg))]">{why}</p> : null}
         <p className="text-muted-foreground">{todo}</p>
       </div>
-      {accounts ? (
+      {link ? (
         <Button asChild size="sm" variant="outline" className={ACTION_CLASS}>
-          <Link to="/admin/accounts">
-            Open Accounts
+          <Link to={link.to}>
+            {link.label}
             <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </Button>
@@ -120,10 +146,13 @@ function PausedHelp({
 
 export function ChatMeaningProgressBlock({
   progress,
+  model,
   provider,
   rebuildName,
 }: {
   progress: Exclude<ChatMeaningProgress, { kind: "off" }>;
+  /** The bound model's name, for the line that says it is turned off or ignored. */
+  model: string | null;
   /** The bound model's provider, as the Accounts page names it, for what to do when it fails. */
   provider: string | null;
   /** The model the page offers to rebuild on, when it offers one. */
@@ -170,7 +199,7 @@ export function ChatMeaningProgressBlock({
         </div>
       ) : null}
       {progress.kind === "paused" ? (
-        <PausedHelp progress={progress} provider={provider} rebuildName={rebuildName} />
+        <PausedHelp progress={progress} model={model} provider={provider} rebuildName={rebuildName} />
       ) : null}
     </div>
   );

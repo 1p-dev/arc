@@ -15,6 +15,7 @@ const tools = vi.hoisted(() => ({
 }));
 
 vi.mock("@/monitors/hooks", () => ({
+  useAgentList: () => [],
   useAgentTools: (agentId: string) => ({
     state: agentId ? tools.state : null,
     loading: false,

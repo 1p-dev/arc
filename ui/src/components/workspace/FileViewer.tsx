@@ -15,10 +15,15 @@ import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { anchorScroller, sourceRange } from "@/lib/reading-anchor/dom";
 import { rehypeSourceRanges } from "@/lib/reading-anchor/rehype-source-ranges";
 import { lfOffsets } from "@/lib/reading-anchor/source-text";
+import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
 import CodeViewer from "@/components/workspace/CodeViewer";
 import { FILE_PAGE_MARGIN } from "./file-page-margin";
 import { rewriteHtmlAssets } from "./html-asset-urls";
 import { pointInPageLinksAtFrame } from "./html-preview-anchors";
+import {
+  injectHtmlPreviewScrollbar,
+  injectHtmlPreviewScrollbarAsync,
+} from "./html-preview-scrollbar";
 import { splitFrontmatter } from "@/lib/markdown-frontmatter";
 import { fileMarkdownUrlTransform } from "@/lib/markdown-file-url";
 import { useMarkdownImageUrl } from "@/lib/markdown-image-url";
@@ -120,7 +125,7 @@ const MD_LINK_CLASS = "text-[hsl(var(--brand-icon))] underline underline-offset-
  *  external links, anchors, and absolute URLs behave normally. */
 function makeWorkspaceMarkdownComponents(resolver?: MarkdownLinkResolver): Components {
   const img: Components["img"] = (props) => <FileMarkdownImage {...props} assets={resolver} />;
-  if (!resolver) return { img };
+  if (!resolver) return { ...OUTSIDE_LINK_COMPONENTS, img };
 
   const { baseDir, onOpenPath } = resolver;
   return {
@@ -465,7 +470,7 @@ function XlsxViewer({
   return (
     <div className="flex flex-col h-full w-full overflow-hidden">
       {sheets.length > 1 && (
-        <div className="flex gap-1 px-3 pt-2 pb-0 border-b border-border flex-shrink-0 overflow-x-auto">
+        <QuietScroller axis="x" frameClassName="border-b border-border flex-shrink-0" className="flex gap-1 px-3 pt-2 pb-0 overflow-x-auto">
           {sheets.map((name, i) => (
             <button
               key={name}
@@ -481,7 +486,7 @@ function XlsxViewer({
               {name}
             </button>
           ))}
-        </div>
+        </QuietScroller>
       )}
       <QuietScroller axis="both" frameClassName="flex-1" className="overflow-auto p-3">
         <div
@@ -562,11 +567,13 @@ function DocxViewer({
   }
 
   return (
-    <div
-      className="prose prose-base dark:prose-invert max-w-none"
-      // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised with DOMPurify allowlist (sanitizePreviewHtml)
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
+    <QuietScroller axis="both" frameClassName="flex-auto" className="overflow-auto p-4">
+      <div
+        className="prose prose-base dark:prose-invert max-w-none"
+        // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised with DOMPurify allowlist (sanitizePreviewHtml)
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+    </QuietScroller>
   );
 }
 
@@ -593,26 +600,45 @@ function HtmlPreview({
   const [loaded, setLoaded] = useState(false);
   // The page as drawn: the file's text with its relative references pointed at the workspace. Null while that is
   // worked out, so the page never paints once bare and again styled.
-  // In-page links (`#footer`) are pointed at the frame itself (html-preview-anchors.ts).
-  const [page, setPage] = useState<string | null>(resolver ? null : () => pointInPageLinksAtFrame(content));
+  // In-page links (`#footer`) are pointed at the frame itself (html-preview-anchors.ts), and the chat's fading
+  // overlay scrollbar is added last so asset rewriting never treats its script as a workspace file. The thumb's
+  // contrast is chosen from the page's own background inside the frame, so switching Arc's theme leaves the preview
+  // mounted and keeps the reader's scroll position and typed inputs intact.
+  // Without a resolver, Arc has signed no workspace URLs for this page, so never fetch any address the HTML names.
+  const emptySignedUrls = useMemo<ReadonlySet<string>>(() => new Set(), []);
+  const [page, setPage] = useState<string | null>(
+    resolver ? null : () => injectHtmlPreviewScrollbar(pointInPageLinksAtFrame(content), { allowedUrls: emptySignedUrls }),
+  );
   const baseDir = resolver?.baseDir;
   const resolveAssetUrl = resolver?.resolveAssetUrl;
   useEffect(() => {
     if (baseDir === undefined || !resolveAssetUrl) {
-      setPage(pointInPageLinksAtFrame(content));
+      setPage(injectHtmlPreviewScrollbar(pointInPageLinksAtFrame(content), { allowedUrls: emptySignedUrls }));
       return;
     }
     let cancelled = false;
     setPage(null);
-    rewriteHtmlAssets(content, baseDir, resolveAssetUrl)
+    const signedUrls = new Set<string>();
+    const trackedResolveAssetUrl = async (assetPath: string) => {
+      const signed = await resolveAssetUrl(assetPath);
+      if (signed) {
+        signedUrls.add(signed);
+      }
+      return signed;
+    };
+    rewriteHtmlAssets(content, baseDir, trackedResolveAssetUrl)
       .catch(() => content)
-      .then((rewritten) => {
-        if (!cancelled) setPage(pointInPageLinksAtFrame(rewritten));
+      .then((rewritten) => injectHtmlPreviewScrollbarAsync(pointInPageLinksAtFrame(rewritten), { allowedUrls: signedUrls }))
+      .catch(() => pointInPageLinksAtFrame(content))
+      .then((nextPage) => {
+        if (!cancelled) {
+          setPage(nextPage);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [content, baseDir, resolveAssetUrl]);
+  }, [content, baseDir, resolveAssetUrl, emptySignedUrls]);
   return (
     <div className={cn("relative h-[80vh] w-full bg-white", className)}>
       {!loaded && (
@@ -761,7 +787,8 @@ export default function FileViewer({
     const bodyStart = content.length - body.length;
     return (
       <QuietScroller axis="both" frameClassName={cn("h-full", className)} className={cn("overflow-auto p-4", wideMode && FILE_PAGE_MARGIN)} {...anchorScroller}>
-        <div className="prose prose-base dark:prose-invert max-w-none">
+        {/* A box stands in place of the bullet, as in the editor (markdown/list-item.tsx). */}
+        <div className="prose prose-base dark:prose-invert max-w-none [&_.task-list-item]:list-none">
           {frontmatter != null && <FrontmatterBlock raw={frontmatter} range={{ start: 0, end: lfOffsets(content)(bodyStart) }} />}
           <ReactMarkdown
             remarkPlugins={[remarkGfm]}
@@ -864,7 +891,7 @@ export default function FileViewer({
     mime === "application/msword"
   ) {
     return (
-      <div className={cn("w-full h-full", className)}>
+      <div className={cn("flex flex-col w-full h-full", className)}>
         <DocxViewer directUrl={directUrl} directUrlToken={directUrlToken} content={content} mime={mime} />
       </div>
     );

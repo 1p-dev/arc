@@ -151,7 +151,6 @@ describe("Vault record rows", () => {
     const summary = [...row.children].filter((child) => !child.hasAttribute("data-vault-record-details"));
     const text = summary.map((child) => child.textContent ?? "").join(" ");
     expect(text).not.toMatch(/fold-source:|vault:|operator:|e183c789|6028f977|7d95a232/);
-    expect(text).not.toContain("Player One operator");
     expect(text.match(/Operator/g)).toHaveLength(1);
     expect(text.match(/Fold source: Docs/g)).toHaveLength(1);
     expect(within(row).getByText("by Operator")).toBeVisible();

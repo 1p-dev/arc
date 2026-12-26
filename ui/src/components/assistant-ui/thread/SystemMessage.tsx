@@ -17,10 +17,12 @@ import { EngramSessionContextCard } from "@/components/chat/EngramSessionContext
 import { EffortSwitchDivider, ModelSwitchDivider } from "@/components/chat/ModelSwitchDivider";
 import { SystemNoticeCard } from "./cards";
 import { HiddenSystemNoticesContext } from "./contexts";
+import { getEntryLocators } from "./message-helpers";
 import type { UiCompactionMarker, UiSystemTimelineEntry } from "@/lib/message-converter";
 import { isChatHistoryOmission } from "@/lib/chat-history-omission";
 import type { CompactionEpisode } from "@/lib/compaction-episode";
 import { useChatIsCompacting } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useThreadRowView } from "@/components/chat/TeamChatRuns";
 
 type SystemEntryRendererProps = {
   content: unknown;
@@ -168,13 +170,23 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
     // The free-floating live banner is gone (2026-09-16): one component per
     // episode, rendered at the request's position, is the whole surface. There
     // is no second place saying the same thing for this row to stand down for.
-    return <SystemNoticeCard system={system} text={text} createdAt={createdAt} {...(episode ? { episode } : {})} />;
+    return (
+      <SystemNoticeCard
+        system={system}
+        text={text}
+        createdAt={createdAt}
+        entryId={getEntryLocators({ metadata: { custom } })[0]?.entryId}
+        {...(episode ? { episode } : {})}
+      />
+    );
   }
   return null;
 });
 
 export const SystemMessage = memo(function SystemMessage() {
   const message = useMessage();
+  // A later notice says the same again, with nothing drawn between (thread-layout/repeated-stops.ts).
+  if (useThreadRowView(message.id).overtakenNotices?.includes(message.id)) return null;
   return (
     <SystemEntryRenderer
       content={message.content}
@@ -187,6 +199,7 @@ export const SystemMessage = memo(function SystemMessage() {
 /** Render system markers folded onto the current stable user/assistant row.
  * Each entry retains its own key, timestamp and entrance animation while the
  * containing assistant-ui message never changes position in the runtime list.
+ * One the thread's layout says a later notice has overtaken draws nothing.
  * `before` draws the entries a chat's first message carries ahead of itself
  * (the ones written for its own turn, which have no earlier row to join). */
 export const InlineSystemTimeline = memo(function InlineSystemTimeline({
@@ -195,15 +208,17 @@ export const InlineSystemTimeline = memo(function InlineSystemTimeline({
   placement?: "before" | "after";
 }) {
   const message = useMessage();
+  const { overtakenNotices } = useThreadRowView(message.id);
   const custom = message.metadata?.custom as
     | { timelineBefore?: UiSystemTimelineEntry[]; timelineAfter?: UiSystemTimelineEntry[] }
     | undefined;
   const timeline = placement === "before" ? custom?.timelineBefore : custom?.timelineAfter;
   if (!timeline?.length) return null;
+  const drawn = overtakenNotices ? timeline.filter((entry) => !overtakenNotices.includes(entry.id)) : timeline;
 
   return (
     <>
-      {timeline.map((entry) => (
+      {drawn.map((entry) => (
         <SystemEntryRenderer
           key={entry.id}
           content={entry.content}

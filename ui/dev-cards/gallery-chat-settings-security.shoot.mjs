@@ -2,9 +2,8 @@
  * Shots of Chat settings › All chats › Security and Voice (gallery-chat-settings.tsx with
  * gallery-chat-settings-permissions.ts and gallery-chat-settings-voice.ts): Permissions for Mai with Use global default
  * over its three levels, the Global settings line and the Default for all agents under it, the confirmation for a
- * default and the stronger one for Everything; Voice's Calls tab (Mai's voice, the agent page's own voice section) and
- * its All agents tab with the call language picker open; and This chat's side menu, its
- * pages set in under their titles. Run vite from `ui/` on a free port first
+ * default and the stronger one for Everything; Voice (Mai's voice in a line, Speak back and the way to the rest); and
+ * This chat's side menu, its pages set in under their titles. Run vite from `ui/` on a free port first
  * (`VITE_NO_HTTPS=1 npx vite --port 3431 --strictPort`), then, from `ui/`:
  *
  *   node dev-cards/gallery-chat-settings-security.shoot.mjs http://127.0.0.1:3431 ../.local/chat-perms-shots
@@ -40,9 +39,9 @@ async function openModal(context, query) {
     }
   }
   const dialog = page.locator("[data-chat-settings-dialog]");
-  await dialog.locator(query.settings === "voice/all-agents" ? "[data-voice-all-agents]" : "h3").first().waitFor({ timeout: 60_000 });
+  await dialog.locator("h3").first().waitFor({ timeout: 60_000 });
   if (query.settings === "all/security") await dialog.getByRole("radiogroup").first().waitFor({ timeout: 30_000 });
-  if (query.settings === "voice/calls") await dialog.locator("[data-voice-choice]").first().waitFor({ timeout: 30_000 });
+  if (query.settings === "voice") await dialog.locator("[data-chat-voice]").waitFor({ timeout: 30_000 });
   await sleep(500);
   // As a person opens it, with a press: no keyboard ring on the open tab.
   await dialog.locator("h2").first().click();
@@ -64,15 +63,8 @@ const shoot = (page, name) => page.screenshot({ path: path.join(out, `${name}.pn
 try {
   for (const theme of ["light", "dark"]) {
     const desktop = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: theme });
-    let { page, dialog } = await openModal(desktop, { theme, settings: "voice/calls" });
+    let { page, dialog } = await openModal(desktop, { theme, settings: "voice" });
     await shoot(page, `voice-${theme}`);
-    await page.close();
-    ({ page, dialog } = await openModal(desktop, { theme, settings: "voice/all-agents" }));
-    await shoot(page, `voice-all-agents-${theme}`);
-    await dialog.locator("[data-call-language-picker]").click();
-    await sleep(400);
-    await shoot(page, `voice-language-${theme}`);
-    await page.keyboard.press("Escape");
     await page.close();
 
     ({ page } = await openModal(desktop, { theme, settings: "all/messages" }));
@@ -105,11 +97,8 @@ try {
       hasTouch: true,
       colorScheme: theme,
     });
-    ({ page, dialog } = await openModal(phone, { theme, settings: "voice/calls" }));
+    ({ page, dialog } = await openModal(phone, { theme, settings: "voice" }));
     await shoot(page, `phone-voice-${theme}`);
-    await page.close();
-    ({ page, dialog } = await openModal(phone, { theme, settings: "voice/all-agents" }));
-    await shoot(page, `phone-voice-all-agents-${theme}`);
     await page.close();
 
     ({ page, dialog } = await openModal(phone, { theme, settings: "all/security" }));

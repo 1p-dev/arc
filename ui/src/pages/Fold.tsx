@@ -70,7 +70,7 @@ const FOLD_ASSIST_DEF = defineAssist({
       "The assistant can check Fold Community's status and token usage, pause or resume indexing, and request an incremental or guarded full re-index.",
   },
   summary:
-    "Fold Community is the open-source Fold this instance runs or connects to, and it keeps Memory Spaces, workspaces and sources searchable. This page shows whether its server answers, every index Player One can reach, each one's health, indexing progress and recent token usage. Pausing stops background indexing while search keeps working.",
+    "Fold Community is the open-source Fold this instance runs or connects to, and it keeps Memory Spaces, workspaces and sources searchable. This page shows whether its server answers, every index Arc can reach, each one's health, indexing progress and recent token usage. Pausing stops background indexing while search keeps working.",
   skills: ["ui-fold"],
   panel: {
     autoOpen: true,

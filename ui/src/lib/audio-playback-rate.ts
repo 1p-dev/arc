@@ -11,7 +11,7 @@
  */
 export const AUDIO_PLAYBACK_RATE_STORAGE_KEY = "aa:audioPlaybackRate";
 
-/** The speeds the player's speed button steps through, and Chat settings › All chats › Messages offers. */
+/** The speeds the player's speed button steps through, and Admin › Voice › You offers. */
 export const AUDIO_PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 
 /** The range every browser plays without throwing. */

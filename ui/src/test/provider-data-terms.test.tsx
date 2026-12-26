@@ -15,7 +15,12 @@ import {
 import { fixtureModel, fixtureProviderAccount } from "@/test/helpers/models";
 import { cardIds, cardOf, renderAddAccount } from "@/test/helpers/add-account";
 
-const mocks = vi.hoisted(() => ({ request: vi.fn() }));
+const mocks = vi.hoisted(() => ({ request: vi.fn(), vaultCreate: vi.fn() }));
+
+vi.mock("@/gateway/vaultApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/vaultApi")>()),
+  createVaultApi: () => ({ create: mocks.vaultCreate, delete: async () => {} }),
+}));
 
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => ({ request: mocks.request, httpBaseUrl: "https://gateway.example.test", token: "test-token" }),
@@ -202,6 +207,40 @@ const passwordField = async () => {
 
 const consentOnPage = () =>
   document.querySelector<HTMLInputElement>("[data-provider-data-terms] input[type=checkbox]");
+
+describe("a custom endpoint's tick made before its address", () => {
+  it("stays while the address is typed, is remembered for its host, and is asked again for another", async () => {
+    await openChooser();
+    fireEvent.click(cardOf("custom"));
+    const address = (await screen.findByLabelText("Base URL")) as HTMLInputElement;
+    fireEvent.click(consentBox());
+    for (const typed of ["h", "https://llm", "https://llm.example.com"]) {
+      fireEvent.change(address, { target: { value: typed } });
+      expect(consentBox().checked, typed).toBe(true);
+    }
+    // Nothing is remembered for a half-typed host.
+    expect(window.localStorage.getItem(PROVIDER_DATA_TERMS_STORAGE_KEY)).toBeNull();
+    fireEvent.blur(address);
+    const stored = JSON.parse(window.localStorage.getItem(PROVIDER_DATA_TERMS_STORAGE_KEY) ?? "{}");
+    expect(Object.keys(stored)).toEqual(["llm.example.com:custom_endpoint"]);
+    expect(consentBox().checked).toBe(true);
+
+    fireEvent.change(address, { target: { value: "https://other.example.com" } });
+    expect(consentBox().checked).toBe(false);
+  });
+
+  it("goes when it is unticked before the address is left", async () => {
+    await openChooser();
+    fireEvent.click(cardOf("custom"));
+    const address = (await screen.findByLabelText("Base URL")) as HTMLInputElement;
+    fireEvent.click(consentBox());
+    fireEvent.change(address, { target: { value: "https://llm.example.com" } });
+    fireEvent.click(consentBox());
+    fireEvent.blur(address);
+    expect(consentBox().checked).toBe(false);
+    expect(isProviderDataTermsConfirmed("llm.example.com:custom_endpoint")).toBe(false);
+  });
+});
 
 describe("a generic catalogue card asks too", () => {
   it("names that provider, holds Save with a key typed until the box is ticked, and remembers only its own api_key tick", async () => {
@@ -414,5 +453,26 @@ describe("platform-covered providers (connectCards[].coveredByPlatformTerms)", (
 
     fireEvent.click(consentBox());
     expect(save).toBeEnabled();
+  });
+
+  it("asks again for a second address after a save with Enter from the first one failed", async () => {
+    mocks.vaultCreate.mockReset().mockRejectedValue(new Error("The key was not saved."));
+    render(<ProviderSetupScreen initialProviderId={CUSTOM_URL_PROVIDER} recheck={() => {}} />);
+    await screen.findByRole("button", { name: "Save provider" });
+    fireEvent.click(consentBox());
+    const address = () => document.querySelector("input[type=url]") as HTMLInputElement;
+    fireEvent.change(document.querySelector("input[type=password]") as HTMLInputElement, { target: { value: "router-key" } });
+    fireEvent.change(address(), { target: { value: "https://first.example.com" } });
+    // Enter saves while the address field still has the focus.
+    fireEvent.keyDown(address(), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    await screen.findByRole("button", { name: "Save provider" });
+    expect(consentBox().checked).toBe(true);
+    fireEvent.change(address(), { target: { value: "https://second.example.com" } });
+    expect(consentBox().checked).toBe(false);
+    expect(screen.getByRole("button", { name: "Save provider" })).toBeDisabled();
+    expect(isProviderDataTermsConfirmed("first.example.com:custom_endpoint")).toBe(true);
+    expect(isProviderDataTermsConfirmed("second.example.com:custom_endpoint")).toBe(false);
   });
 });

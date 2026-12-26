@@ -287,6 +287,12 @@ describe("the chat mount with a vault field", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("The vault did not take it. Enter it again.");
     expect(container.innerHTML).not.toContain(SECRET);
 
+    // Pressed with the field still empty, the card sends nothing, though it calls the field optional.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    });
+    expect(gateway.calls("agent")).toHaveLength(0);
+
     // Entering it again stages again and the answer goes out.
     await typeSecret();
     await act(async () => {
@@ -325,6 +331,96 @@ describe("the chat mount with a vault field", () => {
     expect(input).toBeEnabled();
     expect(input.value).toBe("");
     expect(screen.queryByText(/Stored in the vault/)).toBeNull();
+  });
+
+  it("keeps what was typed in the other fields when the answer that carried a secret is refused", async () => {
+    const gateway = new FakeGateway();
+    const form = SECRET_CARD.spec.components.map((c) => (c.id === "root" ? { ...c, id: "form" } : c));
+    gateway.card = record({
+      spec: {
+        ...SECRET_CARD.spec,
+        components: [
+          { id: "root", component: "Column", children: ["account", "form"] },
+          { id: "account", component: "TextField", label: "Account id", value: { path: "/answers/account" } },
+          ...form,
+        ],
+      },
+      data: { ...SECRET_CARD.data, answers: { account: "" } },
+    });
+    const message = "This chat can't take an answer with a secret right now, so it wasn't sent and your secret wasn't stored.";
+    gateway.agentResponse = { ok: false, error: { code: "INVALID_REQUEST", message, details: { reason: "vault_refused", vault: "chat_busy", uiId: UI_ID } } };
+    const route = captureRoute();
+    mount(gateway);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Account id" }), { target: { value: "acct-typed" } });
+    await typeSecret();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    });
+    await act(async () => {
+      route.answer(200, { staged: { ticketId: TICKET_ID, name: "deploy_pw", expiresAt: Date.now() + 120_000 } });
+    });
+    expect(await screen.findByText(message)).toHaveAttribute("data-ui-cards", "refusal");
+    expect(((await screen.findByLabelText("Server root password")) as HTMLInputElement).value).toBe("");
+    expect(screen.getByRole("textbox", { name: "Account id" })).toHaveValue("acct-typed");
+    expect(JSON.stringify({ ...window.sessionStorage })).not.toContain(SECRET);
+  });
+
+  it("sends nothing until an optional secret is entered again, once the answer that carried it was refused", async () => {
+    const gateway = new FakeGateway();
+    gateway.agentResponse = { ok: false, error: { code: "INVALID_REQUEST", message: "Not now.", details: { reason: "vault_refused", vault: "chat_busy", uiId: UI_ID } } };
+    const route = captureRoute();
+    mount(gateway);
+    const submit = () =>
+      act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+      });
+    const stage = () =>
+      act(async () => {
+        route.answer(200, { staged: { ticketId: TICKET_ID, name: "deploy_pw", expiresAt: Date.now() + 120_000 } });
+      });
+    await typeSecret();
+    await submit();
+    await stage();
+    await screen.findByText("Not now.");
+    expect(gateway.calls("agent")).toHaveLength(1);
+
+    await submit();
+    expect(await screen.findByText("Required")).toBeInTheDocument();
+    // The reason stays under the card while the field asks.
+    expect(screen.getByText("Not now.")).toHaveAttribute("data-ui-cards", "refusal");
+    expect(gateway.calls("agent")).toHaveLength(1);
+
+    gateway.agentResponse = { ok: true, payload: { runId: "run-2" } };
+    await typeSecret();
+    await submit();
+    await stage();
+    await waitFor(() => expect(gateway.calls("agent")).toHaveLength(2));
+    expect(gateway.calls("agent")[1].uiResponse).toMatchObject({ values: { "__vault/deploy_pw": TICKET_ID } });
+  });
+
+  it("asks for the secret again only on the card it was refused on: once the card has changed, the field is optional as before", async () => {
+    const gateway = new FakeGateway();
+    gateway.agentResponse = { ok: false, error: { code: "INVALID_REQUEST", message: "Not now.", details: { reason: "vault_refused", vault: "chat_busy", uiId: UI_ID } } };
+    const route = captureRoute();
+    mount(gateway);
+    await typeSecret();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    });
+    // The agent changes the card; the read after the refusal finds its new revision.
+    gateway.card = record({ revision: 2 });
+    await act(async () => {
+      route.answer(200, { staged: { ticketId: TICKET_ID, name: "deploy_pw", expiresAt: Date.now() + 120_000 } });
+    });
+    await waitFor(() => expect(gateway.calls("ui.cards.get")).toHaveLength(2));
+    await act(async () => {});
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    });
+    await waitFor(() => expect(gateway.calls("agent")).toHaveLength(2));
+    expect(gateway.calls("agent")[1].uiResponse).toMatchObject({ revision: 2 });
+    expect(screen.queryByText("Required")).toBeNull();
   });
 
   it("refuses to capture without a ticket: the field says the vault did not take it and nothing is posted", async () => {

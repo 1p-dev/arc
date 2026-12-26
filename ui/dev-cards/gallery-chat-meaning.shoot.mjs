@@ -1,7 +1,7 @@
 /**
  * Shoots the Search chats by meaning gallery (gallery-chat-meaning-page.tsx): every status of the page at a desktop
  * width and at 390 px on a touch device, light and dark (off, starting with no pace yet, embedding with the time
- * left, up to date with and without the last embedding's time, paused for a switched-off account, a failed round and
+ * left, up to date with and without the last embedding's time, paused for a switched-off account, a model turned off for Memory search, a failed round and
  * a silent chat index, and the rebuild offer), the loading skeleton and the failed read; then the switch turned on
  * and the rebuild asked and confirmed, with what each wrote. It also checks what a screenshot cannot: every control
  * has a name, nothing scrolls sideways, and on a phone every button on the page is at least 44 px. Run vite from `ui/`
@@ -22,7 +22,7 @@ const base = process.argv[2] ?? "http://127.0.0.1:3434";
 const out = process.argv[3] ?? "shots";
 mkdirSync(out, { recursive: true });
 
-const STATES = ["off", "starting", "embedding", "done", "done-unknown", "paused-account", "paused-failed", "paused-index", "rebuild"];
+const STATES = ["off", "starting", "embedding", "done", "done-unknown", "paused-account", "paused-turned-off", "paused-ignored", "paused-off-and-ignored", "paused-failed", "paused-index", "rebuild"];
 const ONCE = ["loading", "error"];
 const SIZES = [
   ["desktop", 1280, 900, false],

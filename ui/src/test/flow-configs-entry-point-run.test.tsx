@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -25,7 +25,7 @@ const state = vi.hoisted(() => ({
 // by the time the factory runs.
 const gateway = vi.hoisted(() => {
   const started: Record<string, unknown>[] = [];
-  const builds: unknown[] = [];
+  const builds: Record<string, unknown>[] = [];
   return {
     started,
     builds,
@@ -122,7 +122,6 @@ describe("FlowConfigsTable Run and Entry Point inputs (#591)", () => {
       }),
     );
     renderTable();
-    await waitFor(() => expect(gateway.request).toHaveBeenCalledWith("flow.builds.list", { limit: 500 }));
     await clickRun();
 
     // The dialog is the fix: before #591 this went straight to flow.runs.start
@@ -134,12 +133,91 @@ describe("FlowConfigsTable Run and Entry Point inputs (#591)", () => {
   it("keeps Run one click for a flow that declares no Entry Point", async () => {
     gateway.builds.push(build(null));
     renderTable();
-    await waitFor(() => expect(gateway.request).toHaveBeenCalledWith("flow.builds.list", { limit: 500 }));
     await clickRun();
 
     await waitFor(() => expect(gateway.started).toHaveLength(1));
     expect(screen.queryByText(/Run Alpha flow/i)).not.toBeInTheDocument();
     expect(gateway.started[0]).toMatchObject({ flowName: "Alpha flow", input: {} });
+  });
+});
+
+/** Run asks for the inputs of the build the runtime will start: the first one in its list that isn't retired. */
+describe("FlowConfigsTable Run and the build it checks", () => {
+  const asksFor = (field: string) => ({
+    type: "object",
+    properties: { [field]: { type: "string" } },
+    required: [field],
+  });
+
+  beforeEach(() => {
+    gateway.builds.length = 0;
+    gateway.started.length = 0;
+    gateway.request.mockClear();
+  });
+
+  it("reads that one flow's builds when Run is pressed", async () => {
+    renderTable();
+    await clickRun();
+    await waitFor(() => expect(gateway.started).toHaveLength(1));
+    expect(gateway.request).toHaveBeenCalledWith("flow.builds.list", {
+      workspaceId: "ws-1",
+      flowName: "Alpha flow",
+      status: "built",
+    });
+  });
+
+  it("asks for the inputs of a build accepted while the page is open", async () => {
+    gateway.builds.push(build(null));
+    renderTable();
+    await screen.findByRole("button", { name: /^Run$/i });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    gateway.builds.unshift({ ...build(asksFor("city")), createdAt: "2026-08-24T00:00:00.000Z" });
+    await clickRun();
+    expect(await screen.findByLabelText(/city/i)).toBeInTheDocument();
+    expect(gateway.started).toHaveLength(0);
+  });
+
+  it("goes by the list's order, not by the date an imported build came with", async () => {
+    gateway.builds.push(
+      { ...build(asksFor("city")), acceptedRevision: 2, createdAt: "2026-07-01T00:00:00.000Z" },
+      { ...build(asksFor("country")), acceptedRevision: 1 },
+    );
+    renderTable();
+    await clickRun();
+    expect(await screen.findByLabelText(/city/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/country/i)).not.toBeInTheDocument();
+  });
+
+  it("leaves a deleted flow's builds out", async () => {
+    gateway.builds.push({ ...build(asksFor("city")), retiredAt: "2026-08-24T00:00:00.000Z" });
+    renderTable();
+    await clickRun();
+    await waitFor(() => expect(gateway.started).toHaveLength(1));
+    expect(screen.queryByText(/Run Alpha flow/i)).not.toBeInTheDocument();
+  });
+
+  it("still starts with one click when the builds can't be read", async () => {
+    gateway.request.mockImplementationOnce(async () => { throw new Error("offline"); });
+    renderTable();
+    await clickRun();
+    await waitFor(() => expect(gateway.started).toHaveLength(1));
+    expect(gateway.started[0]).toMatchObject({ flowName: "Alpha flow", input: {} });
+  });
+
+  it("can't be pressed twice while the builds are read", async () => {
+    let answer = () => {};
+    gateway.request.mockImplementationOnce(() => new Promise((resolve) => {
+      answer = () => resolve({ ok: true, payload: { builds: [] } });
+    }));
+    renderTable();
+    await clickRun();
+    const run = screen.getByRole("button", { name: /^Run$/i });
+    expect(run).toBeDisabled();
+    fireEvent.click(run);
+    answer();
+    await waitFor(() => expect(gateway.started).toHaveLength(1));
+    await waitFor(() => expect(run).toBeEnabled());
+    expect(gateway.started).toHaveLength(1);
   });
 });
 

@@ -181,7 +181,7 @@ const HARNESS_SPECS: readonly HarnessSpec[] = [
     label: "Other",
     addYourself: (url, authorization) =>
       [
-        "Add Player One to your MCP settings as a remote server over HTTP:",
+        "Add Arc to your MCP settings as a remote server over HTTP:",
         httpClientConfig(url, authorization),
         "If you can run only local (stdio) servers, use this command as the server instead. It needs Node.js:",
         mcpRemoteCommand(url, authorization),
@@ -234,18 +234,18 @@ export function harnessAddByHand(harness: HarnessId, origin: string, key: string
 export function harnessAgentPrompt(harness: HarnessId, origin: string, key: string | null): string {
   const entry = spec(harness);
   return [
-    "Connect yourself to my Player One instance and set yourself up, doing each step yourself.",
+    "Connect yourself to my Arc instance and set yourself up, doing each step yourself.",
     "",
-    "1. Add Player One's MCP server to your user settings, not this project's files, so the key is never committed.",
-    ...(key ? [] : [`Where it says ${HARNESS_KEY_PLACEHOLDER}, ask me for my Player One key first.`]),
+    "1. Add Arc's MCP server to your user settings, not this project's files, so the key is never committed.",
+    ...(key ? [] : [`Where it says ${HARNESS_KEY_PLACEHOLDER}, ask me for my Arc key first.`]),
     entry.addYourself(mcpEndpointUrl(origin), authorizationFor(key)),
     "",
     `2. If you cannot use the ${HARNESS_SERVER_NAME} server's tools yet, tell me exactly what to do to load it (${entry.toLoad}), then stop. When I say it is loaded, carry on from step 3.`,
-    `3. Call the ${MCP_SETUP_TOOL} tool on the ${HARNESS_SERVER_NAME} server. Save the Player One skill it returns, unchanged, where it says for ${entry.called}.`,
-    "4. Tell me in a line or two what you can do in Player One.",
+    `3. Call the ${MCP_SETUP_TOOL} tool on the ${HARNESS_SERVER_NAME} server. Save the Arc skill it returns, unchanged, where it says for ${entry.called}.`,
+    "4. Tell me in a line or two what you can do in Arc.",
     "",
     "The key is a secret: keep it in that one setting, and do not repeat it or save it anywhere else.",
-    `Later, when Player One's server instructions name a newer skill version than the one you saved, call ${MCP_SETUP_TOOL} again and replace your copy. When I ask you to connect to Player One and watch, keep an eye on your inbox there and answer in the same chat.`,
+    `Later, when Arc's server instructions name a newer skill version than the one you saved, call ${MCP_SETUP_TOOL} again and replace your copy. When I ask you to connect to Arc and watch, keep an eye on your inbox there and answer in the same chat.`,
   ].join("\n");
 }
 
@@ -260,15 +260,15 @@ export function harnessAgentPrompt(harness: HarnessId, origin: string, key: stri
 export function harnessSetupPrompt(origin: string, keyLabel?: string): string {
   const label = keyLabel?.trim();
   return [
-    `You are connected to my Player One instance at ${mcpEndpointUrl(origin)}, as the MCP server "${HARNESS_SERVER_NAME}"${label ? `, with the key "${label}"` : ""}.`,
-    `1. Call the ${MCP_SETUP_TOOL} tool on that server. Save the Player One skill it returns, unchanged, where it says for your harness.`,
-    "2. Tell me in a line or two what you can do in Player One.",
-    `Later, when Player One's server instructions name a newer skill version than the one you saved, call ${MCP_SETUP_TOOL} again and replace your copy. When I ask you to connect to Player One and watch, keep an eye on your inbox there and answer in the same chat.`,
+    `You are connected to my Arc instance at ${mcpEndpointUrl(origin)}, as the MCP server "${HARNESS_SERVER_NAME}"${label ? `, with the key "${label}"` : ""}.`,
+    `1. Call the ${MCP_SETUP_TOOL} tool on that server. Save the Arc skill it returns, unchanged, where it says for your harness.`,
+    "2. Tell me in a line or two what you can do in Arc.",
+    `Later, when Arc's server instructions name a newer skill version than the one you saved, call ${MCP_SETUP_TOOL} again and replace your copy. When I ask you to connect to Arc and watch, keep an eye on your inbox there and answer in the same chat.`,
   ].join("\n");
 }
 
 /** The line to paste when the operator wants the harness to watch Player One. */
-export const HARNESS_WATCH_PROMPT = "Connect to Player One and watch your inbox; take up what arrives and answer in the same chat.";
+export const HARNESS_WATCH_PROMPT = "Connect to Arc and watch your inbox; take up what arrives and answer in the same chat.";
 
 export type HarnessConnectLine = {
   harness: string;

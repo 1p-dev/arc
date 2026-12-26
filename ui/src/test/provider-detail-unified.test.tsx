@@ -326,6 +326,55 @@ describe("ConnectedProviderDetailModal (header status panel entry point)", () =>
     expect(onChanged).toHaveBeenCalled();
   });
 
+  describe("an account that counts as on a plan, when its uses can't be read", () => {
+    const openOllama = async (over: Record<string, unknown>) => {
+      state.request.mockImplementation(async (method: string) => {
+        if (method === "onboard.status") {
+          const account = { plan: "always", planUnlessDeclined: true };
+          const row = {
+            provider: "cloud-ollama",
+            profileId: "cloud-ollama:default",
+            source: "profile",
+            type: "api_key",
+            accountKind: "subscription",
+            catalogueAccount: account,
+            ...over,
+          };
+          return { ok: true, payload: { providers: [row] } };
+        }
+        return { ok: false, error: { message: "no" } };
+      });
+      render(
+        <ConnectedProviderDetailModal
+          open
+          onOpenChange={() => {}}
+          providerId="cloud-ollama"
+          profileId="cloud-ollama:default"
+          title="Ollama Cloud"
+          fallbackUses={[{ kind: "chat", phrase: "in_your_plan" }]}
+        />,
+      );
+      const dialog = await screen.findByRole("dialog");
+      await waitFor(() => expect(state.request).toHaveBeenCalledWith("providers.usedFor", { profileId: "cloud-ollama:default" }));
+      return dialog;
+    };
+
+    it("doesn't say Yes for anybody, and still says a saved No", async () => {
+      const dialog = await openOllama({ accountPlan: true });
+      await waitFor(() => expect(dialog.querySelector("[data-account-kind]")).not.toBeNull());
+      expect(within(dialog).queryByText("On a plan")).toBeNull();
+      cleanup();
+      const declined = await openOllama({ accountPlanDeclined: true });
+      expect((await within(declined).findByText("On a plan")).nextElementSibling).toHaveTextContent("No");
+    });
+
+    it("says nothing of its billing while the question may still be open", async () => {
+      const dialog = await openOllama({ accountPlan: true, placeStepOpen: true });
+      await waitFor(() => expect(dialog.querySelector("[data-provider-billing]")).toBeNull());
+      expect(dialog.querySelector("[data-account-kind]")).toBeNull();
+    });
+  });
+
   it("treats an expired disabled.until as on with no Off until chip in AccountStatusBadge and ConnectedProviderDetailModal", async () => {
     const expiredUntil = Date.parse("2026-11-19T12:00:00Z");
     const now = Date.parse("2026-12-01T15:00:00Z");

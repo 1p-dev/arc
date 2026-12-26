@@ -19,6 +19,8 @@ export type ChatMeaningStatus = {
   rebuildTo: ChatMeaningModel | null;
   serving: boolean;
   reason?: string;
+  /** The operator turned the bound model off for Memory search, ignored it, or both: paused, with its vectors kept. */
+  modelOff?: "turned-off" | "ignored" | "turned-off-and-ignored";
   account?: string;
   units?: number;
   embedded?: number;

@@ -3,6 +3,7 @@ import { CircleHelp, ExternalLink } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
 import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 const REACT_MARKDOWN_PLUGINS = [remarkGfm];
@@ -65,7 +66,7 @@ export function JobNeedsInputCard({ jobId, body }: JobNeedsInputCardProps) {
                        prose-headings:text-foreground prose-strong:text-foreground
                        prose-p:my-1 prose-ul:my-1 prose-ol:my-1"
           >
-            <ReactMarkdown remarkPlugins={REACT_MARKDOWN_PLUGINS}>{operatorBody}</ReactMarkdown>
+            <ReactMarkdown remarkPlugins={REACT_MARKDOWN_PLUGINS} components={OUTSIDE_LINK_COMPONENTS}>{operatorBody}</ReactMarkdown>
           </div>
         )}
 

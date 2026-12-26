@@ -47,6 +47,7 @@ import {
 } from "@/components/assistant-ui/thread/message-parts";
 import { SmartText } from "@/components/assistant-ui/thread/smart-text";
 import { ShowMoreClamp } from "@/components/chat/ShowMoreClamp";
+import { trustedContactWords } from "@/lib/trusted-contact-message";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
 
 /**
@@ -222,14 +223,18 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   // harness) parse no raw HTML and fetch no picture from elsewhere (sharing
   // security review item 6): the label tells the reader who spoke, and the
   // trusted renderer would load a stranger's image or page as the chat draws.
-  const wordsFromElsewhere = Boolean(remotePresentation) || Boolean(remotePeer) || Boolean(harnessPeer);
+  // A trusted contact's words, passed on from the chat they wrote in: theirs, under the name on their card.
+  const trustedContact = isOutgoing ? undefined : teamChat?.fromContact;
+  const wordsFromElsewhere =
+    Boolean(remotePresentation) || Boolean(remotePeer) || Boolean(harnessPeer) || Boolean(trustedContact);
   const rosterSender = agentsById.get(sourceAgentId ?? "");
   // A person on the other instance is theirs, not an agent's: their own name and
   // face. An agent is the imported one, so this instance's roster row -- the
   // operator named it and can open its page -- with the remote author's name as
   // the fallback when the import has since been removed.
-  const senderAgent =
-    remotePresentation && !remotePresentation.preferLocalAgentIdentity
+  const senderAgent = trustedContact
+    ? { id: trustedContact.id, name: trustedContact.name }
+    : remotePresentation && !remotePresentation.preferLocalAgentIdentity
       ? remotePresentation.avatarSubject
       : (rosterSender ?? remotePresentation?.avatarSubject ?? { id: sourceAgentId ?? "agent" });
   // With an author block, the block says whether an agent or a person spoke.
@@ -242,7 +247,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   // A remote person has no page on this instance, so their name and face are not
   // links. Every other sender keeps the navigation it had.
   const senderAgentPageId =
-    remotePresentation && !remotePresentation.preferLocalAgentIdentity ? null : sourceAgentId;
+    trustedContact || (remotePresentation && !remotePresentation.preferLocalAgentIdentity) ? null : sourceAgentId;
   // A peer's row with no readable author at all. Still remote, still not the
   // chat's own agent and never the reader: an honest name rather than a guess.
   // In a chat another instance STARTED that somebody is their person, who is
@@ -370,7 +375,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   const destinationAvatarUrl = getAgentAvatarUrl(destinationAgent);
   const identitySessionKey = peerSend || shareSend ? undefined : isOutgoing ? destinationSessionKey : sourceSessionKey;
   const path = peerSend || shareSend ? null : isOutgoing ? parsedDestinationSession.path : parsedSourceSession.path;
-  const displayText = cleanTeamChatDisplayText(text);
+  const displayText = trustedContact ? trustedContactWords(text) : cleanTeamChatDisplayText(text);
   const threadStatus = statusNote;
   const routeLabel = peerSend ? A2A_PEER_SEND_ROUTE_LABEL : isOutgoing ? "to conversation" : "from conversation";
   // WHERE THE OTHER END'S CHAT IS OPENED FROM (operator, 2026-11-11: "make the

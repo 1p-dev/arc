@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   queuedMessages: [] as QueuedChatMessagePreview[],
   removeQueuedMessage: vi.fn(),
   isCompacting: false,
+  isQueuePaused: false,
+  isRunning: true,
 }));
 
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
@@ -15,7 +17,7 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
     removeQueuedMessage: mocks.removeQueuedMessage,
     moveQueuedMessage: vi.fn(),
     clearQueuedMessages: vi.fn(),
-    isQueuePaused: false,
+    isQueuePaused: mocks.isQueuePaused,
     pauseQueue: vi.fn(),
     resumeQueue: vi.fn(),
     editingQueuedId: null,
@@ -29,7 +31,7 @@ vi.mock("@/contexts/ChatModelContext", () => ({
 vi.mock("@assistant-ui/store", () => ({
   useAui: () => ({ composer: () => ({ getState: () => ({ text: "" }), setText: vi.fn() }) }),
   useAuiState: (select: (state: { thread: { isRunning: boolean } }) => unknown) =>
-    select({ thread: { isRunning: true } }),
+    select({ thread: { isRunning: mocks.isRunning } }),
 }));
 
 function message(id: string, text: string, extra: Partial<Extract<QueuedChatMessagePreview, { kind: "message" }>> = {}) {
@@ -49,6 +51,8 @@ describe("the queue panel's Remove on delivering messages", () => {
   beforeEach(() => {
     mocks.removeQueuedMessage.mockClear();
     mocks.isCompacting = false;
+    mocks.isQueuePaused = false;
+    mocks.isRunning = true;
   });
 
   it("offers Remove on a message delivering into the running reply", () => {
@@ -57,59 +61,185 @@ describe("the queue panel's Remove on delivering messages", () => {
 
     const remove = screen.getByTitle("Remove before the agent reads it");
     expect(remove).toBeEnabled();
-    expect(screen.getByText("Delivering…")).toBeInTheDocument();
+    expect(screen.getByText("Joins at the next step")).toBeInTheDocument();
     fireEvent.click(remove);
     expect(mocks.removeQueuedMessage).toHaveBeenCalledWith("delivering-row");
   });
 
-  it("says a message held by the running reply joins at its next pause, in grey, and keeps Remove open", () => {
-    const pauseNote = "Queued safely. It joins this reply at its next pause. To have it sooner, press Stop, then Run now.";
-    const turnNote = "Queued safely. It goes in as soon as the agent can take it.";
+  const JOINS_NOTE = "Kept safely. It joins this reply at its next step, or goes as soon as the reply ends.";
+
+  it.each([
+    ["listed", { state: "queued", editable: true }],
+    ["being handed over", { state: "delivering", status: "delivering" }],
+    ["handed to the reply", { state: "steered", status: "delivering" }],
+  ] as const)("says a message joins at the next step while a reply runs: %s", (_name, extra) => {
+    mocks.queuedMessages = [message("row", "make the kiln a character", extra)];
+    const { container } = render(<QueuedMessagesPanel />);
+
+    const label = screen.getByText("Joins at the next step");
+    expect(label.parentElement).toHaveAttribute("title", JOINS_NOTE);
+    expect(screen.getByText(JOINS_NOTE)).toHaveClass("sr-only");
+    expect(container.querySelector("[class*='amber']")).toBeNull();
+    expect(container.textContent).not.toMatch(/next turn|waiting|paused|run now/i);
+  });
+
+  it("says a message joins when the chat has been compacted, while that runs", () => {
+    mocks.isCompacting = true;
     mocks.queuedMessages = [
-      message("steered-row", "make the kiln a character", { status: "delivering", state: "steered" }),
-      message("handing-row", "and give it a name", { status: "delivering", state: "delivering" }),
+      message("held-row", "one", { state: "delivering", status: "delivering" }),
+      message("own-turn-row", "/status", { state: "queued", ownTurn: true }),
+    ];
+    const { rerender } = render(<QueuedMessagesPanel />);
+    expect(screen.getAllByText("Joins when the chat has been compacted")).toHaveLength(1);
+    expect(screen.getByText("Goes after this reply")).toBeInTheDocument();
+
+    // A compaction between replies holds a message just the same.
+    mocks.isRunning = false;
+    mocks.queuedMessages = [message("held-row", "one", { state: "delivering", status: "delivering" })];
+    rerender(<QueuedMessagesPanel />);
+    expect(screen.getByText("Joins when the chat has been compacted")).toBeInTheDocument();
+    expect(screen.queryByText("Delivering…")).toBeNull();
+  });
+
+  it("says a message that needs a turn of its own goes after the reply", () => {
+    mocks.queuedMessages = [message("command-row", "/status", { state: "queued", ownTurn: true })];
+    render(<QueuedMessagesPanel />);
+
+    expect(screen.getByText("Goes after this reply")).toBeInTheDocument();
+    expect(screen.queryByText("Joins at the next step")).toBeNull();
+  });
+
+  it("says a message the reply may not take goes after it, with the ones behind it, and not one the reply already has", () => {
+    mocks.queuedMessages = [
+      message("steered-row", "already handed over", { state: "steered", status: "delivering" }),
+      message("refused-row", "not for this reply", { state: "next_turn", editable: true }),
+      message("behind-row", "and this", { state: "queued", editable: true }),
+    ];
+    const { container } = render(<QueuedMessagesPanel />);
+
+    expect(screen.getAllByText("Goes after this reply")).toHaveLength(2);
+    expect(screen.getAllByText("Joins at the next step")).toHaveLength(1);
+    expect(screen.queryByText("Next turn")).toBeNull();
+    expect(container.querySelector("[class*='amber']")).toBeNull();
+  });
+
+  it("says a message on its way to a turn of its own goes after the reply, also once it is handed over", () => {
+    mocks.queuedMessages = [
+      message("own-row", "a pasted picture", { state: "delivering", status: "delivering", ownTurn: true }),
+      message("behind-row", "and this", { state: "queued", editable: true }),
     ];
     render(<QueuedMessagesPanel />);
 
-    const joins = screen.getByText("Joins at next pause");
-    expect(joins).toHaveAttribute("title", pauseNote);
-    expect(joins.className).not.toMatch(/amber/);
-    expect(screen.getByText(pauseNote)).toHaveClass("sr-only");
-    // Handed on while the reply runs, but not in yet: it waits its turn, and never claims to be delivering.
-    const waiting = screen.getByText("Waiting its turn");
-    expect(waiting).toHaveAttribute("title", turnNote);
-    expect(waiting.className).not.toMatch(/amber/);
-    expect(screen.getByText(turnNote)).toHaveClass("sr-only");
-    expect(screen.queryByText("Delivering…")).toBeNull();
-    expect(screen.getAllByTitle("Remove before the agent reads it")).toHaveLength(2);
+    expect(screen.getAllByText("Goes after this reply")).toHaveLength(2);
+    expect(screen.queryByText("Joins at the next step")).toBeNull();
   });
 
-  it("says in its header why the queue waits, and that it is kept on the server", () => {
-    mocks.queuedMessages = [message("waiting-row", "after this, the kiln")];
-    const { unmount } = render(<QueuedMessagesPanel />);
+  it("doesn't hold the others back once a message with a turn of its own has been read", () => {
+    mocks.queuedMessages = [
+      message("own-row", "/status", { state: "read", status: "delivering", agentRead: true, ownTurn: true }),
+      message("behind-row", "and this", { state: "queued", editable: true }),
+    ];
+    render(<QueuedMessagesPanel />);
 
-    expect(screen.getByText("Waiting for this reply")).toBeInTheDocument();
-    expect(screen.queryByText("Tidying memory first")).toBeNull();
+    expect(screen.getByText("Read")).toBeInTheDocument();
+    expect(screen.getByText("Joins at the next step")).toBeInTheDocument();
+  });
+
+  it("doesn't hold the others back behind a message with a turn of its own that couldn't be sent", () => {
+    mocks.queuedMessages = [
+      message("own-row", "a pasted picture", {
+        state: "failed",
+        editable: false,
+        ownTurn: true,
+        deliveryIssue: "Rate limit reached",
+      }),
+      message("behind-row", "and this", { state: "queued", editable: true }),
+    ];
+    render(<QueuedMessagesPanel />);
+
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+    expect(screen.getByText("Joins at the next step")).toBeInTheDocument();
+    expect(screen.queryByText("Goes after this reply")).toBeNull();
+  });
+
+  it("names no reply to go after in a compaction between replies", () => {
+    mocks.isRunning = false;
+    mocks.isCompacting = true;
+    mocks.queuedMessages = [message("command-row", "/status", { state: "queued", ownTurn: true })];
+    render(<QueuedMessagesPanel />);
+
+    expect(screen.getByText("Joins when the chat has been compacted")).toBeInTheDocument();
+    expect(screen.queryByText("Goes after this reply")).toBeNull();
+  });
+
+  it("says nothing about joining behind a voice note that is still being prepared", () => {
+    mocks.queuedMessages = [
+      message("audio-row", "", { state: "preprocessing", status: "delivering", processingKind: "audio" }),
+      message("behind-row", "and this", { state: "queued", editable: true }),
+    ];
+    render(<QueuedMessagesPanel />);
+
+    expect(screen.getByText("Processing audio…")).toBeInTheDocument();
+    expect(screen.queryByText(/^Joins|^Goes after/)).toBeNull();
+  });
+
+  it("keeps the number of files beside the words", () => {
+    mocks.queuedMessages = [
+      {
+        ...message("file-row", "", { state: "queued", editable: true }),
+        preview: {
+          role: "user",
+          content: [
+            { type: "text", text: "Read this" },
+            { type: "file", fileName: "brief.pdf", mimeType: "application/pdf" },
+          ],
+        },
+      } as QueuedChatMessagePreview,
+    ];
+    render(<QueuedMessagesPanel />);
+
+    const label = screen.getByText("Joins at the next step");
+    expect(label.parentElement).toHaveTextContent(/^1 file · Joins at the next step/);
+  });
+
+  it("says a message behind a settings change goes after the reply, so it runs on the new settings", () => {
+    mocks.queuedMessages = [
+      { kind: "session-settings", id: "change", patch: { model: "openai/gpt-6-sol" } },
+      message("behind-row", "use the new model", { state: "queued", editable: true }),
+    ];
+    render(<QueuedMessagesPanel />);
+
+    expect(screen.getByText("After this turn")).toBeInTheDocument();
+    expect(screen.getByText("Goes after this reply")).toBeInTheDocument();
+  });
+
+  it("doesn't say a message joins while the person has the queue paused", () => {
+    mocks.isQueuePaused = true;
+    mocks.queuedMessages = [message("held-row", "later", { state: "paused", editable: true })];
+    render(<QueuedMessagesPanel />);
+
+    expect(screen.getByText("Paused")).toBeInTheDocument();
+    expect(screen.queryByText(/^Joins|^Goes after/)).toBeNull();
+  });
+
+  it("says in its header that the queue is kept on the server", () => {
+    mocks.queuedMessages = [message("waiting-row", "after this, the kiln")];
+    render(<QueuedMessagesPanel />);
+
     const kept = screen.getByText("Kept on the server");
     expect(kept).toHaveAttribute(
       "title",
       "Your queued messages are kept on the server: they go out in order even if you close this page.",
     );
     expect(kept.className).not.toMatch(/amber/);
-    unmount();
-
-    mocks.isCompacting = true;
-    render(<QueuedMessagesPanel />);
-    expect(screen.getByText("Tidying memory first")).toBeInTheDocument();
-    expect(screen.queryByText("Waiting for this reply")).toBeNull();
   });
 
-  it("says Read, not that it joins at the next pause, once the reply has read a held message", () => {
+  it("says Read, not that it joins at the next step, once the reply has read a held message", () => {
     mocks.queuedMessages = [message("read-steer", "already taken in", { status: "delivering", state: "steered", agentRead: true })];
     render(<QueuedMessagesPanel />);
 
     expect(screen.getByText("Read")).toBeInTheDocument();
-    expect(screen.queryByText("Joins at next pause")).toBeNull();
+    expect(screen.queryByText("Joins at the next step")).toBeNull();
   });
 
   it("shows a message the agent has read as Read, with Remove closed", () => {
@@ -149,7 +279,7 @@ describe("the queue panel's Remove on delivering messages", () => {
     expect(mocks.removeQueuedMessage).not.toHaveBeenCalled();
     expect(screen.getByTitle("No queued messages to clear")).toBeDisabled();
     expect(screen.queryByText("Delivering…")).toBeNull();
-    expect(screen.queryByText("Waiting its turn")).toBeNull();
+    expect(screen.queryByText(/^Joins|^Goes after/)).toBeNull();
 
     // The server lists it under the same id: the same row, now with its ordinary Remove.
     mocks.queuedMessages = [

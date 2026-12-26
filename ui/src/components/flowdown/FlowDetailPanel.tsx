@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Pencil, StickyNote, X } from "lucide-react";
+import { QuietScroller } from "@/components/QuietScroller";
 import type { FlowStep } from "@flowdown/types.js";
 import type { FlowCard } from "@flowdown/visualGraph.js";
 import { highlight } from "./highlight";
@@ -233,7 +234,7 @@ function FlowDetailPanelImpl({
         </button>
       </div>
 
-      <div className="fd-detail-body">
+      <QuietScroller frameClassName="flex-1" className="fd-detail-body">
         <div className="fd-detail-name">{step.name}</div>
 
         {step.hint && (
@@ -305,7 +306,7 @@ function FlowDetailPanelImpl({
             </div>
           </div>
         )}
-      </div>
+      </QuietScroller>
     </div>
   );
 }

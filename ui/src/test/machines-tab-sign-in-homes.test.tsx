@@ -148,10 +148,10 @@ const POOL_VIEW = {
   ],
 };
 
-function makeGateway(quota: HarnessesQuotaResponse, options: { machinesList?: boolean } = {}) {
+function makeGateway(quota: HarnessesQuotaResponse, options: { machinesList?: boolean; signIns?: HarnessesSignInsListResponse } = {}) {
   const answers: Record<string, unknown> = {
     ...(options.machinesList === false ? {} : { "machines.list": MACHINES }),
-    "harnesses.signIns.list": SIGN_INS,
+    "harnesses.signIns.list": options.signIns ?? SIGN_INS,
     "harnesses.quota.get": quota,
     "harnesses.overview.get": { now: NOW, coders: [], projects: [], availableMachines: [] },
     "harnesses.pool.get": POOL_VIEW,
@@ -190,7 +190,7 @@ function MachinesFromWire() {
   return <MachinesTab data={data} loading={loading} error={error} reload={reload} />;
 }
 
-function renderMachines(quota: HarnessesQuotaResponse = QUOTA, options: { machinesList?: boolean } = {}) {
+function renderMachines(quota: HarnessesQuotaResponse = QUOTA, options: { machinesList?: boolean; signIns?: HarnessesSignInsListResponse } = {}) {
   return render(
     <MemoryRouter>
       <GatewayContext.Provider value={makeGateway(quota, options)}>
@@ -229,6 +229,12 @@ describe("Machines tab with two Antigravity sign-in homes on one computer", () =
     expect(within(home).getByText("37% left this week")).toBeTruthy();
     expect(home.textContent).toContain("2 limit hits today");
     expect(home.textContent).not.toContain("81% left this week");
+  });
+
+  it("names a plan that comes as a code", async () => {
+    const [own, ...others] = SIGN_INS.signIns;
+    renderMachines(QUOTA, { signIns: { ...SIGN_INS, signIns: [{ ...own!, plan: "ultra-lite" }, ...others] } });
+    expect((await signInRow("wsl-box:default")).textContent).toContain("Ultra Lite");
   });
 
   it("re-signs in only the home its row names", async () => {

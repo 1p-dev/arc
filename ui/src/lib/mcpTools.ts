@@ -32,7 +32,7 @@ export const MCP_TOOL_SUMMARIES: readonly McpToolSummary[] = [
   {
     name: MCP_SETUP_TOOL,
     scope: MCP_ANY_SCOPE,
-    what: "Tells the harness who it is here and what its key allows, and gives it the Player One skill.",
+    what: "Tells the harness who it is here and what its key allows, and gives it the Arc skill.",
   },
   { name: "agents_list", scope: "mcp.read", what: "Lists your agents." },
   { name: "chats_list", scope: "mcp.read", what: "Lists recent chats." },
@@ -43,7 +43,7 @@ export const MCP_TOOL_SUMMARIES: readonly McpToolSummary[] = [
   { name: "chat_send", scope: "mcp.chat", what: "Adds a message to a chat." },
   { name: "decision_answer", scope: "mcp.decide", what: "Answers a decision, recorded as the harness's answer." },
   { name: "notify_operator", scope: "mcp.notify", what: "Sends you a notification." },
-  { name: "memory_search", scope: "mcp.memory", what: "Searches what Player One knows." },
+  { name: "memory_search", scope: "mcp.memory", what: "Searches what Arc knows." },
   { name: "memory_read", scope: "mcp.memory", what: "Reads what a search found." },
   { name: "memory_spaces", scope: "mcp.memory", what: "Lists the memory spaces, with each one's ref and what it holds." },
 ];

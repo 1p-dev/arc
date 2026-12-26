@@ -123,7 +123,7 @@ describe("The corner's tray icon", () => {
     renderInboxApp();
 
     const button = tray();
-    expect(button).toHaveAccessibleName("Inbox, 1 needs you");
+    expect(button).toHaveAccessibleName("Inbox, 1 unread, 1 waiting for you");
     expect(button).toHaveAttribute("title", "Inbox");
     expect(button).toHaveAttribute("data-shell-bell");
     for (const cls of ["shell-float", "w-8", "text-foreground"]) expect(button.className, cls).toContain(cls);
@@ -139,7 +139,7 @@ describe("The corner's tray icon", () => {
   it("says 9+ past nine, and shows no badge with nothing waiting", () => {
     setInboxEntries(Array.from({ length: 11 }, (_, i) => question(`q-${i}`)));
     const { unmount } = renderInboxApp();
-    expect(tray()).toHaveAccessibleName("Inbox, 11 need you");
+    expect(tray()).toHaveAccessibleName("Inbox, 11 unread, 11 waiting for you");
     expect(within(tray()).getByText("9+")).toBeInTheDocument();
     unmount();
 
@@ -180,7 +180,7 @@ describe("Arrivals", () => {
     expect(ripple()).toBeNull();
 
     arrive([question("q-1")]);
-    expect(tray()).toHaveAccessibleName("Inbox, 1 needs you");
+    expect(tray()).toHaveAccessibleName("Inbox, 1 unread, 1 waiting for you");
     expect(ripple()).not.toBeNull();
     expect(ripple()!.className).toBe("alert-bell-ripple");
     expect(tray().contains(ripple())).toBe(true);
@@ -234,7 +234,7 @@ describe("Notices (#880)", () => {
   it("lists an unread notice as an Updates row, read only, and does not count it", () => {
     setInboxEntries([question("q-1"), notice("notice-1")]);
     renderInboxApp();
-    expect(tray()).toHaveAccessibleName("Inbox, 1 needs you");
+    expect(tray()).toHaveAccessibleName("Inbox, 1 unread, 1 waiting for you");
     openPanel();
 
     expect(within(section("Updates")).getByText("The nightly build is green.")).toBeInTheDocument();

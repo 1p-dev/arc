@@ -10,6 +10,7 @@ import {
   type PoolAssignAddedSignInSummary,
   type PoolAssignChange,
 } from "./pool-assign-change";
+import { isPoolLifecycleKind, poolLifecycleRows } from "./pool-lifecycle-change";
 
 function TermsRow({ term, testId, children }: { term: string; testId: string; children: ReactNode }) {
   return (
@@ -194,6 +195,35 @@ function AllowedHarnessesTerms({ change }: { change: PoolAssignChange }) {
   );
 }
 
+/** Creating, updating or deleting a pool, or unassigning an agent's own: everything approval writes, one row each. */
+function PoolLifecycleTerms({ change }: { change: PoolAssignChange }) {
+  return (
+    <div className="mt-1.5" data-pool-assign-terms={change.targetKind}>
+      <dl data-pool-payer-facts className="rounded-xl bg-muted px-3.5 py-2 dark:bg-background">
+        <TermsRow term="Account pool" testId="pool">
+          {change.poolName}
+        </TermsRow>
+        <TermsRow term={change.targetKind === "agent-unassign" ? "Paid by now" : "Paid by"} testId="payer">
+          {change.payerSummary}
+        </TermsRow>
+        {poolLifecycleRows(change).map((row) => (
+          <TermsRow key={row.id} term={row.term} testId={row.id}>
+            {row.lines.length === 1 ? (
+              row.lines[0]
+            ) : (
+              <ul className="space-y-1">
+                {row.lines.map((text) => (
+                  <li key={text}>{text}</li>
+                ))}
+              </ul>
+            )}
+          </TermsRow>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
 /**
  * The terms on a `pool-assign` card: for standard pool assignments, `PoolPayerFacts`
  * matches the operator's cross-payer dialog; for `harness-sign-ins` and `allowed-harnesses`,
@@ -206,6 +236,9 @@ export function PoolAssignTerms({ change }: { change: PoolAssignChange }) {
   }
   if (change.targetKind === "allowed-harnesses") {
     return <AllowedHarnessesTerms change={change} />;
+  }
+  if (isPoolLifecycleKind(change.targetKind)) {
+    return <PoolLifecycleTerms change={change} />;
   }
   return (
     <div className="mt-1.5" data-pool-assign-terms>

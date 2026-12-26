@@ -69,9 +69,9 @@ export function McpHarnessesTab({
       <section aria-labelledby="mcp-skill-heading" className="space-y-3" data-mcp-panel="skill">
         <SubsectionHeader
           headingId="mcp-skill-heading"
-          title="The Player One skill"
+          title="The Arc skill"
           note={HARNESS_SKILL_VERSION ? `version ${HARNESS_SKILL_VERSION}` : undefined}
-          description="What a harness reads to know how to work with Player One. The prompts above have it saved for you."
+          description="What a harness reads to know how to work with Arc. The prompts above have it saved for you."
           action={
             <Button asChild variant="outline" size="sm" className={KEYS_ACTION_BUTTON_CLASS}>
               <a href={skillHref} download={HARNESS_SKILL_FILE_NAME}>
@@ -113,10 +113,10 @@ export function McpHarnessesTab({
           {skillShown ? (
             <div id="mcp-skill-text">
               <CopyBlock
-                label="The Player One skill"
+                label="The Arc skill"
                 hint={HARNESS_SKILL_VERSION ? `version ${HARNESS_SKILL_VERSION}` : undefined}
                 text={HARNESS_SKILL_TEXT}
-                copyWhat="Player One skill"
+                copyWhat="Arc skill"
                 wrap
               />
             </div>
@@ -128,7 +128,7 @@ export function McpHarnessesTab({
         <SubsectionHeader
           headingId="mcp-stdio-heading"
           title="Clients that run only local servers"
-          description="Such as Claude Desktop. mcp-remote bridges them to Player One and needs Node.js on that computer."
+          description="Such as Claude Desktop. mcp-remote bridges them to Arc and needs Node.js on that computer."
         />
         <div className={`${SURFACE_CLASS} space-y-3`}>
           <p className="text-xs text-muted-foreground">

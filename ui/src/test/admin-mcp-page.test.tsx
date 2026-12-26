@@ -297,7 +297,7 @@ describe("the MCP page, before it holds a key", () => {
 
   it("says <your key> everywhere, asks the harness to ask for it, and sends the operator back to Access", async () => {
     renderPage(mcpTabPath("harnesses"));
-    expect(codeIn("Claude Code agent prompt")).toContain(`Where it says ${HARNESS_KEY_PLACEHOLDER}, ask me for my Player One key first.`);
+    expect(codeIn("Claude Code agent prompt")).toContain(`Where it says ${HARNESS_KEY_PLACEHOLDER}, ask me for my Arc key first.`);
     const nudge = document.querySelector("[data-harness-no-key]") as HTMLElement;
     expect(nudge.textContent).toContain(HARNESS_KEY_PLACEHOLDER);
     fireEvent.click(within(nudge).getByRole("button", { name: "Choose a key" }));
@@ -314,7 +314,7 @@ describe("the MCP page, before it holds a key", () => {
     renderPage(mcpTabPath("watch"));
     expect(codeIn("Watch prompt")).toBe(HARNESS_WATCH_PROMPT);
     expect(HARNESS_WATCH_PROMPT).toBe(
-      "Connect to Player One and watch your inbox; take up what arrives and answer in the same chat.",
+      "Connect to Arc and watch your inbox; take up what arrives and answer in the same chat.",
     );
   });
 
@@ -596,10 +596,10 @@ describe("the Permissions and Harnesses tabs", () => {
     expect(owner.textContent).toContain("your authority");
   });
 
-  it("offers the Player One skill to download or copy, at the version its own front matter carries", async () => {
+  it("offers the Arc skill to download or copy, at the version its own front matter carries", async () => {
     renderPage(mcpTabPath("harnesses"));
     // The text opens on request, under the setup it belongs to.
-    expect(screen.queryByRole("figure", { name: "Player One skill" })).toBeNull();
+    expect(screen.queryByRole("figure", { name: "Arc skill" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show the skill" }));
     expect(HARNESS_SKILL_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     expect(HARNESS_SKILL_VERSION).toBe(readHarnessSkillVersion(HARNESS_SKILL_TEXT));
@@ -607,9 +607,9 @@ describe("the Permissions and Harnesses tabs", () => {
     expect(download.getAttribute("download")).toBe("SKILL.md");
     const href = download.getAttribute("href") ?? "";
     expect(decodeURIComponent(href.slice(href.indexOf(",") + 1))).toBe(HARNESS_SKILL_TEXT);
-    expect(codeIn("Player One skill")).toBe(HARNESS_SKILL_TEXT);
+    expect(codeIn("Arc skill")).toBe(HARNESS_SKILL_TEXT);
     expect(document.querySelector("[data-mcp-skill-locations]")?.textContent).toContain("~/.claude/skills/player-one/SKILL.md");
-    expect(await copied("Player One skill")).toBe(HARNESS_SKILL_TEXT);
+    expect(await copied("Arc skill")).toBe(HARNESS_SKILL_TEXT);
   });
 });
 
@@ -838,7 +838,7 @@ describe("a prompt copies whole when it is clicked anywhere on it", () => {
     expect(promptBlock("Claude Code setup")).toBeTruthy();
     expect(promptBlock("Setup prompt")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show the skill" }));
-    expect(promptBlock("Player One skill")).toBeTruthy();
+    expect(promptBlock("Arc skill")).toBeTruthy();
     expect(promptBlock("Stdio config")).toBeTruthy();
     goToTab("Watch");
     expect(promptBlock("Watch prompt")).toBeTruthy();

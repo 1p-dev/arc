@@ -107,7 +107,7 @@ describe("Inbox Waiting on others (N-13)", () => {
     setInboxOthers(OTHERS);
     renderInboxApp();
     // The tray counts only the owner's question, not Alice's pending ask.
-    expect(tray()).toHaveAccessibleName("Inbox, 1 needs you");
+    expect(tray()).toHaveAccessibleName("Inbox, 1 unread, 1 waiting for you");
     openPanel();
 
     expect(within(section("Needs you")).getByText("Owner question still first")).toBeInTheDocument();

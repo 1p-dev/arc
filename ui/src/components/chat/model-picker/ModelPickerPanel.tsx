@@ -1,9 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useMemo, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, Check, ChevronRight, Plus, Search, X } from "lucide-react";
 import { DialogClose, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useConnectedModels, type ModelChoice } from "@/monitors/hooks";
+import { DEFAULT_POOL_ID } from "@/gateway/accountPools";
 import { useOperatorProviderOrder } from "@/hooks/useOperatorProviderOrder";
+import { useRerenderAt } from "@/hooks/useRerenderAt";
 import { useModelPurposes } from "@/gateway/modelPurposesApi";
 import { decisionModelReadiness } from "@/components/chat-home/notices/decision-model-readiness";
 import {
@@ -22,14 +24,21 @@ import {
 } from "@/components/modelProviders";
 import { accountKindFor } from "@/lib/providerAccountKind";
 import { servedBillingNote } from "@/lib/billingPhrase";
+import { fastModeCostLine } from "@/lib/fastModeCost";
 import { sameModelServedVia } from "@/lib/provider-display";
 import { ACCOUNT_KIND_LABELS, accountKindTitle, type AccountKind } from "@/lib/accountKind";
 import { clampEffortToSpec, effortName } from "@/lib/effort";
-import { availabilityToneClasses, isModelNotUsedInArc, nearestModelAvailabilityDeadline } from "@/lib/modelAvailability";
+import {
+  availabilityToneClasses,
+  isModelNotUsedInArc,
+  localizeInstantsInText,
+  nearestModelAvailabilityDeadline,
+} from "@/lib/modelAvailability";
 import { modelRowMatchesRef } from "@/lib/foldedModelRef";
 import { resolveModelRow } from "@/lib/resolveModelRow";
 import { splitModelRef } from "@/monitors/hooks";
 import { acpHarnessDisplayName } from "@/lib/acp-harness";
+import { harnessOfAgent, onAntigravitySignIn } from "@/lib/harness-agents";
 import {
   harnessAccountKind,
   harnessEffortSpec,
@@ -41,8 +50,19 @@ import { ChatModelNotices } from "./ChatModelNotices";
 import { EffortControl } from "./EffortControl";
 import { ModelRow } from "./ModelRow";
 import { ModelUseBar } from "./ModelUseBar";
+import { RunningOnSection } from "./RunningOnSection";
 import { RunOnPickerSection } from "./RunOnPickerSection";
-import { runOnHarnessDisplayName, useEligibleHarnesses, type RunOnChoice } from "./useEligibleHarnesses";
+import {
+  OWN_DEFAULT_HARNESS,
+  OWN_SIGN_IN_CODE,
+  PICKER_RUN_ON_HARNESSES,
+  refusedOverOwnSignIn,
+  runOnHarnessDisplayName,
+  useEligibleHarnesses,
+  type RunOnChoice,
+} from "./useEligibleHarnesses";
+import { NO_MODEL, useHarnessAnswers } from "./useHarnessAnswers";
+import { useRowsOnScreen } from "./useRowsOnScreen";
 import {
   choiceKey,
   currentChoice,
@@ -151,13 +171,16 @@ function focusTabStop(container: HTMLElement | null): boolean {
 export function ModelPickerPanel({
   layout,
   state,
-  harness,
+  harness: usualHarness,
   currentSessionTokens,
   onCompactRequest,
   onClose,
   onMoreDetails,
+  onStageRunOn,
   disableRunOn = false,
   runOnSlot,
+  harnessChatKey,
+  onNewChat,
   searchRef,
   providersRef,
   modelsRef,
@@ -170,16 +193,30 @@ export function ModelPickerPanel({
   onCompactRequest?: () => void;
   onClose: () => void;
   onMoreDetails: (model: ModelChoice, accountKind: AccountKind | undefined) => void;
+  /** Told of each place highlighted under Run on, so that `state` is read for it. */
+  onStageRunOn?: (runOn: RunOnChoice) => void;
   /** True when the chat cannot use start-time Run on (remote agent, hosted chat, or read-only). */
   disableRunOn?: boolean;
   /** Optional custom Run on slot override; defaults to the live new-chat Run on section when `state.isNewChat`. */
   runOnSlot?: ReactNode;
+  /** The key of a chat known to run on a harness: once started, it says where it runs, why and who pays. */
+  harnessChatKey?: string | null;
+  /** Starts a new chat with this chat's agent, offered beside where this one runs. */
+  onNewChat?: () => void;
   searchRef: RefObject<HTMLInputElement>;
   providersRef: RefObject<HTMLDivElement>;
   modelsRef: RefObject<HTMLDivElement>;
 }) {
   const stacked = layout === "stacked";
-  const connected = useConnectedModels(state.poolId ? { poolId: state.poolId } : undefined);
+  // A harness agent's new chat lists its harness's models only while it runs in its usual place.
+  const place = state.place ?? "usual";
+  const harness = place === "usual" ? usualHarness : undefined;
+  // On another harness the chat has no routing of Arc's to follow: a model is always named.
+  const onOtherHarness = place === "other";
+  // Another harness's models are listed by the pool its start settles on, as the runtime's answer names it.
+  const [answeredPoolId, setAnsweredPoolId] = useState<string>();
+  const listPoolId = onOtherHarness ? answeredPoolId : state.poolId;
+  const connected = useConnectedModels(listPoolId ? { poolId: listPoolId } : undefined);
   const { providers, loading, error } = connected;
   const harnessName = harness ? acpHarnessDisplayName(harness.harness) : null;
   // A harness chat lists its own models, from every catalogue row: a harness reaches them through its own account.
@@ -237,13 +274,7 @@ export function ModelPickerPanel({
   // Availability windows (cooldowns, timed disables) end without an event:
   // arm one timer on the nearest deadline so a lapsed window un-greys its row
   // while the panel is open, and re-arm for the next.
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const deadline = nearestModelAvailabilityDeadline(models, Date.now());
-    if (deadline === null) return;
-    const timer = window.setTimeout(() => setTick((t) => t + 1), Math.max(250, deadline - Date.now() + 50));
-    return () => window.clearTimeout(timer);
-  });
+  useRerenderAt(nearestModelAvailabilityDeadline(models, Date.now()));
 
   const { effectiveModel, activeModel, routingModel } = state;
   // The row in use, resolved like every other surface resolves a ref (#573):
@@ -306,7 +337,7 @@ export function ModelPickerPanel({
   const { purposes } = useModelPurposes();
   const decisionReady = decisionModelReadiness(purposes?.purposes?.judgement) === "ready";
   // Follow routing already means Auto when the route is an Auto pick.
-  const offerAuto = !harness && state.canStartOnAuto && !routeIsAutoPick && (decisionReady || state.autoModel);
+  const offerAuto = !harness && !onOtherHarness && state.canStartOnAuto && !routeIsAutoPick && (decisionReady || state.autoModel);
   // Auto chooses only among models used automatically; with none it does not start, so it cannot be chosen (the
   // runtime's answer, runtime agents/auto-model/available.ts). A chat already on Auto keeps the choice it made.
   const autoUnavailable =
@@ -319,47 +350,91 @@ export function ModelPickerPanel({
   // A harness chat's choice is always a model: the one its session runs, or its pick.
   const current: PickerChoice =
     harness && state.effectiveModel ? { kind: "model", ref: state.effectiveModel } : currentChoice(state);
-  const currentKey = choiceKey(current);
-  // Auto chose this chat's model: its pin is Auto's, so Auto shows as the chat's choice even once the chat has
-  // started, when it can no longer be chosen afresh.
-  const autoChose = current.kind === "auto" && state.chosenBy?.by === "auto" ? state.chosenBy : null;
-  const [highlight, setHighlight] = useState<{ seed: string; choice: PickerChoice; lastModel: string | null }>({
-    seed: currentKey,
-    choice: current,
-    lastModel: null,
-  });
-  // Effort and Fast set here for the highlighted choice wait until Use applies
-  // them: nothing reaches the chat before Use.
-  const [effortEdit, setEffortEdit] = useState<{ ref: string; level?: string; fast?: boolean } | null>(null);
   const currentRunOn: RunOnChoice = state.runOn ?? "auto";
   const [runOnHighlight, setRunOnHighlight] = useState<{ seed: RunOnChoice; value: RunOnChoice }>({
     seed: currentRunOn,
     value: currentRunOn,
   });
-  const [runOnOpen, setRunOnOpen] = useState(false);
-  let draft = highlight.choice;
-  let activeEffortEdit = effortEdit;
-  if (highlight.seed !== currentKey) {
-    draft = current;
-    activeEffortEdit = null;
-    setHighlight({ seed: currentKey, choice: current, lastModel: highlight.lastModel });
-    if (effortEdit !== null) setEffortEdit(null);
-  }
   let stagedRunOn: RunOnChoice = runOnHighlight.value;
   if (runOnHighlight.seed !== currentRunOn) {
     stagedRunOn = currentRunOn;
     setRunOnHighlight({ seed: currentRunOn, value: currentRunOn });
   }
+  // Antigravity takes no model from an ordinary list by name, so it can be picked with none.
+  const mayRunUnnamed = onOtherHarness && stagedRunOn === OWN_DEFAULT_HARNESS;
+  const listKey = mayRunUnnamed ? OWN_DEFAULT_HARNESS : place;
+  const currentKey = `${listKey}:${choiceKey(current)}`;
+  // Another harness opens on the agent's own default, which Use then names: with none it would run unsaid.
+  const opening: PickerChoice =
+    onOtherHarness && !mayRunUnnamed && current.kind !== "model" && state.effectiveModel
+      ? { kind: "model", ref: state.effectiveModel }
+      : current;
+  // Auto chose this chat's model: its pin is Auto's, so Auto shows as the chat's choice even once the chat has
+  // started, when it can no longer be chosen afresh.
+  const autoChose = current.kind === "auto" && state.chosenBy?.by === "auto" ? state.chosenBy : null;
+  const [highlight, setHighlight] = useState<{ seed: string; choice: PickerChoice; lastModel: string | null }>({
+    seed: currentKey,
+    choice: opening,
+    lastModel: null,
+  });
+  // Effort and Fast set here for the highlighted choice wait until Use applies
+  // them: nothing reaches the chat before Use.
+  const [effortEdit, setEffortEdit] = useState<{ ref: string; level?: string; fast?: boolean } | null>(null);
+  const [runOnOpen, setRunOnOpen] = useState(false);
+  let draft = highlight.choice;
+  let activeEffortEdit = effortEdit;
+  if (highlight.seed !== currentKey) {
+    draft = opening;
+    activeEffortEdit = null;
+    // A row highlighted in another place's list is not this list's last one.
+    const samePlace = highlight.seed.startsWith(`${listKey}:`);
+    setHighlight({ seed: currentKey, choice: opening, lastModel: samePlace ? highlight.lastModel : null });
+    if (effortEdit !== null) setEffortEdit(null);
+  }
   const showLiveRunOn = Boolean(state.isNewChat) && !disableRunOn && runOnSlot === undefined;
+  const onSignIn = showLiveRunOn && onAntigravitySignIn(state.agentId, stagedRunOn);
+  // Auto is Arc's own: there it is no model named.
+  if (onSignIn && draft.kind === "auto") draft = { kind: "routing" };
+  // The exact id goes there, so a variant stored on Arc is not the row it folds into.
+  // And the model shown can have answered in place of the chat's stored pick, which the next message still asks for:
+  // choosing it, or a level for it, has to be sent as a pick.
+  const shownIsNotSent = Boolean(
+    harness?.pickSetAside && state.effectiveModel && harness.models.includes(state.effectiveModel),
+  );
+  const sameAsSent = (a: PickerChoice, b: PickerChoice) =>
+    !shownIsNotSent && (onSignIn ? sameChoice(a, b) : sameModelOrFoldedChoice(a, b));
+  /** A model or a group as its sign-in there bills it: on its plan, never on an account of Arc's. */
+  const kindShown = (kind: AccountKind | undefined) => (onSignIn ? "subscription" : kind);
+  const billedShown = (m: ModelChoice): ModelChoice =>
+    onSignIn
+      ? {
+          ...m,
+          billing: "in_your_plan",
+          servedBy: undefined,
+          ...(m.verdict ? { verdict: { ...m.verdict, billingPhrase: "in_your_plan" as const } } : {}),
+        }
+      : m;
   const eligibleEntry =
-    draft.kind === "model" ? draft.ref : draft.kind === "routing" ? (routingModel ?? undefined) : undefined;
+    draft.kind === "model" ? draft.ref : draft.kind === "routing" && !onSignIn ? (routingModel ?? undefined) : undefined;
   const eligibleHarnesses = useEligibleHarnesses({
     enabled: showLiveRunOn,
     entry: eligibleEntry,
     agentId: state.agentId ?? undefined,
     projectId: state.projectId ?? undefined,
-    poolId: state.poolId ?? undefined,
+    poolId: state.askPoolId ?? undefined,
+    // A harness agent can run with no pool set (its harness's own list), so an answer without one is no failed read.
+    requirePool: !usualHarness,
   });
+  const runOnPool = eligibleHarnesses.data?.pool;
+  if (eligibleHarnesses.data && runOnPool?.id !== answeredPoolId) setAnsweredPoolId(runOnPool?.id);
+  // Where an ordinary agent's chat starts with Run on left on Auto: a picked model's own place, else the agent's. With
+  // Auto to choose the model, or no answer from the runtime, no place is named.
+  const startPlace =
+    draft.kind === "auto"
+      ? undefined
+      : draft.kind === "model"
+        ? eligibleHarnesses.data?.pickedPlace
+        : eligibleHarnesses.data?.usualPlace;
   const hasRunOnChange = showLiveRunOn && stagedRunOn !== currentRunOn;
   const stagedRunOnPending =
     showLiveRunOn &&
@@ -376,6 +451,53 @@ export function ModelPickerPanel({
     Boolean(eligibleHarnesses.error || (eligibleHarnesses.data && (!stagedRunOnRow || !stagedRunOnRow.eligible)));
   const stagedRunOnRefusalReason =
     stagedRunOnRefused ? (eligibleHarnesses.error ?? stagedRunOnRow?.reason?.trim() ?? null) : null;
+  // A harness's own model can pass the check for Arc, where nothing serves it: the chat would run on another one unsaid.
+  const unlistedOnArc = place === "arc" && draft.kind === "model" && !rowOf(draft.ref);
+  // With a harness picked, each model in view that it can't run is dimmed with the runtime's reason.
+  const narrowsModels = showLiveRunOn && stagedRunOn !== "auto";
+  const rowsInView = useRowsOnScreen(modelsRef, narrowsModels);
+  // A harness refused with this model is asked about again without one: allowed then, only the model is in the way, so
+  // it can still be picked and the list narrowed to what it runs.
+  const refusedWithModel =
+    showLiveRunOn && eligibleEntry
+      ? PICKER_RUN_ON_HARNESSES.filter((id) =>
+          eligibleHarnesses.data?.harnesses.some((row) => row.harness === id && !row.eligible),
+        )
+      : [];
+  const answerFor = useHarnessAnswers({
+    wanted: [...(refusedWithModel.length > 0 ? [NO_MODEL] : []), ...rowsInView],
+    agentId: state.agentId ?? undefined,
+    projectId: state.projectId ?? undefined,
+    poolId: state.askPoolId ?? undefined,
+  });
+  const answerWithoutModel = answerFor(NO_MODEL);
+  const rowsWithoutModel = answerWithoutModel?.ok ? answerWithoutModel.harnesses : [];
+  // Held for the quota of the coder's own model, which another model may not share: the model is in the way there too.
+  const heldForOwnModel = (row: { eligible: boolean; code?: string }) =>
+    !row.eligible && row.code === OWN_SIGN_IN_CODE.held;
+  const refusedForModel: ReadonlySet<string> = new Set([
+    ...refusedWithModel.filter((id) =>
+      rowsWithoutModel.some((row) => row.harness === id && (row.eligible || heldForOwnModel(row))),
+    ),
+    // With no model highlighted there is no second question: the first answer is already the one without a model.
+    ...(eligibleHarnesses.data?.harnesses ?? []).filter(heldForOwnModel).map((row) => row.harness),
+  ]);
+  // A coder's own sign-in that stops every model is the reason to give, whichever model is highlighted.
+  const runOnRows = eligibleHarnesses.data?.harnesses.map((row) => {
+    if (row.eligible || refusedForModel.has(row.harness)) return row;
+    return rowsWithoutModel.find((other) => other.harness === row.harness && refusedOverOwnSignIn(other)) ?? row;
+  });
+  const runOnRefusalOf = (ref: string): string | undefined => {
+    const answer = narrowsModels ? answerFor(ref) : undefined;
+    const row = answer?.ok ? answer.harnesses.find((item) => item.harness === stagedRunOn) : undefined;
+    if (!row || row.eligible) return undefined;
+    return localizeInstantsInText(row.reason?.trim() || `${runOnHarnessDisplayName(stagedRunOn)} can't run this model.`);
+  };
+  // Any model of the list shown, in view or not: the line this draws moves the rows, so going by the rows in view could
+  // switch it on and off for ever.
+  const listedModels = matches ? matches.map(({ model }) => model) : (shownFamily?.models ?? []);
+  const modelsUnchecked =
+    narrowsModels && listedModels.some((model) => answerFor(`${model.provider}/${model.id}`)?.ok === false);
   const choose = (choice: PickerChoice) =>
     setHighlight({
       seed: currentKey,
@@ -383,53 +505,83 @@ export function ModelPickerPanel({
       lastModel: choice.kind === "model" ? choice.ref : highlight.lastModel,
     });
   const effortRefOf = (choice: PickerChoice) =>
-    choice.kind === "model"
+    onSignIn
+      ? null
+      : choice.kind === "model"
       ? choice.ref
-      : choice.kind === "routing"
+      : // With no model named on another harness, a level has no model to go with.
+        choice.kind === "routing" && !onOtherHarness
         ? routingModel ?? (sameModelOrFoldedChoice(choice, current) ? effectiveModel : null)
         : null;
-  const draftIsCurrent = sameModelOrFoldedChoice(draft, current);
+  const draftIsCurrent = sameAsSent(draft, current);
   const effortRef = effortRefOf(draft);
   const edit = effortRef && activeEffortEdit?.ref === effortRef ? activeEffortEdit : null;
   const stagedCurrentLevel =
     draftIsCurrent && edit?.level !== undefined && edit.level !== state.level ? edit.level : undefined;
-  const stagedCurrentFast =
-    draftIsCurrent && edit?.fast !== undefined && edit.fast !== state.fast ? edit.fast : undefined;
+  // Auto picks the model of the chat's next turn: Auto itself until it has picked, or a route that is an Auto pick, which
+  // can ask it again once the chat has no model of its own.
+  const autoWillPick = (choice: PickerChoice) =>
+    choice.kind === "auto" ? !autoChose : choice.kind === "routing" && state.routeAsksAuto;
+  // Fast is set only where it does something and its cost can be named: not on a coding harness, which is never told of
+  // it, and not where Auto will pick a model nobody has seen the cost for. What is on already can be turned off there.
+  const onHarnessForSure = Boolean(harness) || (stagedRunOn !== "auto" && stagedRunOn !== "arc");
+  const fastOffered = (choice: PickerChoice) =>
+    !onHarnessForSure && (!autoWillPick(choice) || (sameModelOrFoldedChoice(choice, current) && state.fast));
+  /** The Fast change set here for a choice, or undefined where Fast isn't offered. */
+  const stagedFast = (choice: PickerChoice, pending: { fast?: boolean } | null) =>
+    fastOffered(choice) ? pending?.fast : undefined;
+  const draftFast = stagedFast(draft, edit);
+  const stagedCurrentFast = draftIsCurrent && draftFast !== undefined && draftFast !== state.fast ? draftFast : undefined;
   const hasCurrentEffortChange = stagedCurrentLevel !== undefined || stagedCurrentFast !== undefined;
   const apply = (choice: PickerChoice) => {
     const ref = effortRefOf(choice);
     const pendingEdit = ref && activeEffortEdit?.ref === ref ? activeEffortEdit : null;
-    if (sameModelOrFoldedChoice(choice, current)) {
+    const pendingFast = stagedFast(choice, pendingEdit);
+    if (sameAsSent(choice, current)) {
       if (pendingEdit?.level !== undefined && pendingEdit.level !== state.level) {
         state.pickEffort(pendingEdit.level);
       }
-      if (pendingEdit?.fast !== undefined && pendingEdit.fast !== state.fast) {
-        state.setFast(pendingEdit.fast);
-      }
+      if (pendingFast !== undefined && pendingFast !== state.fast) state.setFast(pendingFast);
       return;
     }
-    if (choice.kind === "model") state.pickModel(choice.ref, rowOf, pendingEdit?.level);
-    else if (choice.kind === "routing") state.pickModel(null, rowOf, pendingEdit?.level);
-    else state.pickAuto();
-    if (pendingEdit?.fast !== undefined && choice.kind !== "auto") state.setFast(pendingEdit.fast);
+    // Fast goes off with the model it was turned on for. A new chat leaves it out of its first message (ChatModelContext).
+    const fast = pendingFast ?? (!state.isNewChat && state.chatFast && autoWillPick(choice) ? false : undefined);
+    if (choice.kind === "auto") state.pickAuto();
+    // The model and Fast go as one change, so a refused model never leaves the old one running fast.
+    else if (
+      state.pickModel(choice.kind === "model" ? choice.ref : null, rowOf, pendingEdit?.level, onSignIn, fast) !== "unchanged"
+    ) {
+      return;
+    }
+    if (fast !== undefined) state.setFast(fast);
   };
   /** Enter on a row, and the Use button: apply what is highlighted, then close. */
   const use = (choice: PickerChoice) => {
-    if (stagedRunOnRefused || stagedRunOnPending) return;
-    const same = sameModelOrFoldedChoice(choice, current);
+    if (narrowsModels && !sameModelOrFoldedChoice(choice, draft)) {
+      // Enter on a row that isn't highlighted: it is applied once the runtime has said the harness runs it, and
+      // highlighted until then, which checks it.
+      const answer = choice.kind === "model" ? answerFor(choice.ref) : undefined;
+      if (!answer?.ok || !answer.harnesses.some((row) => row.harness === stagedRunOn && row.eligible)) {
+        choose(choice);
+        return;
+      }
+    } else if (stagedRunOnRefused || stagedRunOnPending || unlistedOnArc) return;
+    // The place first: going back to the usual one drops what was picked for another.
+    if (hasRunOnChange) {
+      state.pickRunOn?.(stagedRunOn === "auto" ? null : stagedRunOn);
+    }
+    const same = sameAsSent(choice, current);
     const ref = effortRefOf(choice);
     const pendingEdit = ref && activeEffortEdit?.ref === ref ? activeEffortEdit : null;
+    const pendingFast = stagedFast(choice, pendingEdit);
     const hasPendingForCurrent =
       same &&
       ((pendingEdit?.level !== undefined && pendingEdit.level !== state.level) ||
-        (pendingEdit?.fast !== undefined && pendingEdit.fast !== state.fast));
+        (pendingFast !== undefined && pendingFast !== state.fast));
     if (!same || hasPendingForCurrent) {
       if (!same) choose(choice);
       apply(choice);
       setEffortEdit(null);
-    }
-    if (hasRunOnChange) {
-      state.pickRunOn?.(stagedRunOn === "auto" ? null : stagedRunOn);
     }
     onClose();
   };
@@ -449,7 +601,7 @@ export function ModelPickerPanel({
   const routingEditWords = routingEdit
     ? [
         routingEdit.level ? ` at ${effortName(routingEdit.level)}` : "",
-        routingEdit.fast !== undefined ? `, Fast ${routingEdit.fast ? "on" : "off"}` : "",
+        draftFast !== undefined ? `, Fast ${draftFast ? "on" : "off"}` : "",
       ].join("")
     : "";
   const currentEditDescription: ReactNode = hasCurrentEffortChange ? (
@@ -478,7 +630,17 @@ export function ModelPickerPanel({
     ) : null;
   const barDescription: ReactNode =
     stagedRunOnRefusalReason ? (
-      stagedRunOnRefusalReason
+      localizeInstantsInText(stagedRunOnRefusalReason)
+    ) : unlistedOnArc && error ? (
+      "Arc's model list couldn't be loaded, so this model can't be checked."
+    ) : unlistedOnArc && !loading && draft.kind === "model" ? (
+      <>
+        <b className="font-semibold">{nameOfRef(draft.ref)}</b> isn&apos;t in Arc&apos;s list. Choose a model from it.
+      </>
+    ) : onSignIn && draft.kind !== "model" ? (
+      "The model is chosen when the chat starts."
+    ) : onOtherHarness && draft.kind !== "model" ? (
+      `Choose a model for ${runOnHarnessDisplayName(stagedRunOn)}.`
     ) : runOnChangeDescription ? (
       runOnChangeDescription
     ) : harnessName && draft.kind !== "model" ? (
@@ -516,7 +678,7 @@ export function ModelPickerPanel({
     ) : routingLabel ? (
       <>
         Your routing settings choose the model. Right now that is <b className="font-semibold">{routingLabel}</b>
-        {state.routeDecision && state.routeDecision.source !== "session_pin" ? ` (${state.routeDecision.label})` : ""}.
+        {state.activeModel === null && state.routeDecision && state.routeDecision.source !== "session_pin" ? ` (${state.routeDecision.label})` : ""}.
       </>
     ) : state.needsSelection || (state.ready && !routingModel) ? (
       "No model is available right now."
@@ -541,7 +703,7 @@ export function ModelPickerPanel({
 
   const now = Date.now();
   const factsFor = (m: ModelChoice) =>
-    modelRowFacts(m, {
+    modelRowFacts(billedShown(m), {
       effectiveModel,
       activeModel,
       routingModel,
@@ -564,9 +726,9 @@ export function ModelPickerPanel({
       return (
         <ModelRow
           key={facts.fullId}
-          model={model}
+          model={billedShown(model)}
           facts={facts}
-          accountKind={accountKindOf(model.provider)}
+          accountKind={kindShown(accountKindOf(model.provider))}
           expanded={expanded === facts.fullId}
           onToggleExpanded={() => setExpanded((cur) => (cur === facts.fullId ? null : facts.fullId))}
           highlighted={draft.kind === "model" && modelRowMatchesRef(model, draft.ref)}
@@ -580,7 +742,7 @@ export function ModelPickerPanel({
                 }
               : undefined
           }
-          onMoreDetails={() => onMoreDetails(model, accountKindOf(model.provider))}
+          onMoreDetails={() => onMoreDetails(billedShown(model), kindShown(accountKindOf(model.provider)))}
           tabStop={facts.fullId === stopKey}
           onFocusItem={() => setModelStop(facts.fullId)}
           providerLogo={
@@ -588,6 +750,7 @@ export function ModelPickerPanel({
           }
           muted={!isCataloguedModel(model)}
           groupOffInArc={family.offInArc}
+          runOnRefusal={runOnRefusalOf(facts.fullId)}
         />
       );
     });
@@ -667,7 +830,7 @@ export function ModelPickerPanel({
       [effectiveModel, activeModel, routingModel].some((ref) => modelRowMatchesRef(m, ref));
     const { main, folded } = splitUnclassified(live, inUse);
     const { agentic, nonAgentic } = splitByAgentic(main, routingModel);
-    const kind = shownFamily.accountKind;
+    const kind = kindShown(shownFamily.accountKind);
     const foldOpen = openUnclassified.has(shownFamily.id);
     const foldId = `more-models-${shownFamily.id}`;
     modelsBody = (
@@ -768,6 +931,13 @@ export function ModelPickerPanel({
     );
   }
 
+  // A failed check never passes for "it runs them all". Use still checks the highlighted model by itself.
+  const uncheckedLine = modelsUnchecked ? (
+    <p role="status" data-run-on-unchecked className={cn("px-2 py-1.5 text-muted-foreground", TEXT_11)}>
+      Couldn&apos;t check which of these models {runOnHarnessDisplayName(stagedRunOn)} can run.
+    </p>
+  ) : null;
+
   const onSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape" && query) {
       e.preventDefault();
@@ -836,6 +1006,7 @@ export function ModelPickerPanel({
   }, [effectiveModel, modelsRef, providersRef, revealId, revealModel]);
   const providerTabStop = providerStop && visibleFamilies.some((f) => f.id === providerStop) ? providerStop : shownId ?? visibleFamilies[0]?.id;
   const providerItems = visibleFamilies.map((family) => {
+    const accountKind = kindShown(family.accountKind);
     const holds = family.id === holderFamilyId;
     const current = family.id === shownId;
     return (
@@ -866,17 +1037,17 @@ export function ModelPickerPanel({
         ) : (
           <span className="min-w-0 flex-1 truncate">{family.label}</span>
         )}
-        {((!stacked && family.accountKind) || family.offInArc) && (
+        {((!stacked && accountKind) || family.offInArc) && (
           <span className="flex shrink-0 items-center gap-1">
-            {!stacked && family.accountKind && (
-              <span title={accountKindTitle(family.accountKind)} className={cn(CHIP_BASE, CHIP_NEUTRAL)}>
-                {ACCOUNT_SHORT[family.accountKind]}
+            {!stacked && accountKind && (
+              <span title={accountKindTitle(accountKind)} className={cn(CHIP_BASE, CHIP_NEUTRAL)}>
+                {ACCOUNT_SHORT[accountKind]}
               </span>
             )}
             {family.offInArc && (
               <span
                 data-group-off-in-arc
-                title="The placed account for this group is switched off in Arc. Turn it back on in Admin → Accounts."
+                title="The placed account for this group is switched off in Arc. Turn it back on in Admin → Accounts & Pools."
                 className={cn(CHIP_BASE, availabilityToneClasses("intent"))}
               >
                 Off in Arc
@@ -948,7 +1119,11 @@ export function ModelPickerPanel({
   // ruling, T-ca78baf884a5), and the level goes with it, snapped to the
   // nearest level the routed model has, drafted until Use.
   const leaveAuto = (change: { level?: string; fast?: boolean }) => {
-    const next: PickerChoice = { kind: "routing" };
+    // Fast can't go to a route that asks Auto again, so it goes with the model Auto picked, as this chat's own.
+    const next: PickerChoice =
+      change.fast !== undefined && state.routeAsksAuto && effectiveModel
+        ? { kind: "model", ref: effectiveModel }
+        : { kind: "routing" };
     choose(next);
     const ref = effortRefOf(next);
     const same = sameChoice(next, current);
@@ -963,6 +1138,9 @@ export function ModelPickerPanel({
     setEffortEdit({ ref, level, fast });
   };
   const onAuto = draft.kind === "auto";
+  /** The cost beside the Fast switch; undefined hides both. */
+  const fastCostFor = (provider: string | null | undefined) =>
+    fastOffered(draft) ? fastModeCostLine(provider, providers) : undefined;
   // A harness chat's levels are the chat's for each model (lib/harness-chat-models.ts), not the catalogue row's.
   const draftSpec = drafting && effortRef ? (harness ? harnessEffortSpec(harness, effortRef) : draftRow?.effort) : undefined;
   const draftShown = harness ? draftSpec !== undefined : draftRow != null;
@@ -973,7 +1151,8 @@ export function ModelPickerPanel({
         spec={draftSpec}
         level={edit?.level ?? state.levelOn(effortRef, draftRow ?? undefined)}
         routeLevel={state.routeLevelFor(effortRef)}
-        fast={edit?.fast ?? (matchesModelRef(effortRef, effectiveModel) && state.fast)}
+        fast={edit?.fast ?? state.chatFast}
+        fastCost={fastCostFor(draftRow?.provider ?? splitModelRef(effortRef)[0])}
         pendingApply={false}
         onPick={(level) => setEffortEdit({ ref: effortRef, level, fast: edit?.fast })}
         onFast={(on) => setEffortEdit({ ref: effortRef, level: edit?.level, fast: on })}
@@ -985,6 +1164,7 @@ export function ModelPickerPanel({
         level={stagedCurrentLevel ?? state.level}
         routeLevel={state.routeLevel}
         fast={stagedCurrentFast ?? state.fast}
+        fastCost={fastCostFor(state.current?.provider ?? splitModelRef(effectiveModel)[0])}
         pendingApply={state.pendingApply}
         onPick={
           onAuto
@@ -1040,16 +1220,19 @@ export function ModelPickerPanel({
   const canUse =
     !stagedRunOnRefused &&
     !stagedRunOnPending &&
+    !unlistedOnArc &&
+    (!onOtherHarness || mayRunUnnamed || draft.kind === "model") &&
     (!draftIsCurrent || hasCurrentEffortChange || hasRunOnChange);
   const bar = (
     <ModelUseBar
       draft={draft}
-      offerAuto={offerAuto || autoChose !== null}
-      segments={!harness}
+      offerAuto={!onSignIn && (offerAuto || autoChose !== null)}
+      segments={!harness && (!onOtherHarness || mayRunUnnamed)}
+      unnamedLabel={onSignIn ? "Its choice" : undefined}
       autoUnavailable={autoChose ? undefined : autoUnavailable}
       description={barDescription}
       canUse={canUse}
-      inUse={!canUse && !stagedRunOnRefused && !stagedRunOnPending && Boolean(effectiveModel || state.autoModel || harnessName)}
+      inUse={!canUse && !stagedRunOnRefused && !stagedRunOnPending && !unlistedOnArc && Boolean(effectiveModel || state.autoModel || harnessName)}
       onChoose={onBarChoose}
       onUse={() => use(draft)}
     />
@@ -1060,16 +1243,43 @@ export function ModelPickerPanel({
       runOnSlot
     ) : showLiveRunOn ? (
       <RunOnPickerSection
-        data={eligibleHarnesses.data}
+        // On Arc the chat's routing pool pays, so another one the start is checked against is not named.
+        data={
+          eligibleHarnesses.data && {
+            ...eligibleHarnesses.data,
+            harnesses: runOnRows,
+            ...(place === "arc" && runOnPool?.id !== (state.poolId ?? DEFAULT_POOL_ID) ? { pool: undefined } : {}),
+          }
+        }
         loading={eligibleHarnesses.loading}
         error={eligibleHarnesses.error}
-        usualPlace={harnessName ?? "Arc"}
-        antigravityDetail={eligibleHarnesses.antigravityDetail}
-        showHostWarning={!harness}
+        refusedForModel={refusedForModel}
+        poolApplies={runOnPool !== undefined}
+        usualPlace={usualHarness ? acpHarnessDisplayName(usualHarness.harness) : startPlace && runOnHarnessDisplayName(startPlace)}
+        antigravityDetail={harnessOfAgent(state.agentId) === "antigravity" ? undefined : eligibleHarnesses.antigravityDetail}
+        showHostWarning={!usualHarness}
         value={stagedRunOn}
         open={runOnOpen}
         onToggleOpen={() => setRunOnOpen((cur) => !cur)}
-        onChange={(next) => setRunOnHighlight({ seed: currentRunOn, value: next })}
+        onChange={(next) => {
+          setRunOnHighlight({ seed: currentRunOn, value: next });
+          onStageRunOn?.(next);
+        }}
+        compact={stacked}
+      />
+    ) : harnessChatKey && state.agentId && !state.isNewChat ? (
+      <RunningOnSection
+        sessionKey={harnessChatKey}
+        agentId={state.agentId}
+        harness={harness}
+        onNewChat={
+          onNewChat
+            ? () => {
+                onClose();
+                onNewChat();
+              }
+            : undefined
+        }
         compact={stacked}
       />
     ) : null;
@@ -1077,7 +1287,7 @@ export function ModelPickerPanel({
   // A harness chat shows effort only where its harness and the model take a level (lib/harness-chat-models.ts).
   const harnessEffortShown = harness ? (drafting ? draftSpec !== undefined : state.spec !== undefined) : true;
   const effortArea =
-    !harnessEffortShown || (state.autoModel && !drafting) || !effort ? null : <div className="shrink-0">{effort}</div>;
+    onSignIn || !harnessEffortShown || (onOtherHarness && draft.kind !== "model") || (state.autoModel && !drafting) || !effort ? null : <div className="shrink-0">{effort}</div>;
 
   // When Run on is expanded inside the modal, let the model list yield slightly below 200px so
   // EffortControl's slider labels and note stay visible without clipping on a 1280×800 laptop.
@@ -1109,6 +1319,7 @@ export function ModelPickerPanel({
         onKeyDown={onModelsKeyDown}
         className={cn("min-h-0 overflow-y-auto", FAINT_SCROLL)}
       >
+        {uncheckedLine}
         {modelsBody}
       </div>
     </div>
@@ -1137,6 +1348,7 @@ export function ModelPickerPanel({
         onKeyDown={onModelsKeyDown}
         className={cn("min-h-0 overflow-auto border-l border-input pl-1.5", FAINT_SCROLL)}
       >
+        {uncheckedLine}
         {modelsBody}
       </div>
     </div>

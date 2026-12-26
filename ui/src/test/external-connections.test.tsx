@@ -470,6 +470,146 @@ describe("the Connections page", () => {
     });
   });
 
+  it("offers to name the approved account as owner during initial channel setup", async () => {
+    const form = {
+      channel: "telegram",
+      notes: ["Open BotFather"],
+      secretKeys: { botToken: "botToken" },
+      config: { enabled: true, dmPolicy: "pairing" },
+      step: {
+        kind: "form" as const,
+        form: {
+          title: "Connect Telegram",
+          fields: [
+            {
+              type: "secret" as const,
+              id: "botToken",
+              label: "Telegram bot token",
+              required: true,
+              persist: { name: "player-one-telegram-default-bot-token", kind: "api-key" as const },
+            },
+          ],
+        },
+      },
+    };
+    const ref = { source: "vault", provider: "player-one", id: "item-10" };
+    captureVaultMaterial.mockResolvedValue({ persisted: { ref } });
+    answers({
+      "connections.catalogue": { adapters: [dropbox], signIn: { ready: true }, channelForms: [form] },
+      "channels.status": {
+        channelOrder: ["telegram"],
+        channelLabels: { telegram: "Telegram" },
+        channels: {
+          telegram: {
+            available: false,
+            disabledReason: "disabled_in_config",
+            enablePatch: { channels: { telegram: { enabled: true } } },
+          },
+        },
+        channelAccounts: { telegram: [] },
+      },
+      "channel.pair.list": {
+        requests: [
+          { id: "9001", code: "XY34ZW", label: "@owner", createdAt: "2026-12-24" },
+          { id: "9002", code: "CD56EF", label: "@friend", createdAt: "2026-12-24" },
+        ],
+      },
+      "channel.pair.approve": { ok: true, ownerAdded: true, ownerEntry: "telegram:9001" },
+      "config.get": { hash: "h1" },
+      "config.patch": { ok: true },
+    });
+    page();
+    const row = await channelCard("telegram");
+    fireEvent.click(within(row).getByRole("button", { name: /^Connect/ }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Telegram bot token"), { target: { value: "123:abc" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
+    expect(await within(dialog).findByText("Telegram is set up")).toBeInTheDocument();
+    expect(await within(dialog).findByText(/This is me: let this account run owner commands/)).toBeInTheDocument();
+    const ownerCheckbox = await within(dialog).findByRole("checkbox");
+    expect(ownerCheckbox).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(ownerCheckbox);
+    expect(ownerCheckbox).toHaveAttribute("aria-checked", "true");
+    const approveButtons = within(dialog).getAllByRole("button", { name: /Approve/ });
+    fireEvent.click(approveButtons[0]);
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("channel.pair.approve", {
+        channel: "telegram",
+        code: "XY34ZW",
+        setAsOwner: true,
+      }),
+    );
+    await waitFor(() => expect(ownerCheckbox).toHaveAttribute("aria-checked", "false"));
+    fireEvent.click(within(dialog).getAllByRole("button", { name: /Approve/ })[1]);
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("channel.pair.approve", {
+        channel: "telegram",
+        code: "CD56EF",
+      }),
+    );
+  });
+
+  it("approves without setAsOwner when the owner checkbox is left unticked", async () => {
+    const form = {
+      channel: "telegram",
+      notes: ["Open BotFather"],
+      secretKeys: { botToken: "botToken" },
+      config: { enabled: true, dmPolicy: "pairing" },
+      step: {
+        kind: "form" as const,
+        form: {
+          title: "Connect Telegram",
+          fields: [
+            {
+              type: "secret" as const,
+              id: "botToken",
+              label: "Telegram bot token",
+              required: true,
+              persist: { name: "player-one-telegram-default-bot-token", kind: "api-key" as const },
+            },
+          ],
+        },
+      },
+    };
+    const ref = { source: "vault", provider: "player-one", id: "item-11" };
+    captureVaultMaterial.mockResolvedValue({ persisted: { ref } });
+    answers({
+      "connections.catalogue": { adapters: [dropbox], signIn: { ready: true }, channelForms: [form] },
+      "channels.status": {
+        channelOrder: ["telegram"],
+        channelLabels: { telegram: "Telegram" },
+        channels: {
+          telegram: {
+            available: false,
+            disabledReason: "disabled_in_config",
+            enablePatch: { channels: { telegram: { enabled: true } } },
+          },
+        },
+        channelAccounts: { telegram: [] },
+      },
+      "channel.pair.list": { requests: [{ id: "9002", code: "CD56EF", label: "@guest", createdAt: "2026-12-24" }] },
+      "channel.pair.approve": { ok: true },
+      "config.get": { hash: "h2" },
+      "config.patch": { ok: true },
+    });
+    page();
+    const row = await channelCard("telegram");
+    fireEvent.click(within(row).getByRole("button", { name: /^Connect/ }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Telegram bot token"), { target: { value: "123:abc" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save and connect" }));
+    expect(await within(dialog).findByText("Telegram is set up")).toBeInTheDocument();
+    const checkbox = await within(dialog).findByRole("checkbox");
+    expect(checkbox).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Approve/ }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("channel.pair.approve", {
+        channel: "telegram",
+        code: "CD56EF",
+      }),
+    );
+  });
+
   it("shows who is waiting to message a connected app, and approves them with one press", async () => {
     answers({
       "channel.pair.list": { requests: [{ id: "4242", code: "AB12CD", label: "@alex", createdAt: "2026-11-09" }] },
@@ -498,6 +638,23 @@ describe("the Connections page", () => {
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith("channel.allow.remove", { channel: "telegram", id: "111", accountId: "a" }),
     );
+  });
+
+  it("shows the senders an app's settings list with no Remove, since they are changed in the settings", async () => {
+    answers({ "channel.allow.list": { entries: [{ id: "111", label: "@alex", fromSettings: true }] } });
+    page();
+    const row = await channelCard("telegram");
+    fireEvent.click(document.querySelector('[aria-controls="channel-panel-telegram"]') as HTMLElement);
+    expect(await within(row).findByText("@alex")).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: "Remove @alex" })).toBeNull();
+  });
+
+  it("says Anyone when an app's settings let everybody message it, with or without named senders", async () => {
+    answers({ "channel.allow.list": { entries: [], anyone: true } });
+    page();
+    const row = await channelCard("telegram");
+    fireEvent.click(document.querySelector('[aria-controls="channel-panel-telegram"]') as HTMLElement);
+    expect(await within(row).findByText("Anyone")).toBeInTheDocument();
   });
 
   it("keeps each bot account's senders apart, so one approved on a second bot shows and can be removed", async () => {

@@ -375,6 +375,24 @@ describe("the round trip through the rich editor", () => {
     expect(list.save()).toBe("- wide\n- markersy\n\nAfter   this\n");
   });
 
+  it("changes only the line typed in, in a list with and without boxes, and never gives an item a box", () => {
+    const lists = [
+      "- [x] Ask for the key\n- [ ] Measure the fence\n  - [ ] Bring string\n- No box here\n",
+      "- [ ] Dig\n  1. Clover\n  2. Borage\n- No box here\n",
+      "1. Bed\n   - [ ] Weed\n   - No box here\n2. Path\n",
+    ];
+    for (const body of lists) {
+      const lines = body.trimEnd().split("\n");
+      lines.forEach((line, index) => {
+        // Each item is one line and one block of the editor.
+        const { editor, save } = open(body);
+        typeInBlock(editor, index, "y");
+        const expected = lines.map((each, at) => (at === index ? `${each}y` : each));
+        expect(save(), line).toBe(`${expected.join("\n")}\n`);
+      });
+    }
+  });
+
   it("writes a new note in one plain style", () => {
     const { editor, save } = open("");
     typeInBlock(editor, 0, "Hello ");

@@ -172,7 +172,7 @@ describe("AccountKindLabel", () => {
     expect(labels.map((label) => [label.textContent, label.getAttribute("title")])).toEqual([
       ["API", "API: an API key, billed per token by the provider."],
       ["Subscription", "Subscription: a plan or sign-in, not a pay-per-token key."],
-      ["Included", "Included: provided with Player One, at no cost to you."],
+      ["Included", "Included: provided with Player One."],
     ]);
     // One neutral tone for all three: the muted tag the admin model lists use for "Default".
     for (const label of labels) {

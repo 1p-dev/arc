@@ -119,7 +119,7 @@ function ResolvedTeams() {
           description={description}
           titleAction={(
             <AssistExplainButton
-              prompt="Explain what teams are in Player One: what a member's role and title mean, how agents use a team to decide who takes a piece of work, and why a team is advice rather than a rule."
+              prompt="Explain what teams are in Arc: what a member's role and title mean, how agents use a team to decide who takes a piece of work, and why a team is advice rather than a rule."
               title="Help with teams"
             />
           )}

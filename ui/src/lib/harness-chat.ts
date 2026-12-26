@@ -5,27 +5,33 @@ import type { AgentExecutionKind } from "@/lib/agentExecutionKind";
 import { useAgentList } from "@/monitors/hooks";
 
 /**
- * Whether a chat runs on a coding harness, from what the runtime says rather than from the key's spelling: its
- * catalogue row's `harnessMode` (the runtime stamps it on every ACP chat it opens or starts), or, before the chat has a
- * row (a new chat), the roster's execution kind for its agent, `acp` for a harness agent. A harness brings its own
- * compaction, and pins are not for it (`harness-agent-features.ts`), so Chat settings › This chat leaves those out.
+ * The coding harness a chat runs on, by its id, from the chat's own record (`harness` on `session_index.get`, runtime
+ * `gateway/chat-harness.ts`). Null for a chat on Arc itself, where the record names none, and until it is read. It holds
+ * whatever the key's spelling: an ordinary agent's chat on a harness keeps an ordinary key.
  */
-export function isHarnessChat(facts: {
-  harnessMode?: string | null;
-  agent?: { executionKind?: AgentExecutionKind } | null;
-}): boolean {
-  return Boolean(facts.harnessMode) || facts.agent?.executionKind === "acp";
+export function useChatHarness(sessionKey: string | null | undefined): string | null {
+  return useSessionIndexEntry(sessionKey)?.harness ?? null;
 }
 
-/** `isHarnessChat` for a chat by its session key, from its catalogue row and the roster. */
+/**
+ * Whether a chat runs on a coding harness, from what the runtime says: the harness its own record names, or, for a chat
+ * on a harness agent's key whose record names none yet (a new chat), the roster's execution kind for its agent, `acp`
+ * for a harness agent. A harness brings its own compaction, and pins are not for it (`harness-agent-features.ts`), so
+ * Chat settings › This chat leaves those out.
+ */
+export function isHarnessChat(facts: {
+  harness?: string | null;
+  agent?: { executionKind?: AgentExecutionKind } | null;
+}): boolean {
+  return Boolean(facts.harness) || facts.agent?.executionKind === "acp";
+}
+
+/** `isHarnessChat` for a chat by its session key, from its record and the roster. */
 export function useIsHarnessChat(sessionKey: string | null | undefined): boolean {
-  // The runtime keys every ACP chat `agent:<id>:acp:<uuid>`. A harness agent
-  // starting or running on a regular `:aa:` key (e.g. `runOn: "arc"`) runs
-  // natively in Arc, so non-`:acp:` keys are never treated as harness chats.
-  const acpSession = isAcpHarnessSession(sessionKey);
-  const row = useSessionIndexEntry(acpSession ? sessionKey : null);
+  const harness = useChatHarness(sessionKey);
   const agents = useAgentList();
-  const agentId = acpSession && sessionKey ? parseAgentIdFromKey(sessionKey) : undefined;
+  // The agent decides only on an `:acp:` key: a harness agent's chat on an ordinary one (`runOn: "arc"`) runs on Arc.
+  const agentId = sessionKey && isAcpHarnessSession(sessionKey) ? parseAgentIdFromKey(sessionKey) : undefined;
   const agent = agentId ? agents.find((entry) => entry.id === agentId) : undefined;
-  return acpSession && isHarnessChat({ harnessMode: row?.harnessMode ?? null, agent });
+  return isHarnessChat({ harness, agent });
 }

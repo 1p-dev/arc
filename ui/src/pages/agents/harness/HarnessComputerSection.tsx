@@ -14,6 +14,7 @@ import { copyText } from "@/lib/copy-text";
 import { harnessSettingsDraft, harnessSettingsPatch } from "@/lib/harness-agent-features";
 import { accessColumns, HARNESS_ACCESS_OPTIONS, harnessAccessLine } from "@/lib/harness-access";
 import type { AgentHarness, HarnessAccess } from "@/lib/harness-agents";
+import { chatsLeftBehindNote, computerInWords } from "@/lib/harness-move-words";
 import { harnessChangeTightens, HARNESS_RESTART_NOTE } from "@/lib/harness-tightens";
 import { agentsMonitor } from "@/monitors/instances";
 import { useHarnessChoices } from "./use-harness-choices";
@@ -146,6 +147,15 @@ export function HarnessComputerSection({
       // The columns of a choice the person changed; a row stored some other way (an older build's) is weighed as it is.
       ...(draft.mayChange !== harness.mayChange ? accessColumns(draft.mayChange) : {}),
     });
+
+  // Another computer leaves its chats behind; any other change that ends them lets them go on at their next message.
+  const leaves = requiresPairedComputer && savedMachine === null ? null : computerInWords(savedMachine);
+  const applyNote =
+    draft.machine !== savedMachine
+      ? `New chats start on ${computerInWords(draft.machine)}. ${chatsLeftBehindNote(agentLabel, leaves)}`
+      : restarts
+        ? HARNESS_RESTART_NOTE
+        : undefined;
 
   const movingToPaired = draft.machine !== null && draft.machine !== savedMachine;
   // Moving a coder saved with "Anything" to another paired computer narrows it to "Its folder" unless kept.
@@ -395,7 +405,7 @@ export function HarnessComputerSection({
               setDraft(draftOf(harness));
             }}
             saving={saving}
-            note={restarts ? HARNESS_RESTART_NOTE : undefined}
+            note={applyNote}
           />
         ) : null}
       </div>

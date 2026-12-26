@@ -555,6 +555,11 @@
   .notice-thread {
     margin-block: 12px;
   }
+  /* Two short ones in the thread stand under each other: inline, they flowed
+     side by side like words */
+  .notice-compact.notice-thread {
+    display: grid;
+  }
 
   .notice-info {
     --notice-tone: var(--tone-info);
@@ -865,6 +870,10 @@
   -webkit-mask-composite: xor;
   padding: 2px;
   pointer-events: none;
+}
+/* Stands still where it is, for a host behind a pop-up's blur. */
+.search-border-glow[data-glow-paused]::after {
+  animation-play-state: paused;
 }
 @media (prefers-reduced-motion: reduce) {
   .search-border-glow::after { animation: none; }
@@ -1668,22 +1677,15 @@
   .viewer-loader-reveal { animation: none; }
 }
 
-/* Entrance bounce for genuinely-new chat elements (a fresh send / streamed
-   reply, the thinking element). Transform-only (translateY) + opacity so it
-   animates paint, never layout -- it cannot reflow or shove neighbours, which
-   is what kept the thread jitter-free. The small negative overshoot at 55% is
-   the "bounce". Applied (in Thread.tsx) only to messages whose createdAt is
-   recent, so the initial history load and scroll-up load-older never bounce. */
-@keyframes bounce-in {
-  0%   { opacity: 0; transform: translateY(8px); }
-  55%  { opacity: 1; transform: translateY(-2px); }
-  100% { opacity: 1; transform: translateY(0); }
+/* The queue opening above the text box: the frame they share starts with the text box's own round corners. */
+@keyframes queue-frame-in {
+  from { border-top-left-radius: 40px; border-top-right-radius: 40px; }
 }
-.bounce-in {
-  animation: bounce-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+.queue-frame-in {
+  animation: queue-frame-in 220ms ease-out backwards;
 }
 @media (prefers-reduced-motion: reduce) {
-  .bounce-in { animation: none; }
+  .queue-frame-in { animation: none; }
 }
 
 /* Fresh timeline squiggles zoom into their already-reserved box, so the

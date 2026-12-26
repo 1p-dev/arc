@@ -1,6 +1,6 @@
 /**
  * Shoots the line above a kind page's list that says what the list does not decide (ListScopeNote, the production
- * sweep's phase 1), on the kind pages' gallery (gallery-kind-pages.tsx): Web Search and Transcription, at a desktop
+ * sweep's phase 1), on the kind pages' gallery (gallery-kind-pages.tsx): Web Search, at a desktop
  * width and at 390 px, light and dark, each cropped to the top of the page where the line sits. It fails when a page
  * has no line or scrolls sideways. Run vite from `ui/` on a free port, then:
  *
@@ -19,7 +19,7 @@ const base = process.argv[2] ?? "http://127.0.0.1:3434";
 const out = process.argv[3] ?? "shots";
 mkdirSync(out, { recursive: true });
 
-const PAGES = ["web-search", "transcription"];
+const PAGES = ["web-search"];
 const SIZES = [
   ["desktop", 1280, 900, false],
   ["phone", 390, 844, true],

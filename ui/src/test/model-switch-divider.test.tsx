@@ -6,7 +6,15 @@ import { fixtureModel } from "@/test/helpers/models";
 
 const MODEL = fixtureModel("api-flagship").id;
 
-const cached = vi.hoisted(() => ({ accounts: null as null | { catalogueAccounts?: Record<string, unknown> } }));
+const cached = vi.hoisted(() => ({
+  accounts: null as null | { catalogueAccounts?: Record<string, unknown>; profiles?: Record<string, unknown> },
+  /** The catalogue's rows, by `provider/id`. */
+  models: {} as Record<string, { provider: string; id: string; name: string }>,
+}));
+
+vi.mock("@/monitors/hooks", () => ({
+  useSingleModel: (provider: string | null, id: string | null) => cached.models[`${provider}/${id}`] ?? null,
+}));
 
 vi.mock("@/gateway/providerAccounts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/providerAccounts")>()),
@@ -15,6 +23,7 @@ vi.mock("@/gateway/providerAccounts", async (importOriginal) => ({
 
 beforeEach(() => {
   cached.accounts = null;
+  cached.models = {};
 });
 
 describe("ModelSwitchDivider", () => {
@@ -102,6 +111,54 @@ describe("ModelSwitchDivider", () => {
     );
     expect(container.textContent).toBe(`Switched to ${MODEL} · Claude subscription · High`);
     expect(container.textContent).not.toContain("API");
+  });
+
+  describe("a switch to the free trial's model", () => {
+    const TRIAL = "player-one-trial";
+    const account = (id: string, accountKind: string) => ({ id, provider: TRIAL, type: "api_key", accountKind });
+
+    it("names the model and its account as the model picker does, and never calls it an API", () => {
+      cached.models = { [`${TRIAL}/player-one-ai`]: { provider: TRIAL, id: "player-one-ai", name: "Player One AI" } };
+      const { container } = render(
+        <ModelSwitchDivider provider={TRIAL} modelId="player-one-ai" credentialType="api-key" accountKind="included" thinkingLevel="off" />,
+      );
+      expect(container.textContent).toBe("Switched to Player One AI · Player One Trial · Included · Off");
+      // The full ref stays in the hover title.
+      expect(container.firstElementChild?.getAttribute("title")).toBe(
+        "player-one-trial/player-one-ai · Player One Trial · Included · effort: Off",
+      );
+    });
+
+    it("names the provider alone for a switch recorded without its account's kind, when its accounts all come with Player One now", () => {
+      cached.accounts = { profiles: { a: account("a", "included") } };
+      const { container } = render(<ModelSwitchDivider provider={TRIAL} modelId="player-one-ai" credentialType="api-key" />);
+      expect(container.textContent).toBe("Switched to player-one-ai · Player One Trial");
+    });
+
+    it("never says Included for a switch that ran on an own key removed since, beside a plan's account", () => {
+      const provider = "player-one-provider";
+      cached.accounts = { profiles: { plan: { id: "plan", provider, type: "api_key", accountKind: "included" } } };
+      const { container } = render(<ModelSwitchDivider provider={provider} modelId="model-a" credentialType="api-key" />);
+      expect(container.textContent).toBe("Switched to model-a · Player One");
+    });
+
+    it("never says Included for a recorded switch while the provider also has an account that bills", () => {
+      // A used-up plan hands the chat to the own key, on the same model, with no second divider.
+      const provider = "player-one-provider";
+      const row = (id: string, accountKind: string) => ({ id, provider, type: "api_key", accountKind });
+      cached.accounts = { profiles: { plan: row("plan", "included"), own: row("own", "api") } };
+      const { container } = render(
+        <ModelSwitchDivider provider={provider} modelId="model-a" credentialType="api-key" accountKind="included" />,
+      );
+      expect(container.textContent).toBe("Switched to model-a · Player One");
+      expect(container.firstElementChild?.getAttribute("title")).toBe("player-one-provider/model-a · Player One");
+    });
+
+    it("does not guess when the provider's accounts differ", () => {
+      cached.accounts = { profiles: { a: account("a", "included"), b: account("b", "api") } };
+      const { container } = render(<ModelSwitchDivider provider={TRIAL} modelId="player-one-ai" credentialType="api-key" />);
+      expect(container.textContent).not.toContain("Included");
+    });
   });
 
   it("only zoom-bounces squiggles when the entrance is marked as fresh", () => {

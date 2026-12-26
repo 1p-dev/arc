@@ -62,7 +62,6 @@ import {
 } from "@/lib/voice-providers";
 import { VoiceConfigurationForm } from "@/components/voice/VoiceConfigurationForm";
 import { VoiceConnectSetup } from "@/components/voice/VoiceConnectSetup";
-import { AgentVoiceEditor } from "@/components/AgentVoiceEditor";
 import { VoiceSettingsProvider, useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 
 const voice = fixtureVoiceModels();
@@ -261,99 +260,5 @@ describe("the voice harness's connect notice", () => {
       </MemoryRouter>,
     );
     expect(screen.getByText(message)).toBeTruthy();
-  });
-});
-
-describe("an agent's voice list", () => {
-  it("lists the voices of the agent's own provider", async () => {
-    setVoiceModelsForTest(catalogue);
-    state.config = { ttsProvider: THIRD };
-    state.connected = ["elevenlabs", THIRD];
-    state.voices = {
-      elevenlabs: [{ voiceId: "fixture-library-voice", name: "Fixture Library Voice" }],
-      [THIRD]: [{ voiceId: "voice-a", name: "Fixture Voice A" }],
-    };
-    render(
-      <MemoryRouter>
-        <AgentVoiceEditor agentId="fixture-agent" />
-      </MemoryRouter>,
-    );
-    expect(await screen.findByText("Fixture Voice A")).toBeTruthy();
-    expect(screen.queryByText("Fixture Library Voice")).toBeNull();
-    expect(screen.getByPlaceholderText("Search Player One Fixture Voice voices")).toBeTruthy();
-  });
-
-  it("with no provider set, uses the first connected voice provider in voice.models' order, and saves it with the voice", async () => {
-    voiceModelsAre({ revision: 1, providers: { openai: voice, [THIRD]: voice, elevenlabs: voice } });
-    state.connected = ["elevenlabs", THIRD];
-    state.voices = {
-      elevenlabs: [{ voiceId: "fixture-library-voice", name: "Fixture Library Voice" }],
-      [THIRD]: [{ voiceId: "voice-a", name: "Fixture Voice A" }],
-    };
-    render(
-      <MemoryRouter>
-        <AgentVoiceEditor agentId="fixture-agent" />
-      </MemoryRouter>,
-    );
-    fireEvent.click(await screen.findByText("Fixture Voice A"));
-    fireEvent.click(screen.getByRole("button", { name: /Save/ }));
-    await waitFor(() =>
-      expect(state.request).toHaveBeenCalledWith("voice.config.set", {
-        agentId: "fixture-agent",
-        config: { ttsProvider: THIRD, ttsVoiceId: "voice-a", ttsVoiceName: "Fixture Voice A" },
-      }),
-    );
-  });
-
-  it("says when the account's plan cannot use the saved voice, and stops once another voice is saved", async () => {
-    // The runtime's answer to voice.config.get with checkPlan for a Voice
-    // Library voice on a free ElevenLabs plan.
-    setVoiceModelsForTest(catalogue);
-    const message = "Your ElevenLabs plan can't use the voice \"Nina\" through the API.";
-    state.config = { ttsProvider: "elevenlabs", ttsVoiceId: "voice-nina", ttsVoiceName: "Nina" };
-    state.connected = ["elevenlabs"];
-    state.voices = {
-      elevenlabs: [
-        { voiceId: "voice-nina", name: "Nina", category: "professional" },
-        { voiceId: "voice-alice", name: "Alice", category: "premade" },
-      ],
-    };
-    const base = state.request.getMockImplementation()!;
-    state.request.mockImplementation(async (method: string, params: Record<string, unknown>) =>
-      method === "voice.config.get" && params.checkPlan === true
-        ? { ok: true, payload: { config: state.config, voiceEnabled: true, voicePlan: { refused: true, voiceId: "voice-nina", message } } }
-        : base(method, params as never),
-    );
-    render(
-      <MemoryRouter>
-        <AgentVoiceEditor agentId="fixture-agent" />
-      </MemoryRouter>,
-    );
-    expect((await screen.findByRole("status")).textContent).toBe(message);
-
-    fireEvent.click(await screen.findByText("Alice"));
-    fireEvent.click(screen.getByRole("button", { name: /Save/ }));
-    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
-  });
-
-  it("says why the agent's provider cannot serve, with the way to the Accounts page", async () => {
-    setVoiceModelsForTest(catalogue);
-    state.config = { ttsProvider: THIRD };
-    state.connected = ["elevenlabs"];
-    state.unconnected = [
-      {
-        provider: THIRD,
-        connected: false,
-        reason: "needs-api-key",
-        message: "Player One Fixture Voice is connected by a sign-in, and this needs an API key.",
-      },
-    ];
-    render(
-      <MemoryRouter>
-        <AgentVoiceEditor agentId="fixture-agent" />
-      </MemoryRouter>,
-    );
-    expect(await screen.findByText(/Player One Fixture Voice is connected by a sign-in/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Accounts page" }).getAttribute("href")).toBe("/admin/accounts");
   });
 });

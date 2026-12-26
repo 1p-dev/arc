@@ -98,6 +98,8 @@ function makePanelState(): ModelEffortState {
     effortText: null,
     routeLevel: null,
     fast: false,
+    chatFast: false,
+    routeAsksAuto: false,
     pendingApply: false,
     fallback: null,
     routeLevelFor: () => null,

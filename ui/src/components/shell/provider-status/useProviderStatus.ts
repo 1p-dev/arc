@@ -15,11 +15,13 @@ import {
 } from "@/gateway/jobsApi";
 import type { ProviderAccountIssue } from "@/gateway/providerUsage";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { listAccountPools } from "@/gateway/accountPools";
+import { DEFAULT_POOL_ID, listAccountPools, type AccountPool } from "@/gateway/accountPools";
+import { subscribeModelCatalogRevision } from "@/gateway/modelCatalogRevision";
 import { useRoutingApi } from "@/gateway/routing";
 import { listProjectMemberIds } from "@/monitors/projects";
 import { useGatewayClients } from "@/components/PassthroughIndicator";
 import { useAlertAttention } from "@/hooks/use-alert-attention";
+import { useChatPoolOnScreen } from "@/lib/chat-pool-on-screen";
 import { getHiddenHorizontalItemValues, getHorizontalScrollState } from "@/lib/horizontal-scroll";
 import { firstDegradedProviderTabValue } from "@/lib/provider-status-tabs";
 import {
@@ -44,6 +46,7 @@ import {
 import { headerChipTileState, type HeaderTileState } from "./tile-state";
 import { orderChipsActiveFirst, tileOrderParts } from "./tile-order";
 import { useHeldTileOrder } from "./useHeldTileOrder";
+import { poolTileOrder, useHeldPoolTileOrder } from "./usePoolTileOrder";
 import { useTokenUsageByProviders } from "./useSessionTokenUsage";
 import { useAccountUses } from "./useAccountUses";
 
@@ -99,8 +102,9 @@ export function useProviderStatus() {
   // The operator's account priority order: Default Pool's flat accountOrder first
   // (D-1203: direct and `via` accounts interleaved), with legacy `providerOrder` +
   // `accountOrder` as fallback for unranked/non-pool tiles. Read when the panel
-  // opens as well as on connect, with no extra polling, so a reorder on Accounts
-  // & Pools is reflected the next time the panel opens.
+  // opens as well as on connect, and the pools after a pool write while it is
+  // closed, with no extra polling, so a reorder on Accounts & Pools is reflected
+  // the next time the panel opens.
   const gw = useGateway();
   const project = useProjectOptional();
   const scopeProjectId = project?.enabled && !project.allProjects ? project.scopeProjectId : undefined;
@@ -143,6 +147,7 @@ export function useProviderStatus() {
   const routingApi = useRoutingApi();
   const [providerOrder, setProviderOrder] = useState<string[]>([]);
   const [defaultPoolOrder, setDefaultPoolOrder] = useState<string[]>([]);
+  const [poolList, setPoolList] = useState<{ pools: AccountPool[]; defaultPoolId: string }>({ pools: [], defaultPoolId: DEFAULT_POOL_ID });
   useEffect(() => {
     if (gatewayStatus !== "connected") return;
     let cancelled = false;
@@ -152,18 +157,33 @@ export function useProviderStatus() {
       },
       () => { /* routing store unavailable: keep the built-in order */ },
     );
-    if (gw?.request) {
+    let newestRead = 0;
+    const readPools = () => {
+      const read = ++newestRead;
       void listAccountPools(gw).then(
         (result) => {
-          if (cancelled) return;
+          if (cancelled || read !== newestRead) return;
           const defaultPool =
             result.pools.find((pool) => pool.isDefault || pool.id === result.defaultPoolId) ?? result.pools[0];
           setDefaultPoolOrder(result.supported ? (defaultPool?.accountOrder ?? []) : []);
+          // Without its pool store the runtime names the Default Pool alone, whichever is in force.
+          const readable = result.supported && !result.storeUnavailable;
+          setPoolList({ pools: readable ? result.pools : [], defaultPoolId: result.defaultPoolId });
         },
-        () => { /* pools store unavailable: fall back to legacy provider/account order */ },
+        () => {
+          // Pools store unavailable: the usual order stays, but no pool leads it, as an older list may not hold now.
+          if (!cancelled && read === newestRead) setPoolList({ pools: [], defaultPoolId: DEFAULT_POOL_ID });
+        },
       );
-    }
-    return () => { cancelled = true; };
+    };
+    if (gw?.request) readPools();
+    // A pool write moves this revision (gateway/accountPools.ts). Followed only while the panel is closed, so its first
+    // frame has the new order and an open one doesn't move.
+    const stopFollowing = gw?.request && !open ? subscribeModelCatalogRevision(readPools) : undefined;
+    return () => {
+      cancelled = true;
+      stopFollowing?.();
+    };
   }, [gw, routingApi, gatewayStatus, open]);
 
   const unorderedChips = useMemo(
@@ -212,7 +232,15 @@ export function useProviderStatus() {
     holdAfterRefresh: holdTileOrderAfterRefresh,
     release: releaseTileOrder,
   } = useHeldTileOrder(liveTileParts, usageRefreshing);
-  const chips = useMemo(() => orderChipsActiveFirst(usualChips, tileParts), [usualChips, tileParts]);
+  // Ahead of all others, the accounts of the pool in force: the chat's on screen, else the project's.
+  const chatPool = useChatPoolOnScreen();
+  const projects = project?.projects;
+  const livePoolOrder = useMemo(
+    () => poolTileOrder({ ...poolList, chat: chatPool, projectId: scopeProjectId, projects: projects ?? [] }),
+    [poolList, chatPool, scopeProjectId, projects],
+  );
+  const poolOrder = useHeldPoolTileOrder(livePoolOrder, open);
+  const chips = useMemo(() => orderChipsActiveFirst(usualChips, tileParts, poolOrder), [usualChips, tileParts, poolOrder]);
   const tabs = useMemo(() => buildHeaderStatusTabs(chips), [chips]);
   // Polled here rather than inside the panel: the tab strip shows the live
   // count, so the figure has to exist whether or not that tab is the open one.

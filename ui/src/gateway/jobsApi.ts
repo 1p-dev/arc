@@ -869,11 +869,15 @@ export type SessionIndexListParams = {
   orderBy?: "updatedAt" | "createdAt" | "lastTextAt";
   order?: "asc" | "desc";
   projectId?: string;
+  relayTargetsOnly?: boolean;
+  query?: string;
+  checkDeletedKeys?: boolean;
 };
 
 export type SessionIndexListResult = {
   sessions: SessionIndexRow[];
   total: number;
+  deletedKeys?: string[];
 };
 
 export type SessionIndexStats = {
@@ -2235,8 +2239,13 @@ export type OperatorRequest = {
   answer?: string;
   answeredAt?: string;
   answeredVia?: string;
-  /** Who answered, when the channel knows: for a coding harness (`via: "mcp"`), its contact and name. */
-  answeredFrom?: { conversationId?: string; senderId?: string; displayName?: string };
+  /** Who answered, when the channel knows: for a coding harness (`via: "mcp"`), its contact and name; on multi-user installs, the signed-in person. */
+  answeredFrom?: {
+    conversationId?: string;
+    senderId?: string;
+    displayName?: string;
+    person?: { id: string; name: string };
+  };
   createdAt: string;
   deadline?: string;
   timedOutAt?: string;

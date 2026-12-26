@@ -1,8 +1,9 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Clock } from "lucide-react";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { Button } from "@/components/ui/button";
 import { noticeClassName } from "@/components/ui/notice";
+import { useHeightReveal } from "@/components/ui-cards/components/reveal";
 import type { CooldownWaitInfo } from "@/hooks/useChatSync";
 import { formatResetPhrase } from "@/lib/modelAvailability";
 import { requestModelSelection } from "@/lib/selectModelEvent";
@@ -122,9 +123,24 @@ function ChatWaitingForResetLineInner({ cooldownWait }: { cooldownWait: Cooldown
   );
 }
 
+const REVEAL_S = 0.22;
+
 /** Thread above-composer line wired to the live cooldown wait state. */
 export function ChatWaitingForResetLine() {
   const cooldownWait = useChatCooldownWait();
-  if (!cooldownWait) return null;
-  return <ChatWaitingForResetLineInner cooldownWait={cooldownWait} />;
+  // The line opens and closes by its own height; while it closes it shows the wait that is over.
+  const lastWait = useRef(cooldownWait);
+  if (cooldownWait) lastWait.current = cooldownWait;
+  // Set after the first commit: a line that mounts open is drawn at rest (`useHeightReveal`).
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => setOpen(cooldownWait !== null), [cooldownWait]);
+  const { box, inner, collapsed } = useHeightReveal(open, REVEAL_S);
+  const shown = cooldownWait ?? (collapsed ? null : lastWait.current);
+  return (
+    <div ref={box} {...(cooldownWait === null ? { inert: "" } : {})} className="overflow-hidden">
+      <div ref={inner} className="flow-root">
+        {shown ? <ChatWaitingForResetLineInner cooldownWait={shown} /> : null}
+      </div>
+    </div>
+  );
 }

@@ -37,3 +37,13 @@ export function offerChatDraft(sessionKey: string, text: string, target: Window 
   writeComposerDraft(sessionKey, joinedDraft(readComposerDraft(sessionKey), text));
   target.dispatchEvent(new CustomEvent<ChatDraftOffered>(CHAT_DRAFT_OFFERED_EVENT, { detail: { sessionKey, text } }));
 }
+
+/**
+ * Keeps a message that wasn't sent as its chat's draft, for a chat whose box has closed meanwhile. It is offered, so a
+ * box opened for the chat since then takes it too; after a draft past the most an offer adds to, it is still kept.
+ */
+export function keepMessageAsDraft(sessionKey: string, text: string): void {
+  const before = readComposerDraft(sessionKey);
+  if (before && before.length >= DRAFT_APP_MAX_CHARS) writeComposerDraft(sessionKey, `${before}\n\n${text}`);
+  else offerChatDraft(sessionKey, text);
+}

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantMessage } from "@/components/assistant-ui/thread/AssistantMessage";
 import { resetSequencesForTest } from "@/lib/progress-line-motion";
 import { PROGRESS_IN_PROGRESS_GRACE_MS } from "@/lib/progress-queue";
-import { CurrentReplyContext, LatestTodoCallContext, OutboardAvatarsContext } from "@/components/assistant-ui/thread/contexts";
+import { CurrentReplyContext, LatestTodoCallsContext, OutboardAvatarsContext } from "@/components/assistant-ui/thread/contexts";
 import { ReplyWaitingLabelContext } from "@/components/assistant-ui/thread/reply-waiting-label";
 import { todoCallRenderKey } from "@/components/chat/todo-visibility";
 
@@ -84,21 +84,28 @@ vi.mock("@/components/chat/AudioMessagePart", () => ({
 
 vi.mock("@/components/chat/TodoCard", async () => {
   const { useLayoutEffect } = await import("react");
+  let emptyReports = 0;
   return {
     TodoCard: ({
       result,
       live,
+      list,
       onConfirmedEmpty,
     }: {
       result?: { items?: unknown[] };
       live?: boolean;
+      list?: string;
       onConfirmedEmpty?: () => void;
     }) => {
       const confirmedEmpty = Array.isArray(result?.items) && result.items.length === 0;
       useLayoutEffect(() => {
-        if (confirmedEmpty) onConfirmedEmpty?.();
+        if (!confirmedEmpty) return;
+        // Lists that bring each other back would report for ever: fail rather than hang.
+        emptyReports += 1;
+        if (emptyReports > 50) throw new Error("empty to-do lists keep coming back");
+        onConfirmedEmpty?.();
       }, [confirmedEmpty, onConfirmedEmpty]);
-      return confirmedEmpty ? null : <div data-testid="todo-card" data-live={String(live)} />;
+      return confirmedEmpty ? null : <div data-testid="todo-card" data-live={String(live)} data-list={list} />;
     },
   };
 });
@@ -489,9 +496,9 @@ describe("assistant tool activity hand-off", () => {
     const newerKey = todoCallRenderKey("assistant-new", "todo-new", 0);
     const { rerender } = render(
       <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <LatestTodoCallContext.Provider value={oldKey}>
+        <LatestTodoCallsContext.Provider value={new Set([oldKey])}>
           <AssistantMessage />
-        </LatestTodoCallContext.Provider>
+        </LatestTodoCallsContext.Provider>
       </MemoryRouter>,
     );
 
@@ -499,9 +506,9 @@ describe("assistant tool activity hand-off", () => {
 
     rerender(
       <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <LatestTodoCallContext.Provider value={newerKey}>
+        <LatestTodoCallsContext.Provider value={new Set([newerKey])}>
           <AssistantMessage />
-        </LatestTodoCallContext.Provider>
+        </LatestTodoCallsContext.Provider>
       </MemoryRouter>,
     );
 
@@ -531,9 +538,9 @@ describe("assistant tool activity hand-off", () => {
     const key = todoCallRenderKey("assistant-earlier", "todo-earlier", 0);
     const tree = () => (
       <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <LatestTodoCallContext.Provider value={key}>
+        <LatestTodoCallsContext.Provider value={new Set([key])}>
           <AssistantMessage />
-        </LatestTodoCallContext.Provider>
+        </LatestTodoCallsContext.Provider>
       </MemoryRouter>
     );
 
@@ -545,6 +552,73 @@ describe("assistant tool activity hand-off", () => {
     act(() => testState.emitMessageChange());
     rerender(tree());
     expect(screen.getByTestId("todo-card")).toHaveAttribute("data-live", "false");
+  });
+
+  it("draws each named list in a reply, drops only the one that is empty, and never draws a hidden one", () => {
+    const call = (toolCallId: string, result: unknown) => ({
+      type: "tool-call",
+      toolCallId,
+      toolName: "todo",
+      args: { action: "edit", list: "as the call spelled it" },
+      result,
+    });
+    const items = [{ id: "a", text: "Book the pitch", status: "pending" }];
+    testState.message = {
+      id: "assistant-lists",
+      content: [
+        call("market", { status: "ok", list: "Winter market stall", revision: 1, items }),
+        call("empty", { status: "ok", list: "Cleared", revision: 2, items: [] }),
+        call("own", { status: "ok", hiddenList: { list: "Stall checks", revision: 1, items } }),
+        call("deliveries", { status: "ok", list: "Saturday deliveries", revision: 1, items }),
+      ],
+      createdAt: new Date("2026-07-30T21:00:00Z"),
+      isLast: false,
+      status: { type: "complete" },
+      metadata: { custom: { agentId: "main" } },
+    };
+    const keys = ["market", "empty", "own", "deliveries"].map((id, index) =>
+      todoCallRenderKey("assistant-lists", id, index),
+    );
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <LatestTodoCallsContext.Provider value={new Set(keys)}>
+          <AssistantMessage />
+        </LatestTodoCallsContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getAllByTestId("todo-card").map((card) => card.getAttribute("data-list"))).toEqual([
+      "Winter market stall",
+      "Saturday deliveries",
+    ]);
+  });
+
+  it("hides a reply whose two lists are both empty: the second to say so does not bring back the first", () => {
+    const empty = (toolCallId: string, list: string) => ({
+      type: "tool-call",
+      toolCallId,
+      toolName: "todo",
+      args: { action: "edit", list },
+      result: { status: "ok", list, revision: 2, items: [] },
+    });
+    testState.message = {
+      id: "assistant-two-empty",
+      content: [empty("one", "Winter market stall"), empty("two", "Saturday deliveries")],
+      createdAt: new Date("2026-07-30T21:00:00Z"),
+      isLast: false,
+      status: { type: "complete" },
+      metadata: { custom: { agentId: "main" } },
+    };
+    const keys = ["one", "two"].map((id, index) => todoCallRenderKey("assistant-two-empty", id, index));
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <LatestTodoCallsContext.Provider value={new Set(keys)}>
+          <AssistantMessage />
+        </LatestTodoCallsContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByAltText("Mai")).not.toBeInTheDocument();
   });
 
   it("hides the whole assistant message when the latest todo is confirmed empty", () => {
@@ -566,9 +640,9 @@ describe("assistant tool activity hand-off", () => {
     const emptyKey = todoCallRenderKey("assistant-empty", "todo-empty", 0);
     render(
       <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <LatestTodoCallContext.Provider value={emptyKey}>
+        <LatestTodoCallsContext.Provider value={new Set([emptyKey])}>
           <AssistantMessage />
-        </LatestTodoCallContext.Provider>
+        </LatestTodoCallsContext.Provider>
       </MemoryRouter>,
     );
 

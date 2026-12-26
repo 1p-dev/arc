@@ -7,20 +7,53 @@ import { acpHarnessDisplayName } from "@/lib/acp-harness";
 /**
  * Agreed `routing.eligibleHarnesses` wire shape (#1710):
  * request `{ entry?, agentId?, projectId?, poolId? }` ->
- * `{ entry?, model?, pool?: { id, name }, harnesses: [{ harness, eligible, code?, reason? }] }`.
+ * `{ entry?, model?, pool?: { id, name }, harnesses: [{ harness, eligible, code?, reason?, warning? }], start? }`.
  */
 export interface EligibleHarnessWireRow {
   harness: string;
   eligible: boolean;
   code?: string;
   reason?: string;
+  warning?: string;
+}
+
+/**
+ * The `code` of a coder's own harness when the coder is named in the question, about the computer's own sign-in it runs
+ * on. A copy of the runtime's (`runtime/src/acp/control-plane/own-sign-in-check.ts`), pinned by
+ * src/test/coder-start.test.tsx.
+ */
+export const OWN_SIGN_IN_CODE = {
+  /** On a row that can run: the start's own check of the sign-in passed. Without it, the answer leaves it open. */
+  checked: "own_sign_in_checked",
+  /** Expired, turned off, taken out of the harness's list, or another account signed in. */
+  refused: "own_sign_in_refused",
+  /** At its limit. */
+  resting: "own_sign_in_resting",
+  /** Held for the quota of the coder's own model; another model may have some left. */
+  held: "own_sign_in_quota_held",
+} as const;
+
+/** Whether a harness is refused only over the coder's own sign-in, which can be put right or comes back by itself. */
+export function refusedOverOwnSignIn(row: Pick<EligibleHarnessWireRow, "eligible" | "code">): boolean {
+  const { refused, resting, held } = OWN_SIGN_IN_CODE;
+  return !row.eligible && ([refused, resting, held] as string[]).includes(row.code ?? "");
 }
 
 export interface EligibleHarnessesResponse {
   entry?: string;
   model?: string;
-  pool: { id: string; name: string };
+  pool?: { id: string; name: string };
+  /** Where an ordinary agent's new chat starts with no place and no model picked; absent when the runtime can't say. */
+  usualPlace?: string;
+  /** The same with the asked model picked for the chat. */
+  pickedPlace?: string;
   harnesses: EligibleHarnessWireRow[];
+  /**
+   * For a coder on a computer's own sign-in, asked about with no model: where a routing rule or its routing profile
+   * sends a new chat for which nobody picks a harness, why it leaves it nowhere to go, or that Arc couldn't work it
+   * out. Absent when such a chat runs on the coder's own harness.
+   */
+  start?: { harness: string } | { refused: string } | { unread: true };
 }
 
 export interface EligibleHarnessDisplayExtras {
@@ -35,6 +68,9 @@ export type RunOnChoice = "auto" | string;
 
 /** Harnesses shown in the new-chat Run on picker, in approved mockup display order. */
 export const PICKER_RUN_ON_HARNESSES = ["arc", "antigravity", "claude", "codex"] as const;
+
+/** The harness on its own sign-in: its models are its own, and with none named it runs a default. */
+export const OWN_DEFAULT_HARNESS = "antigravity";
 
 const PICKER_RUN_ON_LABELS: Readonly<Record<string, string>> = {
   arc: "Arc",
@@ -54,6 +90,10 @@ export interface UseEligibleHarnessesParams {
   agentId?: string;
   projectId?: string;
   poolId?: string;
+  /** Require `pool` in the response (true for the new-chat picker; false for rule menus where no pool is fixed). */
+  requirePool?: boolean;
+  /** Asks again when this changes; the old answer stays until the new one is here. */
+  refreshKey?: string;
 }
 
 export interface UseEligibleHarnessesResult {
@@ -72,7 +112,10 @@ type ParsedEligibleHarnesses =
   | { ok: true; data: EligibleHarnessesResponse; error?: undefined }
   | { ok: false; error: string; data?: undefined };
 
-function parseEligibleHarnessesPayload(raw: unknown): ParsedEligibleHarnesses {
+export function parseEligibleHarnessesPayload(
+  raw: unknown,
+  requirePool = true,
+): ParsedEligibleHarnesses {
   if (!isRecord(raw) || !Array.isArray(raw.harnesses)) {
     return { ok: false, error: "Could not read available harnesses for this chat." };
   }
@@ -80,19 +123,24 @@ function parseEligibleHarnessesPayload(raw: unknown): ParsedEligibleHarnesses {
   for (const item of raw.harnesses) {
     if (!isRecord(item) || typeof item.harness !== "string" || typeof item.eligible !== "boolean")
       continue;
+    const warning =
+      typeof item.warning === "string" && item.warning.trim().length > 0
+        ? item.warning.trim()
+        : undefined;
     harnesses.push({
       harness: item.harness,
       eligible: item.eligible,
       ...(typeof item.code === "string" ? { code: item.code } : {}),
       ...(typeof item.reason === "string" ? { reason: item.reason } : {}),
+      ...(warning ? { warning } : {}),
     });
   }
   const rawPool = isRecord(raw.pool) ? raw.pool : null;
   const poolId = typeof rawPool?.id === "string" ? rawPool.id.trim() : "";
   const poolName = typeof rawPool?.name === "string" ? rawPool.name.trim() : "";
-  // Never invent a pool name or show a default list when the read omits `pool`:
+  // Never invent a pool name or show a default list when the picker's read omits `pool`:
   // surface the read's own refusal reason instead.
-  if (!poolId || !poolName) {
+  if (requirePool && (!poolId || !poolName)) {
     const readReason = harnesses
       .find(
         (row) => !row.eligible && typeof row.reason === "string" && row.reason.trim().length > 0,
@@ -103,12 +151,24 @@ function parseEligibleHarnessesPayload(raw: unknown): ParsedEligibleHarnesses {
       error: readReason ?? "Could not read the account pool for this chat.",
     };
   }
+  const rawStart = isRecord(raw.start) ? raw.start : null;
+  const start =
+    typeof rawStart?.harness === "string"
+      ? { harness: rawStart.harness }
+      : typeof rawStart?.refused === "string"
+        ? { refused: rawStart.refused }
+        : rawStart
+          ? { unread: true as const }
+          : undefined;
   return {
     ok: true,
     data: {
+      ...(start ? { start } : {}),
       ...(typeof raw.entry === "string" ? { entry: raw.entry } : {}),
       ...(typeof raw.model === "string" ? { model: raw.model } : {}),
-      pool: { id: poolId, name: poolName },
+      ...(poolId && poolName ? { pool: { id: poolId, name: poolName } } : {}),
+      ...(typeof raw.usualPlace === "string" && raw.usualPlace ? { usualPlace: raw.usualPlace } : {}),
+      ...(typeof raw.pickedPlace === "string" && raw.pickedPlace ? { pickedPlace: raw.pickedPlace } : {}),
       harnesses,
     },
   };
@@ -137,6 +197,9 @@ function pickAntigravitySignInDetailForPool(
   if (!Array.isArray(pools)) return undefined;
   const pool = pools.find((row) => row && typeof row.id === "string" && row.id === poolId);
   if (!pool) return undefined;
+  // With several listed, the start takes one by the pool's order and what is usable then: none is named here.
+  const listed = Array.isArray(pool.harnessSignIns) ? pool.harnessSignIns : (pool.harnessSignInRefs ?? []);
+  if (listed.length !== 1) return undefined;
 
   const allowedProfileIds = new Set<string>();
   const allowedNodeHomes = new Set<string>();
@@ -174,6 +237,18 @@ function pickAntigravitySignInDetailForPool(
   return name ? `${active.machine.trim()} · ${name}` : active.machine.trim();
 }
 
+/** The request's params, with empty ones left out. */
+export function eligibleHarnessesRequestParams(
+  scope: Pick<UseEligibleHarnessesParams, "entry" | "agentId" | "projectId" | "poolId">,
+): Record<string, string> {
+  const params: Record<string, string> = {};
+  if (scope.entry?.trim()) params.entry = scope.entry.trim();
+  if (scope.agentId?.trim()) params.agentId = scope.agentId.trim();
+  if (scope.projectId?.trim()) params.projectId = scope.projectId.trim();
+  if (scope.poolId?.trim()) params.poolId = scope.poolId.trim();
+  return params;
+}
+
 /**
  * Reads `routing.eligibleHarnesses` on the operator's connection for the new-chat
  * Run on picker. Re-reads whenever the highlighted model, agent, project, pool, or
@@ -185,6 +260,8 @@ export function useEligibleHarnesses({
   agentId,
   projectId,
   poolId,
+  requirePool = true,
+  refreshKey,
 }: UseEligibleHarnessesParams): UseEligibleHarnessesResult {
   const gateway = useGateway();
   const revision = useModelCatalogRevision();
@@ -196,7 +273,7 @@ export function useEligibleHarnesses({
 
   useEffect(() => {
     if (!enabled) return;
-    if (gateway.status !== "connected") {
+    if (!gateway || gateway.status !== "connected") {
       setData(null);
       setAntigravityDetail(undefined);
       setLoading(false);
@@ -208,11 +285,7 @@ export function useEligibleHarnesses({
     setLoading(true);
     setError(null);
 
-    const params: Record<string, string> = {};
-    if (entry?.trim()) params.entry = entry.trim();
-    if (agentId?.trim()) params.agentId = agentId.trim();
-    if (projectId?.trim()) params.projectId = projectId.trim();
-    if (poolId?.trim()) params.poolId = poolId.trim();
+    const params = eligibleHarnessesRequestParams({ entry, agentId, projectId, poolId });
 
     let cancelled = false;
     void gateway
@@ -229,7 +302,7 @@ export function useEligibleHarnesses({
           setLoading(false);
           return;
         }
-        const parsed = parseEligibleHarnessesPayload(res.payload);
+        const parsed = parseEligibleHarnessesPayload(res.payload, requirePool);
         if (!parsed.ok) {
           setData(null);
           setAntigravityDetail(undefined);
@@ -244,13 +317,13 @@ export function useEligibleHarnesses({
         const agyEligible = parsed.data.harnesses.some(
           (row) => row.harness === "antigravity" && row.eligible,
         );
-        if (!agyEligible) {
+        const activePoolId = parsed.data.pool?.id;
+        if (!agyEligible || !activePoolId) {
           setAntigravityDetail(undefined);
           return;
         }
         // Best-effort read of the paired computer and sign-in name scoped strictly to this chat's pool.
         // Never fall back to a sign-in from another pool when `pools.list` fails or has no matching ref.
-        const activePoolId = parsed.data.pool.id;
         void Promise.all([
           gateway.request("pools.list", {}),
           gateway.request("harnesses.signIns.list", { harness: "antigravity" }),
@@ -282,7 +355,7 @@ export function useEligibleHarnesses({
     return () => {
       cancelled = true;
     };
-  }, [enabled, entry, agentId, projectId, poolId, gateway, revision]);
+  }, [enabled, entry, agentId, projectId, poolId, requirePool, refreshKey, gateway, revision]);
 
   return { data, antigravityDetail, loading, error };
 }

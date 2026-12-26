@@ -21,7 +21,15 @@ import { renderAddAccount } from "@/test/helpers/add-account";
  * the fixture files' own.
  */
 
-const mocks = vi.hoisted(() => ({ request: vi.fn(), rows: [] as unknown[] }));
+const mocks = vi.hoisted(() => ({
+  request: vi.fn(),
+  rows: [] as unknown[],
+  accounts: [] as unknown[] | undefined,
+  connected: { ok: true } as Record<string, unknown>,
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
+
+vi.mock("sonner", () => ({ toast: mocks.toast }));
 
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => ({ request: mocks.request, httpBaseUrl: "https://gateway.example.test", token: "test-token" }),
@@ -119,11 +127,17 @@ function fixtureRows(): unknown[] {
 beforeEach(() => {
   window.localStorage.clear();
   mocks.rows = fixtureRows();
+  mocks.accounts = [];
+  mocks.connected = { ok: true };
+  mocks.toast.success.mockReset();
   mocks.request.mockReset();
   mocks.request.mockImplementation(async (method: string) => {
     if (method === "providers.available") return { ok: true, payload: { providers: mocks.rows } };
-    if (method === "providers.connect") return { ok: true, payload: { ok: true } };
+    if (method === "providers.connect") return { ok: true, payload: mocks.connected };
     if (method === "models.flushCaches") return { ok: true, payload: {} };
+    if (method === "onboard.status") {
+      return mocks.accounts ? { ok: true, payload: { providers: mocks.accounts } } : { ok: false, error: { message: "no" } };
+    }
     throw new Error(`Unexpected request: ${method}`);
   });
 });
@@ -262,6 +276,103 @@ describe("a provider on a plan unless declined (Ollama Cloud's shape)", () => {
     typeKeyAndConsent();
     fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
     await waitFor(() => expect(connectParams()).toMatchObject({ accountPlan: true }));
+  });
+
+  const reconnect = async () => {
+    mocks.rows = [declinableRow()];
+    render(<ProviderSetupScreen initialProviderId={declinable} initialProfileId={`${declinable}:shop`} recheck={() => {}} />);
+    return screen.findByRole("switch", { name: "This account is on a plan" });
+  };
+  const save = () => {
+    typeKeyAndConsent();
+    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+  };
+
+  it("starts at the answer saved for the account when it is connected again, and keeps it", async () => {
+    mocks.accounts = [
+      { id: `${declinable}:default`, provider: declinable, accountPlan: true },
+      { id: `${declinable}:shop`, provider: declinable, accountPlanDeclined: true },
+    ];
+    const onPlan = await reconnect();
+    await waitFor(() => expect(onPlan).toHaveAttribute("aria-checked", "false"));
+    save();
+    await waitFor(() => expect(connectParams()).toMatchObject({ profileLabel: "shop", accountPlan: false }));
+  });
+
+  it("says which models a corrected answer switched off", async () => {
+    mocks.accounts = [{ id: `${declinable}:shop`, provider: declinable, accountPlanDeclined: true }];
+    mocks.connected = { ok: true, clearedAllowed: [`${declinable}/one`, `${declinable}/two`] };
+    const onPlan = await reconnect();
+    await waitFor(() => expect(onPlan).toHaveAttribute("aria-checked", "false"));
+    fireEvent.click(onPlan);
+    save();
+    await waitFor(() => expect(connectParams()).toMatchObject({ accountPlan: true }));
+    await waitFor(() =>
+      expect(mocks.toast.success).toHaveBeenCalledWith("For the uses that are off now, Arc no longer uses the 2 models you allowed one by one on Fixture Declinable by itself."),
+    );
+  });
+
+  const UNREAD = "Arc couldn't read the saved answer, so it stays as it is unless you move this switch.";
+
+  it("says so when the saved answer could not be read, and sends none of its own", async () => {
+    mocks.accounts = undefined;
+    await reconnect();
+    expect(await screen.findByText(UNREAD)).toBeInTheDocument();
+    save();
+    await waitFor(() => expect(connectParams()).toMatchObject({ profileLabel: "shop" }));
+    expect(connectParams()).not.toHaveProperty("accountPlan");
+  });
+
+  it("says so too when the account to connect again isn't among those it read", async () => {
+    mocks.accounts = [{ id: `${declinable}:default`, provider: declinable, accountPlan: true }];
+    await reconnect();
+    expect(await screen.findByText(UNREAD)).toBeInTheDocument();
+    save();
+    await waitFor(() => expect(connectParams()).toMatchObject({ profileLabel: "shop" }));
+    expect(connectParams()).not.toHaveProperty("accountPlan");
+  });
+
+  it("sends the person's own answer whether or not the saved one could be read", async () => {
+    mocks.accounts = undefined;
+    const onPlan = await reconnect();
+    await screen.findByText(UNREAD);
+    fireEvent.click(onPlan);
+    expect(screen.queryByText(UNREAD)).toBeNull();
+    save();
+    await waitFor(() => expect(connectParams()).toMatchObject({ accountPlan: false }));
+  });
+
+  it("says nothing of a saved answer for a new account, nor where it was read", async () => {
+    mocks.accounts = undefined;
+    mocks.rows = [declinableRow()];
+    await openCard(/Fixture Declinable/);
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledWith("onboard.status", {}));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText(UNREAD)).toBeNull();
+    cleanup();
+
+    mocks.accounts = [{ id: `${declinable}:shop`, provider: declinable, accountPlanDeclined: true }];
+    const onPlan = await reconnect();
+    await waitFor(() => expect(onPlan).toHaveAttribute("aria-checked", "false"));
+    expect(screen.queryByText(UNREAD)).toBeNull();
+  });
+
+  it("asks in the provider's own words where its catalogue entry has them", async () => {
+    const planWords = {
+      label: "This account has a fixture plan",
+      on: "The plan pays first.",
+      off: "Each use is charged.",
+      fact: "Fixture plan",
+      answeredOn: "on a fixture plan",
+      answeredOff: "no fixture plan",
+    };
+    mocks.rows = [{ ...declinableRow(), account: { ...declinableAccount, planWords } }];
+    await openCard(/Fixture Declinable/);
+    const onPlan = screen.getByRole("switch", { name: planWords.label });
+    expect(onPlan).toHaveAccessibleDescription(planWords.on);
+    fireEvent.click(onPlan);
+    expect(onPlan).toHaveAccessibleDescription(planWords.off);
+    expect(screen.queryByText(/paid by a flat fee/)).toBeNull();
   });
 
   it("sends a no when the operator unticks it", async () => {

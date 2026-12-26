@@ -103,7 +103,7 @@ const wire = (kind: string, routable: boolean, phrase: string, extra: Row = {}) 
   ...extra,
 });
 
-const USED_FOR: Record<string, { stepOpen: boolean; rows: Row[] }> = {
+const USED_FOR: Record<string, { stepOpen: boolean; rows: Row[]; planQuestion?: Row }> = {
   "anthropic:max": {
     stepOpen: false,
     rows: [wire("chat", true, "in_your_plan"), wire("image-description", true, "in_your_plan"), wire("pdf-reading", true, "in_your_plan")],
@@ -407,6 +407,223 @@ describe("the top line", () => {
     expect(document.querySelector("[data-bill-line]")).toBeNull();
   });
 
+  describe("counts every account Arc uses by itself, wherever the page draws it", () => {
+    const ROUTER = {
+      id: "cliproxy:default",
+      provider: "cliproxy",
+      source: "profile",
+      type: "api_key",
+      routerType: "cliproxy",
+      customName: "CLIProxyAPI",
+      baseUrl: "http://127.0.0.1:8317/v1",
+      routable: true,
+    };
+    const routerUse = (routable: boolean, phrase: string) => ({
+      ...USED_FOR,
+      "cliproxy:default": { stepOpen: false, rows: [wire("chat", routable, phrase)] },
+    });
+    const pool = (id: string, accountOrder: string[]) => ({
+      id,
+      name: id === "default" ? "Default Pool" : "Work",
+      isDefault: id === "default",
+      accountOrder,
+      strategy: { kind: "inherit" },
+      accountCount: accountOrder.length,
+    });
+    const line = () => document.querySelector("[data-bill-line]") as HTMLElement | null;
+
+    /** The page with these accounts, and these pools when given. */
+    function show(rows: Row[], pools?: { pools: Row[]; unpooledProfileIds?: string[] }) {
+      answer(rows);
+      const base = state.request.getMockImplementation();
+      state.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) =>
+        method === "pools.list" && pools
+          ? { ok: true, payload: { defaultPoolId: "default", ...pools } }
+          : base?.(method, params),
+      );
+      render(<ProvidersSection />);
+    }
+
+    it("names a router used automatically on a pay-per-use key, and Show opens its window", async () => {
+      usedFor = routerUse(true, "pay_per_use");
+      show([ROUTER], { pools: [pool("default", ["cliproxy:default"])] });
+      await waitFor(() => expect(line()?.dataset.billLine).toBe("bills"));
+      expect(line()?.textContent).toContain("1 use can add to a bill");
+      fireEvent.click(toggle());
+      expect(line()?.textContent).toContain("Chat, on CLIProxyAPI");
+      fireEvent.click(within(line()!).getByRole("button", { name: /^Show CLIProxyAPI/ }));
+      await waitFor(() => expect(document.querySelector('[data-test-modal="cliproxy:default"]')).not.toBeNull());
+    });
+
+    it.each([
+      ["on a flat rate", true, "in_your_plan"],
+      ["on a pay-per-use key, used only when picked", false, "pay_per_use"],
+    ])("says nothing can add to a bill for a router %s", async (_case, routable, phrase) => {
+      usedFor = routerUse(routable, phrase);
+      show([ROUTER]);
+      await waitFor(() => expect(line()?.dataset.billLine).toBe("none"));
+    });
+
+    it("leaves out a use whose models are all switched off, unless a coding harness pays with the account", async () => {
+      const rows = (extra: Row) => [
+        wire("chat", true, "pay_per_use", extra),
+        wire("image-generation", true, "pay_per_use", { modelsOff: true }),
+        wire("embedding", true, "pay_per_use"),
+      ];
+      usedFor = { ...USED_FOR, "openai:default": { stepOpen: false, rows: rows({ modelsOff: true }) } };
+      show([CLAUDE, KEY]);
+      await waitFor(() => expect(line()?.textContent).toContain("1 use can add to a bill"));
+      fireEvent.click(toggle());
+      expect(line()?.textContent).toContain("Memory search, on OpenAI.");
+      expect(line()?.textContent).not.toContain("Making images");
+      cleanup();
+
+      usedFor = { ...USED_FOR, "openai:default": { stepOpen: false, rows: rows({ modelsOff: true, harnessBills: true }) } };
+      show([CLAUDE, KEY]);
+      await waitFor(() => expect(line()?.textContent).toContain("2 uses can add to a bill"));
+      expect(line()?.textContent).toContain("Chat and Memory search, on OpenAI.");
+    });
+
+    it("counts a use marked as switched off for an account only another pool has: that is Default Pool's view", async () => {
+      const rows = [wire("image-generation", true, "pay_per_use", { modelsOff: true }), wire("embedding", true, "pay_per_use")];
+      usedFor = { ...USED_FOR, "openai:default": { stepOpen: false, rows } };
+      show([CLAUDE, KEY], { pools: [pool("default", ["anthropic:max"]), pool("work", ["openai:default"])] });
+      await waitFor(() => expect(line()?.textContent).toContain("2 uses can add to a bill"));
+      cleanup();
+      show([CLAUDE, KEY], { pools: [pool("default", ["anthropic:max", "openai:default"]), pool("work", [])] });
+      await waitFor(() => expect(line()?.textContent).toContain("1 use can add to a bill"));
+    });
+
+    it("names a router on a flat rate with one model on pay per use that is used automatically", async () => {
+      usedFor = {
+        ...USED_FOR,
+        "cliproxy:default": { stepOpen: false, rows: [wire("chat", true, "in_your_plan", { billingModels: ["paid-y"] })] },
+      };
+      show([ROUTER]);
+      await waitFor(() => expect(line()?.textContent).toContain("1 use can add to a bill"));
+      fireEvent.click(toggle());
+      expect(line()?.textContent).toContain("Chat, on CLIProxyAPI");
+    });
+
+    it("doesn't say nothing can add to a bill while a use is on whose plan charges past what it includes", async () => {
+      const plan = { id: "cloud-ollama:default", provider: "cloud-ollama", source: "profile", type: "api_key" };
+      const chat = (on: boolean) => {
+        usedFor = {
+          ...USED_FOR,
+          [plan.id]: { stepOpen: false, rows: [wire("chat", on, "in_your_plan", on ? { chargesPastPlan: true } : {})] },
+        };
+      };
+      chat(false);
+      show([CLAUDE, plan]);
+      await waitFor(() => expect(line()?.dataset.billLine).toBe("none"));
+      cleanup();
+      chat(true);
+      show([CLAUDE, plan]);
+      await waitFor(() => expect(document.querySelector('[data-routing-row="cloud-ollama:default"]')).not.toBeNull());
+      // Its window has the runtime's answer, so the line has it too.
+      await openAccount(plan.id);
+      expect(kindsIn(plan.id)).toEqual(["chat"]);
+      expect(line()).toBeNull();
+    });
+
+    it("says nothing about bills while the router has no answer", async () => {
+      show([CLAUDE, ROUTER]);
+      await waitFor(() =>
+        expect(calls("providers.usedFor").map((params) => params.profileId)).toEqual(["anthropic:max", "cliproxy:default"]),
+      );
+      await waitFor(() => expect(document.querySelector('[data-routing-row="anthropic:max"]')).not.toBeNull());
+      expect(line()).toBeNull();
+    });
+
+    it("counts the accounts synced behind a router in place of its own connection", async () => {
+      const synced = {
+        id: "anthropic:via:cliproxy:a1",
+        provider: "anthropic",
+        source: "profile",
+        type: "oauth",
+        via: { adapter: "cliproxy", connectionProfileId: ROUTER.id, prefix: "a1", ref: "ref-a1", label: "CLIProxyAPI" },
+      };
+      usedFor = {
+        ...routerUse(true, "pay_per_use"),
+        [synced.id]: { stepOpen: false, rows: [wire("chat", true, "in_your_plan")] },
+      };
+      show([ROUTER, synced], { pools: [pool("default", [ROUTER.id, synced.id])] });
+      await waitFor(() => expect(line()?.dataset.billLine).toBe("none"));
+    });
+
+    it("counts an account of a pool that is not open, and leaves out one in no pool", async () => {
+      const pools = [pool("default", ["anthropic:max"]), pool("work", ["openai:default"])];
+      show([CLAUDE, KEY], { pools });
+      await waitFor(() => expect(line()?.textContent).toContain("2 uses can add to a bill"));
+      expect(document.querySelector('[data-routing-row="openai:default"]')).toBeNull();
+      cleanup();
+
+      show([CLAUDE, KEY], {
+        pools: [pool("default", ["anthropic:max"]), pool("work", [])],
+        unpooledProfileIds: ["openai:default"],
+      });
+      await waitFor(() => expect(line()?.dataset.billLine).toBe("none"));
+    });
+
+    it("counts what a coding harness pays with from its own list: a key off for Chat, in a pool or in none", async () => {
+      usedFor = {
+        ...USED_FOR,
+        "openai:default": {
+          stepOpen: false,
+          rows: [wire("chat", false, "pay_per_use", { harnessBills: true }), wire("embedding", true, "pay_per_use")],
+        },
+      };
+      show([CLAUDE, KEY], { pools: [pool("default", ["anthropic:max", "openai:default"])] });
+      await waitFor(() => expect(line()?.textContent).toContain("2 uses can add to a bill"));
+      cleanup();
+
+      // In no pool nothing else uses it by itself, so only the harness's use counts.
+      show([CLAUDE, KEY], {
+        pools: [pool("default", ["anthropic:max"]), pool("work", [])],
+        unpooledProfileIds: ["openai:default"],
+      });
+      await waitFor(() => expect(line()?.textContent).toContain("1 use can add to a bill"));
+      fireEvent.click(toggle());
+      expect(line()?.textContent).toContain("Chat, on OpenAI");
+    });
+
+    it("doesn't say nothing can add to a bill while what a coding harness pays with can't be read", async () => {
+      usedFor = {
+        ...USED_FOR,
+        "openai:default": { stepOpen: false, rows: [wire("chat", false, "pay_per_use")] },
+      };
+      const pools = [pool("default", ["anthropic:max", "openai:default"])];
+      show([CLAUDE, KEY], { pools });
+      await waitFor(() => expect(line()?.dataset.billLine).toBe("none"));
+      const { rows } = usedFor["openai:default"];
+      usedFor = { ...usedFor, "openai:default": { stepOpen: false, rows: rows.map((row) => ({ ...row, harnessUnread: true })) } };
+      cleanup();
+      show([CLAUDE, KEY], { pools });
+      await waitFor(() => expect(document.querySelector('[data-routing-row="openai:default"]')).not.toBeNull());
+      // Its window has the runtime's answer, so the line has it too.
+      await openAccount("openai:default");
+      expect(kindsIn("openai:default")).toEqual(["chat"]);
+      expect(line()).toBeNull();
+    });
+
+    it("counts a router's own connection beside its synced accounts only when a coding harness pays with it", async () => {
+      const synced = {
+        id: "anthropic:via:cliproxy:a1",
+        provider: "anthropic",
+        source: "profile",
+        type: "oauth",
+        via: { adapter: "cliproxy", connectionProfileId: ROUTER.id, prefix: "a1", ref: "ref-a1", label: "CLIProxyAPI" },
+      };
+      usedFor = {
+        ...USED_FOR,
+        [ROUTER.id]: { stepOpen: false, rows: [wire("chat", false, "pay_per_use", { harnessBills: true })] },
+        [synced.id]: { stepOpen: false, rows: [wire("chat", true, "in_your_plan")] },
+      };
+      show([ROUTER, synced], { pools: [pool("default", [synced.id])] });
+      await waitFor(() => expect(line()?.textContent).toContain("1 use can add to a bill"));
+    });
+  });
+
   it("names a kind an account serves when the runtime's list for it has nothing used automatically", async () => {
     purposes = {
       revision: 1,
@@ -459,6 +676,72 @@ describe("an account whose last step was closed early", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(calls("providers.confirmPlaces")).toEqual([]);
     expect(calls("providers.setAccountPlace")).toEqual([]);
+  });
+});
+
+describe("an account whose plan question is open", () => {
+  const OLLAMA = {
+    id: "cloud-ollama:default",
+    provider: "cloud-ollama",
+    source: "profile",
+    type: "api_key",
+    accountKind: "subscription",
+    accountPlan: true,
+    routable: false,
+    placeStepOpen: true,
+    catalogueAccount: { plan: "always", planUnlessDeclined: true },
+  };
+  const waits = (kind: string) => wire(kind, false, "in_your_plan", { proposed: "routable", held: true });
+  const openQuestion = {
+    stepOpen: true,
+    rows: [waits("chat"), waits("pdf-reading")],
+    planQuestion: { on: "in_your_plan", off: "pay_per_use", onKinds: ["chat", "pdf-reading"], offKinds: ["chat", "pdf-reading"] },
+  };
+
+  it("says nothing of its billing on the row, and a press opens the window at the uses, where the question stands", async () => {
+    usedFor = { ...USED_FOR, "cloud-ollama:default": openQuestion };
+    await renderPage([CLAUDE, OLLAMA]);
+    const row = document.querySelector('[data-routing-row="cloud-ollama:default"]') as HTMLElement;
+    expect(within(row).getByText("Finish setup")).toBeInTheDocument();
+    expect(row.querySelector("[data-billing]")).toBeNull();
+    expect(row.querySelector("[data-account-kind]")).toBeNull();
+    // The other account still says how it bills.
+    await waitFor(() => expect(document.querySelector('[data-routing-row="anthropic:max"] [data-billing]')).not.toBeNull());
+
+    await openAccount("cloud-ollama:default");
+    expect(document.querySelector("[data-test-modal]")).toHaveAttribute("data-focus-section", "used-for");
+    expect(screen.getByRole("switch", { name: "This account is on a plan" })).toBeChecked();
+    // The last step can't be confirmed without the answer, so its Allow isn't offered beside the question.
+    expect(document.querySelector("[data-step-offered]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+  });
+
+  it("saves the answer with every use, and draws what the runtime then says", async () => {
+    usedFor = { ...USED_FOR, "cloud-ollama:default": openQuestion };
+    await renderPage([OLLAMA]);
+    await openAccount("cloud-ollama:default");
+    fireEvent.click(screen.getByRole("switch", { name: "This account is on a plan" }));
+    fireEvent.click(screen.getByRole("switch", { name: /^Reading PDFs:/ }));
+    usedFor = {
+      ...USED_FOR,
+      "cloud-ollama:default": { stepOpen: false, rows: [wire("chat", true, "pay_per_use"), wire("pdf-reading", false, "pay_per_use")] },
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Use automatically" }));
+    await waitFor(() =>
+      expect(calls("providers.confirmPlaces")).toEqual([
+        {
+          profileId: "cloud-ollama:default",
+          places: [
+            { kind: "chat", place: "routable" },
+            { kind: "pdf-reading", place: "not_routable" },
+          ],
+          accountPlan: false,
+        },
+      ]),
+    );
+    await waitFor(() => expect(document.querySelector("[data-plan-uses]")).toBeNull());
+    expect(calls("providers.setAccountPlace")).toEqual([]);
+    expect(screen.getByRole("switch", { name: /^Chat:/ })).toBeChecked();
   });
 });
 

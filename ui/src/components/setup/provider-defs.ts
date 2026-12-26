@@ -330,11 +330,11 @@ const CARD_COPY_ENRICHMENTS: readonly CardCopyEnrichment[] = [
     placeholder: "TypeSafe API key",
     connect: { type: "openai_compat", providerId: "typesafe" },
     apiKeyWarning:
-      "TypeSafe is a new service: anyone can sign up for a key, and its API may still change. Player One treats it as a beta feature.",
+      "TypeSafe is a new service: anyone can sign up for a key, and its API may still change. Arc treats it as a beta feature.",
     apiKeyHelp: {
       url: "https://console.typesafe.ai/keys",
       linkText: "Open your TypeSafe API keys",
-      hint: "create a key in the TypeSafe console, then paste it here. Player One checks it with TypeSafe before saving. Once connected, your agents gain a decide tool and your flows can ask for a decision by name.",
+      hint: "create a key in the TypeSafe console, then paste it here. Arc checks it with TypeSafe before saving. Once connected, your agents gain a decide tool and your flows can ask for a decision by name.",
     },
   },
 ];

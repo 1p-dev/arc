@@ -1,14 +1,25 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mobileState = { mobile: false };
+const gatewayState = vi.hoisted(() => ({
+  status: "disconnected" as "connected" | "disconnected",
+  request: vi.fn(),
+  on: vi.fn(() => () => {}),
+  onStatus: vi.fn(() => () => {}),
+}));
 vi.mock("@/hooks/use-mobile", () => ({
   useIsMobile: () => mobileState.mobile,
 }));
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => gatewayState,
+  useGatewayStatus: () => ({ status: gatewayState.status, error: null }),
+}));
 
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
+import { fixedRuleRunOnContext } from "@/components/settings/RoutingSection";
 import { CHAIN_ENTRY_HARNESSES, formatChainEntry, splitTrailingThinkingLevel } from "@/lib/chainEntry";
 import { RUN_ON_OPTIONS } from "@/lib/chainEntryHarness";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
@@ -72,13 +83,15 @@ class TestPointerEvent extends MouseEvent {
 describe("ModelRoutingEditor harness preservation and Run on control", () => {
   beforeEach(() => {
     mobileState.mobile = false;
+    gatewayState.status = "disconnected";
+    gatewayState.request.mockReset();
     window.PointerEvent = TestPointerEvent as unknown as typeof PointerEvent;
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
     Element.prototype.hasPointerCapture = vi.fn(() => true);
   });
 
-  it("hides Run on by default (agent settings and default order) while still preserving harness on effort change, reorder, and remove", () => {
+  it("hides Run on by default (the default order) while still preserving harness on effort change, reorder, and remove", () => {
     const onChange = vi.fn();
     render(
       <ModelRoutingEditor
@@ -346,5 +359,350 @@ describe("ModelRoutingEditor harness preservation and Run on control", () => {
     const group = within(sheet).getByRole("radiogroup", { name: "Choose where to run Claude Fable" });
     fireEvent.click(within(group).getByRole("radio", { name: /Claude Code/ }));
     expect(onChange).toHaveBeenLastCalledWith(["anthropic/claude-fable-5[high,harness=claude]"]);
+  });
+
+  it("shows Mai's Claude sign-in warnings and OpenCode refusal in a rule's menu without a pool, replacing static lines and keeping Auto and unwarned rows unchanged", async () => {
+    const WARNED = "On a Claude sign-in, Anthropic may charge extra usage or refuse.";
+    const REFUSED =
+      "Anthropic refuses this on a Claude sign-in without extra usage. Turn on extra usage, or add an Anthropic API key.";
+    const OWN_MODELS = "Antigravity runs only the models its sign-in offers, and may not have this one.";
+
+    gatewayState.status = "connected";
+    gatewayState.request.mockImplementation(async (method: string) => {
+      if (method === "routing.eligibleHarnesses") {
+        // Deliberately omit `pool`: a rule's check usually has no pool.
+        return {
+          ok: true,
+          payload: {
+            entry: "anthropic/claude-fable-5[high]",
+            harnesses: [
+              { harness: "arc", eligible: true },
+              { harness: "claude", eligible: true },
+              { harness: "codex", eligible: true, warning: WARNED },
+              { harness: "kimi", eligible: true, warning: WARNED },
+              { harness: "opencode", eligible: false, code: "claude_sign_in_no_extra_usage", reason: REFUSED },
+              { harness: "copilot", eligible: true, warning: WARNED },
+              { harness: "antigravity", eligible: true, warning: OWN_MODELS },
+            ],
+          },
+        };
+      }
+      return { ok: false };
+    });
+
+    const onChange = vi.fn();
+    render(
+      <ModelRoutingEditor
+        showRunOn
+        modelList={["anthropic/claude-fable-5[high]"]}
+        onChange={onChange}
+        connectedModels={MODELS}
+        connectedProviders={PROVIDERS}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Run on Auto for Claude Fable" }));
+    await waitFor(() =>
+      expect(gatewayState.request).toHaveBeenCalledWith("routing.eligibleHarnesses", {
+        entry: "anthropic/claude-fable-5[high]",
+      }),
+    );
+
+    const group = screen.getByRole("radiogroup", { name: "Choose where to run Claude Fable" });
+    await waitFor(() => expect(within(group).getByText(REFUSED)).toBeInTheDocument());
+
+    // OpenCode is greyed, disabled, cannot be picked by mouse or keyboard, and shows its reason in place of its static subtitle.
+    const opencode = group.querySelector<HTMLButtonElement>('[data-run-on-option="opencode"]')!;
+    expect(opencode.disabled).toBe(true);
+    expect(opencode.getAttribute("aria-disabled")).toBe("true");
+    expect(opencode.textContent).toContain(REFUSED);
+    expect(opencode.textContent).not.toContain("OpenCode coding harness");
+    fireEvent.click(opencode);
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Keyboard skips refused OpenCode when moving down from Kimi Code -> lands on Copilot.
+    const kimi = group.querySelector<HTMLButtonElement>('[data-run-on-option="kimi"]')!;
+    const copilot = group.querySelector<HTMLButtonElement>('[data-run-on-option="copilot"]')!;
+    kimi.focus();
+    fireEvent.keyDown(kimi, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(copilot);
+
+    // Codex, Kimi Code, Copilot and Antigravity carry their exact warnings (wrapping, replacing static lines) and can be chosen.
+    for (const [id, oldNote, expectedWarning] of [
+      ["codex", "Codex coding harness", WARNED],
+      ["kimi", "Kimi Code coding harness", WARNED],
+      ["copilot", "GitHub Copilot CLI coding harness", WARNED],
+      ["antigravity", "Antigravity CLI on a paired computer", OWN_MODELS],
+    ] as const) {
+      const btn = group.querySelector<HTMLButtonElement>(`[data-run-on-option="${id}"]`)!;
+      expect(btn.disabled).toBe(false);
+      expect(btn.textContent).toContain(expectedWarning);
+      expect(btn.textContent).not.toContain(oldNote);
+      const warnEl = btn.querySelector("[data-run-on-warning]")!;
+      expect(warnEl.className).not.toContain("truncate");
+      expect(btn).toHaveAccessibleName(new RegExp(expectedWarning.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    }
+
+    // Arc and Claude Code have no warning and keep their static lines; Auto has no subtitle.
+    const arc = group.querySelector<HTMLButtonElement>('[data-run-on-option="arc"]')!;
+    expect(arc.textContent).toContain("Chat, agents and tools in Arc");
+    expect(arc.querySelector("[data-run-on-warning]")).toBeNull();
+    const claude = group.querySelector<HTMLButtonElement>('[data-run-on-option="claude"]')!;
+    expect(claude.textContent).toContain("Claude Code coding harness");
+    expect(claude.querySelector("[data-run-on-warning]")).toBeNull();
+    const auto = group.querySelector<HTMLButtonElement>('[data-run-on-option="auto"]')!;
+    expect(auto.disabled).toBe(false);
+    expect(auto.textContent).toBe("Auto");
+
+    // Picking a warned harness (Codex) still works cleanly.
+    fireEvent.click(group.querySelector<HTMLButtonElement>('[data-run-on-option="codex"]')!);
+    expect(onChange).toHaveBeenLastCalledWith(["anthropic/claude-fable-5[high,harness=codex]"]);
+  });
+
+  it("keeps Antigravity on offer in a rule, with the reason, when only the coder's own sign-in stops it now", async () => {
+    const RESTING = "Its Google Antigravity account on studio-pc is at its limit until 12:00.";
+    gatewayState.status = "connected";
+    gatewayState.request.mockImplementation(async (method: string) =>
+      method === "routing.eligibleHarnesses"
+        ? {
+            ok: true,
+            payload: {
+              entry: "anthropic/claude-fable-5[high]",
+              harnesses: [{ harness: "antigravity", eligible: false, code: "own_sign_in_resting", reason: RESTING }],
+            },
+          }
+        : { ok: false },
+    );
+    const onChange = vi.fn();
+    render(
+      <ModelRoutingEditor
+        showRunOn
+        modelList={["anthropic/claude-fable-5[high]"]}
+        onChange={onChange}
+        connectedModels={MODELS}
+        connectedProviders={PROVIDERS}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Run on Auto for Claude Fable" }));
+    const group = screen.getByRole("radiogroup", { name: "Choose where to run Claude Fable" });
+    await waitFor(() => expect(within(group).getByText(RESTING)).toBeInTheDocument());
+    const agy = group.querySelector<HTMLButtonElement>('[data-run-on-option="antigravity"]')!;
+    expect(agy.disabled).toBe(false);
+    fireEvent.click(agy);
+    expect(onChange).toHaveBeenLastCalledWith(["anthropic/claude-fable-5[high,harness=antigravity]"]);
+  });
+
+  it("shows a warning word for word on whichever available harness carries it (e.g. Claude Code)", async () => {
+    const CUSTOM_WARNING = "Custom runtime warning for Claude Code.";
+    gatewayState.status = "connected";
+    gatewayState.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        harnesses: [
+          { harness: "arc", eligible: true },
+          { harness: "claude", eligible: true, warning: CUSTOM_WARNING },
+        ],
+      },
+    });
+
+    render(
+      <ModelRoutingEditor
+        showRunOn
+        modelList={["anthropic/claude-fable-5"]}
+        onChange={vi.fn()}
+        connectedModels={MODELS}
+        connectedProviders={PROVIDERS}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Run on Auto for Claude Fable" }));
+    const group = screen.getByRole("radiogroup", { name: "Choose where to run Claude Fable" });
+    await waitFor(() => expect(within(group).getByText(CUSTOM_WARNING)).toBeInTheDocument());
+    const claude = group.querySelector<HTMLButtonElement>('[data-run-on-option="claude"]')!;
+    expect(claude.disabled).toBe(false);
+    expect(claude.textContent).not.toContain("Claude Code coding harness");
+  });
+
+  it("keeps a saved refused harness selected with its reason, never clears it, and leaves today's menu on read failure", async () => {
+    const REFUSED = "OpenCode cannot run this model.";
+    gatewayState.status = "connected";
+    gatewayState.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        harnesses: [
+          { harness: "arc", eligible: true },
+          { harness: "opencode", eligible: false, reason: REFUSED },
+        ],
+      },
+    });
+
+    const onChange = vi.fn();
+    const { unmount } = render(
+      <ModelRoutingEditor
+        showRunOn
+        modelList={["anthropic/claude-fable-5[high,harness=opencode]"]}
+        onChange={onChange}
+        connectedModels={MODELS}
+        connectedProviders={PROVIDERS}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Run on OpenCode for Claude Fable" }));
+    const group = screen.getByRole("radiogroup", { name: "Choose where to run Claude Fable" });
+    await waitFor(() => expect(within(group).getByText(REFUSED)).toBeInTheDocument());
+
+    const opencode = group.querySelector<HTMLButtonElement>('[data-run-on-option="opencode"]')!;
+    expect(opencode.getAttribute("aria-checked")).toBe("true");
+    expect(opencode.disabled).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+
+    unmount();
+
+    // Failed read leaves today's menu untouched (every harness selectable, no warnings/refusals).
+    gatewayState.request.mockResolvedValue({ ok: false, error: { message: "check failed" } });
+    const onChange2 = vi.fn();
+    render(
+      <ModelRoutingEditor
+        showRunOn
+        modelList={["openai-codex/gpt-5.6-terra"]}
+        onChange={onChange2}
+        connectedModels={MODELS}
+        connectedProviders={PROVIDERS}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Run on Auto for GPT Terra" }));
+    const group2 = screen.getByRole("radiogroup", { name: "Choose where to run GPT Terra" });
+    await waitFor(() =>
+      expect(gatewayState.request).toHaveBeenCalledWith("routing.eligibleHarnesses", {
+        entry: "openai-codex/gpt-5.6-terra",
+      }),
+    );
+    const opencode2 = group2.querySelector<HTMLButtonElement>('[data-run-on-option="opencode"]')!;
+    expect(opencode2.disabled).toBe(false);
+    expect(opencode2.textContent).toContain("OpenCode coding harness");
+    expect(group2.querySelector("[data-run-on-warning]")).toBeNull();
+  });
+
+  it("reads routing.eligibleHarnesses separately for each model in a two-model rule", async () => {
+    const WARNED = "On a Claude sign-in, Anthropic may charge extra usage or refuse.";
+    gatewayState.status = "connected";
+    gatewayState.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "routing.eligibleHarnesses") {
+        if (params?.entry === "anthropic/claude-fable-5") {
+          return {
+            ok: true,
+            payload: {
+              harnesses: [{ harness: "codex", eligible: true, warning: WARNED }],
+            },
+          };
+        }
+        return {
+          ok: true,
+          payload: {
+            harnesses: [{ harness: "codex", eligible: true }],
+          },
+        };
+      }
+      return { ok: false };
+    });
+
+    render(
+      <ModelRoutingEditor
+        showRunOn
+        modelList={["anthropic/claude-fable-5", "openai-codex/gpt-5.6-terra"]}
+        onChange={vi.fn()}
+        connectedModels={MODELS}
+        connectedProviders={PROVIDERS}
+      />,
+    );
+
+    // First model sees Codex warning.
+    fireEvent.click(screen.getByRole("button", { name: "Run on Auto for Claude Fable" }));
+    const group0 = screen.getByRole("radiogroup", { name: "Choose where to run Claude Fable" });
+    await waitFor(() => expect(within(group0).getByText(WARNED)).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Run on Auto for Claude Fable" }));
+
+    // Second model gets its own answer with no Codex warning.
+    fireEvent.click(screen.getByRole("button", { name: "Run on Auto for GPT Terra" }));
+    const group1 = screen.getByRole("radiogroup", { name: "Choose where to run GPT Terra" });
+    await waitFor(() =>
+      expect(gatewayState.request).toHaveBeenCalledWith("routing.eligibleHarnesses", {
+        entry: "openai-codex/gpt-5.6-terra",
+      }),
+    );
+    const codex1 = group1.querySelector<HTMLButtonElement>('[data-run-on-option="codex"]')!;
+    expect(codex1.textContent).toContain("Codex coding harness");
+    expect(codex1.querySelector("[data-run-on-warning]")).toBeNull();
+  });
+
+  it("sends pool/agent/project context to routing.eligibleHarnesses only when the rule fixes a single pool", async () => {
+    gatewayState.status = "connected";
+    gatewayState.request.mockResolvedValue({
+      ok: true,
+      payload: { harnesses: [{ harness: "arc", eligible: true }] },
+    });
+
+    const openAndExpectParams = async (
+      when: Parameters<typeof fixedRuleRunOnContext>[0],
+      expected: Record<string, string>,
+    ) => {
+      gatewayState.request.mockClear();
+      const { unmount } = render(
+        <ModelRoutingEditor
+          showRunOn
+          runOnContext={fixedRuleRunOnContext(when)}
+          modelList={["anthropic/claude-fable-5"]}
+          onChange={vi.fn()}
+          connectedModels={MODELS}
+          connectedProviders={PROVIDERS}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Run on Auto for Claude Fable" }));
+      await waitFor(() => expect(gatewayState.request).toHaveBeenCalledWith("routing.eligibleHarnesses", expected));
+      unmount();
+    };
+
+    // Only an agent -> entry alone.
+    expect(fixedRuleRunOnContext([{ provider: "agent", value: "front-desk" }])).toBeUndefined();
+    await openAndExpectParams([{ provider: "agent", value: "front-desk" }], {
+      entry: "anthropic/claude-fable-5",
+    });
+
+    // Only a project -> entry alone.
+    expect(fixedRuleRunOnContext([{ provider: "project", value: "proj-alpha" }])).toBeUndefined();
+    await openAndExpectParams([{ provider: "project", value: "proj-alpha" }], {
+      entry: "anthropic/claude-fable-5",
+    });
+
+    // Fixed pool + agent -> carries both.
+    const poolAndAgent = [
+      { provider: "pool", value: "pool-claude" },
+      { provider: "agent", value: "front-desk" },
+    ];
+    expect(fixedRuleRunOnContext(poolAndAgent)).toEqual({
+      poolId: "pool-claude",
+      agentId: "front-desk",
+    });
+    await openAndExpectParams(poolAndAgent, {
+      entry: "anthropic/claude-fable-5",
+      poolId: "pool-claude",
+      agentId: "front-desk",
+    });
+
+    // Pool with `in` -> entry alone (even alongside an agent).
+    const poolIn = [
+      { provider: "pool", op: "in" as const, value: ["pool-a", "pool-b"] },
+      { provider: "agent", value: "front-desk" },
+    ];
+    expect(fixedRuleRunOnContext(poolIn)).toBeUndefined();
+    await openAndExpectParams(poolIn, { entry: "anthropic/claude-fable-5" });
+
+    // Two different fixed pools -> entry alone.
+    const twoPools = [
+      { provider: "pool", value: "pool-a" },
+      { provider: "pool", value: "pool-b" },
+    ];
+    expect(fixedRuleRunOnContext(twoPools)).toBeUndefined();
+    await openAndExpectParams(twoPools, { entry: "anthropic/claude-fable-5" });
   });
 });

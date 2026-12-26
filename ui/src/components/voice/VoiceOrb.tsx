@@ -33,6 +33,7 @@ import {
 } from "@/gateway/voiceGatewayApi";
 import { startPreparedVoiceBotSession, endVoiceBotSession, buildVoiceBotWsUrl } from "@/gateway/voiceBotApi";
 import type { VoiceStartRequest, VoiceStartResponse } from "@/gateway/voiceApi";
+import { isUnavailableVoiceConnection, type UnavailableVoiceConnection } from "@/gateway/voiceSettingsApi";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -535,7 +536,14 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const chatModel = useChatModelOptional();
   const applyPendingSessionSettings = chatModel?.applyPendingSessionSettings;
   const confirmPendingSessionSettings = chatModel?.confirmPendingSessionSettings;
-  const { refresh: refreshConnections, ready } = useVoiceConnections();
+  // The pool picked for the new chat a call opens. A chat with a key of its own answers for itself.
+  const newChatPoolId = sessionKey ? undefined : chatModel?.poolDraft?.poolId;
+  // Read for this chat's account pool, as the call's start reads it.
+  const { refresh: refreshConnections, ready } = useVoiceConnections(
+    sessionKey
+      ? { sessionKey }
+      : { agentId: agentIdOverride || form.agentId, poolId: newChatPoolId, projectId: callProjectId },
+  );
 
   const notifyDisconnected = useCallback(() => {
     if (disconnectNotifiedRef.current) return;
@@ -763,6 +771,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       sessionKey,
       deferPrime: true,
       ...(callProjectId ? { projectId: callProjectId } : {}),
+      ...(newChatPoolId ? { poolId: newChatPoolId } : {}),
       // Route the call through the agent this chat is bound to. Clear the
       // standalone form's speech overrides so the server resolves the whole
       // STT/TTS stack from that agent's validated voice configuration.
@@ -778,7 +787,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           }
         : {}),
     };
-  }, [agentIdOverride, callProjectId, form, sessionKey]);
+  }, [agentIdOverride, callProjectId, form, newChatPoolId, sessionKey]);
 
   const ensureClient = useCallback((generation: number) => {
     if (clientRef.current) {
@@ -1353,14 +1362,32 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       const freshConnections = await refreshConnections();
       assertVoiceGeneration(callGenerationRef.current, generation);
 
-      // No voice provider able to serve always blocks the call. The thread shows a
-      // card saying so (VoiceSetupCard); only its button asks the agent for help,
-      // since a chat message is shown as the operator's (2026-11-16).
+      // Block with the setup card only when every voice provider is not connected or
+      // outside this chat's pool; if an account in the pool is resting or refused for
+      // another reason, let the call start run and surface the real reason.
       if (!freshConnections.some((connection) => connection.connected)) {
-        onSetupNeeded?.({ kind: "connect", ...(targetAgentId ? { agentId: targetAgentId } : {}) });
-        setPhase("idle");
-        notifyDisconnected();
-        return;
+        const allMissingOrOutOfPool = freshConnections.every(
+          (connection) =>
+            isUnavailableVoiceConnection(connection) &&
+            (!connection.reason ||
+              connection.reason === "not-connected" ||
+              (connection.reason === "not-in-pool" && !connection.lacksKind)),
+        );
+        if (allMissingOrOutOfPool) {
+          // Voice connected, but none of it in this chat's pool: say the pool (its name only for the chat's own person).
+          const notInPool = freshConnections.find(
+            (connection): connection is UnavailableVoiceConnection =>
+              isUnavailableVoiceConnection(connection) && connection.reason === "not-in-pool",
+          );
+          onSetupNeeded?.({
+            kind: notInPool ? "pool" : "connect",
+            ...(targetAgentId ? { agentId: targetAgentId } : {}),
+            ...(notInPool?.poolName ? { poolName: notInPool.poolName } : {}),
+          });
+          setPhase("idle");
+          notifyDisconnected();
+          return;
+        }
       }
 
       // Block if the target agent has a voice of its own turned on but none chosen. An agent that follows the voice

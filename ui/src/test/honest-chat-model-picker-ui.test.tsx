@@ -571,6 +571,19 @@ describe("New-chat and active-chat composer trigger chip: routeDecision, tempora
       });
     });
     expect(document.querySelector("[data-repin-notice]")).toBeNull();
+
+    // Only the picked account was cleared: no switch of model is named.
+    const cleared = sessionSettingsFromActivity({
+      repinNotice: {
+        oldModel: "anthropic/claude-opus-5-5",
+        newModel: "anthropic/claude-opus-5-5",
+        reason: "The picked account can't be used any more",
+        at: NOW + 1,
+        accountOnly: true,
+      },
+    }).repinNotice;
+    act(() => latestCtx!.restoreRepinNotice?.(cleared));
+    expect(document.querySelector("[data-repin-notice]")?.textContent).toBe("The picked account can't be used any more.");
   });
 
   it("parses additive chat.activity fields cleanly and sanitizes internal via:cliproxy:a1 IDs", () => {

@@ -40,9 +40,11 @@ export interface UsedForRowLineProps {
   disabled?: boolean;
   /** The quiet line under the kind (`usedForNote`): where it comes in the order, or why it is off. */
   note: string;
+  /** A second quiet line, under the note and its billing chip: what the switch means past Arc's own chats. */
+  more?: string;
 }
 
-export function UsedForRowLine({ row, label: ownLabel, on, accountName, onChange, disabled, note }: UsedForRowLineProps) {
+export function UsedForRowLine({ row, label: ownLabel, on, accountName, onChange, disabled, note, more }: UsedForRowLineProps) {
   const label = ownLabel ?? (row.kind === "memory" ? "Memory" : row.kind === "harness" ? "Harness" : ROUTING_KIND_LABELS[row.kind]);
   // Container variants are spelled whole: Tailwind builds only the classes it finds written out.
   return (
@@ -67,6 +69,11 @@ export function UsedForRowLine({ row, label: ownLabel, on, accountName, onChange
           {note}
         </span>
         <BillingChip phrase={row.phrase} />
+        {more ? (
+          <span className="basis-full" data-used-for-more>
+            {more}
+          </span>
+        ) : null}
       </div>
     </li>
   );

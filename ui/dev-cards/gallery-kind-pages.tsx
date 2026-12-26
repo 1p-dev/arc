@@ -3,7 +3,8 @@
  * pages over a fake gateway that keeps what `routing.kind.order.set`, `routing.model.setSwitch` and `routing.kind.reset`
  * write, so a move shows. The example instance is the mockups': a Claude subscription, a ChatGPT subscription, Player
  * One's included provider and an OpenAI API key, with a Google AI key signed out and providers never connected (which
- * draw no row). `?page=decision|web-search|images|vision|speech|transcription|calls|embedding`, `&theme=dark`.
+ * draw no row). `?page=decision|web-search|images|vision|voice-speaks|voice-text|voice-calls|embedding`,
+ * `&theme=dark`; the three voice pages are Admin > Voice > Services with one row's lists open.
  * `window.__writes` lists the writes, for the shooter. Served by `vite` from `ui/` at `/dev-cards/gallery-kind-pages.html`;
  * `gallery-kind-pages.shoot.mjs` shoots it on a runner. Nothing here ships.
  */
@@ -21,6 +22,7 @@ import { TooltipProvider } from "../src/components/ui/tooltip";
 import type { PurposeListRow, PurposeProvider } from "../src/gateway/modelPurposesApi";
 import { GatewayContext } from "../src/gateway/store";
 import AdminRouting from "../src/pages/admin/AdminRouting";
+import AdminVoice from "../src/pages/admin/AdminVoice";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 
 const params = new URLSearchParams(window.location.search);
@@ -274,9 +276,9 @@ const PAGES: Record<string, { route?: string; body: ReactNode }> = {
   },
   images: { route: "/admin/routing/other/images", body: <AdminRouting /> },
   vision: { route: "/admin/routing/other/vision", body: <AdminRouting /> },
-  speech: { route: "/admin/routing/other/voice", body: <AdminRouting /> },
-  transcription: { route: "/admin/routing/other/voice/transcription", body: <AdminRouting /> },
-  calls: { route: "/admin/routing/other/voice/calls", body: <AdminRouting /> },
+  "voice-speaks": { route: "/admin/voice/services?open=speaks", body: <AdminVoice /> },
+  "voice-text": { route: "/admin/voice/services?open=text", body: <AdminVoice /> },
+  "voice-calls": { route: "/admin/voice/services?open=allowed", body: <AdminVoice /> },
 };
 
 function Gallery() {

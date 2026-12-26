@@ -40,6 +40,8 @@ export type ShareChatWakeState = {
   alwaysAnyone: string[];
   alwaysFor: Array<{ shareId: string; senderKey: string }>;
   budget: { used: number; limit: number | null; resetsAt: number | null };
+  /** The chat runs on a coding harness: a share starts no turn in it. */
+  harnessChat?: true;
 };
 
 export const EMPTY_WAKE_STATE: ShareChatWakeState = {
@@ -104,6 +106,7 @@ export function readWakeState(value: unknown): ShareChatWakeState {
       limit: limit !== null && limit > 0 ? Math.floor(limit) : null,
       resetsAt: readFinite(budget.resetsAt),
     },
+    ...(readBoolean(row.harnessChat) ? { harnessChat: true as const } : {}),
   };
 }
 

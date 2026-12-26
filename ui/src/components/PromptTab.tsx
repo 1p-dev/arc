@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -256,7 +257,7 @@ function ToggleableFileSection({
       {open && section.content != null && (
         <div className="border-t border-border">
           <div className="px-4 py-3 text-sm prose prose-sm dark:prose-invert max-w-none prose-headings:text-sm prose-headings:font-semibold prose-p:text-sm prose-li:text-sm">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{section.content}</ReactMarkdown>
+            <ReactMarkdown remarkPlugins={[remarkGfm]} components={OUTSIDE_LINK_COMPONENTS}>{section.content}</ReactMarkdown>
           </div>
         </div>
       )}
@@ -487,7 +488,7 @@ function AssembledSystemPromptCard({
       {open && (
         <div className="border-t border-border px-4 py-3">
           <div className="isolate text-sm prose prose-sm dark:prose-invert max-w-none prose-headings:text-sm prose-headings:font-semibold prose-p:text-sm prose-li:text-sm [&>*:last-child]:mb-0">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{assembly.systemPrompt}</ReactMarkdown>
+            <ReactMarkdown remarkPlugins={[remarkGfm]} components={OUTSIDE_LINK_COMPONENTS}>{assembly.systemPrompt}</ReactMarkdown>
           </div>
         </div>
       )}

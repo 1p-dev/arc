@@ -1,3 +1,6 @@
+/** The provider the runtime stamps on assistant rows it writes itself, where no model answered. */
+export const ARC_ROW_PROVIDER = "player-one";
+
 /**
  * The model a reply's footer names. A row the runtime wrote without a model
  * carries a placeholder in the model's place: a coding harness's reply whose

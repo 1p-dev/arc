@@ -150,7 +150,7 @@ export const WEBHOOK_KINDS: ReadonlyArray<{ kind: WebhookKind; title: string; de
   {
     kind: "consumer",
     title: "Internal",
-    description: "Registered by another part of Player One, such as a calendar sync, which decides how long it lives.",
+    description: "Registered by another part of Arc, such as a calendar sync, which decides how long it lives.",
   },
 ];
 

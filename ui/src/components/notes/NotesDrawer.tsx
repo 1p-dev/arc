@@ -119,7 +119,8 @@ export function NotesDrawer({ open, onOpenChange }: NotesDrawerProps) {
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        className="p-0 w-full sm:max-w-md flex flex-col gap-0"
+        // The sheet's own cross, 44px for a finger: it takes the corner that NotesDrawerEditor's header leaves free.
+        className="p-0 w-full sm:max-w-md flex flex-col gap-0 [&>button]:right-1 [&>button]:top-1 [&>button]:flex [&>button]:h-11 [&>button]:w-11 [&>button]:items-center [&>button]:justify-center"
       >
         <TooltipProvider>
           {view === "list" ? (

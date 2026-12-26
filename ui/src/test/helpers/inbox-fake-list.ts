@@ -15,6 +15,8 @@ type Request = Record<string, unknown> & { id: string };
 
 let waitingRows: WaitingRow[] = [];
 let othersRows: WaitingRow[] = [];
+let loaded = true;
+let error = "";
 const listeners = new Set<() => void>();
 const setView = vi.fn();
 const refresh = vi.fn();
@@ -35,7 +37,7 @@ function build() {
     loadMore,
     loading: false,
     loadingMore: false,
-    error: "",
+    error,
     refresh,
     reopen: vi.fn(),
     counts: { waiting: rows.length, others: othersRows.length, history: 0, unread: 0 },
@@ -50,7 +52,7 @@ function build() {
       return other ? { row: other, from: "others" as const } : null;
     },
     now: Date.now(),
-    loaded: true,
+    loaded,
     waitingRows: rows,
     othersRows,
     historyRows: [],
@@ -73,7 +75,17 @@ export function setInboxOthers(requests: Request[]): void {
   for (const listener of listeners) listener();
 }
 
+/** The list before its first read has answered, or (with an error) after that read failed. */
+export function setInboxNotRead(message = ""): void {
+  loaded = false;
+  error = message;
+  state = build();
+  for (const listener of listeners) listener();
+}
+
 export function resetFakeInboxList(): void {
+  loaded = true;
+  error = "";
   waitingRows = [];
   othersRows = [];
   state = build();

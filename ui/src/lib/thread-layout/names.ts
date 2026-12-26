@@ -11,11 +11,13 @@ function custom(row: LayoutRow): Record<string, unknown> {
 
 /**
  * A user row from someone other than the operator: a person or agent from outside this installation, a caller, a local
- * source, or another session of this one (a harness peer's post, a `sessions_send` with no record of its own).
+ * source, a trusted contact, or another session of this one (a harness peer's post, a `sessions_send` with no record of
+ * its own).
  */
 export function isOutsider(row: LayoutRow): boolean {
   const meta = custom(row);
-  return Boolean(meta.remotePeer || meta.caller || meta.localSource || meta.interSession);
+  const fromContact = (meta.teamChat as { fromContact?: unknown } | undefined)?.fromContact;
+  return Boolean(meta.remotePeer || meta.caller || meta.localSource || meta.interSession || fromContact);
 }
 
 /**

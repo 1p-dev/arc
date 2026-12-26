@@ -408,7 +408,7 @@ function settingsOf(): HarnessPoolView["settings"] {
       },
     };
   }
-  if (harness === "opencode") return { maker: "OpenCode", noReporting: "OpenCode sends no usage reports of its own." };
+  if (harness === "opencode") return { maker: "OpenCode", noReporting: "OpenCode sends no telemetry of its own." };
   if (harness === "codex") {
     return {
       maker: "OpenAI",

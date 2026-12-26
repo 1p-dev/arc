@@ -48,6 +48,21 @@ describe("the use_for card's terms", () => {
     expect(screen.queryAllByRole("link")).toEqual([]);
   });
 
+  it("claims no bill and no price for an account that can't bill, and as before where that isn't known", () => {
+    const inPlan = readAccountPlaceChange({ ...WIRE, phrase: "in_your_plan" });
+    const { container } = render(<AccountPlaceTerms change={inPlan!} biller="GitHub Copilot" />);
+    expect(screen.queryByText(/bills for this|charged to you/)).toBeNull();
+    expect(container.querySelector("[data-account-place-costs]")).toBeNull();
+    expect(
+      screen.getByText("Once you allow it, Arc may use it without asking. You can turn the account off on the Accounts page at any time."),
+    ).toBeTruthy();
+    cleanup();
+
+    const { phrase: _phrase, ...unknown } = WIRE;
+    render(<AccountPlaceTerms change={readAccountPlaceChange(unknown)!} biller="TypeSafe" />);
+    expect(screen.getByText(/TypeSafe bills for this/)).toBeTruthy();
+  });
+
   it("never links a page that is not https", () => {
     const change = readAccountPlaceChange({ ...WIRE, terms: "javascript:alert(1)", dataUse: "http://example.com" });
     expect(change?.terms).toBeUndefined();

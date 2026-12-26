@@ -184,7 +184,7 @@ export function HarnessConnect({
               </TabsList>
               <TabsContent value="agent" className="mt-3 space-y-2">
                 <p className="text-xs text-muted-foreground">
-                  Paste this into {entry.called}. It adds Player One, sets
+                  Paste this into {entry.called}. It adds Arc, sets
                   itself up and tells you what it can do.
                 </p>
                 <CopyBlock

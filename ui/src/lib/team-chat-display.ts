@@ -21,6 +21,7 @@
  */
 import { isA2AAnnounceStepText, isA2AControlMessage } from "@/components/assistant-ui/thread/a2a-control";
 import { isA2aHostedSessionKey } from "@/lib/a2a-connections";
+import { sessionsOfCompletionsThatWentWell, TASK_COMPLETION_SOURCE_TOOL } from "@/lib/internal-task-completion";
 import { remoteAuthorPresentation, type UiTeamChatRemoteAuthor } from "@/lib/remoteAuthorPresentation";
 
 export const TEAM_CHAT_DISPLAY_MODES = ["show", "compact", "hide"] as const;
@@ -101,7 +102,9 @@ const TEAM_CHAT_TOOL_NAMES = new Set(["teammate", "teammate_send", "agent_chat",
  *   this instance's own saying something into the chat (`remote_peer`
  *   provenance with an agent author): a coding harness's report to the chat
  *   that started it (`manager_respond`), a harness on a key, or an agent on a
- *   connected instance. A person's words (a remote human, a visitor) never are.
+ *   connected instance. So is a helper's finished task that went well
+ *   (`agentsOfFinishedTask`). A person's words (a remote human, a visitor, a
+ *   trusted contact) never are.
  * - `step`: the chat's own agent messaging a teammate and saying nothing else
  *   (only `teammate` calls, and thinking). It joins the turn, uncounted: it is the
  *   agent's half of the same exchange.
@@ -110,9 +113,10 @@ const TEAM_CHAT_TOOL_NAMES = new Set(["teammate", "teammate_send", "agent_chat",
  *   without ending it, and never starts one.
  * - `other`: anything else the operator sees.
  *
- * A row carrying only the older `interSession` provenance is left alone: that
- * path also carries task completions, restarts and other marker cards that are
- * not a conversation.
+ * Any other row carrying only the older `interSession` provenance is left
+ * alone: that path also carries tasks that failed, timed out or ended some other
+ * way, which have to be noticed, and restarts and other marker cards that are not
+ * a conversation.
  */
 export type TeamChatRowKind = "card" | "step" | "quiet" | "other";
 
@@ -124,7 +128,7 @@ export type TeamChatRowInput = {
   status?: { type?: string } | undefined;
 };
 
-type RecordLike = { fromAgentId?: unknown; toAgentId?: unknown };
+type RecordLike = { fromAgentId?: unknown; toAgentId?: unknown; direction?: unknown; fromContact?: unknown };
 
 /** What the thread knows about a row: its kind, the local agents in it, and the names of any other agents. */
 export type TeamChatRowClass = { kind: TeamChatRowKind; agentIds: string[]; names?: string[] };
@@ -157,10 +161,38 @@ function isTeammateStep(content: unknown): boolean {
   return calls > 0;
 }
 
+/** What a completion row's words say, kept while the row is unchanged: the thread is laid out again for every change. */
+const finishedByContent = new WeakMap<object, string[] | null>();
+
+function finishedSessions(content: unknown): string[] | null {
+  const key = typeof content === "object" ? content : null;
+  const known = key ? finishedByContent.get(key) : undefined;
+  if (known !== undefined) return known;
+  const sessions = sessionsOfCompletionsThatWentWell(textOf(content));
+  if (key) finishedByContent.set(key, sessions);
+  return sessions;
+}
+
+/**
+ * The agents whose finished tasks this row reports, or null where it is no such row or one of the tasks did not go
+ * well. The runtime's own record says it sent the row, before a word of it is read: a person can paste the same words.
+ */
+function agentsOfFinishedTask(row: TeamChatRowInput): string[] | null {
+  const source = row.metadata?.custom?.interSession as { sourceTool?: unknown; sourceSessionKey?: unknown } | undefined;
+  if (row.role !== "user" || source?.sourceTool !== TASK_COMPLETION_SOURCE_TOOL) return null;
+  const named = finishedSessions(row.content);
+  if (!named) return null;
+  const sessions = named.length > 0 ? named : [source.sourceSessionKey];
+  const agentIds = sessions.map((key) => (typeof key === "string" ? /^agent:([^:]+)/.exec(key)?.[1] : undefined));
+  return [...new Set(agentIds.filter((id): id is string => id !== undefined))];
+}
+
 export function classifyTeamChatRow(row: TeamChatRowInput): TeamChatRowClass {
   const custom = row.metadata?.custom;
   const record = custom?.teamChat as RecordLike | undefined;
   if (record && typeof record === "object") {
+    // A trusted contact's message rides a team-chat record, but its words are a person's (`fromContact`).
+    if (record.fromContact && record.direction !== "outgoing") return { kind: "other", agentIds: [] };
     const agentIds = [record.fromAgentId, record.toAgentId].filter(
       (id): id is string => typeof id === "string" && Boolean(id),
     );
@@ -182,6 +214,8 @@ export function classifyTeamChatRow(row: TeamChatRowInput): TeamChatRowClass {
     if (row.status?.type !== "running" && isTeammateStep(row.content)) return { kind: "step", agentIds: [] };
     return { kind: "other", agentIds: [] };
   }
+  const finished = agentsOfFinishedTask(row);
+  if (finished) return { kind: "card", agentIds: finished };
   if (row.role === "user" && custom?.interSession && isA2AAnnounceStepText(textOf(row.content))) {
     return { kind: "quiet", agentIds: [] };
   }

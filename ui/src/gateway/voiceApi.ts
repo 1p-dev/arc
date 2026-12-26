@@ -14,6 +14,8 @@ export interface VoiceStartRequest {
   ttsSpeed?: number;
   /** The project a new call's chat is filed in: the sidebar's, when one is chosen (not All projects). */
   projectId?: string;
+  /** The account pool picked for the new chat a call opens, so its voice accounts are chosen there. */
+  poolId?: string;
 }
 
 export interface VoiceStartResponse {

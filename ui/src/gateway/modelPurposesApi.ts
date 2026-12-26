@@ -9,6 +9,7 @@ import {
 import type { ModelSwitch } from "@/gateway/kindLists";
 import type { AccountKind } from "@/lib/accountKind";
 import type { BillingPhrase } from "@/lib/billingPhrase";
+import type { CoveredAccount } from "@/lib/coveredAccounts";
 import type { ModelAvailabilityVerdict } from "@/lib/modelAvailability";
 
 /**
@@ -148,7 +149,7 @@ export type PurposeListRow = {
   offFrom?: Exclude<ModelSwitch, null | "off">;
   /**
    * A voice list's row (Speech, Transcription, Live calls): what it can be used for, the runtime's ids
-   * (`voice/voice-list-uses.ts`), read through `voiceUseLabels`, which drops one this build does not know.
+   * (`voice/voice-list-uses.ts`).
    */
   uses?: string[];
   /**
@@ -158,6 +159,10 @@ export type PurposeListRow = {
   needsOk?: true;
   /** The account (an account id) the row's Allow asks to use for the kind. */
   needsOkAccount?: string;
+  /** A model that bills and waits for its own yes: the accounts allowing it covers. */
+  allowAccounts?: CoveredAccount[];
+  /** Search chats by meaning is on and built on this model: turning the row off for Memory search pauses it. */
+  meaningIndex?: true;
 };
 
 /** The levels of the routing rule, in the order they are asked (the runtime's canon `model-routability.ts`). */

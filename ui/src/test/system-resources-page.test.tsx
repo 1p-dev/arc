@@ -344,8 +344,8 @@ describe("SystemResources page", () => {
     expect(screen.getByText(/pages closed, sign-in kept/)).toBeInTheDocument();
     // The runtime's own footprint reads as a line of the section description
     // rather than its own heading.
-    expect(screen.getByText(/Player One itself is using/)).toHaveTextContent(
-      "Player One itself is using 476.8 MB resident memory.",
+    expect(screen.getByText(/Arc itself is using/)).toHaveTextContent(
+      "Arc itself is using 476.8 MB resident memory.",
     );
     expect(screen.getByText("Managed command")).toBeInTheDocument();
     expect(screen.getByText(/1 active command reservation protects/)).toBeInTheDocument();

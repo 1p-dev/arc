@@ -46,6 +46,8 @@ export interface RepinNotice {
   newModel: string;
   reason: string;
   at: number;
+  /** Only the picked account was cleared: the model stays, and `reason` says it all. */
+  accountOnly?: true;
 }
 
 export interface ModelRefusalNotice {
@@ -149,7 +151,7 @@ export function readRepinNotice(value: unknown): RepinNotice | null {
   const at = finitePositiveNumber(record.at);
   if (!oldModel || !newModel || at === undefined) return null;
   const reason = nonEmptyString(record.reason) ?? "No longer enabled for this chat";
-  return { oldModel, newModel, reason, at };
+  return { oldModel, newModel, reason, at, ...(record.accountOnly === true ? { accountOnly: true } : {}) };
 }
 
 /** Read a `sessions.patch` soft-refusal object (`payload.modelRefused`). */
@@ -160,6 +162,7 @@ export function readModelRefusal(
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
   const message =
+    nonEmptyString(record.operatorMessage) ??
     nonEmptyString(record.message) ??
     "That model could not be applied to this chat.";
   const kind = rawNonEmptyString(record.kind);
@@ -212,6 +215,7 @@ export function sameRepinNotice(a: RepinNotice | null, b: RepinNotice | null): b
     a.oldModel === b.oldModel &&
     a.newModel === b.newModel &&
     a.reason === b.reason &&
+    a.accountOnly === b.accountOnly &&
     a.at === b.at
   );
 }

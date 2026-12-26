@@ -37,6 +37,7 @@ import {
   formatProviderAccountSource,
   formatStorePlace,
   formatWhyRouteLine,
+  projectIdOfSession,
   resolveCoderSessionTitle,
   resolveSessionPayerSummary,
   resolveSessionTargetDisplay,
@@ -63,6 +64,7 @@ function SessionRowWithWhy({
   pools,
   poolsSupported,
   projectById,
+  projectsUnreadable,
   availableMachines,
   providerAccounts,
 }: {
@@ -74,19 +76,21 @@ function SessionRowWithWhy({
   pools: readonly AccountPool[];
   poolsSupported: boolean;
   projectById: ReadonlyMap<string, CoderProjectRef>;
+  projectsUnreadable: boolean;
   availableMachines: readonly AvailableMachineOption[];
   providerAccounts: ProviderAccountsMap | null;
 }) {
   const [open, setOpen] = useState(false);
   const projectCtx = useProjectOptional();
 
-  const sessionProjectId = meta?.projectId ?? session.projectId;
+  const sessionProjectId = projectIdOfSession(session, meta);
   const sessionProject = sessionProjectId
     ? projectById.get(sessionProjectId)
-    : coder.projects.length === 1
+    : coder.projects.length === 1 && !session.projectUnreadable
       ? coder.projects[0]
       : undefined;
-  const sessionProjectName = meta?.projectName ?? sessionProject?.name ?? null;
+  const sessionProjectName =
+    (session.projectUnreadable ? undefined : meta?.projectName) ?? sessionProject?.name ?? null;
   const effectiveProjectId = sessionProjectId ?? sessionProject?.id;
 
   const title = resolveCoderSessionTitle({
@@ -117,6 +121,7 @@ function SessionRowWithWhy({
     pools,
     poolsSupported,
     projectById,
+    projectsUnreadable,
     providerAccounts,
   });
   const relativeLast = formatRelativeInstant(session.lastActivityAt, now, { midSentence: false });
@@ -135,10 +140,12 @@ function SessionRowWithWhy({
   const whyPool = resolveWhyActivePool({
     why: why.data,
     coder,
+    session,
     sessionProject,
     meta,
     pools,
     poolsSupported,
+    projectsUnreadable,
   });
   const whyRouteLine = formatWhyRouteLine({
     transportMode: coder.transportMode,
@@ -146,6 +153,8 @@ function SessionRowWithWhy({
   });
 
   const isMachine = coder.transportMode === "machine-signed-in";
+  // The pool stored on the chat and the account it was last on don't say who pays next.
+  const payerUnknown = !isMachine && Boolean(session.projectUnreadable) && whyPool.unreadable;
   const poolLinkId = isMachine
     ? payer.poolId
     : whyPool.unreadable
@@ -161,12 +170,12 @@ function SessionRowWithWhy({
     : "/admin/accounts";
 
   const storedAssignedBy = formatPoolAssignedBy(meta?.poolAssignedBy);
-  const storedPoolName = meta?.poolId
+  const storedPoolName = meta?.poolId && !payerUnknown
     ? (pools.find((p) => p.id === meta.poolId)?.name ?? meta.poolId)
     : null;
 
   const accountDetail = (() => {
-    if (!meta?.providerAccount) return null;
+    if (!meta?.providerAccount || payerUnknown) return null;
     const label = formatProfileLabel(meta.providerAccount.profileId, providerAccounts);
     if (!label) return null;
     const rawOverrideLabel =
@@ -509,7 +518,7 @@ function SessionRowWithWhy({
                             : ""}
                         </p>
                       ) : null}
-                      {accountDetail ? (
+                      {accountDetail && !whyPool.unknown ? (
                         <p className="text-muted-foreground" data-why-account={session.sessionKey}>
                           Account: <span className="text-foreground">{accountDetail.label}</span> (
                           {accountDetail.source}
@@ -596,6 +605,7 @@ export function CoderSessionsList({
   pools,
   poolsSupported,
   projectById,
+  projectsUnreadable = false,
   availableMachines = [],
   sessionMetaByKey,
   sessionMetaError,
@@ -606,6 +616,7 @@ export function CoderSessionsList({
   pools: readonly AccountPool[];
   poolsSupported: boolean;
   projectById: ReadonlyMap<string, CoderProjectRef>;
+  projectsUnreadable?: boolean;
   availableMachines?: readonly AvailableMachineOption[];
   sessionMetaByKey: Readonly<Record<string, CoderSessionRowMeta>>;
   sessionMetaError?: string | null;
@@ -628,6 +639,7 @@ export function CoderSessionsList({
           pools={pools}
           poolsSupported={poolsSupported}
           projectById={projectById}
+          projectsUnreadable={projectsUnreadable}
           availableMachines={availableMachines}
           providerAccounts={providerAccounts}
         />

@@ -21,9 +21,10 @@ export function describeAttachmentDeliveryIssue(issue: string): string {
   return trimmed;
 }
 
-export function formatQueueDeliveryIssue(issue: string, hasAttachments: boolean): string {
+/** `attachmentAtFault` is the runtime's mark that the file is the problem. Only then can another file help. */
+export function formatQueueDeliveryIssue(issue: string, attachmentAtFault: boolean): string {
   const trimmed = issue.trim();
-  if (!hasAttachments) return trimmed;
+  if (!attachmentAtFault) return trimmed;
   const reason = describeAttachmentDeliveryIssue(trimmed);
   return `Couldn’t send this attachment: ${reason}. Discard it to send again with another file.`;
 }

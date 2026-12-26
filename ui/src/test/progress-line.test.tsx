@@ -3,7 +3,8 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProgressLine } from "@/components/assistant-ui/thread/ProgressLine";
-import type { ProgressEntry } from "@/lib/progress-entries";
+import { ProgressLog } from "@/components/assistant-ui/thread/ProgressLog";
+import { buildProgressEntries, type ProgressEntry } from "@/lib/progress-entries";
 import {
   PROGRESS_DISSOLVE_MS,
   PROGRESS_MOTION,
@@ -457,6 +458,22 @@ describe("ProgressLine", () => {
     // to its spinner and the stage is 0px wide, which clips every label
     // (measured in headless Chromium on 2026-09-04: stage 0px, then 578px).
     expect(line).toHaveClass("w-full");
+  });
+
+  it("masks a key in the step it shows, as the log's row does", async () => {
+    const sample = ["ghp", "a1B2c3D4e5F6".repeat(3)].join("_");
+    const args = { command: `deploy ${"x ".repeat(30)}${sample}` };
+    const entries = buildProgressEntries([{ type: "tool-call", toolCallId: "t1", toolName: "exec", args }], { isRunning: true });
+    const { container } = render(
+      <>
+        <ProgressLine entries={entries} active sequenceKey={sequenceKey} />
+        <ProgressLog entries={entries} open id="log-masked" />
+      </>,
+    );
+    await flush();
+    expect(words()?.textContent).toMatch(/^Running command · deploy .*\*{6}$/);
+    expect(screen.getByRole("button", { name: /Running command/ })).toHaveTextContent("******");
+    expect(container).not.toHaveTextContent("ghp_");
   });
 
   it("swaps the words only after the hold, in the one element", async () => {

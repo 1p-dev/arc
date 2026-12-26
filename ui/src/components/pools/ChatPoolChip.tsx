@@ -3,18 +3,18 @@ import { Link } from "react-router-dom";
 import { ExternalLink, Layers } from "lucide-react";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
 import { TOUCH_REACH, WARN_TEXT } from "@/components/chat/model-picker/pickerStyles";
+import { CHAT_POOL_SETTINGS_ADDRESS } from "@/components/chat-settings/chat-settings-link";
 import { useChatSettingsRoute } from "@/components/chat-settings/useChatSettingsRoute";
 import { ResponsivePopover } from "@/components/ui/responsive-popover";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
 import { useAccountPools } from "@/gateway/accountPools";
+import { useGateway } from "@/gateway/hooks";
 import { isActivePoolUnreadable, type PoolFallback } from "@/gateway/poolContext";
+import { readChatPoolNow } from "@/gateway/readChatPoolNow";
 import { cn } from "@/lib/utils";
 import { AccountPoolChooser, MANAGE_POOLS_PATH } from "./AccountPoolChooser";
 import { chipPresentation, inForceSentence, withPoolDraft } from "./pool-chooser-model";
 import { usePoolPick } from "./usePoolPick";
-
-/** The chat's Account pool page in Chat settings (`?settings=account-pool`). */
-export const CHAT_POOL_SETTINGS_ADDRESS = "account-pool";
 
 const Trigger = forwardRef<
   HTMLButtonElement,
@@ -76,7 +76,28 @@ function ChatPoolChipInner({
   const value = context.sessionPool?.poolId ?? null;
   const coversChildren = context.sessionPool?.coversChildren ?? true;
   const apply = useCallback((poolId: string | null) => chat.selectPool(poolId), [chat]);
-  const { pick, dialog } = usePoolPick({ pools, value, context, coversChildren, apply });
+  const gw = useGateway();
+  const { poolDraft, blankChatProjectId } = chat;
+  const readNow = useMemo(
+    () =>
+      sessionKey
+        ? async () => {
+            const now = await readChatPoolNow(gw, sessionKey, blankChatProjectId);
+            return now && withPoolDraft(now, poolDraft, pools);
+          }
+        : null,
+    [blankChatProjectId, gw, poolDraft, pools, sessionKey],
+  );
+  const { pick, dialog } = usePoolPick({
+    chatKey: sessionKey,
+    pools,
+    value,
+    context,
+    coversChildren,
+    readNow,
+    apply,
+    holdSend: chat.holdSendUntil,
+  });
 
   const active = context.activePool;
   const unreadable = isActivePoolUnreadable(active);

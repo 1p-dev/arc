@@ -20,7 +20,9 @@ import type { PurposeListRow } from "@/gateway/modelPurposesApi";
  *   account' is not what i meant, i want the ability to switch it off from
  *   there"): the model leaves both lists for this kind alone and serves nothing
  *   here, picked or not. No confirm: it is undone from the page's Turned off
- *   section (`TurnedOffRows`). Its other kinds are untouched.
+ *   section (`TurnedOffRows`). Its other kinds are untouched. When something
+ *   else stops with it (`turnOffNote`), the panel says so in plain sight, since
+ *   a tile's own description is only its tooltip.
  */
 export function KindRowOptions({
   row,
@@ -28,6 +30,7 @@ export function KindRowOptions({
   use,
   onAcross,
   onTurnOff,
+  turnOffNote,
   disabled,
 }: {
   row: PurposeListRow;
@@ -38,6 +41,8 @@ export function KindRowOptions({
   onAcross: () => void;
   /** Turns the row off for this kind (the page writes the switch). */
   onTurnOff: () => void;
+  /** What else stops when the row is turned off, said under the tiles before it is pressed. */
+  turnOffNote?: string;
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -66,7 +71,7 @@ export function KindRowOptions({
           icon={CircleArrowUp}
           tone="primary"
           title={ROUTING_COPY.useAutomatically}
-          description="Player One may pick it by itself, after the rows used automatically. One that can add to a bill asks first."
+          description="Arc may pick it by itself, after the rows used automatically. One that can add to a bill asks first."
           onClick={across}
         />
       ) : (
@@ -83,6 +88,11 @@ export function KindRowOptions({
         description={`Never used for ${purposeInSentence(use)}, even when picked. It moves to Turned off at the foot of the page, where you can turn it back on. Its other uses stay as they are.`}
         onClick={turnOff}
       />
+      {turnOffNote ? (
+        <p className="col-span-2 px-1.5 pb-1 pt-1.5 text-xs text-muted-foreground" data-turn-off-note>
+          {turnOffNote}
+        </p>
+      ) : null}
     </RowOptionsButton>
   );
 }

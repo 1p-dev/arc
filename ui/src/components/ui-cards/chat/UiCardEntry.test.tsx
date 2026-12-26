@@ -555,6 +555,34 @@ describe("the chat mount", () => {
     );
   });
 
+  it("says that an answer waits to be sent, and opens without a reload when it is taken back", async () => {
+    const gateway = new FakeGateway();
+    gateway.card = record({ state: "pending", answerWaits: true });
+    mount(gateway);
+    const line = await screen.findByText("Your answer is waiting to be sent.");
+    expect(line.closest('[data-ui-cards="footer"]')).toHaveAttribute("role", "status");
+    expect(screen.getByRole("textbox", { name: "Your name" })).toBeDisabled();
+
+    gateway.card = record();
+    await act(async () => {
+      gateway.emit("ui.cards.changed", { uiId: UI_ID, sessionKey: SESSION_KEY, state: "open", round: 1, revision: 1 });
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled());
+    expect(screen.queryByText("Your answer is waiting to be sent.")).toBeNull();
+  });
+
+  it("shows a refusal whole, however long it is", async () => {
+    const gateway = new FakeGateway();
+    const message = "This chat can't take an answer with a secret right now, so it wasn't sent and your secret wasn't stored.";
+    gateway.agentResponse = { ok: false, error: { code: "INVALID_REQUEST", message, details: { reason: "vault_refused", uiId: UI_ID } } };
+    mount(gateway);
+    const button = await confirmButton();
+    await act(async () => {
+      button.click();
+    });
+    expect(await screen.findByText(message)).not.toHaveClass("truncate");
+  });
+
   it("locks the card when the runtime announces its answer: the event makes the mount read the record once", async () => {
     const gateway = new FakeGateway();
     mount(gateway);

@@ -348,7 +348,12 @@ export class GatewayClient {
 
   // -- request/response -----------------------------------------------------
 
-  request(method: string, params: Record<string, unknown> = {}): Promise<ResponseFrame> {
+  /** `timeoutMs`: for a request known to take longer than the usual limit. */
+  request(
+    method: string,
+    params: Record<string, unknown> = {},
+    { timeoutMs = REQUEST_TIMEOUT_MS }: { timeoutMs?: number } = {},
+  ): Promise<ResponseFrame> {
     return new Promise((resolve, reject) => {
       if (this._status !== "connected" || !this.ws) {
         reject(new GatewayRequestError("Not connected", "not_connected"));
@@ -373,7 +378,7 @@ export class GatewayClient {
           status: this._status,
         });
         reject(new GatewayRequestError(`Request ${method} timed out`, "timeout"));
-      }, REQUEST_TIMEOUT_MS);
+      }, timeoutMs);
 
       this.pending.set(id, { resolve, reject, timer });
 

@@ -29,8 +29,10 @@ describe("active nav route", () => {
     // Routing & Models sub-routes stay under AI Providers.
     expect(activeNavRoute(ADMIN_NAV, "/admin/routing/other/embeddings")).toBe("/admin/routing");
     expect(openGroupForPath(ADMIN_NAV, "/admin/routing/other/embeddings")).toBe("admin-models");
-    expect(activeNavRoute(ADMIN_NAV, "/admin/routing/other/voice/health")).toBe("/admin/routing");
-    expect(openGroupForPath(ADMIN_NAV, "/admin/routing/other/voice/health")).toBe("admin-models");
+    // Voice and its tabs are a page of their own beside it.
+    expect(activeNavRoute(ADMIN_NAV, "/admin/voice/services")).toBe("/admin/voice");
+    expect(activeNavRoute(ADMIN_NAV, "/admin/voice-harness")).toBe("/admin/voice-harness");
+    expect(openGroupForPath(ADMIN_NAV, "/admin/voice/services")).toBe("admin-models");
     expect(activeNavRoute(ADMIN_NAV, "/admin/routing/other/vision")).toBe("/admin/routing");
     expect(openGroupForPath(ADMIN_NAV, "/admin/routing/other/vision")).toBe("admin-models");
     expect(openGroupForPath(ADMIN_NAV, "/admin/routing/other/decisions")).toBe("admin-models");
@@ -50,12 +52,13 @@ describe("active nav route", () => {
     expect(activeNavRoute(shown, "/admin")).toBe("/admin");
   });
 
-  it("lists exactly 3 consolidated pages in the AI Providers group (P5-1)", () => {
+  it("lists exactly 4 pages in the AI Providers group (P5-1)", () => {
     const group = ADMIN_NAV.find((node) => node.key === "admin-models");
     expect(group?.label).toBe("AI Providers");
     expect((group?.children ?? []).map((node) => ({ key: node.key, label: node.label, to: node.to }))).toEqual([
       { key: "admin-providers", label: "Accounts & Pools", to: "/admin/accounts" },
       { key: "admin-routing", label: "Routing & Models", to: "/admin/routing" },
+      { key: "admin-voice", label: "Voice", to: "/admin/voice" },
       { key: "admin-harnesses", label: "Harnesses", to: "/admin/harnesses" },
     ]);
   });

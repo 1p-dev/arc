@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { INBOX_BADGE_FILL } from "@/components/inbox-unified/inbox-badge";
 
 /**
  * Operator report, 2026-09-18: text across the UI looked blurry in Brave on
@@ -165,11 +166,12 @@ describe("ClearType guards", () => {
   it("the sidebar column's text sits on opaque paint and dims through opaque tones (private-repo/1p/plans/ui-shell/ ruling 4)", () => {
     // The Dashboard row's flow-run count (once on Automations) drew its digits on status-running at 12%.
     const nav = readFileSync("src/components/nav/NavMenu.tsx", "utf8");
-    // The Inbox's count shares the span in the alerts' red; both fills are opaque.
-    const badge = nav.match(/<span\s+className=\{cn\(\s*"[^"]*min-w-\[18px\][^"]*",[^}]*\)\}\s*>\s*\{badge\}/);
+    // The Inbox's badge shares the span, with a fill of its own (inbox-badge.ts); every fill is opaque.
+    const badge = nav.match(/<span\s+className=\{cn\(\s*"[^"]*min-w-\[18px\][^"]*",[^}]*\)\}\s*>\s*\{badge\.text\}/);
     expect(badge, "the run-count badge").not.toBeNull();
-    expect(badge![0]).toContain("bg-primary text-primary-foreground");
-    expect(badge![0]).toContain("bg-destructive text-destructive-foreground");
+    expect(badge![0]).toContain("badge.fill");
+    expect(nav).toContain('fill: "bg-primary text-primary-foreground"');
+    expect(Object.values(INBOX_BADGE_FILL)).toEqual(["bg-destructive text-destructive-foreground", "bg-primary text-primary-foreground"]);
     expect(badge![0]).not.toMatch(/bg-\[[^\]]*\/0?\.\d+\)\]|bg-[a-z-]+\/\d+/);
     // The New chat row's scoped-agent suffix (" – Mai") dimmed by alpha on
     // the active row; it takes the opaque muted tone in every state.

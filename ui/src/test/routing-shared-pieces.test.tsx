@@ -80,7 +80,7 @@ describe("the dialog's words for a use of its own", () => {
     const dialog = screen.getByRole("alertdialog");
     expect(within(dialog).getByText("Let Codex use this account by itself?")).toBeInTheDocument();
     expect(within(dialog).getByText("OpenAI bills for this. Arc may use it.")).toBeInTheDocument();
-    expect(within(dialog).queryByText(/Player One may use it/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/Arc may use it without asking/)).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Not now" })).toBeInTheDocument();
     // The last paragraph was not given, so it keeps the default.
     expect(within(dialog).getByText(/What is already charged stays charged\./)).toBeInTheDocument();

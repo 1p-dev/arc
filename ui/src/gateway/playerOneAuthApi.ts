@@ -106,7 +106,7 @@ export function createPlayerOneAuthApi(baseUrl: string, getToken: () => string):
     try {
       res = await fetch(url, { ...options, headers });
     } catch (err) {
-      throw new PlayerOneAuthNetworkError(url, `Cannot reach the Player One runtime at ${url}`, err);
+      throw new PlayerOneAuthNetworkError(url, `Cannot reach the Arc runtime at ${url}`, err);
     }
 
     if (!res.ok) {

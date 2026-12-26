@@ -14,7 +14,7 @@
  * `?squeezed=1` is the narrow chat beside the tabs: 480 px, no avatar gutter. `?thread=guided` is Frank's 25 Nov 11:28
  * shot: two empty replies with a folded message and its unseen guidance line between them, one footer for both.
  * `?thread=long` is thirty exchanges, many screens tall, for the scroll bar: whether it takes room, and dragging it
- * with a mouse (`gallery-thread-layout.scroll.mjs`).
+ * with a mouse (`gallery-thread-layout.scroll.mjs`). `?thread=todo-*` are the to-do lists of `gallery-thread-todos.ts`.
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect, useState, type ReactNode } from "react";
@@ -39,6 +39,7 @@ import { SidebarCollapseProvider } from "../src/contexts/SidebarCollapseContext"
 import { AudioRecordingProvider } from "../src/contexts/AudioRecordingContext";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 import { createShellGateway } from "./gallery-shell-gateway";
+import { TODO_SCENES } from "./gallery-thread-todos";
 import type { GatewayClient } from "../src/gateway/client";
 
 const params = new URLSearchParams(window.location.search);
@@ -354,8 +355,11 @@ const LONG: ThreadMessageLike[] = Array.from({ length: 30 }, (_, n) => [
 
 const thread = params.get("thread") ?? "steps";
 const running = thread === "running" || thread === "starting";
+const todoScene = TODO_SCENES[thread];
 const MESSAGES: ThreadMessageLike[] =
-  thread === "compact-names"
+  todoScene
+    ? [operator(0, 1, "u1", todoScene.ask), assistant(1, "a1", todoScene.reply, usage(3_400, 1_100, 52_000, 5))]
+    : thread === "compact-names"
     ? COMPACT_NAMES
     : thread === "silent-stack"
     ? SILENT_STACK

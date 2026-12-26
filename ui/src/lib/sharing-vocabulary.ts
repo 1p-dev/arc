@@ -163,6 +163,8 @@ const SENTENCES: Readonly<Record<string, string>> = {
   cannot_remove_owner: "The owner cannot be removed from their own share.",
   member_not_found: "That member is not in the share any more.",
   share_chat_paused: "This chat is in the bin, so the share is paused.",
+  harness_chat_no_wake:
+    "This chat runs on a coding harness, so a share starts no turn here. Files are taken in with your next message; a member's words are yours to pass on.",
   not_on_roster: "That instance is not in the share.",
   self_peer: "That is this instance.",
   share_ended: "The share has ended.",

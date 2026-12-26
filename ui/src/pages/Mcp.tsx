@@ -105,7 +105,7 @@ export default function Mcp() {
           title="MCP"
           titleAction={
             <AssistExplainButton
-              prompt="Explain how a coding harness connects to Player One over MCP, what it can do here, and what I should keep in mind."
+              prompt="Explain how a coding harness connects to Arc over MCP, what it can do here, and what I should keep in mind."
               title="Help with MCP"
             />
           }

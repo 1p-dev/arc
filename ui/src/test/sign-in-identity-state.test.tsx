@@ -389,6 +389,45 @@ describe("Sign-in identity states and operator Confirm", () => {
     harnessesRender.unmount();
   });
 
+  it("names a plan that comes as a code on Accounts, a pool tab, and Harnesses", () => {
+    const coded: MachineSignInRecord = { ...SIGN_IN_HOME, plan: "ultra-lite" };
+    const { views, machinesData } = makeHarnessesData([coded]);
+    const { container } = render(
+      <MemoryRouter>
+        <HarnessSignInsSection
+          signIns={[coded]}
+          quotaByKey={{}}
+          usageSnapshots={[]}
+          inRouter
+          onRename={vi.fn(async () => {})}
+        />
+        <PoolHarnessSignInsSection
+          pool={POOL_WITH_SIGN_INS}
+          allSignIns={[coded]}
+          quotaByKey={{}}
+          usageSnapshots={[]}
+          onAddSignIn={vi.fn()}
+          onRemoveSignIn={vi.fn()}
+          onRenameSignIn={vi.fn(async () => {})}
+        />
+        <HarnessManagerSourceProvider value={createGatewayHarnessManagerSource(state.gateway as never)}>
+          <HarnessesOverviewTab
+            endpointIds={[]}
+            views={views}
+            loading={false}
+            error={null}
+            now={FIXED_NOW}
+            reload={vi.fn(async () => {})}
+            machinesData={machinesData}
+            reloadMachines={vi.fn(async () => {})}
+          />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+    const tags = [...container.querySelectorAll("[data-plan-tag]")].map((tag) => tag.textContent);
+    expect(tags).toEqual(["Ultra Lite", "Ultra Lite", "Ultra Lite"]);
+  });
+
   it("hides Confirm and names the existing sign-in when drift lands on another sign-in's email (same harness, any computer)", () => {
     const drifted = makeUsageSnapshot(SIGN_IN_HOME, {
       identityDrift: { expected: "alpha@example.com", seen: "beta@example.com", since: FIXED_NOW },

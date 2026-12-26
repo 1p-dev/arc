@@ -199,7 +199,8 @@ describe("Admin > API keys: plain API key owner switch (T-1208)", () => {
       </MemoryRouter>,
     );
 
-    await screen.findByText("Revoked key");
+    fireEvent.click(await screen.findByRole("button", { name: "Show revoked (1)" }));
+    expect(screen.getByText("Revoked key")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /settings for/i })).toBeNull();
   });
 

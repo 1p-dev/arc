@@ -18,6 +18,26 @@ import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 export const HiddenSystemNoticesContext = createContext<readonly string[]>([]);
 
 /**
+ * The chat a card of this thread may act in: its session key, or null where a card only tells. A read-only chat takes no
+ * message, a damaged one shows no model picker, and an Inbox entry has none and answers in a session of its own. Null
+ * outside a thread.
+ */
+export const CardActionSessionContext = createContext<string | null>(null);
+
+/** The entry of the no-answer card whose message still waits (`waiting-card.ts`), or null when the chat went on. */
+export const WaitingCardContext = createContext<string | null>(null);
+
+/** What the thread gives {@link CardActionSessionContext}. */
+export function cardActionSession(chat: {
+  sessionKey: string | null | undefined;
+  readOnly: boolean;
+  hideModelControls: boolean;
+  damaged: boolean;
+}): string | null {
+  return chat.readOnly || chat.hideModelControls || chat.damaged ? null : chat.sessionKey || null;
+}
+
+/**
  * The composer as an Inbox entry's reply box (Thread's `entrySheet`): a plain hairline-bordered field in the entry's
  * own reading column instead of the chat's raised pill. "left" aligns it with the left-aligned entry on the desktop
  * Inbox page; "center" centres it in the modal (and standalone views). Null (the default) is every chat's own
@@ -93,10 +113,10 @@ export const HomeNoticesSlotContext = createContext<HTMLElement | null>(null);
  *  (a tools-loaded continuation) that sit after the reply for a moment. */
 export const CurrentReplyContext = createContext<string | null>(null);
 
-/** Identity of the latest todo tool call in the loaded transcript. Older todo
+/** The latest todo tool call of each list in the loaded transcript. Older todo
  *  calls remain in history but suppress their visual cards. null keeps
  *  standalone message renderers backwards-compatible. */
-export const LatestTodoCallContext = createContext<string | null>(null);
+export const LatestTodoCallsContext = createContext<ReadonlySet<string> | null>(null);
 
 /** A periodically-updated "now" so relative message timestamps re-render as
  *  time passes. Provided once (see `NowProvider`) and consumed only by the

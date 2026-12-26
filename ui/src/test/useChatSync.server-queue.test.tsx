@@ -43,7 +43,9 @@ interface MockServerQueueItem {
   patch?: Record<string, unknown>;
   processingKind?: "audio";
   steerRejectReason?: string;
+  ownTurn?: true;
   deliveryIssue?: string;
+  attachmentAtFault?: true;
   cancellable: boolean;
   editable: boolean;
   agentRead: boolean;
@@ -413,6 +415,20 @@ describe("useChatSync server-held composer queue (T-1214)", () => {
     expect(result.current.queuedMessages).toHaveLength(1);
     expect(result.current.queuedMessages[0]).toMatchObject({ kind: "message" });
     expect(window.localStorage.getItem(`player-one:chat-queue:${SESSION}`)).toBeNull();
+  });
+
+  it("sends a card's answer straight on when nothing runs and the paused queue is empty", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.composerQueue = { ...gw.composerQueue, paused: true, pauseReason: "error", revision: 3 };
+    const { result } = renderHook(() => useChatSync(SESSION), { wrapper: createWrapper(gw) });
+    await waitFor(() => expect(result.current.isQueuePaused).toBe(true));
+
+    const uiResponse = { uiId: "ui_abcdefghijklmnopqrst", round: 1, revision: 1, action: "yes", idempotencyKey: "press-1" };
+    await act(async () => {
+      await result.current.sendMessage("Send it?: yes", undefined, undefined, "Send it?: yes", { uiResponse });
+    });
+    expect(gw.requests.filter((r) => r.method === "chat.queue.enqueue")).toHaveLength(0);
+    expect(gw.requests.filter((r) => r.method === "agent")).toHaveLength(1);
   });
 
   it("hydrates server queue from sessions.messages.open and applies live chat.queue pushes with revision guard", async () => {
@@ -820,7 +836,7 @@ describe("useChatSync server-held composer queue (T-1214)", () => {
     expect(result.current.queuedMessages[0]?.id).toBe("m-fallback");
   });
 
-  it("maps a steer refusal to a neutral wait note and keeps a real delivery issue as the warning", async () => {
+  it("keeps a real delivery issue as the warning, and marks a message that needs a turn of its own", async () => {
     const gw = new ServerQueueMockGateway();
     gw.features = null;
     gw.composerQueue = {
@@ -831,9 +847,9 @@ describe("useChatSync server-held composer queue (T-1214)", () => {
       items: [
         makeMessageItem({
           idempotencyKey: "m-wait",
-          text: "Wait for the next turn",
-          state: "next_turn",
-          steerRejectReason: "origin_mismatch",
+          text: "/status",
+          state: "queued",
+          ownTurn: true,
         }),
         makeMessageItem({
           idempotencyKey: "m-failed",
@@ -841,6 +857,7 @@ describe("useChatSync server-held composer queue (T-1214)", () => {
           state: "failed",
           steerRejectReason: "not_streaming",
           deliveryIssue: "Voice note could not be transcribed.",
+          attachmentAtFault: true,
         }),
       ],
     };
@@ -851,10 +868,15 @@ describe("useChatSync server-held composer queue (T-1214)", () => {
 
     await waitFor(() => expect(result.current.queuedMessages).toHaveLength(2));
     const [waiting, failed] = result.current.queuedMessages;
-    expect(waiting).toMatchObject({ id: "m-wait", waitNote: "Sent next, after this reply" });
+    expect(waiting).toMatchObject({ id: "m-wait", ownTurn: true });
     expect(waiting).not.toHaveProperty("deliveryIssue", expect.anything());
-    expect(failed).toMatchObject({ id: "m-failed", deliveryIssue: "Voice note could not be transcribed." });
-    expect(failed).not.toHaveProperty("waitNote");
+    expect(failed).toMatchObject({
+      id: "m-failed",
+      deliveryIssue: "Voice note could not be transcribed.",
+      attachmentAtFault: true,
+    });
+    expect(waiting).not.toHaveProperty("attachmentAtFault");
+    expect(failed).not.toHaveProperty("ownTurn");
   });
 
   it("handles typed stop while busy through chat.queue.enqueue without adding stop as a queued row", async () => {
@@ -1091,6 +1113,109 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+describe("a settings change in the chat's queue", () => {
+  const SESSION = "agent:main:server-queue";
+  const calls = (gw: ServerQueueMockGateway) =>
+    gw.requests.filter((r) => r.method === "chat.queue.enqueue").map((r) => r.params.kind);
+
+  it("keeps a message sent right after it behind it, while the server is still answering", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.activityStatus = "running";
+    gw.activeRunId = "run-busy";
+    const answer = deferred<{ ok: boolean; payload?: unknown }>();
+    gw.handlers.set("chat.queue.enqueue", async (params) =>
+      params.kind === "session-settings" ? answer.promise : { ok: true, payload: { queue: gw.composerQueue } },
+    );
+    const { result } = renderHook(() => useChatSync(SESSION), { wrapper: createWrapper(gw) });
+    await waitFor(() => expect(result.current.isRunning).toBe(true));
+
+    let taken!: false | Promise<boolean>;
+    let sent!: Promise<unknown>;
+    await act(async () => {
+      taken = result.current.enqueueSessionSettingsChange({ poolId: "g1" });
+      sent = result.current.sendMessage("On the new pool");
+    });
+    expect(calls(gw)).toEqual(["session-settings"]);
+
+    await act(async () => {
+      answer.resolve({ ok: true, payload: { queue: gw.composerQueue } });
+      expect(await taken).toBe(true);
+      await sent;
+    });
+    expect(calls(gw)).toEqual(["session-settings", "message"]);
+  });
+
+  it("answers false when the server refuses it", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.handlers.set("chat.queue.enqueue", async () => ({ ok: false, error: { message: "missing scope" } }));
+    const { result } = renderHook(() => useChatSync(SESSION), { wrapper: createWrapper(gw) });
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    await act(async () => {
+      expect(await result.current.enqueueSessionSettingsChange({ poolId: "g1" })).toBe(false);
+    });
+  });
+
+  const typed = (seq: number, id: string) => ({
+    role: "user",
+    content: "First",
+    timestamp: seq,
+    __playerOne: { id: `row-${seq}`, seq, clientMessageId: id },
+  });
+  const refusal = (seq: number, id: string) => ({
+    role: "user",
+    content: "[system] Claude Code was not started.",
+    timestamp: seq,
+    playerOneSystem: { type: "api-error", severity: "error", data: { runId: id, rawError: "Claude Code was not started." } },
+    __playerOne: { id: `row-${seq}`, seq },
+  });
+  const reply = (seq: number) => ({ role: "assistant", content: "Done.", timestamp: seq, __playerOne: { id: `row-${seq}`, seq } });
+
+  it.each([
+    ["behind a first message in an empty chat", [], "first-message"],
+    ["behind a first message after a refused one that stayed in the chat", [typed(1, "a"), refusal(2, "a")], "first-message"],
+    ["directly once a message was taken after a refused one", [typed(1, "a"), refusal(2, "a"), typed(3, "b")], null],
+    ["directly in a chat that has answered, though a later message failed", [typed(1, "a"), reply(2), typed(3, "b"), refusal(4, "b")], null],
+  ])("goes in %s, while a message waits", async (_name, history, expected) => {
+    const gw = new ServerQueueMockGateway();
+    gw.historyMessages = history;
+    gw.composerQueue = {
+      sessionKey: SESSION,
+      paused: false,
+      pauseReason: null,
+      revision: 1,
+      items: [makeMessageItem({ idempotencyKey: "note", text: "Voice note" })],
+    };
+    const { result } = renderHook(() => useChatSync(SESSION), { wrapper: createWrapper(gw) });
+    await waitFor(() => expect(result.current.queuedMessages).toHaveLength(1));
+    await waitFor(() => expect(result.current.messages.length).toBe(history.length));
+    expect(result.current.settingsChangeMustQueue()).toBe(expected);
+  });
+
+  it("shows why the server could not apply it", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.composerQueue = {
+      sessionKey: SESSION,
+      paused: true,
+      pauseReason: "error",
+      revision: 1,
+      items: [
+        makeSettingsItem({
+          idempotencyKey: "s-1",
+          patch: { poolId: "g1", model: "openai/gpt-5.4" },
+          state: "failed",
+          deliveryIssue: "No account for gpt-5.4 is in G1.",
+        }),
+      ],
+    };
+    const { result } = renderHook(() => useChatSync(SESSION), { wrapper: createWrapper(gw) });
+    await waitFor(() => expect(result.current.queuedMessages).toHaveLength(1));
+    expect(result.current.queuedMessages[0]).toMatchObject({
+      kind: "session-settings",
+      deliveryIssue: "No account for gpt-5.4 is in G1.",
+    });
+  });
+});
+
 describe("a message sent while the chat is busy shows in the queue at once", () => {
   const SESSION = "agent:main:server-queue";
   const TYPED = "Also, move the Thursday glazing class to Studio A if it is free.";
@@ -1127,7 +1252,7 @@ describe("a message sent while the chat is busy shows in the queue at once", () 
     gw.handlers.set("chat.queue.enqueue", async () => answer.promise);
     const { result } = await busyChat(gw);
 
-    let sent!: Promise<void>;
+    let sent!: Promise<unknown>;
     await act(async () => {
       sent = result.current.sendMessage(TYPED, undefined, undefined, TYPED);
     });
@@ -1183,7 +1308,7 @@ describe("a message sent while the chat is busy shows in the queue at once", () 
     gw.handlers.set("chat.queue.enqueue", async () => answer.promise);
     const { result } = await busyChat(gw);
 
-    let sent!: Promise<void>;
+    let sent!: Promise<unknown>;
     await act(async () => {
       sent = result.current.sendMessage(TYPED, undefined, undefined, TYPED);
       sent.catch(() => {});
@@ -1221,8 +1346,8 @@ describe("a message sent while the chat is busy shows in the queue at once", () 
 
     const first = "First: book the kiln for Friday.";
     const second = "Second: then tell the Tuesday class.";
-    let sentFirst!: Promise<void>;
-    let sentSecond!: Promise<void>;
+    let sentFirst!: Promise<unknown>;
+    let sentSecond!: Promise<unknown>;
     await act(async () => {
       sentFirst = result.current.sendMessage(first, undefined, undefined, first);
     });
@@ -1268,8 +1393,8 @@ describe("a message sent while the chat is busy shows in the queue at once", () 
     await waitFor(() => expect(result.current.initialHistoryReady).toBe(true));
     expect(result.current.isRunning).toBe(false);
 
-    let sentVoice!: Promise<void>;
-    let sentTyped!: Promise<void>;
+    let sentVoice!: Promise<unknown>;
+    let sentTyped!: Promise<unknown>;
     await act(async () => {
       sentVoice = result.current.sendMessage("Voice note", undefined, [{
         mimeType: "audio/webm",
@@ -1303,7 +1428,7 @@ describe("a message sent while the chat is busy shows in the queue at once", () 
 
     for (const stop of ["stop", "/stop", "Please stop!"]) {
       answer = deferred<{ ok: boolean; payload?: unknown }>();
-      let sent!: Promise<void>;
+      let sent!: Promise<unknown>;
       await act(async () => {
         sent = result.current.sendMessage(stop, undefined, undefined, stop);
       });
@@ -1318,5 +1443,51 @@ describe("a message sent while the chat is busy shows in the queue at once", () 
       });
     }
     expect(result.current.queuedMessages).toHaveLength(0);
+  });
+
+  it("keeps the queue's rows the same array as other rows land, so the panel's move is not started again", async () => {
+    const gw = new ServerQueueMockGateway();
+    const { result } = await busyChat(gw);
+    const before = result.current.queuedMessages;
+    await act(async () => {
+      gw.emit("session.message", {
+        sessionKey: SESSION,
+        messageId: "row-elsewhere",
+        messageSeq: 90,
+        message: { role: "assistant", content: [{ type: "text", text: "A row that is not in the queue" }], __playerOne: { id: "row-elsewhere", seq: 90 } },
+      });
+    });
+    expect(JSON.stringify(result.current.messages)).toContain("A row that is not in the queue");
+    expect(result.current.queuedMessages).toBe(before);
+  });
+});
+
+describe("a settings change that leaves the chat's queue", () => {
+  const SESSION = "agent:main:server-queue";
+  const settings = (state: MockServerQueueItem["state"]) =>
+    makeSettingsItem({ idempotencyKey: "s-1", patch: { model: "openai/gpt-5.4", fastMode: true }, state });
+
+  it.each<[string, MockServerQueueItem["state"][], { applied: number; removed: number }]>([
+    ["applied once the server put it into the chat", ["applying"], { applied: 1, removed: 0 }],
+    ["removed when it was taken out before that", [], { applied: 0, removed: 1 }],
+  ])("is reported as %s", async (_name, steps, expected) => {
+    const gw = new ServerQueueMockGateway();
+    const push = (revision: number, items: MockServerQueueItem[]) => {
+      gw.composerQueue = { sessionKey: SESSION, paused: false, pauseReason: null, revision, items };
+      act(() => gw.emit("chat.queue", gw.composerQueue));
+    };
+    gw.composerQueue = { ...gw.composerQueue, revision: 1, items: [settings("queued")] };
+    const onQueuedSessionSettingsApplied = vi.fn();
+    const onQueuedSessionSettingsRemoved = vi.fn();
+    const { result } = renderHook(
+      () => useChatSync(SESSION, { onQueuedSessionSettingsApplied, onQueuedSessionSettingsRemoved }),
+      { wrapper: createWrapper(gw) },
+    );
+    await waitFor(() => expect(result.current.queuedMessages).toHaveLength(1));
+
+    steps.forEach((state, index) => push(index + 2, [settings(state)]));
+    push(9, []);
+    expect(onQueuedSessionSettingsApplied).toHaveBeenCalledTimes(expected.applied);
+    expect(onQueuedSessionSettingsRemoved).toHaveBeenCalledTimes(expected.removed);
   });
 });

@@ -10,6 +10,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { BillingChip } from "./BillingChip";
+import { CoveredAccounts } from "./CoveredAccounts";
+import { useMoreBelow } from "@/hooks/useMoreBelow";
+import { cn } from "@/lib/utils";
 import type { BillingConfirmDialogProps } from "./types";
 
 const AUTO_OPEN_CONFIRM_DELAY_MS = 500;
@@ -30,12 +33,14 @@ export function BillingConfirmDialog({
   biller,
   phrase,
   uses,
+  accounts,
   confirmLabel = "Use it automatically",
   copy,
   autoOpened = false,
   onConfirm,
 }: BillingConfirmDialogProps) {
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const { ref: textRef, moreBelow } = useMoreBelow();
   const [confirmBlocked, setConfirmBlocked] = useState(Boolean(open && autoOpened));
 
   useEffect(() => {
@@ -51,7 +56,10 @@ export function BillingConfirmDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
+      {/* A long list of accounts scrolls inside the question, so its two buttons stay in view. A line
+          above them shows while there is more text below. */}
       <AlertDialogContent
+        className="flex max-h-[calc(100dvh-2rem)] flex-col"
         onOpenAutoFocus={(event) => {
           if (autoOpened && cancelRef.current) {
             event.preventDefault();
@@ -59,10 +67,17 @@ export function BillingConfirmDialog({
           }
         }}
       >
-        <AlertDialogHeader>
-          <AlertDialogTitle>{copy?.title ?? "Let Player One use this by itself?"}</AlertDialogTitle>
+        <AlertDialogHeader className="min-h-0">
+          <AlertDialogTitle>{copy?.title ?? "Let Arc use this by itself?"}</AlertDialogTitle>
           <AlertDialogDescription asChild>
-            <div className="space-y-3 text-left">
+            <div
+              ref={textRef}
+              data-more-below={moreBelow || undefined}
+              className={cn(
+                "min-h-0 space-y-3 overflow-y-auto border-b text-left",
+                moreBelow ? "border-[hsl(var(--divider))]" : "border-transparent",
+              )}
+            >
               {copy?.lead ? (
                 <p className="font-medium text-foreground" data-billing-lead>
                   {copy.lead}
@@ -71,18 +86,19 @@ export function BillingConfirmDialog({
               <p>
                 {copy?.intro ??
                   (phrase === "plan_can_cost_extra"
-                    ? `${biller} can charge extra beyond your plan. Once allowed, Player One may use it automatically even when paid extra usage applies.`
-                    : `${biller} bills for this. Once it is on, Player One may use it without asking, and each use is charged to you.`)}
+                    ? `${biller} can charge extra beyond your plan. Once allowed, Arc may use it automatically even when paid extra usage applies.`
+                    : `${biller} bills for this. Once it is on, Arc may use it without asking, and each use is charged to you.`)}
               </p>
               <p className="flex flex-wrap items-center gap-2 text-foreground" data-billing-uses>
                 <BillingChip phrase={phrase} />
                 <span>{usesLine(uses)}</span>
               </p>
+              {accounts ? <CoveredAccounts accounts={accounts} /> : null}
               <p>{copy?.outro ?? "Switch it off here at any time. What is already charged stays charged."}</p>
             </div>
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter>
+        <AlertDialogFooter className="shrink-0">
           <AlertDialogCancel ref={cancelRef}>{copy?.cancelLabel ?? "Keep it for when I pick it"}</AlertDialogCancel>
           <AlertDialogAction
             disabled={confirmBlocked}

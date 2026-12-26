@@ -752,7 +752,7 @@ export function announcement(state: RestoreState): string {
     case "reading":
       return "Reading the files.";
     case "wrongFile":
-      return "That file isn't part of a Player One backup.";
+      return "That file isn't part of an Arc backup.";
     case "duplicate":
       return "That part is already here.";
     case "twoBackups":
@@ -803,7 +803,7 @@ export function announcement(state: RestoreState): string {
     case "restoring":
       return "Restoring.";
     case "restarting":
-      return "Player One is restarting once. This page reconnects by itself.";
+      return "Arc is restarting once. This page reconnects by itself.";
     case "done":
       return "Restore finished.";
     case "failed":
@@ -839,7 +839,8 @@ export function countedEntities(type: string, count: number): string {
   return `${count.toLocaleString()} ${count === 1 ? singular : plural}`;
 }
 
-function joinWords(words: string[]): string {
+/** "Studio", "Studio and Clients", "Studio, Clients and Lab". */
+export function joinWords(words: string[]): string {
   if (words.length <= 1) return words.join("");
   return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 }

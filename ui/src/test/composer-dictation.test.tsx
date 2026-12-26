@@ -437,6 +437,37 @@ describe("DictationMicButton & DictationVuPill", () => {
 });
 
 describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", () => {
+  it("starts dictation with the pool picked for a new chat and the project it will be filed under", async () => {
+    const fake = createFakeGateway();
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        sessionKey: "agent:main:aa:not-started",
+        newChatPoolId: "g1",
+        newChatProjectId: "project-1",
+        inputDeviceId: "",
+        autoSubmitEnabled: false,
+        autoSubmitSensitivity: "quick",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text: "", selection: { start: 0, end: 0 } }),
+        setTextAndSelection: vi.fn(),
+        onSubmitText: vi.fn(),
+      }),
+    );
+
+    await act(async () => {
+      await result.current.start();
+    });
+
+    const started = fake.requests.find((request) => request.method === "voice.dictation.start");
+    expect(started?.params).toMatchObject({
+      sessionKey: "agent:main:aa:not-started",
+      poolId: "g1",
+      projectId: "project-1",
+    });
+  });
+
   it("streams interim/final into the box and pauses Auto send the moment the user edits", async () => {
     vi.useFakeTimers();
     const fake = createFakeGateway();

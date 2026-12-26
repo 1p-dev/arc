@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  findLatestTodoCallRenderKey,
+  findLatestTodoCallRenderKeys,
+  joinTodoCallRenderKeys,
+  splitTodoCallRenderKeys,
   todoCallRenderKey,
 } from "@/components/chat/todo-visibility";
 
@@ -26,9 +28,7 @@ describe("latest todo visibility", () => {
     ] as const;
     const before = JSON.stringify(messages);
 
-    expect(findLatestTodoCallRenderKey(messages)).toBe(
-      todoCallRenderKey("assistant-2", "todo-edit-2", 1),
-    );
+    expect(findLatestTodoCallRenderKeys(messages)).toEqual([todoCallRenderKey("assistant-2", "todo-edit-2", 1)]);
     expect(JSON.stringify(messages)).toBe(before);
   });
 
@@ -38,8 +38,8 @@ describe("latest todo visibility", () => {
       content: [{ type: "tool-call", toolName: "todo", toolCallId: "todo-latest" }],
     } as const;
 
-    expect(findLatestTodoCallRenderKey([latest])).toBe(
-      findLatestTodoCallRenderKey([
+    expect(findLatestTodoCallRenderKeys([latest])).toEqual(
+      findLatestTodoCallRenderKeys([
         {
           id: "assistant-older",
           content: [{ type: "tool-call", toolName: "todo", toolCallId: "todo-older" }],
@@ -47,5 +47,48 @@ describe("latest todo visibility", () => {
         latest,
       ]),
     );
+  });
+
+  const todo = (toolCallId: string, args: unknown, result?: unknown) => ({
+    type: "tool-call",
+    toolName: "todo",
+    toolCallId,
+    args,
+    result: result === undefined ? undefined : JSON.stringify(result),
+  });
+  const shown = (list: string) => ({ status: "ok", list, revision: 1, items: [] });
+
+  it("picks the newest call of each list, each where it last changed", () => {
+    const messages = [
+      { id: "m1", content: [todo("a1", { list: "A" }, shown("A")), todo("u1", {}, { status: "ok", items: [] })] },
+      { id: "m2", content: [todo("b1", { list: "B" }, shown("B")), todo("a2", { list: "a" }, shown("A"))] },
+      { id: "m3", content: [todo("b2", { list: "B" }, shown("B"))] },
+    ];
+    expect(new Set(findLatestTodoCallRenderKeys(messages))).toEqual(
+      new Set([
+        todoCallRenderKey("m1", "u1", 1),
+        todoCallRenderKey("m2", "a2", 1),
+        todoCallRenderKey("m3", "b2", 0),
+      ]),
+    );
+  });
+
+  it("keeps the drawn version while a named list's next call is running, refused or hidden", () => {
+    const first = { id: "m1", content: [todo("a1", { list: "A" }, shown("A"))] };
+    const drawn = [todoCallRenderKey("m1", "a1", 0)];
+    const hidden = { status: "ok", hiddenList: { list: "Own", revision: 1, items: [] } };
+    for (const next of [
+      todo("a2", { list: "A" }),
+      todo("a2", { list: "A" }, { status: "error", error: "revision_conflict", current: shown("A") }),
+      todo("o1", { list: "Own", hidden: true }, hidden),
+    ]) {
+      expect(findLatestTodoCallRenderKeys([first, { id: "m2", content: [next] }])).toEqual(drawn);
+    }
+  });
+
+  it("carries the keys through one string and back, for a selector that compares by value", () => {
+    const keys = [todoCallRenderKey("m\n1", "a", 0), todoCallRenderKey("m2", undefined, 3)];
+    expect([...splitTodoCallRenderKeys(joinTodoCallRenderKeys(keys))]).toEqual(keys);
+    expect(splitTodoCallRenderKeys(joinTodoCallRenderKeys([])).size).toBe(0);
   });
 });

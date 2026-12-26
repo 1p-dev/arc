@@ -44,8 +44,9 @@ function member(over: Partial<SessionTeamRow> & { key: string }): SessionTeamRow
 }
 
 const LEAD = member({ key: LEAD_KEY, displayName: "Lead chat", depth: 0, role: "root", parentKey: undefined });
-const CLAUDE = member({ key: CLAUDE_KEY, displayName: "Fix the build" });
-const CODEX = member({ key: CODEX_KEY, displayName: "Port the parser" });
+const acp = (agent: string) => ({ agent, mode: "persistent", state: "idle" }) as const;
+const CLAUDE = member({ key: CLAUDE_KEY, displayName: "Fix the build", acp: acp("claude") });
+const CODEX = member({ key: CODEX_KEY, displayName: "Port the parser", acp: acp("codex") });
 const HELPER = member({ key: HELPER_KEY, displayName: "Research" });
 
 function team(active: SessionTeamRow[], moreCount = 0): SessionTeam {
@@ -61,8 +62,8 @@ function team(active: SessionTeamRow[], moreCount = 0): SessionTeam {
 
 const FLAT = [
   chatSession(LEAD_KEY, "Lead chat"),
-  chatSession(CLAUDE_KEY, "Fix the build"),
-  chatSession(CODEX_KEY, "Port the parser"),
+  chatSession(CLAUDE_KEY, "Fix the build", { harness: "claude" }),
+  chatSession(CODEX_KEY, "Port the parser", { harness: "codex" }),
   chatSession("agent:main:aa:other", "Other chat"),
 ];
 

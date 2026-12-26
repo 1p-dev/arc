@@ -20,7 +20,8 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { PANEL_BAND_BUTTON, PanelBandControls, usePanelControlsSlot } from "@/components/panels/panel-controls-slot";
 import { PREVIEW_CONTROL_BUTTON, PREVIEW_CONTROLS_SURFACE } from "./preview-controls";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
-import { shouldReloadWorkspacePreview } from "./preview-utils";
+import { useHostedPageAssets } from "./hosted-page-files";
+import { shouldReloadHostedPage } from "./preview-utils";
 
 const FILE_EVENT_DEBOUNCE_MS = 300;
 const BROWSER_LOGIN_STATUS_POLL_MS = 2_000;
@@ -199,13 +200,17 @@ interface UrlPreviewPaneProps {
   block?: { reason: string; header?: string } | null;
   /**
    * Optional workspace to watch for `workspace.files.updated` events while
-   * this URL is displayed. When set, every file change in that workspace
-   * (debounced) bumps the iframe's reload key so the operator sees agent
+   * this URL is displayed. When set, a change to `watchPage` or to a file it
+   * loads (debounced) bumps the iframe's reload key so the operator sees agent
    * edits without manually refreshing. Used for host_site mounts where the
    * URL is backed by a workspace dir. Null = no live-reload (arbitrary
    * external URLs).
    */
   watchWorkspaceId?: string | null;
+  /** The page's file in that workspace. Null when it isn't known: then only a full sync reloads. */
+  watchPage?: string | null;
+  /** The folder of the site it belongs to, "" for the workspace's root. */
+  watchFolder?: string;
   /**
    * Whether this URL may be treated as a managed browser session (the
    * browser-login view: take control, hand back, the clipboard bridge). The
@@ -239,6 +244,8 @@ export default function UrlPreviewPane({
   refreshNonce = 0,
   block,
   watchWorkspaceId,
+  watchPage = null,
+  watchFolder = "",
   browserLogin = true,
   active = true,
 }: UrlPreviewPaneProps) {
@@ -248,6 +255,7 @@ export default function UrlPreviewPane({
   // params (HTTP cache short-circuits) or strip them via redirects.
   const [reloadCounter, setReloadCounter] = useState(0);
   const frameKey = `${url}#${refreshNonce}:${reloadCounter}`;
+  const pageAssetsRef = useHostedPageAssets(watchWorkspaceId ?? null, watchPage, watchFolder, frameKey);
   const [loadedFrameKey, setLoadedFrameKey] = useState<string | null>(null);
   const loading = loadedFrameKey !== frameKey;
   const browserLoginStatusUrl = browserLogin ? browserLoginEndpointUrl(url, "status") : null;
@@ -508,14 +516,14 @@ export default function UrlPreviewPane({
       if (!watchWorkspaceId) return;
       if (event.type !== "workspace.files.updated") return;
       if (event.workspaceId !== watchWorkspaceId) return;
-      if (!shouldReloadWorkspacePreview(event.payload)) return;
+      if (!shouldReloadHostedPage(event.payload, watchPage, pageAssetsRef.current)) return;
       if (fileEventTimerRef.current) clearTimeout(fileEventTimerRef.current);
       fileEventTimerRef.current = setTimeout(() => {
         fileEventTimerRef.current = null;
         handleRefresh();
       }, FILE_EVENT_DEBOUNCE_MS);
     },
-    [watchWorkspaceId, handleRefresh],
+    [watchWorkspaceId, watchPage, pageAssetsRef, handleRefresh],
   );
 
   useOrchestrationEvents(handleFileEvent);

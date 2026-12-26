@@ -50,7 +50,11 @@ export interface ServerComposerQueueItem {
   patch?: Record<string, unknown>;
   processingKind?: "audio";
   steerRejectReason?: string;
+  /** It can't join the running reply (a command, a pasted image, a card's answer): it runs as a turn of its own. */
+  ownTurn?: true;
   deliveryIssue?: string;
+  /** The runtime's mark that `deliveryIssue` lies in the attached file. */
+  attachmentAtFault?: true;
   cancellable: boolean;
   editable: boolean;
   agentRead: boolean;
@@ -172,9 +176,11 @@ function normalizeServerQueueItem(raw: unknown): ServerComposerQueueItem | null 
     ...(typeof rec.steerRejectReason === "string" && rec.steerRejectReason
       ? { steerRejectReason: rec.steerRejectReason }
       : {}),
+    ...(rec.ownTurn === true ? { ownTurn: true as const } : {}),
     ...(typeof rec.deliveryIssue === "string" && rec.deliveryIssue
       ? { deliveryIssue: rec.deliveryIssue }
       : {}),
+    ...(rec.attachmentAtFault === true ? { attachmentAtFault: true as const } : {}),
     cancellable: typeof rec.cancellable === "boolean" ? rec.cancellable : defaultCancellable,
     editable: typeof rec.editable === "boolean" ? rec.editable : defaultEditable,
     agentRead,
@@ -251,17 +257,6 @@ export function isDuplicateMessageIdError(error: unknown): boolean {
   const nestedError = asRecord(rec.error);
   const nestedDetails = asRecord(nestedError?.details);
   return nestedDetails?.reason === "duplicate_message_id";
-}
-
-/**
- * The note on a row the running reply did not take. Every `steerRejectReason`
- * the runtime sets (`no_active_run`, `not_streaming`, `compacting`,
- * `operator_waiting`, `queue_cap`, `origin_mismatch`) means the same thing to
- * the person: nothing failed, and the message goes in the next turn. So it is
- * one neutral note, never a warning; a real failure arrives as `deliveryIssue`.
- */
-export function describeSteerRejection(_reason: string | undefined): string {
-  return "Sent next, after this reply";
 }
 
 /**

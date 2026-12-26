@@ -260,7 +260,7 @@ export function SignedConnections() {
       <EmptyState
         icon={Unplug}
         title="Not connected"
-        description="Signed connections show once this page is connected to Player One again."
+        description="Signed connections show once this page is connected to Arc again."
         className="py-8"
       />
     );

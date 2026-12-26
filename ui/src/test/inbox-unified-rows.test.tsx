@@ -258,7 +258,7 @@ describe("Job mail", () => {
   it("puts a failure under Needs you and counts it", () => {
     mocks.messages = [{ ...message, alertKind: "task_failure", subject: "Task failed: build" }];
     renderInboxApp();
-    expect(tray()).toHaveAccessibleName("Inbox, 1 needs you");
+    expect(tray()).toHaveAccessibleName("Inbox, 1 unread, 1 waiting for you");
     openPanel();
     expect(within(section("Needs you")).getByText("Task failed: build")).toBeInTheDocument();
   });

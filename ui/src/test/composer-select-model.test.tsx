@@ -119,7 +119,10 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   useChatRemoteReplyWaiting: () => null,
 }));
 
-vi.mock("@/gateway/sessionIndexReadCache", () => ({ useSessionIndexEntry: () => undefined }));
+vi.mock("@/gateway/sessionIndexReadCache", () => ({
+  useSessionIndexEntry: () => undefined,
+  useSessionIndexRead: () => ({ answered: 1, failed: false, failedRequest: 0, start: null, readAgain: () => {} }),
+}));
 vi.mock("@/contexts/ChatModelContext", () => ({
   useChatModelOptional: () => undefined,
   useChatModel: () => ({ revertQueuedModel: vi.fn() }),

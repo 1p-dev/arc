@@ -73,6 +73,7 @@ const EXISTING_PASTED = {
   managementKeyLinked: false,
   syncedAccountCount: 2,
   poolNames: ["Default Pool", "Work"],
+  chats: { total: 3, helpers: 1, named: [{ sessionKey: "agent:main:a", title: "Budget" }, { sessionKey: "agent:main:b" }] },
   fingerprint: "fp-existing-pasted",
 };
 
@@ -209,6 +210,9 @@ describe("CLIProxyAPI same-address rotation & different-address replace confirma
     expect(screen.getByText("Router key alpha")).toBeTruthy();
     expect(screen.getByText(/Default Pool, Work/)).toBeTruthy();
     expect(screen.getByText(/loses its places and billing settings/i)).toBeTruthy();
+    expect(document.querySelector("[data-router-replace-chats]")).toHaveTextContent(
+      "3 chats are set to this router's accounts now: “Budget”, “New Chat” and 1 started by another chat.",
+    );
     expect(screen.getByText(/Change key/i)).toBeTruthy();
     // Captured NOTHING into Vault before confirm!
     expect(mocks.vaultCreate).not.toHaveBeenCalled();
@@ -289,13 +293,14 @@ describe("CLIProxyAPI same-address rotation & different-address replace confirma
           },
         };
       }
-      if (method === "providers.places") {
+      if (method === "providers.usedFor") {
         return {
           ok: true,
           payload: {
             profileId: "cliproxy:default",
             stepOpen: false,
             rows: [],
+            keyUnchecked: true,
           },
         };
       }
@@ -335,10 +340,11 @@ describe("CLIProxyAPI same-address rotation & different-address replace confirma
 
     await waitFor(
       () => {
-        expect(screen.getByText(/CLIProxyAPI \(http:\/\/127\.0\.0\.1:9417\) is connected/i)).toBeTruthy();
+        expect(screen.getByText(/CLIProxyAPI \(http:\/\/127\.0\.0\.1:9417\) is added/i)).toBeTruthy();
       },
       { timeout: 4000 },
     );
+    expect(screen.getByText(/^Arc hasn't confirmed yet that this key works\./)).toBeInTheDocument();
   });
 
   it("discards a captured Vault item and shows the confirm if a connection appeared mid-flow", async () => {

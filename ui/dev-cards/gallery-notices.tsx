@@ -10,7 +10,7 @@
  * shooter is gallery-notices.shoot.mjs.
  */
 /* eslint-disable react-refresh/only-export-components */
-import { StrictMode, useEffect, type ReactNode } from "react";
+import { StrictMode, useEffect, useRef, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import "../src/index.css";
@@ -95,6 +95,45 @@ const phoneIndex = indexTelephonyCalls([
 ] as never);
 
 const IN_AN_HOUR = Date.now() + 3_600_000;
+
+/** A card drawn with its Details open, so a shot shows what is in them. Pressed once: StrictMode runs the effect twice. */
+const DetailsOpen = ({ children }: { children: ReactNode }) => {
+  const box = useRef<HTMLDivElement>(null);
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (pressed.current) return;
+    pressed.current = true;
+    [...(box.current?.querySelectorAll("button") ?? [])].find((button) => button.textContent === "Details")?.click();
+  }, []);
+  return <div ref={box}>{children}</div>;
+};
+
+/** A sandboxed agent's failure, its accounts (made up) shown by an id: in the message, or only in Details. */
+const accountIdsFailure = (accountIdsShown: "message" | "details") => {
+  const inMessage = accountIdsShown === "message";
+  const title = inMessage ? "Usage limit reached for anthropic/claude-opus-5" : "Claude usage limit reached";
+  const message = inMessage
+    ? "anthropic/claude-opus-5 on Claude (anthropic:acct-1a2b3c4d5e) hit its usage limit. Other models on Claude can still serve — pick another model, or wait for it to reset."
+    : "Wait for Claude to reset, or switch to another connected provider.";
+  const error = inMessage
+    ? "Provider anthropic is in cooldown: claude-opus-5 on your Claude account (anthropic:acct-1a2b3c4d5e) hit its usage limit."
+    : "Provider anthropic is in cooldown: All 2 Claude accounts (anthropic:acct-1a2b3c4d5e, anthropic:acct-9f8e7d6c5b) hit their usage limits.";
+  return notice("rate-limit", "warn", `⚠️ ${title}. ${message}`, {
+    modelFailure: {
+      reason: "rate_limit",
+      provider: "anthropic",
+      title,
+      message,
+      action: { label: "Review model routing", path: "/admin/models" },
+      accountIdsShown,
+      attempts: [{ provider: "anthropic", model: "claude-opus-5", error, reason: "rate_limit" }],
+      availableProviders: [],
+      why: "Nothing could serve this turn.",
+      errors: [{ ref: "anthropic/claude-opus-5", reason: "rate_limit", text: "anthropic/claude-opus-5: rate-limited", cause: true }],
+      trace: [{ ref: "anthropic/claude-opus-5", outcome: "skipped", reason: "rate_limit" }],
+    },
+  });
+};
 
 /** The thread's notices: system entries drawn by SystemNoticeCard, the event badges, the run-failure pane. */
 const THREAD_CASES: NoticeCase[] = [
@@ -299,6 +338,8 @@ const THREAD_CASES: NoticeCase[] = [
   { id: "error-provider", group: "Thread errors", where: "ErrorBubbleCard, cards.tsx:701 (api-error, provider side)", thread: true, node: notice("api-error", "error", "Provider unavailable (HTTP 503): the upstream service is overloaded.", { model: "anthropic/claude-sonnet-4-5" }) },
   { id: "error-run-incomplete", group: "Thread errors", where: "ErrorBubbleCard, cards.tsx:701 (run-incomplete)", thread: true, node: notice("run-incomplete", "error", "The run stopped before the reply was finished.") },
   { id: "error-rate-limit", group: "Thread errors", where: "ErrorBubbleCard, cards.tsx:701 (rate-limit)", thread: true, node: notice("rate-limit", "error", "429 Too Many Requests: rate limit reached for this account.", { model: "openai/gpt-5" }) },
+  { id: "error-account-ids", group: "Thread errors", where: "ErrorBubbleCard, cards.tsx (a sandboxed agent, an account id in the message)", thread: true, node: accountIdsFailure("message") },
+  { id: "error-account-ids-details", group: "Thread errors", where: "ErrorBubbleCard, cards.tsx (a sandboxed agent, account ids in Details only)", thread: true, node: <DetailsOpen>{accountIdsFailure("details")}</DetailsOpen> },
   { id: "large-message", group: "Thread errors", where: "ChatHistoryOmissionNotice, ChatHistoryOmissionNotice.tsx:18", thread: true, node: <ChatHistoryOmissionNotice subject="message" bytes={412_345} thread /> },
   { id: "large-result", group: "Thread errors", where: "ChatHistoryOmissionNotice, ChatHistoryOmissionNotice.tsx:18 (tool result)", thread: true, node: <ChatHistoryOmissionNotice subject="result" bytes={1_048_576} /> },
   {

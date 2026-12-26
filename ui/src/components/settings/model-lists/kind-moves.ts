@@ -2,6 +2,7 @@ import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
 import type { ModelSwitch } from "@/gateway/kindLists";
 import type { PurposeListRow } from "@/gateway/modelPurposesApi";
 import { billingCanCost } from "@/lib/billingPhrase";
+import { accountsToAsk } from "@/lib/coveredAccounts";
 import { rowBilling } from "./kind-rows";
 
 /**
@@ -13,7 +14,7 @@ import { rowBilling } from "./kind-rows";
  * - A row moved up across the line writes its switch: none at all when only the
  *   operator's block kept it down (null, it follows its account again), else
  *   "always". Then the order, so it lands where it was put. A row that can add
- *   to a bill asks first.
+ *   to a bill asks first, whichever account's billing the row shows.
  * - The lower list has no order of its own: a move inside it writes nothing.
  */
 export type KindWrite =
@@ -29,11 +30,12 @@ export function writeForMove(move: RoutingMove, next: readonly RoutingRow[], row
   if (move.to.place === "notRoutable") {
     return { write: "switch", key: row.key, modelSwitch: "never", asks: false };
   }
+  const modelSwitch = row.decidedBy === "blocked" ? null : "always";
   return {
     write: "switch",
     key: row.key,
-    modelSwitch: row.decidedBy === "blocked" ? null : "always",
+    modelSwitch,
     order,
-    asks: billingCanCost(rowBilling(row)),
+    asks: billingCanCost(rowBilling(row)) || accountsToAsk(modelSwitch, row) !== undefined,
   };
 }

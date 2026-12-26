@@ -126,6 +126,76 @@ describe("a project the plan cannot create as chosen", () => {
   });
 });
 
+describe("a list or provider that is here under another id", () => {
+  it("is said in the review, and Import stays on", async () => {
+    renderReview(preview(), {
+      ...plan([]),
+      warnings: [
+        { code: "contact_list_other_id", sourceName: "Event guests", entityKey: "contactList:theirs", targetId: "ours", blocking: false },
+        { code: "flow_provider_other_id", sourceName: "Bookings", entityKey: "flowProvider:theirs", targetId: "ours", blocking: false },
+        { code: "flow_provider_new_id", sourceName: "Alerts", neverBuilt: true, blocking: false },
+        { code: "agent_files_replaced", sourceName: "Nova", blocking: false },
+        { code: "agent_joins_folder", sourceName: "Main", blocking: false },
+        { code: "agent_joins_replaced", sourceName: "Kai", blocking: false },
+        { code: "workspace_beside", sourceName: "Main files", agentName: "Main", blocking: false },
+        { code: "agent_shares_folder", sourceName: "Nova", agentName: "Kai", blocking: false },
+        { code: "workspace_is_memory", sourceName: "Nova files", memoryName: "Notes", blocking: false },
+        { code: "agent_in_memory", sourceName: "Nova", memoryName: "Notes", blocking: false },
+        { code: "agent_stays", sourceName: "Nova files", agentName: "Nova", blocking: false },
+        { code: "flow_replaces_other", sourceName: "Invites", replacedFlows: ["Digest"], blocking: false },
+      ],
+    });
+    await screen.findByText("Will be created");
+    fireEvent.click(screen.getByRole("button", { name: "Review exact plan" }));
+    expect(
+      await screen.findByText(
+        "The contact list ‘Event guests’ is already here under another id. A flow from this backup that uses it won't find it. Ask an agent to set the flow to the list that's here and build it again.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The flow provider ‘Bookings’ is already here under another id. A flow from this backup that uses it by its id won't find it. Ask an agent to set the flow to the provider that's here and build it again.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The flow provider ‘Alerts’ gets a new id here, because another provider already has its id. A flow from this backup that uses it by its id won't find it. Ask an agent to set the flow to ‘Alerts’ and build it.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Nova and Kai use the same folder here. Overwriting Nova also replaces Kai's role and other files of its own.")).toBeInTheDocument();
+    expect(screen.getByText("‘Nova files’ is also the Memory Space ‘Notes’ here, which this import doesn't replace. So no files from the backup are written there.")).toBeInTheDocument();
+    expect(screen.getByText("Nova works in the folder of the Memory Space ‘Notes’, which this import doesn't replace. So Nova's role, other files and skills from the backup aren't written there.")).toBeInTheDocument();
+    expect(screen.getByText("Nova stays as it is. So the backup's files for its role, knowledge and skills aren't written, nor any other file at the top of its workspace. The backup's other files for this workspace are written, except where something else here stays.")).toBeInTheDocument();
+    expect(screen.getByText("Main will work in a workspace that is already here. Of Main's own files, such as its role, and its skills, only what is missing there is added. Flows and Memory Spaces you import into that workspace are added or replaced as you chose for each.")).toBeInTheDocument();
+    expect(screen.getByText("Kai will work in a workspace that is already here. Files in it that are also in the backup are replaced, except where something else here stays.")).toBeInTheDocument();
+    expect(screen.getByText("The backup's workspace ‘Main files’ comes in as a workspace of its own, beside the one Main uses here. Look there for the files it brings.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Nova's own files, such as its role, and its skills are replaced by the backup's. That includes any file at the top of its workspace with the same name. Everything else in the workspace stays.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The flow ‘Invites’ from this backup uses the same folder as another flow here, ‘Digest’, and will replace it. To keep ‘Digest’, choose “Keep what's here” for ‘Invites’.",
+      ),
+    ).toBeInTheDocument();
+    expect((screen.getByRole("button", { name: "Import" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe("an agent's own Memory Space when the agent has another one here", () => {
+  it("stops the import in the review, naming the agent and the way out", async () => {
+    renderReview(preview(), {
+      ...plan([]),
+      warnings: [{ code: "agent_memory_taken", sourceName: "Nova memory", agentName: "Nova", memoryName: "Notes", blocking: true }],
+    });
+    await screen.findByText("Will be created");
+    fireEvent.click(screen.getByRole("button", { name: "Review exact plan" }));
+    expect(await screen.findByText("Nova already has its own Memory Space here, ‘Notes’, and an agent can have only one. To import the rest, leave out the Memory Space ‘Nova memory’ from this backup.")).toBeInTheDocument();
+    expect((screen.getByRole("button", { name: "Import" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
 describe("the merge review's items that can't be restored", () => {
   it("names each with why, and counts the ones past the list", async () => {
     renderReview(

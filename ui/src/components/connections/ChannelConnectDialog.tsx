@@ -101,7 +101,12 @@ export function ChannelConnectDialog({
                 It is starting. Send it a message from your own account, and approve yourself here.
               </p>
             )}
-            <PairingRequests channel={form.channel} watching={!approved} onApproved={setApproved} />
+            <PairingRequests
+              channel={form.channel}
+              watching={!approved}
+              allowSetAsOwner
+              onApproved={setApproved}
+            />
           </div>
         ) : (
           <div className="space-y-4">

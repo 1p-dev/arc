@@ -229,7 +229,7 @@ describe("idle compaction's reason and cache", () => {
       "Not needed here. The provider compacts this conversation on its own server.",
     );
     expect(idleReasonText(off("memory_session"))).toBe(
-      "Not used here. This chat belongs to Player One's memory system, which looks after its own context.",
+      "Not used here. This chat belongs to Arc's memory system, which looks after its own context.",
     );
     expect(idleReasonText(off("native_mode"))).toBe(
       "Not used here. This chat runs in a mode that looks after its own context.",

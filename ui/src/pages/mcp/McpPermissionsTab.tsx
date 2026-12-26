@@ -60,7 +60,7 @@ export function McpPermissionsTab() {
           <p>
             A message that is only <code className="font-mono text-foreground">/model provider/model</code> sets the model
             of a chat the harness started or was given, and <code className="font-mono text-foreground">/model</code> alone
-            reads it. Player One answers with one line in the chat. No other command in a message is run.
+            reads it. Arc answers with one line in the chat. No other command in a message is run.
           </p>
         </PermissionRow>
         <PermissionRow scope="mcp.owner" label={MCP_OWNER_LABEL} hint="Off unless you turn it on. Needs Chat.">

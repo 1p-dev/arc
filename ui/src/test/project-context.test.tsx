@@ -153,6 +153,26 @@ describe("ProjectProvider", () => {
     expect(state.stop).toHaveBeenCalledOnce();
   });
 
+  it("says when the last read of the project list failed, with or without an earlier list", () => {
+    const { result, rerender } = renderHook(() => useProject(), { wrapper });
+    expect(result.current.projectsReadFailed).toBe(false);
+
+    state.snapshot = { ...state.snapshot, error: "project.list failed" };
+    rerender();
+    expect(result.current.projectsReadFailed).toBe(true);
+    expect(result.current.projects).toEqual(PROJECTS);
+
+    state.snapshot = { data: null, loading: false, error: "project.list failed" };
+    rerender();
+    expect(result.current.projectsReadFailed).toBe(true);
+    expect(result.current.projects).toEqual([]);
+
+    // Still loading is not a failure.
+    state.snapshot = { data: null, loading: true, error: null };
+    rerender();
+    expect(result.current.projectsReadFailed).toBe(false);
+  });
+
   it("restores a valid stored project and persists user selection", () => {
     localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
     const { result } = renderHook(() => useProject(), { wrapper });

@@ -58,7 +58,12 @@ function fixOf(row: PurposeListRow): RoutingRow["fix"] {
 
 /** The quiet line under a row: why a lower row is only picked when its account decided it, or that the model is ignored. */
 function noteOf(row: PurposeListRow, place: RoutingPlace): RoutingRow["note"] {
-  if (row.ignored) return `You've ignored ${row.name}. Unignore it in the model's information.`;
+  if (row.ignored) {
+    // A row that is a provider (web search, spoken replies) stands for the model it runs, which only that model's
+    // information names.
+    const way = row.id === undefined ? "Unignore it in the model's information." : "Ask your main assistant to stop ignoring it.";
+    return `You've ignored ${row.name}. ${way}`;
+  }
   if (place === "notRoutable" && row.decidedBy === "account") {
     return (
       <>
@@ -85,29 +90,31 @@ export function needsNoAccount(row: PurposeListRow): boolean {
 /**
  * One row of the routing list for a row of a kind's list. A row the runtime holds for the operator's OK (`needsOk`:
  * allowed, on an account that bills and was never allowed for the kind) is in the lower list with the badge and the
- * way to allow its account, which `allow` draws.
+ * way to allow its account, which `allow` draws. `use` is what a page says the row is used for, before its account; a row
+ * that needs no account then says the use alone, since its billing chip already says it is free.
  */
 export function toRoutingRow(
   row: PurposeListRow,
   place: RoutingPlace,
-  options: { kind?: RoutingKind; allow?: (row: PurposeListRow) => ReactNode } = {},
+  options: { kind?: RoutingKind; use?: string; allow?: (row: PurposeListRow) => ReactNode } = {},
 ): RoutingRow {
   const title = listRowProviderTitle(row);
   const billing = rowBilling(row);
-  const keyless = needsNoAccount(row);
+  const provider = title !== row.name ? title : needsNoAccount(row) && !options.use ? "No account needed" : undefined;
+  const account = [options.use, provider].filter(Boolean).join(" · ");
   if (row.needsOk && options.kind) {
     return {
       id: row.key,
       place,
       name: row.name,
       provider: row.provider,
-      ...(title !== row.name ? { account: title } : {}),
+      ...(account ? { account } : {}),
       ...(row.accountKind ? { accountKind: row.accountKind } : {}),
       ...(billing ? { billing } : {}),
       badges: <NeedsOkBadge />,
       note: (
         <span className="inline-flex flex-wrap items-center gap-x-2">
-          <span data-needs-ok-reason>{needsOkReason(options.kind)}</span>
+          <span data-needs-ok-reason>{needsOkReason(options.kind, Boolean(row.allowAccounts?.length))}</span>
           {options.allow?.(row)}
         </span>
       ),
@@ -119,7 +126,7 @@ export function toRoutingRow(
     place,
     name: row.name,
     provider: row.provider,
-    ...(title !== row.name ? { account: title } : keyless ? { account: "No account needed" } : {}),
+    ...(account ? { account } : {}),
     ...(row.accountKind ? { accountKind: row.accountKind } : {}),
     ...(billing ? { billing } : {}),
     ...(row.ignored ? { muted: true } : {}),

@@ -25,6 +25,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { carryToolLists, isChangeableAgentType } from "@/lib/agentTypeChange";
 import { cn } from "@/lib/utils";
 import { GatewayContext } from "@/gateway/store";
 import {
@@ -34,6 +35,7 @@ import {
   useToolCatalogue,
   type ToolInfo,
 } from "@/monitors/hooks";
+import { AgentTypeDialog } from "./AgentTypeDialog";
 import { StaleToolNameDialog } from "./StaleToolNameDialog";
 import { ToolPickerDrawer } from "./ToolPickerDrawer";
 
@@ -61,13 +63,18 @@ function formatAge(timestamp: number): string {
  * baseline; `alsoAllow` adds tools on top; `deny` removes tools from the
  * baseline. All three are resolved server-side into the concrete tool
  * config written to 1p.json.
+ *
+ * The picker also offers the coding type, which is no group: it is the
+ * worker's with lists of its own, and with other skills. Moving an agent to it
+ * or back changes its type, so Save asks first and sends `profile`.
  */
 export function AgentToolsTab({ agentId, agentLabel }: Props) {
   const gw = useContext(GatewayContext);
   const { state, loading, error, refetch } = useAgentTools(agentId);
   const { catalogue, loading: catLoading, error: catalogueError } = useToolCatalogue();
 
-  // Pending drafts: we edit local state, then save.
+  // Pending drafts: we edit local state, then save. `pendingGroup` is the
+  // picker's value: a group's id, or the coding type's.
   const [pendingGroup, setPendingGroup] = useState<string | null>(null);
   const [pendingAllow, setPendingAllow] = useState<string[] | null>(null);
   /** The sources chosen in the segmented control. Empty = show every source;
@@ -75,13 +82,25 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   const [chipFilter, setChipFilter] = useState<Set<string>>(new Set());
   const [toolQuery, setToolQuery] = useState("");
   const [pendingDeny, setPendingDeny] = useState<string[] | null>(null);
+  /** Which denials are the operator's own, whatever the type denies: they outlive a change of type. */
+  const [pendingOperatorDeny, setPendingOperatorDeny] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [drawerMode, setDrawerMode] = useState<"allow" | "deny" | null>(null);
   const [confirmPolicyReplacement, setConfirmPolicyReplacement] = useState(false);
+  const [confirmType, setConfirmType] = useState(false);
   const [staleNameOpen, setStaleNameOpen] = useState(false);
 
   const hasAgentPolicy = state?.policySource === "agent-config";
-  const effectiveGroup = pendingGroup ?? state?.group ?? "";
+  const typeOf = (id: string | null | undefined) => catalogue?.types?.find((type) => type.id === id);
+  const codingType = typeOf("coding");
+  const isCodingAgent = state?.agentProfile === "coding";
+  /** What the picker shows for the agent as saved; empty for tools written by hand. */
+  const savedChoice = codingType && isCodingAgent && state?.group ? codingType.id : (state?.group ?? "");
+  const choice = pendingGroup ?? savedChoice;
+  const effectiveGroup = typeOf(choice)?.group ?? choice;
+  /** The type a save would move the agent to, or null for a save of its group and lists. */
+  const newType =
+    codingType && isChangeableAgentType(choice) && (choice === "coding") !== isCodingAgent ? choice : null;
   const effectiveAllow = useMemo(
     () => pendingAllow ?? (hasAgentPolicy && pendingGroup !== null ? [] : (state?.alsoAllow ?? [])),
     [hasAgentPolicy, pendingAllow, pendingGroup, state?.alsoAllow],
@@ -89,6 +108,9 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   const effectiveDeny = useMemo(
     () => pendingDeny ?? (hasAgentPolicy && pendingGroup !== null ? [] : (state?.deny ?? [])),
     [hasAgentPolicy, pendingDeny, pendingGroup, state?.deny],
+  );
+  const operatorDeny = (pendingOperatorDeny ?? state?.operatorDeny ?? []).filter((name) =>
+    effectiveDeny.includes(name),
   );
   const dirty = pendingGroup !== null || pendingAllow !== null || pendingDeny !== null;
 
@@ -268,21 +290,60 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
     return byKind;
   }, [effectiveChips]);
 
+  const agentName = agentLabel ?? agentId;
+  const currentLabel = hasAgentPolicy
+    ? "it is"
+    : (typeOf(savedChoice)?.label ?? catalogue?.groups.find((g) => g.id === savedChoice)?.label ?? "it is");
+
+  const onPick = (picked: string) => {
+    if (hasAgentPolicy) {
+      // Its hand-written policy is replaced, so nothing of it is carried over.
+      const type = typeOf(picked);
+      if (pendingGroup !== picked) {
+        setPendingAllow(type ? [...type.alsoAllow] : []);
+        setPendingDeny(type ? [...type.deny] : []);
+        setPendingOperatorDeny([]);
+      }
+    } else if (picked === "coding" || choice === "coding") {
+      const lists = carryToolLists(
+        { alsoAllow: effectiveAllow, deny: effectiveDeny, operatorDeny },
+        typeOf(choice),
+        typeOf(picked),
+      );
+      setPendingAllow(lists.alsoAllow);
+      setPendingDeny(lists.deny);
+      setPendingOperatorDeny(lists.operatorDeny);
+    }
+    setPendingGroup(picked);
+  };
+
   const onSave = async (replaceAgentPolicy = false) => {
     if (!dirty || !effectiveGroup) return;
+    // A coding agent's hand-written tools are replaced through its type as well.
+    const profile = newType ?? (hasAgentPolicy && choice === "coding" ? choice : null);
+    const sendsOperatorDeny =
+      profile !== null || (isCodingAgent && (effectiveGroup !== state?.group || pendingOperatorDeny !== null));
     setSaving(true);
     try {
       await setAgentTools(gw, agentId, {
-        group: effectiveGroup,
+        ...(profile ? { profile } : { group: effectiveGroup }),
         alsoAllow: effectiveAllow,
         deny: effectiveDeny,
+        ...(sendsOperatorDeny ? { operatorDeny } : {}),
         ...(replaceAgentPolicy ? { replaceAgentPolicy: true } : {}),
       });
       setPendingGroup(null);
       setPendingAllow(null);
       setPendingDeny(null);
+      setPendingOperatorDeny(null);
       await refetch();
-      toast.success("Tool configuration saved");
+      if (newType) {
+        toast.success(`${agentName} is now ${typeOf(newType)?.noun ?? newType}`, {
+          description: "From its next message.",
+        });
+      } else {
+        toast.success("Tool configuration saved");
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Save failed");
     } finally {
@@ -294,6 +355,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
     setPendingGroup(null);
     setPendingAllow(null);
     setPendingDeny(null);
+    setPendingOperatorDeny(null);
   };
 
   const onResetToRoleDefault = async () => {
@@ -303,6 +365,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
       setPendingGroup(null);
       setPendingAllow(null);
       setPendingDeny(null);
+      setPendingOperatorDeny(null);
       await refetch();
       toast.success("Reverted to role default");
     } catch (err) {
@@ -368,7 +431,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
           count={<SectionCount value={available} total={total} label="loaded" />}
           description={
             groupInfo
-              ? groupInfo.description
+              ? (typeOf(choice) ?? groupInfo).description
               : hasAgentPolicy
                 ? "This agent has its own restricted tool setup."
                 : "The tools this agent may call: its group's, plus what is allowed below, less what is denied."
@@ -406,26 +469,21 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
         />
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Select
-            value={effectiveGroup}
-            onValueChange={(v) => {
-              if (hasAgentPolicy && pendingGroup === null) {
-                setPendingAllow([]);
-                setPendingDeny([]);
-              }
-              setPendingGroup(v);
-            }}
-            disabled={saving}
-          >
+          <Select value={choice} onValueChange={onPick} disabled={saving}>
             <SelectTrigger aria-label="Tool group" className="h-8 w-40">
               <SelectValue placeholder={hasAgentPolicy ? "Custom tools" : "Pick a group"} />
             </SelectTrigger>
             <SelectContent>
-              {catalogue.groups.map((g) => (
-                <SelectItem key={g.id} value={g.id}>
+              {pickerRows(catalogue.groups, codingType).map((g) => (
+                <SelectItem key={g.id} value={g.id} disabled={g.id === "coding" && !isCodingAgent && !!state.typeFixedBecause}>
                   {g.label}
                 </SelectItem>
               ))}
+              {codingType && !isCodingAgent && state.typeFixedBecause ? (
+                <p className="max-w-56 px-2 pb-1.5 pl-8 pt-1 text-xs text-muted-foreground">
+                  It can&apos;t be made {codingType.noun}: {state.typeFixedBecause}.
+                </p>
+              ) : null}
             </SelectContent>
           </Select>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -664,7 +722,8 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
             size="sm"
             className="h-8 text-xs"
             onClick={() => {
-              if (hasAgentPolicy) setConfirmPolicyReplacement(true);
+              if (newType) setConfirmType(true);
+              else if (hasAgentPolicy) setConfirmPolicyReplacement(true);
               else void onSave();
             }}
             disabled={!dirty || saving || (hasAgentPolicy && pendingGroup === null)}
@@ -690,6 +749,10 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
         onConfirm={(next) => {
           setPendingAllow(next.alsoAllow);
           setPendingDeny(next.deny);
+          setPendingOperatorDeny([
+            ...operatorDeny.filter((name) => next.deny.includes(name)),
+            ...next.deny.filter((name) => !effectiveDeny.includes(name)),
+          ]);
         }}
       />
       <StaleToolNameDialog
@@ -697,14 +760,29 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
         onOpenChange={setStaleNameOpen}
         onRemoved={() => void refetch()}
       />
+      {newType ? (
+        <AgentTypeDialog
+          open={confirmType}
+          onOpenChange={setConfirmType}
+          agentName={agentName}
+          to={newType}
+          currentLabel={currentLabel}
+          fromOtherGroup={!hasAgentPolicy && !isChangeableAgentType(savedChoice)}
+          replacesCustomTools={hasAgentPolicy}
+          onConfirm={() => {
+            setConfirmType(false);
+            void onSave(hasAgentPolicy);
+          }}
+        />
+      ) : null}
       <AlertDialog open={confirmPolicyReplacement} onOpenChange={setConfirmPolicyReplacement}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Replace this agent's custom tools?</AlertDialogTitle>
             <AlertDialogDescription>
               This replaces its current {state.current.profile ?? "restricted"} tool setup with the{" "}
-              {groupInfo?.label ?? effectiveGroup} group. The agent may gain much broader tool
-              access.
+              {(typeOf(choice) ?? groupInfo)?.label ?? effectiveGroup} group. The agent may gain much
+              broader tool access.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -722,6 +800,14 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
       </AlertDialog>
     </div>
   );
+}
+
+/** The picker's rows: the groups, with the coding type right after the worker's. */
+function pickerRows(
+  groups: ReadonlyArray<{ id: string; label: string }>,
+  codingType: { id: string; label: string; group: string } | undefined,
+): ReadonlyArray<{ id: string; label: string }> {
+  return codingType ? groups.flatMap((g) => (g.id === codingType.group ? [g, codingType] : [g])) : groups;
 }
 
 type ToolSource = "agent-config" | "override" | "group" | "profile" | "deny" | "discoverable";

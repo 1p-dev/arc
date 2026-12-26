@@ -3,7 +3,7 @@
  * order they are tried: a row held over another shows ONE drop line, on the edge it would land at, and lands there
  * when released, between two accounts of one provider too.
  *
- * Gateway-agnostic: the page is the Accounts gallery with three Claude sign-ins followed by lone rows
+ * Gateway-agnostic: the page is the Accounts gallery with several Claude sign-ins followed by lone rows
  * (ui/dev-cards/gallery-accounts-groups.tsx). With TEAMS_SHOTS_DIR set, the mid-drag frames are shot there as
  * drag-accounts-*.png. From ui/:
  *

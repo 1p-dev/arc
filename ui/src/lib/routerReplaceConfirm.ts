@@ -6,6 +6,16 @@ import { shortAddress } from "@/components/provider-detail/account-facts";
  */
 export type RouterClientKeyKind = "minted" | "pasted" | "inline";
 
+/** The chats set to the router's accounts (`runtime/src/gateway/server-methods/router-replace-chats.ts`). */
+export interface RouterReplaceChats {
+  total: number;
+  /** How many of them another chat started: counted, not named. */
+  helpers: number;
+  named: Array<{ sessionKey: string; title?: string }>;
+  /** Not all chats could be read, so the count may be short. */
+  incomplete?: boolean;
+}
+
 export interface RouterReplaceConfirmFacts {
   provider: string;
   existingProfileId: string;
@@ -18,7 +28,26 @@ export interface RouterReplaceConfirmFacts {
   syncedAccountCount: number;
   poolNames: string[];
   sameRouter?: boolean;
+  chats?: RouterReplaceChats;
   fingerprint: string;
+}
+
+function parseChats(raw: unknown): RouterReplaceChats | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const c = raw as Record<string, unknown>;
+  const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
+  const named: RouterReplaceChats["named"] = [];
+  for (const chat of Array.isArray(c.named) ? c.named : []) {
+    const { sessionKey, title } = (chat ?? {}) as { sessionKey?: unknown; title?: unknown };
+    if (typeof sessionKey !== "string" || !sessionKey.trim()) continue;
+    named.push({ sessionKey, ...(typeof title === "string" && title.trim() ? { title: title.trim() } : {}) });
+  }
+  return {
+    total: count(c.total),
+    helpers: count(c.helpers),
+    named,
+    ...(c.incomplete === true ? { incomplete: true } : {}),
+  };
 }
 
 export function parseRouterReplaceConfirmFacts(raw: unknown): RouterReplaceConfirmFacts | undefined {
@@ -39,6 +68,7 @@ export function parseRouterReplaceConfirmFacts(raw: unknown): RouterReplaceConfi
   ) {
     return undefined;
   }
+  const chats = parseChats(f.chats);
   return {
     provider: f.provider,
     existingProfileId: f.existingProfileId,
@@ -57,6 +87,7 @@ export function parseRouterReplaceConfirmFacts(raw: unknown): RouterReplaceConfi
     syncedAccountCount: f.syncedAccountCount,
     poolNames: f.poolNames.filter((name): name is string => typeof name === "string" && name.trim().length > 0),
     ...(typeof f.sameRouter === "boolean" ? { sameRouter: f.sameRouter } : {}),
+    ...(chats ? { chats } : {}),
     fingerprint: f.fingerprint.trim(),
   };
 }

@@ -198,6 +198,12 @@ async function openContext(label, { viewport = { width: 1440, height: 900 }, col
     return route.fulfill({ status: 200, body, headers: { ...APP_HEADERS, "Content-Type": type } });
   });
 
+  // Arc's scrollbar script, which Live arc loads from the web UI: answered here as the app's files are, since Chromium
+  // takes a request from a page served by `route` to the local server for one from another network and blocks it.
+  await context.route(/\/html-preview-scrollbar\.js$/, (route) =>
+    route.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body: read("../public/html-preview-scrollbar.js") }),
+  );
+
   // An agent's face (`/__avatars__/<agent>`), which the runtime serves to the page and to an app: a plain one here, since
   // vite has no gateway behind it and answered 500, a console error in every case.
   await context.route(/\/__avatars__\//, (route) =>

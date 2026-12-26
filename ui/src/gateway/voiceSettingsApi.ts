@@ -13,8 +13,12 @@ export type VoiceConnectionStatus =
   | {
       provider: string;
       connected: false;
-      reason: "not-connected" | "switched-off" | "unavailable" | "needs-api-key";
+      reason: "not-connected" | "switched-off" | "unavailable" | "needs-api-key" | "not-in-pool";
       message: string;
+      /** `not-in-pool` only: the chat's pool name, which the runtime sends to the chat's own person only. */
+      poolName?: string;
+      /** `not-in-pool` only: true when the pool has this kind switched off rather than lacking an account. */
+      lacksKind?: true;
     };
 
 /** A connected voice provider whose connection takes no live call, with the runtime's sentence saying why. */
@@ -22,6 +26,13 @@ export type LiveCallRefusedConnection = Extract<VoiceConnectionStatus, { liveCal
 
 export function isLiveCallRefused(connection: VoiceConnectionStatus): connection is LiveCallRefusedConnection {
   return connection.connected && connection.liveCalls === false;
+}
+
+/** A voice provider that cannot serve now, with the runtime's reason. */
+export type UnavailableVoiceConnection = Extract<VoiceConnectionStatus, { connected: false }>;
+
+export function isUnavailableVoiceConnection(connection: VoiceConnectionStatus): connection is UnavailableVoiceConnection {
+  return !connection.connected;
 }
 
 export type VoiceProviderVoiceRecord = {

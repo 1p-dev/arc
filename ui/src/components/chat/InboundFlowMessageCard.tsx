@@ -2,6 +2,7 @@
 import { Check, Inbox, Mail, X } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
 
 // Module-level stable reference -- inline `[remarkGfm]` literals defeat
 // ReactMarkdown's memoisation and rebuild the DOM on every parent render.
@@ -49,7 +50,7 @@ function Body({ body }: { body: string }) {
                  prose-headings:text-foreground prose-strong:text-foreground
                  prose-p:my-1 prose-ul:my-1 prose-ol:my-1"
     >
-      <ReactMarkdown remarkPlugins={REACT_MARKDOWN_PLUGINS}>{body}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={REACT_MARKDOWN_PLUGINS} components={OUTSIDE_LINK_COMPONENTS}>{body}</ReactMarkdown>
     </div>
   );
 }

@@ -359,6 +359,8 @@ describe("Reporting", () => {
     open();
     const row = await rowNamed("Reporting to Anthropic");
     expect(within(row).getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    expect(row.textContent).toContain("Telemetry and error reports Claude Code sends Anthropic itself, outside Arc.");
+    expect(row.textContent).not.toMatch(/usage/i);
     expect(row.textContent).toContain("DISABLE_TELEMETRY=1");
     expect(row.textContent).toContain("auto-update");
     expect(row.textContent).toContain("Pro, Max or Ultra");
@@ -367,6 +369,9 @@ describe("Reporting", () => {
     const connectors = await rowNamed("Load my claude.ai connectors");
     expect(within(connectors).getByRole("switch")).toHaveAttribute("aria-checked", "false");
     expect(connectors.textContent).toContain("ENABLE_CLAUDEAI_MCP_SERVERS=false");
+    // A switch's long name breaks inside the text's column, clear of the control beside it.
+    expect(within(row).getByText(/DISABLE_TELEMETRY=1/)).toHaveClass("break-words");
+    expect(within(connectors).getByText(/ENABLE_CLAUDEAI_MCP_SERVERS=false/)).toHaveClass("break-words");
   });
 
   it("turns reporting on through harnesses.settings.set, and puts a choice back on its default", async () => {
@@ -394,10 +399,10 @@ describe("Reporting", () => {
   });
 
   it("shows OpenCode's line with no switch, since it sends no reports of its own", async () => {
-    answer(poolView({ harness: "opencode", settings: { maker: "OpenCode", noReporting: "OpenCode sends no usage reports of its own." } }));
+    answer(poolView({ harness: "opencode", settings: { maker: "OpenCode", noReporting: "OpenCode sends no telemetry of its own." } }));
     open("/admin/harnesses/opencode");
     const row = await rowNamed("Reporting to OpenCode");
-    expect(row.textContent).toContain("OpenCode sends no usage reports of its own.");
+    expect(row.textContent).toContain("OpenCode sends no telemetry of its own.");
     expect(within(row).queryByRole("switch")).toBeNull();
   });
 });

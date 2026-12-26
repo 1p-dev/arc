@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const routing = vi.hoisted(() => ({
@@ -10,6 +10,11 @@ const routing = vi.hoisted(() => ({
 
 vi.mock("@/gateway/routing", () => ({
   useRoutingApi: () => routing,
+}));
+
+const purposes = vi.hoisted(() => ({ lists: undefined as unknown }));
+vi.mock("@/gateway/modelPurposesApi", () => ({
+  useModelPurposes: () => ({ purposes: { purposes: { embedding: { lists: purposes.lists } } } }),
 }));
 
 const usage = vi.hoisted(() => ({ data: null as unknown }));
@@ -25,7 +30,9 @@ vi.mock("sonner", () => ({
   },
 }));
 
+import { toast } from "sonner";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
+import { kindLists, listRow } from "@/test/helpers/model-purposes";
 import type { ModelChoice } from "@/monitors/hooks";
 
 const MODEL: ModelChoice = {
@@ -37,53 +44,95 @@ const MODEL: ModelChoice = {
 beforeEach(() => {
   vi.clearAllMocks();
   usage.data = null;
+  purposes.lists = undefined;
   routing.setModelIgnored.mockResolvedValue(undefined);
 });
 
+const KEY = "openai-codex/gpt-5.6-terra";
+const skippedFor = (reason: string) => ({ table: {}, unavailable: [{ modelKey: KEY, reason }] });
+
 describe("ModelInfoModal routing control", () => {
-  it("unignores an automatically quarantined model", async () => {
-    routing.getRouting.mockResolvedValue({
-      table: {},
-      unavailable: [
-        {
-          modelKey: "openai-codex/gpt-5.6-terra",
-          reason: "model_not_found",
-        },
-      ],
-    });
-
-    render(<ModelInfoModal model={MODEL} onClose={vi.fn()} />);
-
-    const button = await screen.findByRole("button", { name: "Unignore model" });
-    expect(screen.getByText(/automatic routing currently skips this model/i)).toBeInTheDocument();
-    fireEvent.click(button);
-
-    await waitFor(() =>
-      expect(routing.setModelIgnored).toHaveBeenCalledWith(
-        "openai-codex/gpt-5.6-terra",
-        false,
-      ),
-    );
-    expect(await screen.findByRole("button", { name: "Ignore model" })).toBeInTheDocument();
-  });
-
-  it("manually ignores a model without removing it from manual selection", async () => {
+  it("says what ignoring stops and what can go on, then ignores and says so", async () => {
     routing.getRouting.mockResolvedValue({ table: {}, unavailable: [] });
-
     render(<ModelInfoModal model={MODEL} onClose={vi.fn()} />);
-
     expect(
-      await screen.findByText(/it will remain available for manual selection/i),
+      await screen.findByText(
+        "If you ignore this model, Arc's own chats stop choosing it by themselves, and it can't be picked for them any more. It may still be used elsewhere, for example by coding apps, in scheduled jobs that name it, and in channel chats where it's already picked.",
+      ),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Ignore model" }));
-
-    await waitFor(() =>
-      expect(routing.setModelIgnored).toHaveBeenCalledWith(
-        "openai-codex/gpt-5.6-terra",
-        true,
-      ),
-    );
+    await waitFor(() => expect(routing.setModelIgnored).toHaveBeenCalledWith(KEY, true));
     expect(await screen.findByRole("button", { name: "Unignore model" })).toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledWith(
+      "Arc's own chats won't choose GPT-5.6 Terra by themselves any more, and it can't be picked for them.",
+    );
+  });
+
+  it("says a person ignored it, and stops ignoring it", async () => {
+    routing.getRouting.mockResolvedValue(skippedFor("operator_ignored"));
+    render(<ModelInfoModal model={MODEL} onClose={vi.fn()} />);
+    expect(await screen.findByText(/^You're ignoring this model\. Arc's own chats don't choose it by themselves/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Unignore model" }));
+    await waitFor(() => expect(routing.setModelIgnored).toHaveBeenCalledWith(KEY, false));
+    expect(await screen.findByRole("button", { name: "Ignore model" })).toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledWith("You're no longer ignoring GPT-5.6 Terra.");
+  });
+
+  it("shows a model its provider couldn't find as skipped by Arc, not as ignored, and clears that", async () => {
+    routing.getRouting.mockResolvedValue(skippedFor("model_not_found"));
+    render(<ModelInfoModal model={MODEL} onClose={vi.fn()} />);
+    const text = await screen.findByText(
+      "Arc is skipping this model for now because its provider said it couldn't find it. Arc may try it again by itself.",
+    );
+    expect(text.closest("[data-ignore-footer]")?.className).not.toContain("bg-destructive");
+    fireEvent.click(screen.getByRole("button", { name: "Clear model" }));
+    await waitFor(() => expect(routing.setModelIgnored).toHaveBeenCalledWith(KEY, false));
+    expect(await screen.findByRole("button", { name: "Ignore model" })).toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledWith("Arc no longer skips GPT-5.6 Terra.");
+  });
+
+  it("offers nothing to press for a model that isn't in the catalogue", async () => {
+    routing.getRouting.mockResolvedValue(skippedFor("not_in_catalog"));
+    render(<ModelInfoModal model={MODEL} onClose={vi.fn()} />);
+    const text = await screen.findByText("Arc is skipping this model because it isn't in the model catalogue.");
+    expect(text.closest("[data-ignore-footer]")?.className).not.toContain("bg-destructive");
+    expect(screen.queryByRole("button", { name: /(ignore|clear) model$/i })).toBeNull();
+  });
+});
+
+describe("ModelInfoModal for the model Search chats by meaning is built on", () => {
+  const INDEX = listRow({ key: KEY, provider: MODEL.provider, id: MODEL.id, name: "GPT-5.6 Terra", meaningIndex: true });
+  const OTHER = listRow({ key: "openai/other-embed", provider: "openai", id: "other-embed", name: "Other Embed" });
+  const note = () => document.querySelector("[data-ignore-index-note]")?.textContent ?? null;
+  const show = async (reason?: string) => {
+    routing.getRouting.mockResolvedValue(reason ? skippedFor(reason) : { table: {}, unavailable: [] });
+    render(<ModelInfoModal model={MODEL} onClose={vi.fn()} />);
+    await screen.findByText(reason ? /^You're ignoring this model/ : /^If you ignore this model/);
+  };
+
+  it.each([
+    ["you stop ignoring it or rebuild on another model", [INDEX, OTHER]],
+    ["you stop ignoring it", [INDEX]],
+  ])("says before the press that searching by meaning pauses until %s", async (until, rows) => {
+    purposes.lists = kindLists(rows);
+    await show();
+    expect(note()).toBe(
+      `Search chats by meaning is built on this model. If you ignore it, searching by meaning pauses until ${until}. Until then, chat searches use words only.`,
+    );
+  });
+
+  it("says nothing of it for another model, once it is ignored, or while it is turned off for Memory search", async () => {
+    purposes.lists = kindLists([{ ...OTHER, meaningIndex: true }]);
+    await show();
+    expect(note()).toBeNull();
+    cleanup();
+    purposes.lists = kindLists([OTHER], [], false, [INDEX]);
+    await show();
+    expect(note()).toBeNull();
+    cleanup();
+    purposes.lists = kindLists([INDEX]);
+    await show("operator_ignored");
+    expect(note()).toBeNull();
   });
 });
 
@@ -141,6 +190,29 @@ describe("ModelInfoModal current usage (operator: meters where available)", () =
     expect(screen.getByRole("meter")).toHaveAttribute("aria-valuenow", "42");
   });
 
+  it.each([
+    ["pro ($4.20)", "· ChatGPT Pro"],
+    ["plus", "· ChatGPT Plus"],
+    ["$4.20", ""],
+  ])("names the plan a reading sends as %s, without a credit balance", async (plan, shown) => {
+    routing.getRouting.mockResolvedValue({ table: {}, unavailable: [] });
+    usage.data = {
+      updatedAt: Date.now(),
+      providers: [
+        {
+          provider: "openai-codex",
+          displayName: "ChatGPT",
+          accountLabel: "work",
+          plan,
+          windows: [{ label: "Week", usedPercent: 40 }],
+        },
+      ],
+    };
+
+    render(<ModelInfoModal model={MODEL} onClose={vi.fn()} />);
+    expect((await screen.findByText("work")).parentElement?.textContent).toBe(`work${shown}`);
+  });
+
   it("says a retained snapshot is not fresh rather than passing it off as current", async () => {
     routing.getRouting.mockResolvedValue({ table: {}, unavailable: [] });
     usage.data = {
@@ -169,14 +241,14 @@ describe("ModelInfoModal ignore section tone (operator: red when active)", () =>
     });
 
     const { unmount } = render(<ModelInfoModal model={MODEL} onClose={vi.fn()} />);
-    const activeText = await screen.findByText(/Automatic routing currently skips/);
-    expect(activeText.closest("div")?.className).toContain("bg-destructive");
+    const activeText = await screen.findByText(/^You're ignoring this model/);
+    expect(activeText.closest("[data-ignore-footer]")?.className).toContain("bg-destructive");
     unmount();
 
     routing.getRouting.mockResolvedValue({ table: {}, unavailable: [] });
     render(<ModelInfoModal model={MODEL} onClose={vi.fn()} />);
-    const idleText = await screen.findByText(/Ignore this model in automatic routing/);
-    expect(idleText.closest("div")?.className).not.toContain("bg-destructive");
+    const idleText = await screen.findByText(/^If you ignore this model/);
+    expect(idleText.closest("[data-ignore-footer]")?.className).not.toContain("bg-destructive");
   });
 });
 
@@ -194,7 +266,7 @@ describe("ModelInfoModal ignore footer (operator: fixed, with a shadow when cont
 
   it("keeps the ignore control at the bottom edge, outside the scrolling area", async () => {
     render(<ModelInfoModal model={MODEL} onClose={vi.fn()} />);
-    const footer = (await screen.findByText(/Ignore this model in automatic routing/)).closest("div");
+    const footer = (await screen.findByText(/^If you ignore this model/)).closest("[data-ignore-footer]");
     const dialog = screen.getByRole("dialog");
 
     // A row of the dialog's flex column rather than a sticky child of the
@@ -213,7 +285,7 @@ describe("ModelInfoModal ignore footer (operator: fixed, with a shadow when cont
 
   it("shows the top shadow only while content is still below it", async () => {
     render(<ModelInfoModal model={MODEL} onClose={vi.fn()} />);
-    const footer = (await screen.findByText(/Ignore this model in automatic routing/)).closest("div");
+    const footer = (await screen.findByText(/^If you ignore this model/)).closest("[data-ignore-footer]");
     const scroller = scrollAreaOf(screen.getByRole("dialog"));
 
     // jsdom has no layout, so every metric is 0 -- nothing to scroll past,

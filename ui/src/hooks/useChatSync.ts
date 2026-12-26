@@ -22,6 +22,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AUTO_MODEL_PINNED_REASON, readModelInitiatedBy, type ModelInitiatedBy } from "@/lib/modelInitiatedBy";
 import { readModelChosenBy, type ModelChosenBy } from "@/lib/modelChosenBy";
+import { readDamagedChat, readDamagedChatRefusal, type DamagedChat } from "@/lib/damaged-chat";
 import {
   readRepinNotice,
   readRouteDecision,
@@ -34,13 +35,15 @@ import {
   type TemporaryFallbackNotice,
 } from "@/lib/chatModelNotices";
 import { toast } from "sonner";
-import { REVEAL_DEFAULT_FRAME_MS, nextRevealLength } from "@/lib/stream-reveal";
+import { HELD_WORD_MS, REVEAL_DEFAULT_FRAME_MS, nextRevealLength, wholeWordsLength } from "@/lib/stream-reveal";
 import { isStopCommandAnswer } from "@/lib/stop-command-answer";
 import { isStopCommandText } from "@/lib/stop-command-text";
+import { stillJoining, useJoiningQueueRows, withJoiningRows } from "@/hooks/useJoiningQueueRows";
 import { useGateway } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
 import type { ResponseFrame } from "@/gateway/types";
 import { GatewayRequestError } from "@/gateway/requestError";
+import { noteChatPoolMayHaveChanged } from "@/gateway/chatPoolChanges";
 import { subscribeModelCatalogRevision } from "@/gateway/modelCatalogRevision";
 import { readTranscriptSeed, storeTranscriptSeed } from "@/gateway/transcriptSeedCache";
 import {
@@ -64,6 +67,7 @@ import type { TransformAssistantText } from "@/components/assistant-ui/AgentRunt
 import type { LiveCompaction } from "@/lib/compaction-episode";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { isCompactionRequestText } from "@/components/chat/CompactionRunningIndicator";
+import { useDamagedChat } from "./useDamagedChat";
 import { readCompactingActivity, useLiveCompaction } from "./useLiveCompaction";
 import {
   appendAttachmentManifest,
@@ -75,7 +79,7 @@ import {
   type ChatAttachmentRef,
   type ChatAttachmentUploadCheckpoint,
 } from "@/lib/chat-attachment-store";
-import { hydrateMediaPathBlocks, rebuildManifestRowContent } from "@/lib/chat-attachment-row";
+import { buildAttachmentContentBlock, hydrateMediaPathBlocks, rebuildManifestRowContent } from "@/lib/chat-attachment-row";
 import { chatDebug } from "@/lib/chat-debug";
 import { closeStreamText, isLateFrameOfClosedMessage, type ClosedStreamText } from "@/lib/late-stream-frame";
 import { isOverlayDurable, isOverlayEmpty, type LiveOverlay } from "@/lib/overlay-durable";
@@ -85,6 +89,7 @@ import {
   STALE_POST_END_ACTIVITY_MS,
   type ClearedRun,
 } from "@/lib/stale-post-end-activity";
+import { pastedEveryShareLink } from "@/lib/pasted-share-links";
 import { unwrapToolsLoadCall } from "@/lib/tools-loaded";
 import { toGatewayAttachment, type GatewayAttachment } from "@/lib/gateway-attachment";
 import type { UiResponseEnvelope } from "@/components/ui-cards/host/uiResponse";
@@ -94,7 +99,6 @@ import {
   clearLegacyBrowserChatQueues,
   clearVoiceJobUploadInFlight,
   computeReorderedQueueIds,
-  describeSteerRejection,
   emptyQueueSnapshot,
   isDuplicateMessageIdError,
   isServerQueueItemInFlight,
@@ -108,6 +112,7 @@ import {
   type ServerComposerQueueItem,
   type ServerComposerQueueItemState,
 } from "@/lib/server-composer-queue";
+import { readReplyStuck, type ReplyStuck } from "@/lib/reply-stuck";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -230,6 +235,8 @@ export interface UseChatSyncOptions {
    *  from the server queue (locally or from another device) so the picker can
    *  revert its pending selection. */
   onQueuedSessionSettingsRemoved?: () => void;
+  /** Called when the last queued `session-settings` barrier went into the chat. */
+  onQueuedSessionSettingsApplied?: () => void;
 }
 
 export interface RpcAttachment {
@@ -284,8 +291,10 @@ export type QueuedChatMessagePreview = {
   status?: "delivering";
   /** A delivery problem the person should see: shown as a warning. */
   deliveryIssue?: string;
-  /** A neutral note that the message waits for the next turn (the running reply did not take it). */
-  waitNote?: string;
+  /** The problem lies in the attached file, so another file can help. */
+  attachmentAtFault?: true;
+  /** It can't join the running reply: it goes as a turn of its own once that ends. */
+  ownTurn?: true;
   /** The server still owns a cancellable queued or preprocessing delivery. */
   cancellable?: boolean;
   /** True while the server allows editing this item before delivery starts. */
@@ -302,6 +311,8 @@ export type QueuedChatMessagePreview = {
   patch: Record<string, unknown>;
   /** "applying" = the turn ended and sessions.patch is in flight. */
   status?: "applying";
+  /** Why the server could not apply it: the queue stands still until the person acts. */
+  deliveryIssue?: string;
 };
 
 /** The queue panel's row for one server queue item. A pending row goes through
@@ -313,6 +324,7 @@ function queuedChatMessagePreviewOf(item: ServerComposerQueueItem): QueuedChatMe
       id: item.idempotencyKey,
       patch: item.patch ?? {},
       status: item.state === "applying" ? "applying" : undefined,
+      ...(item.deliveryIssue ? { deliveryIssue: item.deliveryIssue } : {}),
     };
   }
   const extracted = item.text ? extractAttachmentManifest(item.text) : { text: "", attachments: [] };
@@ -321,9 +333,6 @@ function queuedChatMessagePreviewOf(item: ServerComposerQueueItem): QueuedChatMe
   const preview = buildOptimisticUserMessage(item.idempotencyKey, previewText, previewAttachments);
   const editText = extracted.text || previewText;
   const deliveryIssue = item.deliveryIssue;
-  const waitNote = !deliveryIssue && item.steerRejectReason
-    ? describeSteerRejection(item.steerRejectReason)
-    : undefined;
   return {
     kind: "message",
     id: item.idempotencyKey,
@@ -332,7 +341,8 @@ function queuedChatMessagePreviewOf(item: ServerComposerQueueItem): QueuedChatMe
     state: item.state,
     status: isServerQueueItemInFlight(item) ? "delivering" : undefined,
     deliveryIssue,
-    ...(waitNote ? { waitNote } : {}),
+    ...(item.attachmentAtFault ? { attachmentAtFault: true as const } : {}),
+    ...(item.ownTurn ? { ownTurn: true as const } : {}),
     cancellable: item.cancellable,
     editable: item.editable,
     ...(item.agentRead || item.state === "read" ? { agentRead: true } : {}),
@@ -390,13 +400,33 @@ function pendingQueueItemOf(params: {
   };
 }
 
+/** The picks the server says it stored with a message it took. */
+export interface AppliedPicks {
+  appliedOverrides: string[];
+}
+
+/**
+ * "refused": the server put no message into the chat and stored none of its picks. Either the chat already shows why, or
+ * it was a stop with nothing to start.
+ */
+export type SendOutcome = "refused" | AppliedPicks | void;
+
+/** What an accepted send answered about its picks; undefined from a server that says nothing, which stored them all. */
+function readAppliedPicks(payload: unknown): AppliedPicks | undefined {
+  const names = (payload as { appliedOverrides?: unknown } | undefined)?.appliedOverrides;
+  return Array.isArray(names) ? { appliedOverrides: names.filter((name) => typeof name === "string") } : undefined;
+}
+
 export interface SendMessageOptions {
   suppressPreview?: boolean;
-  /** Session-mode overrides forwarded to the `agent` RPC so a brand-new session
+  /** Session-mode overrides forwarded with the message so a brand-new session
    *  is born in the chosen mode. Only set on the first message of a new chat. */
   sessionOverrides?: Record<string, unknown>;
   /** A card press: the envelope the runtime reads beside the message (private-repo/1p/plans/ui-cards/details/build-seams.md S5). */
   uiResponse?: UiResponseEnvelope;
+  /** The text is what stood in the composer when the person sent it: never text the page sends for someone, such as a
+   *  notification's prompt, a card's action or a page's own request. */
+  typedInComposer?: boolean;
   /** Kept for voice-recorder hand-off compatibility: voice recordings stay in
    *  IndexedDB until the server accepts the upload + enqueue. */
   requireDurableOutbox?: boolean;
@@ -443,13 +473,15 @@ export interface UseChatSyncResult {
    * Stop. Read from `chat.activity` (the watchdog probe already asks it while a
    * run is silent, and `chat.reply.stuck` asks it at once), and dropped the
    * moment any live event for the chat arrives or the run stops. Nothing here
-   * stops the turn.
+   * stops the turn. "starting" when the turn has not made its first request yet.
    */
-  replyStuck: boolean;
+  replyStuck: ReplyStuck;
   /** True when the server reported that this session does not exist
    *  (`session_not_found` / `"No session for ..."`). Polling has stopped for
    *  this session key until the key changes or the session becomes active. */
   sessionNotFound: boolean;
+  /** The runtime can't read this chat's stored settings, so it won't run it (lib/damaged-chat.ts); null otherwise. */
+  damagedChat: DamagedChat | null;
   /** True until the first history fetch for this session resolves. Lets the
    *  Thread drive its open skeleton off the single authoritative loader instead
    *  of a separate seed fetch in SessionContext. */
@@ -528,10 +560,14 @@ export interface UseChatSyncResult {
     attachments?: RpcAttachment[],
     displayText?: string,
     options?: SendMessageOptions,
-  ) => Promise<void>;
+  ) => Promise<SendOutcome>;
   /** Insert a settings boundary when a run or queue is active. Returns false
-   *  when the chat is idle and the caller should patch immediately. */
-  enqueueSessionSettingsChange: (patch: Record<string, unknown>) => boolean;
+   *  when there is nothing to queue; otherwise whether the server took it. It
+   *  goes in line with the chat's messages, so one sent after it stays behind it. */
+  enqueueSessionSettingsChange: (patch: Record<string, unknown>, sessionKey?: string) => false | Promise<boolean>;
+  /** What a settings change made now has to wait behind, in the queue: a change that waits there and would overwrite it,
+   *  or the chat's first message, which is still on its way in and would run on it. */
+  settingsChangeMustQueue: () => "settings" | "first-message" | null;
   /** Retract a queued settings change; false when there was nothing waiting. */
   cancelSessionSettingsChange: () => boolean;
   removeQueuedMessage: (id: string) => void;
@@ -724,6 +760,8 @@ interface FetchHistoryResult {
    *  so the caller keeps the ones it has; applied, they cleared the pin and
    *  the picker showed the routed default while the pin held (T-32f9b1376129). */
   settingsUnknown?: true;
+  /** Whether the chat's stored settings are damaged; null when they are not, left out when the read can't say. */
+  damagedChat?: DamagedChat | null;
 }
 
 interface TranscriptCursor {
@@ -863,7 +901,7 @@ interface SessionActivityInfo {
   autoContinuationPending?: AutoContinuationPendingInfo | null;
   status?: string | null;
   /** The turn has made no progress for the runtime's stuck threshold (#778). */
-  stuck: boolean;
+  stuck: ReplyStuck;
   /** Present when the session is parked waiting for a cooled account to reset. */
   cooldownWait?: CooldownWaitInfo | null;
 }
@@ -1006,7 +1044,7 @@ function normalizeSessionActivity(raw: unknown): SessionActivityInfo | null {
     queuedRunPending: data.queuedRunPending === true || state === "queued",
     autoContinuationPending,
     status: typeof data.status === "string" ? data.status : null,
-    stuck: Boolean(data.stuck && typeof data.stuck === "object"),
+    stuck: readReplyStuck(data.stuck),
     ...(cooldownWait ? { cooldownWait } : {}),
   };
 }
@@ -1265,6 +1303,34 @@ async function fetchTranscriptDelta(
   };
 }
 
+/** A read that brought no messages and no settings: its nulls mean "not known", not "none". */
+function emptyHistoryResult(
+  known: Pick<FetchHistoryResult, "sessionPending" | "damagedChat" | "composerQueue"> = {},
+): FetchHistoryResult {
+  return {
+    messages: [],
+    settingsUnknown: true,
+    cursor: null,
+    status: null,
+    activeRunId: null,
+    queuedRunPending: false,
+    modelOverride: null,
+    modelInitiatedBy: null,
+    modelChosenBy: null,
+    thinkingLevel: null,
+    thinkingLevelIsOverride: null,
+    thinkingLevelSource: null,
+    routeThinking: null,
+    fastMode: null,
+    a2aRepliesAllowedUntil: null,
+    modelFallback: null,
+    accountBilling: NO_ACCOUNT_BILLING,
+    autoContinuationPending: null,
+    sessionActivity: null,
+    ...known,
+  };
+}
+
 /**
  * Load the recent history window + run-state for a session. Messages come from
  * the byte-offset paged path (chat.history.page, O(page)); run-state and the
@@ -1287,6 +1353,9 @@ async function fetchHistory(
   // here would turn every quiet cursor heartbeat into a full-history request.
   if (!pageRes.ok || !pageRes.payload) {
     if (isSessionNotFoundResponse(pageRes)) {
+      // A damaged chat has no readable record, so its history reads as "no session". It is there all the same.
+      const damagedChat = actRes.ok ? readDamagedChat(actRes.payload) : null;
+      if (damagedChat) return emptyHistoryResult({ damagedChat });
       throw new HistorySessionNotFoundError(sessionKey);
     }
     if (gatewayAdvertisesHistoryPager(gw)) {
@@ -1358,11 +1427,14 @@ export interface SessionSettingsSnapshot {
   temporaryFallback: TemporaryFallbackNotice | null;
   repinNotice: RepinNotice | null;
   accountBilling: SessionAccountBilling[];
+  /** The stored settings are damaged; every other field is then null, since what the answer names is not the chat's own. */
+  damagedChat: DamagedChat | null;
 }
 
 export function sessionSettingsFromActivity(payload: unknown): SessionSettingsSnapshot {
+  const damagedChat = readDamagedChat(payload);
   const act = (
-    payload && typeof payload === "object" && !Array.isArray(payload) ? payload : null
+    !damagedChat && payload && typeof payload === "object" && !Array.isArray(payload) ? payload : null
   ) as ChatActivityPayload | null;
   const prov = typeof act?.providerOverride === "string" ? act.providerOverride : null;
   const model = typeof act?.modelOverride === "string" ? act.modelOverride : null;
@@ -1381,6 +1453,7 @@ export function sessionSettingsFromActivity(payload: unknown): SessionSettingsSn
     temporaryFallback: readTemporaryFallback(act?.temporaryFallback),
     repinNotice: readRepinNotice(act?.repinNotice),
     accountBilling: normalizeAccountBilling(act?.accountBilling),
+    damagedChat,
   };
 }
 
@@ -1433,6 +1506,7 @@ function historyResultFromPage(
     temporaryFallback,
     repinNotice,
     accountBilling,
+    damagedChat,
   } = sessionSettingsFromActivity(act);
   const a2aRepliesAllowedUntil = readA2aRepliesAllowedUntil(act?.a2aRepliesAllowedUntil);
   const autoContinuationPending = normalizeAutoContinuationPending(act?.autoContinuationPending);
@@ -1460,7 +1534,7 @@ function historyResultFromPage(
     accountBilling,
     autoContinuationPending,
     sessionActivity,
-    ...(act ? {} : { settingsUnknown: true as const }),
+    ...(act ? { damagedChat } : { settingsUnknown: true as const }),
   };
 }
 
@@ -1526,31 +1600,14 @@ async function fetchOpenedHistory(
     // durable rows arrive as session.message pushes once the session is
     // created, and the run-lifecycle cursor seed fetches the page that anchors
     // bounded delta repair.
-    return {
-      messages: [],
+    // A pinned chat whose transcript is briefly unreadable while work runs
+    // opens this way too, so its null settings are not known to be none. A
+    // damaged chat does as well, and the answer says so.
+    return emptyHistoryResult({
       sessionPending: true,
-      // A pinned chat whose transcript is briefly unreadable while work runs
-      // opens this way too, so its null settings are not known to be none.
-      settingsUnknown: true,
-      cursor: null,
-      status: null,
-      activeRunId: null,
-      queuedRunPending: false,
-      modelOverride: null,
-      modelInitiatedBy: null,
-      modelChosenBy: null,
-      thinkingLevel: null,
-      thinkingLevelIsOverride: null,
-      thinkingLevelSource: null,
-      routeThinking: null,
-      fastMode: null,
-      a2aRepliesAllowedUntil: null,
-      modelFallback: null,
-      accountBilling: NO_ACCOUNT_BILLING,
-      autoContinuationPending: null,
-      sessionActivity: null,
+      damagedChat: readDamagedChat(payload),
       composerQueue: composerQueue ?? emptyQueueSnapshot(sessionKey),
-    };
+    });
   }
   if (!response.ok && isSessionNotFoundResponse(response)) {
     throw new HistorySessionNotFoundError(sessionKey);
@@ -1611,27 +1668,7 @@ async function fetchHistoryLegacy(
   if (!res.ok || !res.payload) {
     chatDebug.log("perf", "chat.history:fail", { sessionKey, data: { roundTripMs } },
       `${roundTripMs}ms · request failed`);
-    return {
-      settingsUnknown: true,
-      messages: [],
-      cursor: null,
-      status: null,
-      activeRunId: null,
-      queuedRunPending: false,
-      modelOverride: null,
-      modelInitiatedBy: null,
-      modelChosenBy: null,
-      thinkingLevel: null,
-      thinkingLevelIsOverride: null,
-      thinkingLevelSource: null,
-      routeThinking: null,
-      fastMode: null,
-      a2aRepliesAllowedUntil: null,
-      modelFallback: null,
-      accountBilling: NO_ACCOUNT_BILLING,
-      autoContinuationPending: null,
-      sessionActivity: null,
-    };
+    return emptyHistoryResult();
   }
   const payload = res.payload as {
     messages?: Record<string, unknown>[];
@@ -1894,6 +1931,22 @@ function maxTranscriptSeqAcross(messages: RawChatMessage[]): number {
     max = Math.max(max, maxTranscriptSeq(message) ?? 0);
   }
   return max;
+}
+
+/**
+ * Whether the chat has taken a message from the person. One the server refused can stay in the transcript, with an error
+ * entry that names it, and the chat still starts with the next one.
+ */
+function chatHasTakenAMessage(messages: readonly RawChatMessage[]): boolean {
+  const failed = new Set(
+    messages.flatMap(({ system }) => (typeof system?.data?.rawError === "string" ? [system.data.runId] : [])),
+  );
+  return messages.some(
+    (message) =>
+      !message.system &&
+      (message.role === "assistant" ||
+        (message.role === "user" && !(message.clientId !== undefined && failed.has(message.clientId)))),
+  );
 }
 
 /** The client id of a browser send this row is the durable copy of, if any.
@@ -2396,49 +2449,6 @@ async function injectPersistedAttachments(
   return changed ? result : messages;
 }
 
-function buildAttachmentContentBlock(
-  ref: ChatAttachmentRef,
-  url: string,
-): ChatContentBlock {
-  if (ref.mimeType.startsWith("image/")) {
-    return {
-      type: "image",
-      source: { type: "url", url },
-      url,
-      fileName: ref.fileName,
-      mimeType: ref.mimeType,
-      size: ref.size,
-      workspaceId: ref.workspaceId,
-      path: ref.path,
-    } as ChatContentBlock;
-  }
-
-  if (ref.mimeType.startsWith("audio/")) {
-    return {
-      type: "audio",
-      source: { type: "url", url },
-      url,
-      fileName: ref.fileName,
-      mimeType: ref.mimeType,
-      size: ref.size,
-      workspaceId: ref.workspaceId,
-      path: ref.path,
-      origin: ref.origin,
-    } as ChatContentBlock;
-  }
-
-  return {
-    type: "file",
-    source: { type: "url", url },
-    url,
-    fileName: ref.fileName,
-    mimeType: ref.mimeType,
-    size: ref.size,
-    workspaceId: ref.workspaceId,
-    path: ref.path,
-  } as ChatContentBlock;
-}
-
 /** Build an optimistic preview and stamp BOTH identities on it.
  *
  *  `messageId` gives the pre-persist row a stable identity of its own.
@@ -2726,15 +2736,20 @@ const SEND_REFUSALS_THAT_CLEAR: ReadonlySet<string> = new Set([
   "grant_budget_exceeded",
 ]);
 
+/** Refusals of a message's own picks. The person has to read why, also where the reason can clear by itself. */
+const PICK_REFUSALS: ReadonlySet<string> = new Set(["picked_model_refused", "picks_refused"]);
+
+/** The server's own sentence for a refused send, or null where the page says what happened instead. */
 function permanentSendRejectionIssue(error: unknown): string | null {
   const message = stringifyRunError(error, "").toLowerCase();
   if (message.includes("unknown agent id")) return UNKNOWN_AGENT_DELIVERY_ISSUE;
   if (!error || typeof error !== "object" || error instanceof Error) return null;
   const answer = error as { code?: unknown; message?: unknown; details?: { reason?: unknown } };
-  if (answer.code !== "INVALID_REQUEST") return null;
+  const reason = typeof answer.details?.reason === "string" ? answer.details.reason : "";
+  if (answer.code !== "INVALID_REQUEST" && !PICK_REFUSALS.has(reason)) return null;
   // Refusals that can clear by themselves: another instance that did not answer, could not be reached yet, or is
   // limiting this connection for now (`a2a/dispatch/remote-execution.ts`). They keep the old handling.
-  if (typeof answer.details?.reason === "string" && SEND_REFUSALS_THAT_CLEAR.has(answer.details.reason)) return null;
+  if (SEND_REFUSALS_THAT_CLEAR.has(reason)) return null;
   return typeof answer.message === "string" && answer.message.trim() ? answer.message.trim() : null;
 }
 
@@ -2782,6 +2797,8 @@ export function useChatSync(
   onHostedOwnerRefusedRef.current = options?.onHostedOwnerRefused;
   const onQueuedSessionSettingsRemovedRef = useRef(options?.onQueuedSessionSettingsRemoved);
   onQueuedSessionSettingsRemovedRef.current = options?.onQueuedSessionSettingsRemoved;
+  const onQueuedSessionSettingsAppliedRef = useRef(options?.onQueuedSessionSettingsApplied);
+  onQueuedSessionSettingsAppliedRef.current = options?.onQueuedSessionSettingsApplied;
 
   // Mount-time seed: SessionContext's messages when it owns this session (the
   // continue-session flow), otherwise the short-lived transcript cache written
@@ -2958,14 +2975,15 @@ export function useChatSync(
   const compactRunIdRef = useRef<string | null>(null);
   // The runtime's stuck-turn notice (#778). The ref keeps the per-event clear
   // below to a comparison: a live delta must not cost a state update.
-  const [replyStuck, _setReplyStuck] = useState(false);
-  const replyStuckRef = useRef(false);
-  const setReplyStuck = useCallback((v: boolean) => {
+  const [replyStuck, _setReplyStuck] = useState<ReplyStuck>(false);
+  const replyStuckRef = useRef<ReplyStuck>(false);
+  const setReplyStuck = useCallback((v: ReplyStuck) => {
     if (replyStuckRef.current === v) return;
     replyStuckRef.current = v;
     _setReplyStuck(v);
   }, []);
   const [cooldownWait, setCooldownWait] = useState<CooldownWaitInfo | null>(null);
+  const { damagedChat, noteDamagedChat } = useDamagedChat(sessionKey);
   // Streaming state
   const [isRunning, _setIsRunning] = useState(false);
   const isRunningRef = useRef(false);
@@ -3028,6 +3046,8 @@ export function useChatSync(
   const animFrameRef = useRef<number | null>(null);
   // When the last reveal frame ran; null between bursts (see animateText).
   const lastRevealFrameAtRef = useRef<number | null>(null);
+  // When the reveal caught up with the model, perhaps in the middle of a word.
+  const caughtUpAtRef = useRef<number | null>(null);
 
   // Polling state
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -3069,6 +3089,7 @@ export function useChatSync(
     setOptimisticSends(next);
   }, []);
 
+  const { joining, bubbleHeld, queueChanged } = useJoiningQueueRows(sessionKey);
   const applyServerQueueSnapshot = useCallback((snapshot: QueueSnapshot | null) => {
     if (!snapshot) return;
     const activeKey = sessionKeyRef.current;
@@ -3079,11 +3100,15 @@ export function useChatSync(
     const hadSettingsBarrier = current.items.some(
       (item) => item.kind === "session-settings" && item.state !== "applying",
     );
+    const hadApplyingSettings = current.items.some(
+      (item) => item.kind === "session-settings" && item.state === "applying",
+    );
     const hasSettingsBarrier = snapshot.items.some(
       (item) => item.kind === "session-settings",
     );
     composerQueueRef.current = snapshot;
     setComposerQueue(snapshot);
+    queueChanged(current, snapshot);
 
     // If an idle send raced another device's run and the server moved it onto
     // the composer queue, drop its optimistic timeline preview so it never
@@ -3099,8 +3124,10 @@ export function useChatSync(
 
     if (hadSettingsBarrier && !hasSettingsBarrier) {
       onQueuedSessionSettingsRemovedRef.current?.();
+    } else if (hadApplyingSettings && !hasSettingsBarrier) {
+      onQueuedSessionSettingsAppliedRef.current?.();
     }
-  }, [syncOptimisticSends]);
+  }, [queueChanged, syncOptimisticSends]);
 
   const resetStreamState = useCallback(() => {
     streamTextRef.current = "";
@@ -3821,6 +3848,7 @@ export function useChatSync(
         );
         setSessionAccountBilling((current) => sameAccountBilling(current, result.accountBilling) ? current : result.accountBilling);
       }
+      if (settingsCurrent && result.damagedChat !== undefined) noteDamagedChat(key, result.damagedChat);
       if (settingsCurrent && result.settingsUnknown) {
         // Read them once more shortly, so the picker shows the server's value
         // (an un-pin made meanwhile included). One re-read, not a loop: the
@@ -3995,6 +4023,7 @@ export function useChatSync(
     settleTimelinePreviewAnchors,
     setIsRunning,
     liveCompactionSeen,
+    noteDamagedChat,
   ]);
 
   const runDeltaTranscriptSync = useCallback(async (
@@ -4033,6 +4062,14 @@ export function useChatSync(
         return null;
       }
       if (delta.mode === "session_not_found") {
+        // Damaged while it was open, the chat reads as gone here. Its rows stay on screen, under the card.
+        const activity = await gateway.request("chat.activity", { sessionKey: key });
+        if (sessionKeyRef.current !== key || transcriptSyncEpochRef.current !== epoch) return null;
+        const damaged = activity.ok ? readDamagedChat(activity.payload) : null;
+        if (damaged) {
+          noteDamagedChat(key, damaged);
+          return serverMessagesRef.current;
+        }
         markSessionNotFound(key);
         return null;
       }
@@ -4113,7 +4150,7 @@ export function useChatSync(
       }
       return runFullTranscriptSync(key, epoch);
     }
-  }, [acknowledgePendingSendsFromMessages, gateway, isSessionMarkedNotFound, markSessionNotFound, runFullTranscriptSync]);
+  }, [acknowledgePendingSendsFromMessages, gateway, isSessionMarkedNotFound, markSessionNotFound, noteDamagedChat, runFullTranscriptSync]);
 
   /** One per-session transcript coordinator. Triggers promote delta -> reset,
    * and every trigger queued before the flight settles is drained serially.
@@ -4808,6 +4845,13 @@ export function useChatSync(
     );
   }, []);
 
+  // The revealed text to its last whole word (lib/stream-reveal). The rest of a word follows as it is revealed, or once
+  // the model has stopped in the middle of it.
+  const shownWords = useCallback(() => {
+    const revealed = displayedTextRef.current;
+    return revealed.slice(0, wholeWordsLength(streamTextRef.current, revealed.length));
+  }, []);
+
   // Animation loop: progressively reveal characters from streamTextRef
   // toward the full target text. The pace follows the backlog and the time
   // each frame took (lib/stream-reveal), so a fast model cannot leave the
@@ -4817,26 +4861,29 @@ export function useChatSync(
     const target = streamTextRef.current;
     const current = displayedTextRef.current;
 
+    const now = typeof frameAt === "number" ? frameAt : performance.now();
     if (current.length >= target.length) {
       lastRevealFrameAtRef.current = null;
+      const since = (caughtUpAtRef.current ??= now);
+      if (now - since < HELD_WORD_MS && shownWords().length < target.length) {
+        animFrameRef.current = requestAnimationFrame(animateText);
+        return;
+      }
+      caughtUpAtRef.current = null;
+      if (target) emitStreamingMsg(target);
       return; // caught up
     }
+    caughtUpAtRef.current = null;
 
-    const now = typeof frameAt === "number" ? frameAt : performance.now();
     const previous = lastRevealFrameAtRef.current;
     const elapsedMs = previous === null ? REVEAL_DEFAULT_FRAME_MS : now - previous;
     lastRevealFrameAtRef.current = now;
 
     const nextLen = nextRevealLength(current.length, target.length, elapsedMs);
     displayedTextRef.current = target.slice(0, nextLen);
-    emitStreamingMsg(displayedTextRef.current);
-
-    if (nextLen < target.length) {
-      animFrameRef.current = requestAnimationFrame(animateText);
-    } else {
-      lastRevealFrameAtRef.current = null;
-    }
-  }, [emitStreamingMsg]);
+    emitStreamingMsg(shownWords());
+    animFrameRef.current = requestAnimationFrame(animateText);
+  }, [emitStreamingMsg, shownWords]);
 
   const startAnimation = useCallback(() => {
     if (!animFrameRef.current) {
@@ -4918,13 +4965,14 @@ export function useChatSync(
         isError: tool.isError,
       });
     }
-    emitStreamingMsg(displayedTextRef.current);
+    emitStreamingMsg(shownWords());
   }, [
     emitStreamingMsg,
     ingestToolTeamChatEvent,
     markAutoContinuationPending,
     scheduleActivityReconcile,
     sessionKey,
+    shownWords,
   ]);
 
   // Persistent agent event listener -- lives for the lifetime of the
@@ -5059,7 +5107,7 @@ export function useChatSync(
       // thinking about and the log can open to it.
       if (p.stream === "thinking" && typeof p.data?.text === "string" && p.data.text) {
         streamReasoningRef.current = p.data.text;
-        emitStreamingMsg(displayedTextRef.current);
+        emitStreamingMsg(shownWords());
       }
 
       if (p.stream === "tool") ingestLiveToolEvent(p);
@@ -5243,6 +5291,7 @@ export function useChatSync(
     gateway,
     clearAutoContinuationPending,
     emitStreamingMsg,
+    shownWords,
     getActiveAutoContinuationPending,
     ingestLiveToolEvent,
     liveCompactionSeen,
@@ -5350,6 +5399,7 @@ export function useChatSync(
       for (const message of mapped) {
         if (maxTranscriptSeq(message) == null) {
           heldMessageIds.push(message.messageId ?? eventMessageId ?? "unknown");
+          bubbleHeld(message);
         } else {
           visibleMapped.push(message);
         }
@@ -5474,7 +5524,7 @@ export function useChatSync(
       // reconnect.
       releaseSessionMessageSubscription(gateway, sessionKey);
     };
-  }, [acknowledgePendingSendsFromMessages, clearSessionNotFound, gateway, scheduleMutationReconcile, sessionKey]);
+  }, [acknowledgePendingSendsFromMessages, bubbleHeld, clearSessionNotFound, gateway, scheduleMutationReconcile, sessionKey]);
 
   // -------------------------------------------------------------------------
   // The chat's model and effort settings, kept current between full syncs
@@ -5522,6 +5572,7 @@ export function useChatSync(
       );
       lastAppliedSettingsGenRef.current = seq;
       settingsKeyRef.current = key;
+      noteDamagedChat(key, settings.damagedChat);
       if (refreshedActivity) {
         setCooldownWait(
           refreshedActivity.state === "waiting_for_reset"
@@ -5563,7 +5614,7 @@ export function useChatSync(
     } catch {
       // A failed read costs nothing: the next trigger or full sync carries it.
     }
-  }, [gateway, isSessionMarkedNotFound]);
+  }, [gateway, isSessionMarkedNotFound, noteDamagedChat]);
   refreshSessionSettingsRef.current = refreshSessionSettings;
 
   const notifyDirectSessionSettingsApplied = useCallback(
@@ -5646,6 +5697,11 @@ export function useChatSync(
       };
       if (evt.sessionKey !== sessionKey) return;
       const activity = normalizeSessionActivity(evt.sessionActivity ?? evt.activity);
+
+      // A patch can come from another tab or an agent and set the chat's pool, and a reset drops it.
+      if (evt.reason === "patch" || evt.reason === "reset" || evt.reason === "new") {
+        noteChatPoolMayHaveChanged(sessionKey);
+      }
 
       // Auto just pinned this chat's model, before its turn runs: read the pin
       // back now, so the picker shows the model the turn runs on.
@@ -5998,6 +6054,15 @@ export function useChatSync(
     syncOptimisticSends(optimisticSendsRef.current.filter((candidate) => candidate.id !== id));
   }, [syncOptimisticSends]);
 
+  // A message refused because the chat's stored settings are damaged: the card in the chat says so, so there is no
+  // toast. The error is for the caller to throw, which puts the text and its files back in the composer.
+  const damagedChatSendError = useCallback((key: string, error: unknown): SendPreAcceptError | null => {
+    const refusal = readDamagedChatRefusal(error);
+    if (!refusal) return null;
+    noteDamagedChat(key, { replaceable: refusal.replaceable });
+    return new SendPreAcceptError(refusal.message, error);
+  }, [noteDamagedChat]);
+
   const handleDuplicateMessageId = useCallback((id: string, localVoiceJobIds: readonly string[]) => {
     dropOptimisticSend(id);
     deleteLocalVoiceJobIds(localVoiceJobIds);
@@ -6017,11 +6082,11 @@ export function useChatSync(
     text: string;
     displayText?: string;
     attachments?: RpcAttachment[];
-    runOn?: string;
+    sessionOverrides?: Record<string, unknown>;
     uiResponse?: UiResponseEnvelope;
     localVoiceJobIds: readonly string[];
-  }): Promise<void> => {
-    const { id, sessionKey: key, text, displayText, runOn, uiResponse, localVoiceJobIds } = params;
+  }): Promise<SendOutcome> => {
+    const { id, sessionKey: key, text, displayText, sessionOverrides, uiResponse, localVoiceJobIds } = params;
     const attachments = params.attachments
       ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))
       .map((att) => ({ mimeType: att.mimeType, content: att.content!, fileName: att.fileName }));
@@ -6034,6 +6099,7 @@ export function useChatSync(
         : buildStreamingMessage(`Running \`${commandName}\`…`, []),
     );
     let compactOutcome: "final" | "error" | "timeout" = "error";
+    let applied: AppliedPicks | undefined;
     if (isCompactCommand) {
       compactSendInFlightRef.current = true;
       liveCompactionBegin();
@@ -6045,7 +6111,7 @@ export function useChatSync(
         message: text,
         idempotencyKey: id,
         ...(attachments?.length ? { attachments } : {}),
-        ...(runOn ? { runOn } : {}),
+        ...(sessionOverrides ? { sessionOverrides } : {}),
         ...(uiResponse ? { uiResponse } : {}),
       });
       if (isCompactCommand) compactSendInFlightRef.current = false;
@@ -6054,13 +6120,18 @@ export function useChatSync(
           handleDuplicateMessageId(id, localVoiceJobIds);
           return;
         }
+        const damagedError = damagedChatSendError(key, res.error);
+        if (damagedError) {
+          dropOptimisticSend(id);
+          throw damagedError;
+        }
         if (responseHasPersistedChatFailure(res)) {
           void syncTranscriptDelta("slash-command-rejected");
-          return;
+          return "refused";
         }
         dropOptimisticSend(id);
         if (handleInlineUserTurnRejection(key, text, displayText, res)) {
-          return;
+          return "refused";
         }
         const message = permanentSendRejectionIssue(res.error) ?? recoverableSendToast(res.error);
         toast.error(message);
@@ -6070,7 +6141,7 @@ export function useChatSync(
       const runId = (res.payload as { runId?: string } | undefined)?.runId;
       if (!runId && isStopCommandAnswer(res.payload)) {
         dropOptimisticSend(id);
-        return;
+        return "refused";
       }
       if (!runId) {
         dropOptimisticSend(id);
@@ -6079,6 +6150,7 @@ export function useChatSync(
         throw new SendPreAcceptError(message);
       }
       if (isCompactCommand) compactRunIdRef.current = runId;
+      applied = readAppliedPicks(res.payload);
       compactOutcome = await new Promise<"final" | "error" | "timeout">((resolve) => {
         let settled = false;
         const settle = (outcome: "final" | "error" | "timeout") => {
@@ -6124,7 +6196,9 @@ export function useChatSync(
         );
       }
     }
+    return applied;
   }, [
+    damagedChatSendError,
     dropOptimisticSend,
     gateway,
     handleDuplicateMessageId,
@@ -6286,6 +6360,8 @@ export function useChatSync(
           return;
         }
         dropOptimisticSend(id);
+        const damagedError = damagedChatSendError(key, res.error);
+        if (damagedError) throw damagedError;
         const message = stringifyRunError(res.error, "") || recoverableSendToast(res.error);
         toast.error(message);
         throw new SendPreAcceptError(message, res.error);
@@ -6308,7 +6384,7 @@ export function useChatSync(
       toast.error(message);
       throw new SendPreAcceptError(message, error);
     }
-  }, [dropOptimisticSend, gateway, handleDuplicateMessageId, refreshA2aReplyWindow, syncTranscriptDelta]);
+  }, [damagedChatSendError, dropOptimisticSend, gateway, handleDuplicateMessageId, refreshA2aReplyWindow, syncTranscriptDelta]);
 
   const sendIdleAgentMessage = useCallback(async (params: {
     id: string;
@@ -6319,8 +6395,9 @@ export function useChatSync(
     attachments?: RpcAttachment[];
     sessionOverrides?: Record<string, unknown>;
     uiResponse?: UiResponseEnvelope;
+    typedInComposer?: boolean;
     localVoiceJobIds: readonly string[];
-  }) => {
+  }): Promise<SendOutcome> => {
     const {
       id,
       sessionKey: key,
@@ -6330,6 +6407,7 @@ export function useChatSync(
       attachments,
       sessionOverrides,
       uiResponse,
+      typedInComposer,
       localVoiceJobIds,
     } = params;
     const sendGen = ++streamGenRef.current;
@@ -6371,6 +6449,9 @@ export function useChatSync(
         ...(gatewayAttachments?.length ? { attachments: gatewayAttachments } : {}),
         ...(sessionOverrides ? { sessionOverrides } : {}),
         ...(uiResponse ? { uiResponse } : {}),
+        // Said only of a message with a share's link, where the runtime reads it: an older runtime refuses a
+        // parameter it does not know. And only when the person pasted the link, not when something put it there.
+        ...(typedInComposer && pastedEveryShareLink(text) ? { typedInComposer: true } : {}),
         idempotencyKey: id,
       });
 
@@ -6380,9 +6461,15 @@ export function useChatSync(
           handleDuplicateMessageId(id, localVoiceJobIds);
           return;
         }
+        const damagedError = damagedChatSendError(key, res.error);
+        // A card's press has no text to put back; it is answered on the card, below.
+        if (damagedError && !uiResponse) {
+          dropOptimisticSend(id);
+          throw damagedError;
+        }
         if (responseHasPersistedChatFailure(res)) {
           void syncTranscriptDelta("agent-send-rejected");
-          return;
+          return "refused";
         }
         dropOptimisticSend(id);
         if (uiResponse) {
@@ -6394,7 +6481,7 @@ export function useChatSync(
           return;
         }
         if (handleInlineUserTurnRejection(key, text, displayText, res)) {
-          return;
+          return "refused";
         }
         const message = permanentSendRejectionIssue(res.error) ?? recoverableSendToast(res.error);
         toast.error(message);
@@ -6433,7 +6520,7 @@ export function useChatSync(
       if (!activeRunIdRef.current && isStopCommandAnswer(res.payload)) {
         dropOptimisticSend(id);
         settleFailedSend();
-        return;
+        return "refused";
       }
       if (!activeRunIdRef.current) {
         dropOptimisticSend(id);
@@ -6442,6 +6529,7 @@ export function useChatSync(
         toast.error(message);
         throw new SendPreAcceptError(message);
       }
+      return readAppliedPicks(payload);
     } catch (err) {
       if (err instanceof SendPreAcceptError) throw err;
       settleFailedSend();
@@ -6456,6 +6544,7 @@ export function useChatSync(
     }
   }, [
     applyServerQueueSnapshot,
+    damagedChatSendError,
     dropOptimisticSend,
     gateway,
     handleDuplicateMessageId,
@@ -6476,7 +6565,7 @@ export function useChatSync(
     sessionOverrides?: Record<string, unknown>;
     uiResponse?: UiResponseEnvelope;
     localVoiceJobIds: readonly string[];
-  }) => {
+  }): Promise<SendOutcome> => {
     const {
       id,
       sessionKey: key,
@@ -6509,6 +6598,8 @@ export function useChatSync(
         ...(uiResponse ? { uiResponse } : {}),
       });
       if (!res.ok) {
+        const damagedError = damagedChatSendError(key, res.error);
+        if (damagedError && !uiResponse) throw damagedError;
         if (isDuplicateMessageIdError(res.error)) {
           handleDuplicateMessageId(id, localVoiceJobIds);
           return;
@@ -6522,10 +6613,10 @@ export function useChatSync(
           return;
         }
         if (handleInlineUserTurnRejection(key, text, displayText, res)) {
-          return;
+          return "refused";
         }
         if (hostedChatRef.current && handleHostedOwnerRefusal(key, text, displayText, res)) {
-          return;
+          return "refused";
         }
         const message = permanentSendRejectionIssue(res.error) ?? recoverableSendToast(res.error);
         toast.error(message);
@@ -6558,6 +6649,7 @@ export function useChatSync(
     }
   }, [
     applyServerQueueSnapshot,
+    damagedChatSendError,
     gateway,
     handleDuplicateMessageId,
     handleHostedOwnerRefusal,
@@ -6595,7 +6687,7 @@ export function useChatSync(
     attachments?: RpcAttachment[],
     displayText?: string,
     sendOptions?: SendMessageOptions,
-  ) => {
+  ): Promise<SendOutcome> => {
     const key = sessionKeyRef.current;
     if (!key || (!text.trim() && !attachments?.length)) return;
     clearSessionNotFound(key);
@@ -6669,7 +6761,8 @@ export function useChatSync(
         isRunningRef.current ||
         liveCompactionOnRef.current ||
         Boolean(getActiveAutoContinuationPending()) ||
-        queueState.paused ||
+        // A card's answer has nothing to wait for in a paused queue that is empty (Discard leaves it so).
+        (queueState.paused && !sendOptions?.uiResponse) ||
         queueState.items.length > 0 ||
         // An earlier send is still on its way to the queue: this one goes behind it, not around it.
         serverEnqueueTailsRef.current.has(key) ||
@@ -6722,32 +6815,30 @@ export function useChatSync(
           if (tails.get(key) === tail) tails.delete(key);
         });
         try {
-          await enqueued;
+          return await enqueued;
         } finally {
           // Listed by the server by now, or refused (the draft goes back to the composer): either way, done here.
           dropOptimisticSend(clientId);
         }
-        return;
       }
 
       const optimistic = makeTimelinePreview();
       syncOptimisticSends([...optimisticSendsRef.current, optimistic]);
 
       if (preparedText.trimStart().startsWith("/")) {
-        await sendSlashCommand({
+        return await sendSlashCommand({
           id: clientId,
           sessionKey: key,
           text: preparedText,
           displayText,
           attachments: preparedAttachments,
-          runOn: startRunOn,
+          sessionOverrides: sendOptions?.sessionOverrides,
           uiResponse: sendOptions?.uiResponse,
           localVoiceJobIds,
         });
-        return;
       }
 
-      await sendIdleAgentMessage({
+      return await sendIdleAgentMessage({
         id: clientId,
         sessionKey: key,
         text: preparedText,
@@ -6756,6 +6847,7 @@ export function useChatSync(
         attachments: preparedAttachments,
         sessionOverrides: sendOptions?.sessionOverrides,
         uiResponse: sendOptions?.uiResponse,
+        typedInComposer: sendOptions?.typedInComposer,
         localVoiceJobIds,
       });
     } finally {
@@ -6775,28 +6867,56 @@ export function useChatSync(
     syncOptimisticSends,
   ]);
 
-  const enqueueSessionSettingsChange = useCallback((rawPatch: Record<string, unknown>): boolean => {
+  const settingsChangeMustQueue = useCallback((): "settings" | "first-message" | null => {
     const key = sessionKeyRef.current;
+    if (!key) return null;
+    const { items } = composerQueueRef.current;
+    if (items.some((item) => item.kind === "session-settings")) return "settings";
+    const onItsWay =
+      isRunningRef.current ||
+      serverEnqueueTailsRef.current.has(key) ||
+      items.some((item) => item.kind === "message");
+    return onItsWay && !chatHasTakenAMessage(serverMessagesRef.current) ? "first-message" : null;
+  }, []);
+
+  const enqueueSessionSettingsChange = useCallback((
+    rawPatch: Record<string, unknown>,
+    sessionKey?: string,
+  ): false | Promise<boolean> => {
+    const key = sessionKey ?? sessionKeyRef.current;
     if (!key || Object.keys(rawPatch).length === 0) return false;
     const { patch, unsetFields } = splitSessionSettingsPatch(rawPatch);
     if (Object.keys(patch).length === 0 && unsetFields.length === 0) return false;
-    void gateway.request("chat.queue.enqueue", {
-      sessionKey: key,
-      idempotencyKey: crypto.randomUUID(),
-      kind: "session-settings",
-      patch,
-      ...(unsetFields.length > 0 ? { unsetFields } : {}),
-    }).then((res) => {
-      if (!isMountedRef.current || sessionKeyRef.current !== key || !res.ok) return;
-      const snapshot = normalizeQueueSnapshot(
-        (res.payload as { queue?: unknown } | undefined)?.queue,
-        key,
-      );
-      if (snapshot) applyServerQueueSnapshot(snapshot);
-    }).catch(() => {
-      toast.error("Couldn’t queue the model change. Please try again.");
+    const send = async (): Promise<boolean> => {
+      const failed = "Couldn’t queue the settings change. Please try again.";
+      try {
+        const res = await gateway.request("chat.queue.enqueue", {
+          sessionKey: key,
+          idempotencyKey: crypto.randomUUID(),
+          kind: "session-settings",
+          patch,
+          ...(unsetFields.length > 0 ? { unsetFields } : {}),
+        });
+        if (!res.ok) {
+          toast.error((res.error as { message?: string } | undefined)?.message ?? failed);
+          return false;
+        }
+        const snapshot = normalizeQueueSnapshot((res.payload as { queue?: unknown } | undefined)?.queue, key);
+        if (snapshot && isMountedRef.current && sessionKeyRef.current === key) applyServerQueueSnapshot(snapshot);
+        return true;
+      } catch {
+        toast.error(failed);
+        return false;
+      }
+    };
+    const tails = serverEnqueueTailsRef.current;
+    const taken: Promise<boolean> = (tails.get(key) ?? Promise.resolve()).then(send).then((ok) => {
+      if (tails.get(key) === tail) tails.delete(key);
+      return ok;
     });
-    return true;
+    const tail = taken.then(() => undefined);
+    tails.set(key, tail);
+    return taken;
   }, [applyServerQueueSnapshot, gateway]);
 
   const cancelSessionSettingsChange = useCallback((): boolean => {
@@ -6868,7 +6988,7 @@ export function useChatSync(
         return;
       }
       if (reason === "stopping") {
-        toast.error("The reply is stopping. If the agent hadn’t read this message yet, it comes back to your queue.");
+        toast.error("The reply is stopping. If the agent hadn’t read this message yet, it goes next.");
         return;
       }
       if (!response.ok) {
@@ -7264,16 +7384,23 @@ export function useChatSync(
   // The server's rows, then the sends it has not listed yet, in the order they
   // were sent. A send's own server row keeps its id (the row's key), so it takes
   // the pending row's place without a remount or a move.
+  // First a message on its way into the chat, until the render that draws its bubble (useJoiningQueueRows). Apart from
+  // the list, which must stay the same array as other rows land: a new one starts the queue panel's move again.
+  const joiningRows = useMemo(
+    () => stillJoining(joining, (id) => serverMessages.some((message) => durableEchoClientId(message) === id || message.coveredClientIds?.includes(id))),
+    [joining, serverMessages],
+  );
   const queuedMessages = useMemo<QueuedChatMessagePreview[]>(() => {
-    const rows = composerQueue.items.map(queuedChatMessagePreviewOf);
-    const listed = new Set(composerQueue.items.map((item) => item.idempotencyKey));
+    const items = withJoiningRows(joiningRows, composerQueue.items);
+    const rows = items.map(queuedChatMessagePreviewOf);
+    const listed = new Set(items.map((item) => item.idempotencyKey));
     for (const pending of optimisticSends) {
       if (!pending.queueItem || listed.has(pending.id)) continue;
       const row = queuedChatMessagePreviewOf(pending.queueItem);
       if (row.kind === "message") rows.push({ ...row, pending: true });
     }
     return rows;
-  }, [composerQueue.items, optimisticSends]);
+  }, [composerQueue.items, joiningRows, optimisticSends]);
   const queuedCount = queuedMessages.length;
 
   const clearEntryWindow = useCallback(() => {
@@ -7581,9 +7708,8 @@ export function useChatSync(
         // chat.abort, which resolves that race safely on the server.
       }
     }
-    // chat.abort pauses the server composer queue (`pauseReason: "user"`),
-    // reverts any unread steered/armed items back to `"paused"`, and
-    // broadcasts `"chat.queue"` to every connected device.
+    // chat.abort takes back the queued messages the reply hasn't read, lets them go next, and broadcasts
+    // `"chat.queue"` to every connected device. A queue the person had paused stays paused.
     await cancelRunCore();
   }, [applyServerQueueSnapshot, cancelRunCore, clearRuntimeState, gateway]);
 
@@ -7603,6 +7729,7 @@ export function useChatSync(
     liveCompaction: liveCompactionState.card,
     replyStuck,
     sessionNotFound,
+    damagedChat,
     isLoadingHistory,
     initialHistoryReady,
     seededFromRevisitCache,
@@ -7631,6 +7758,7 @@ export function useChatSync(
     clearEntryWindow,
     sendMessage,
     enqueueSessionSettingsChange,
+    settingsChangeMustQueue,
     cancelSessionSettingsChange,
     removeQueuedMessage,
     updateQueuedMessage,

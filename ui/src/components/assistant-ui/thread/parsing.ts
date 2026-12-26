@@ -122,7 +122,7 @@ export function parseSubagentContext(text: string): ParsedSubagentContext | unde
 // event marker below does the matching. A spare copy of a string that has two
 // accepted spellings is how the wrong one gets copied into a new reader, so it
 // is gone. The one reader that needs it, the completion card, holds the pair
-// itself (components/chat/InternalTaskCompletionCard.tsx).
+// itself (lib/internal-task-completion.ts).
 export const INTERNAL_EVENT_MARKER = "[Internal task completion event]";
 
 export interface ParsedInternalEvent {

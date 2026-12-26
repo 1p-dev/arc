@@ -1036,10 +1036,38 @@ describe("the effort follows the highlighted row", () => {
     fireEvent.click(within(effortArea()).getByRole("switch", { name: /Fast mode/ }));
     fireEvent.click(applyButton());
     expect(ctx().selectModel).toHaveBeenCalledTimes(1);
-    expect(ctx().selectModel).toHaveBeenCalledWith(ref(ALT), "high");
-    expect(ctx().selectFast).toHaveBeenCalledWith(true);
+    expect(ctx().selectModel).toHaveBeenCalledWith(ref(ALT), "high", true);
+    expect(ctx().selectFast).not.toHaveBeenCalled();
     expect(ctx().selectEffort).not.toHaveBeenCalled();
     expect(document.querySelector("[data-model-picker-panel]")).toBeNull();
+  });
+
+  it("shows the chat's Fast on for a highlighted model that will run fast, and can turn it off with the switch of model", async () => {
+    mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP), activeFast: true });
+    renderPicker();
+    await openPicker();
+    fireEvent.click(pickButton(ALT));
+    const fast = () => within(effortArea()).getByRole("switch", { name: /Fast mode/ });
+    expect(effortArea()).toHaveTextContent(`for ${ALT.name}`);
+    expect(fast()).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(fast());
+    expect(fast()).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(applyButton());
+    expect(ctx().selectModel).toHaveBeenCalledWith(ref(ALT), null, false);
+    expect(ctx().selectFast).not.toHaveBeenCalled();
+  });
+
+  it("shows the chat's Fast on for a highlighted model when the model in use has no Fast", async () => {
+    mocks.ctx = chatModel({ activeModel: ref(MINI), effectiveModel: ref(MINI), activeFast: true });
+    renderPicker();
+    await openPicker();
+    expect(within(effortArea()).queryByRole("switch", { name: /Fast mode/ })).toBeNull();
+    fireEvent.click(pickButton(ALT));
+    expect(within(effortArea()).getByRole("switch", { name: /Fast mode/ })).toHaveAttribute("aria-checked", "true");
+    // Use changes the model alone: the chat's switch is on already.
+    fireEvent.click(applyButton());
+    expect(ctx().selectModel).toHaveBeenCalledWith(ref(ALT), null);
+    expect(ctx().selectFast).not.toHaveBeenCalled();
   });
 
   it("sends the model with its own level when none was set, and leaves Fast alone", async () => {
@@ -1213,8 +1241,8 @@ describe("changing the effort while Auto is highlighted (T-ca78baf884a5)", () =>
     expect(ctx().selectFast).not.toHaveBeenCalled();
     expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent(`Use to follow your routing: ${ALT.name}, Fast on.`);
     fireEvent.click(applyButton());
-    expect(ctx().selectModel).toHaveBeenCalledWith(null, null);
-    expect(ctx().selectFast).toHaveBeenCalledWith(true);
+    expect(ctx().selectModel).toHaveBeenCalledWith(null, null, true);
+    expect(ctx().selectFast).not.toHaveBeenCalled();
   });
 
   it("stages an effort change on a chat that follows routing until Use, without pinning or changing model", async () => {
@@ -1687,6 +1715,244 @@ describe("the effort area in the four shapes (B55)", () => {
     expect(ctx().selectFast).toHaveBeenCalledWith(true);
   });
 
+  describe("says in words what Fast costs, beside the switch", () => {
+    const account = (provider: string, accountKind: "api" | "subscription") => ({
+      id: `${provider}:${accountKind}`,
+      provider,
+      source: "profile",
+      type: accountKind === "api" ? "api_key" : "oauth",
+      accountKind,
+    });
+    /** The flagship on another provider: the cost is known for a few providers by name. */
+    const on = (provider: string): ModelChoice => ({ ...FLAGSHIP, provider });
+    const cost = () => document.querySelector<HTMLElement>("[data-fast-cost]");
+    const useModel = (model: ModelChoice, over: Record<string, unknown> = {}) => {
+      mocks.models = [model, MINI];
+      mocks.ctx = chatModel({ activeModel: ref(model), effectiveModel: ref(model), routingModel: ref(model), ...over });
+    };
+
+    it.each([
+      ["an API key", "openai", "api", "Fast answers sooner and costs twice the price."],
+      [
+        "a ChatGPT plan",
+        "openai-codex",
+        "subscription",
+        "Fast answers sooner and uses up your plan faster. On an API key it costs twice the price.",
+      ],
+    ] as const)("on %s, with the switch off and on, and to a screen reader", async (_who, provider, kind, line) => {
+      useModel(on(provider));
+      mocks.providers = [account(provider, kind)];
+      renderPicker();
+      const panel = await openPicker();
+      const fast = within(panel).getByRole("switch", { name: `Fast mode. ${line}` });
+      expect(fast).toHaveAttribute("aria-checked", "false");
+      expect(cost()).toHaveTextContent(line);
+      expect(fast.closest("label")).toContainElement(cost());
+      fireEvent.click(fast);
+      expect(fast).toHaveAttribute("aria-checked", "true");
+      expect(cost()).toHaveTextContent(line);
+    });
+
+    describe("on a Claude plan, where Fast does nothing", () => {
+      const line = "Fast has no effect on a Claude plan. It needs an API key.";
+      const fastSwitch = () => screen.getByRole("switch", { name: `Fast mode. ${line}` });
+
+      it("can't be turned on, and says why", async () => {
+        useModel(on("anthropic"));
+        mocks.providers = [account("anthropic", "subscription")];
+        renderPicker();
+        await openPicker();
+        expect(cost()).toHaveTextContent(line);
+        expect(fastSwitch()).toBeDisabled();
+        fireEvent.click(fastSwitch());
+        expect(fastSwitch()).toHaveAttribute("aria-checked", "false");
+        expect(applyButton()).toBeDisabled();
+        expect(ctx().selectFast).not.toHaveBeenCalled();
+      });
+
+      it("can be turned off when it was on", async () => {
+        useModel(on("anthropic"), { activeFast: true });
+        mocks.providers = [account("anthropic", "subscription")];
+        renderPicker();
+        await openPicker();
+        expect(cost()).toHaveTextContent(line);
+        expect(fastSwitch()).toBeEnabled();
+        fireEvent.click(fastSwitch());
+        fireEvent.click(applyButton());
+        expect(ctx().selectFast).toHaveBeenCalledWith(false);
+      });
+    });
+
+    it("never says twice before the accounts are known", async () => {
+      useModel(on("openai"));
+      renderPicker();
+      await openPicker();
+      expect(cost()).toHaveTextContent("Fast answers sooner and can cost more.");
+      expect(cost()).not.toHaveTextContent("twice");
+    });
+
+    it("can cost more, and can be turned on, in a chat on the key when a Claude sign-in stands beside it", async () => {
+      useModel(on("anthropic"), { accountBilling: [{ provider: "anthropic", billing: "pay_per_use" }] });
+      mocks.providers = [account("anthropic", "subscription"), account("anthropic", "api")];
+      renderPicker();
+      const panel = await openPicker();
+      expect(cost()).toHaveTextContent("Fast answers sooner and can cost more.");
+      const fast = within(panel).getByRole("switch", { name: /Fast mode/ });
+      expect(fast).toBeEnabled();
+      fireEvent.click(fast);
+      fireEvent.click(applyButton());
+      expect(ctx().selectFast).toHaveBeenCalledWith(true);
+    });
+
+    it("can cost more on a router's row that counts as API", async () => {
+      useModel(on("cliproxy"));
+      mocks.providers = [account("cliproxy", "api")];
+      renderPicker();
+      await openPicker();
+      expect(cost()).toHaveTextContent("Fast answers sooner and can cost more.");
+    });
+
+    it("follows the highlighted model, and goes with a model that has no Fast", async () => {
+      const other = { ...withEffort("api-snapshot-20260115", BAR), provider: "openai-codex" };
+      useModel(on("openai"));
+      mocks.models = [on("openai"), other, MINI];
+      mocks.providers = [account("openai", "api"), account("openai-codex", "subscription")];
+      renderPicker();
+      await openPicker();
+      expect(cost()).toHaveTextContent("costs twice the price");
+      fireEvent.change(screen.getByRole("textbox", { name: "Search all models" }), { target: { value: other.id } });
+      fireEvent.click(pickButton(other));
+      expect(cost()).toHaveTextContent("uses up your plan faster");
+      fireEvent.change(screen.getByRole("textbox", { name: "Search all models" }), { target: { value: MINI.id } });
+      fireEvent.click(pickButton(MINI));
+      expect(cost()).toBeNull();
+    });
+
+    describe("where Auto will pick the model, whose cost nobody has seen", () => {
+      const fast = () => screen.queryByRole("switch", { name: /Fast mode/ });
+      const other = () => ({ ...withEffort("api-snapshot-20260115", BAR), provider: "openai" }) as ModelChoice;
+      /** A chat on a picked model, whose route is an Auto pick that would give `other` now. */
+      const usePinnedBesideAutoPick = (over: Record<string, unknown> = {}) => {
+        useModel(on("openai"), { routingModel: ref(other()), routeIsAutoPick: true, ...over });
+        mocks.models = [on("openai"), other(), MINI];
+        mocks.providers = [account("openai", "api")];
+      };
+
+      it("offers no Fast while Auto is highlighted on a new chat", async () => {
+        useModel(on("openai"), { activeModel: null, isChatStarted: () => false, selectAuto: vi.fn() });
+        mocks.providers = [account("openai", "api")];
+        mocks.purposes = { purposes: { judgement: { providers: [{ usable: true, default: "a/b" }] } } };
+        renderPicker();
+        await openPicker();
+        expect(fast()).toBeInTheDocument();
+        fireEvent.click(segment("Auto"));
+        expect(fast()).toBeNull();
+        expect(cost()).toBeNull();
+        fireEvent.click(applyButton());
+        expect(ctx().selectFast).not.toHaveBeenCalled();
+      });
+
+      it("reads a drafted Fast as off on Auto, and as on again for a model highlighted from there", async () => {
+        useModel(on("openai"), { activeModel: null, isChatStarted: () => false, autoModel: true, activeFast: true });
+        mocks.providers = [account("openai", "api")];
+        renderPicker();
+        expect(within(trigger()).queryByText(", fast mode on")).toBeNull();
+        await openPicker();
+        expect(fast()).toBeNull();
+        fireEvent.click(pickButton(on("openai")));
+        expect(fast()).toHaveAttribute("aria-checked", "true");
+        expect(cost()).toHaveTextContent("costs twice the price");
+      });
+
+      it("offers and sends no Fast on a new chat's way to a route that is an Auto pick", async () => {
+        usePinnedBesideAutoPick({ isChatStarted: () => false });
+        renderPicker();
+        await openPicker();
+        fireEvent.click(fast()!);
+        fireEvent.click(segment("Your routing"));
+        expect(fast()).toBeNull();
+        expect(cost()).toBeNull();
+        fireEvent.click(applyButton());
+        expect(ctx().selectModel).toHaveBeenCalledWith(null, null);
+        expect(ctx().selectFast).not.toHaveBeenCalled();
+      });
+
+      it("turns Fast off when a started chat goes to a route that is an Auto pick", async () => {
+        usePinnedBesideAutoPick({ isChatStarted: () => true, activeFast: true });
+        renderPicker();
+        await openPicker();
+        expect(fast()).toHaveAttribute("aria-checked", "true");
+        fireEvent.click(segment("Your routing"));
+        expect(fast()).toBeNull();
+        fireEvent.click(applyButton());
+        expect(ctx().selectModel).toHaveBeenCalledWith(null, null, false);
+        expect(ctx().selectFast).not.toHaveBeenCalled();
+      });
+
+      it("lets a started chat that follows such a route turn Fast off, and not on", async () => {
+        const follows = { activeModel: null, isChatStarted: () => true, routeIsAutoPick: true };
+        useModel(on("openai"), { ...follows, activeFast: true });
+        mocks.providers = [account("openai", "api")];
+        const view = renderPicker();
+        await openPicker();
+        fireEvent.click(fast()!);
+        fireEvent.click(applyButton());
+        expect(ctx().selectFast).toHaveBeenCalledWith(false);
+        view.unmount();
+
+        useModel(on("openai"), follows);
+        renderPicker();
+        await openPicker();
+        expect(fast()).toBeNull();
+      });
+
+      it("offers Fast again once Auto has picked, for the model it picked", async () => {
+        usePinnedBesideAutoPick({
+          isChatStarted: () => true,
+          sessionChosenBy: { pin: ref(on("openai")), chosenBy: { by: "auto", model: ref(on("openai")) } },
+        });
+        renderPicker();
+        await openPicker();
+        expect(segment("Auto")).toHaveAttribute("aria-checked", "true");
+        expect(fast()).toBeInTheDocument();
+        expect(cost()).toHaveTextContent("costs twice the price");
+        // The route would ask Auto again, so Fast goes with the model Auto picked.
+        fireEvent.click(fast()!);
+        expect(segment("This model")).toHaveAttribute("aria-checked", "true");
+        expect(fast()).toHaveAttribute("aria-checked", "true");
+        fireEvent.click(applyButton());
+        expect(ctx().selectModel).toHaveBeenCalledWith(ref(on("openai")), null, true);
+        expect(ctx().selectFast).not.toHaveBeenCalled();
+      });
+
+      it("turns Fast off on the way from Auto's pick to a route that would ask Auto again", async () => {
+        usePinnedBesideAutoPick({
+          isChatStarted: () => true,
+          activeFast: true,
+          sessionChosenBy: { pin: ref(on("openai")), chosenBy: { by: "auto", model: ref(on("openai")) } },
+        });
+        renderPicker();
+        await openPicker();
+        expect(fast()).toHaveAttribute("aria-checked", "true");
+        fireEvent.click(segment("Your routing"));
+        expect(fast()).toBeNull();
+        fireEvent.click(applyButton());
+        expect(ctx().selectModel).toHaveBeenCalledWith(null, null, false);
+        expect(ctx().selectFast).not.toHaveBeenCalled();
+      });
+    });
+
+    it("shows on the phone sheet too", async () => {
+      mocks.mobile = true;
+      useModel(on("openai"));
+      mocks.providers = [account("openai", "api")];
+      renderPicker();
+      const panel = await openPicker();
+      expect(panel).toHaveAttribute("data-model-picker-panel", "stacked");
+      expect(cost()).toHaveTextContent("Fast answers sooner and costs twice the price.");
+    });
+  });
+
   it("draws the effort area in the mock's tones (light rail on the chip tone, muted fast glyph, the mock's dark amber)", async () => {
     mocks.ctx = chatModel({ activeFast: true });
     renderPicker();
@@ -1873,6 +2139,19 @@ describe("on a desktop", () => {
     expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
 
+  it("doesn't name the pinned model's rule beside the model routing would choose", async () => {
+    mocks.ctx = chatModel({
+      activeModel: ref(MINI),
+      routeDecision: { source: "rule", label: "Agent model rule" },
+    });
+    renderPicker();
+    await openPicker();
+    fireEvent.click(segment("Your routing"));
+    const bar = document.querySelector("[data-model-use-bar]");
+    expect(bar).toHaveTextContent("Your routing settings choose the model.");
+    expect(bar).not.toHaveTextContent("Agent model rule");
+  });
+
   it("puts Use level with the segments on one row, 34px as the track is, and the line under both", async () => {
     renderPicker();
     await openPicker();
@@ -1995,6 +2274,18 @@ describe("a chat with a coding harness", () => {
     expect(screen.queryByRole("radio", { name: "Your routing" })).toBeNull();
     expect(screen.queryByRole("radio", { name: "Auto" })).toBeNull();
     expect(document.querySelector("[data-effort-shape]")).toBeNull();
+  });
+
+  it("shows no Fast in a started chat on a harness, which is never told of it", async () => {
+    mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP), isChatStarted: () => true, activeFast: true });
+    renderPicker({
+      harness: harness({ running: ref(FLAGSHIP), effortLevels: ["low", "high"], efforts: { [ref(FLAGSHIP)]: ["low", "high"] } }),
+    });
+    await openPicker();
+    expect(document.querySelector("[data-effort-shape]")).toBeTruthy();
+    expect(screen.queryByRole("switch", { name: /Fast mode/ })).toBeNull();
+    expect(document.querySelector("[data-fast-cost]")).toBeNull();
+    expect(within(trigger()).queryByText(", fast mode on")).toBeNull();
   });
 
   it("lists a model of its harness that no account of Arc's connects", async () => {

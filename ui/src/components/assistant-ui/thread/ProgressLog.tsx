@@ -26,6 +26,8 @@ import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { ChatHistoryOmissionNotice } from "@/components/chat/ChatHistoryOmissionNotice";
+import { TodoItems } from "@/components/chat/TodoItems";
+import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
 import { isToolResultOmission } from "@/lib/tool-result-omission";
 import { parseToolsLoadResult } from "@/lib/tools-loaded";
 import type { ProgressEntry, ProgressToolRef } from "@/lib/progress-entries";
@@ -93,7 +95,7 @@ function EntryLabel({ entry, className }: { entry: ProgressEntry; className?: st
 }
 const ROW_ICON = "mt-[3px] h-3 w-3 shrink-0";
 
-function StatusMark({ status, refusal }: { status: ProgressEntry["status"]; refusal?: ProgressEntry["refusal"] }) {
+export function StatusMark({ status, refusal }: { status: ProgressEntry["status"]; refusal?: ProgressEntry["refusal"] }) {
   if (status === "failed" && refusal?.kind === "confirm_required") {
     return (
       <span
@@ -152,7 +154,7 @@ function ThoughtRow({ entry }: { entry: ProgressEntry }) {
         // thought reads at the same size as the rows around it.
         className="prose dark:prose-invert min-w-0 max-w-none text-[13px] italic leading-relaxed text-muted-foreground prose-p:my-0.5 prose-p:text-[13px] prose-p:leading-relaxed prose-strong:text-foreground/80 prose-headings:my-1 prose-headings:text-[13px] prose-headings:font-semibold prose-headings:text-foreground/80 prose-ul:my-0.5 prose-ol:my-0.5 prose-li:my-0 prose-li:text-[13px] prose-code:text-[12px] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
       >
-        <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{`“${text}”`}</ReactMarkdown>
+        <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} components={OUTSIDE_LINK_COMPONENTS}>{`“${text}”`}</ReactMarkdown>
       </div>
     </div>
   );
@@ -187,6 +189,21 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 const PRE = "rounded-md border border-border/60 bg-background/70 p-2 font-mono text-[12px] leading-relaxed text-foreground/90";
+
+/** The agent's own to-do list as the step left it, with the rows a list in a reply has. */
+function OwnTodoDetail({ items }: { items: NonNullable<ProgressToolRef["ownTodos"]> }) {
+  return (
+    <div className="ml-5 pb-1">
+      {items.length > 0 ? (
+        <div className="ui-card">
+          <TodoItems items={items} label="Its own to-do list" textClass="text-[13px]" />
+        </div>
+      ) : (
+        <p className="text-muted-foreground">The list is empty.</p>
+      )}
+    </div>
+  );
+}
 
 function ToolDetail({ tool, status }: { tool: ProgressToolRef; status: ProgressEntry["status"] }) {
   const omission = isToolResultOmission(tool.result) ? tool.result : null;
@@ -296,7 +313,7 @@ function ToolRow({ entry }: { entry: ProgressEntry }) {
       {tool && everOpened && (
         <AnimatedCollapse open={slidOpen}>
           <div aria-hidden={!open} {...(open ? {} : { inert: "" })}>
-            <ToolDetail tool={tool} status={entry.status} />
+            {tool.ownTodos ? <OwnTodoDetail items={tool.ownTodos} /> : <ToolDetail tool={tool} status={entry.status} />}
           </div>
         </AnimatedCollapse>
       )}

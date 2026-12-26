@@ -34,8 +34,23 @@ export function hostedPageLocationOf(data: unknown, site: string): string | null
     return null;
   }
   if (parsed.origin !== SAME_SITE) return null;
-  const path = `${parsed.pathname}${parsed.search}${parsed.hash}`;
-  return path.startsWith(site) ? path : null;
+  if (!parsed.pathname.startsWith(site) || pathInSite(parsed.pathname.slice(site.length)) === null) return null;
+  return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+}
+
+/**
+ * What an address names inside its site, decoded as the server decodes it, or null when it isn't a path in that site.
+ */
+export function pathInSite(encoded: string): string | null {
+  let path: string;
+  try {
+    path = decodeURIComponent(encoded);
+  } catch {
+    return null;
+  }
+  // eslint-disable-next-line no-control-regex -- refusing control characters is the point
+  if (/[\u0000-\u001f\u007f\\]/.test(path)) return null;
+  return path.split("/").some((segment) => segment === "." || segment === "..") ? null : path;
 }
 
 /** The hosted site a page tab's start path belongs to (`/__files__/<mount>/`), or null for any other page. */

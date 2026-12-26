@@ -9,7 +9,7 @@ import { voiceProviderLabel } from "@/lib/voice-providers";
  * The model each voice provider uses for a job, one pick per provider:
  * `agents.defaults.voiceModels.{speech, narration, realtimeTranscription,
  * realtimeVoice}[provider]`. Picking the catalogue's default clears it, so the
- * provider follows the catalogue. The Voice Models tabs draw these on a list's
+ * provider follows the catalogue. The Voice page's Services tab draws these on a list's
  * rows and under it.
  */
 

@@ -5,6 +5,7 @@ import {
   Download,
   Eye,
   GripVertical,
+  Info,
   Loader2,
   MoreVertical,
   Pencil,
@@ -18,6 +19,7 @@ import { toast } from "sonner";
 import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import FileViewer from "@/components/workspace/FileViewer";
 import { htmlAssetPaths } from "@/components/workspace/html-asset-urls";
+import { hasBlockedScripts } from "@/components/workspace/html-blocked-scripts";
 import { dirnameOf } from "@/components/workspace/resolveMarkdownLink";
 import { useClipboard } from "@/contexts/ClipboardContext";
 import { useGateway } from "@/gateway/hooks";
@@ -33,6 +35,7 @@ import {
   isTextMime,
   type TextFileFormat,
 } from "@/lib/file-mime";
+import { restoreLineEnds, withLf } from "@/lib/line-ends";
 import { isModelMime } from "@/lib/model-formats";
 import { workspaceLinkKind } from "@/lib/workspace-link-kind";
 import { PANEL_BAND_BUTTON, PanelBandControls, usePanelControlsSlot } from "@/components/panels/panel-controls-slot";
@@ -53,7 +56,6 @@ import { cn } from "@/lib/utils";
 import { QuietScroller } from "@/components/QuietScroller";
 import { anchorScroller } from "@/lib/reading-anchor/dom";
 import type { ReadingAnchor } from "@/lib/reading-anchor/geometry";
-import { lfText } from "@/lib/reading-anchor/source-text";
 import { AnchorHandoffContext, useAnchorHandoffState } from "./anchor-handoff";
 import { canShowPlace, placeAtDoubleClick, readingPlace, showReadingPlace } from "./reading-place";
 import type { PreviewMode, PreviewTarget } from "./RightPanelContext";
@@ -138,6 +140,9 @@ export default function FilePreviewPane({
   // Set when the file's bytes are text that can be edited, judged by the bytes and not the name, with how they were
   // written (encoding, byte-order mark, line ends) so a save writes them back the same way (decodeDownloadedFile).
   const [textFormat, setTextFormat] = useState<TextFileFormat | null>(null);
+  // The text as the editors hold it. `content` keeps the file's own line ends, and a save gives each line its own back:
+  // given a carriage return, the rich editor rewrites the Markdown of blocks nobody changed (lib/line-ends.ts).
+  const editableText = useMemo(() => withLf(content), [content]);
   // Editing in the tab (operator, 2026-10-13): a draft of the text, saved through the workspace write. While it is
   // open the tab does not reload under the person; a change on disk meanwhile is remembered and asked about on save.
   const [editing, setEditing] = useState(false);
@@ -397,7 +402,7 @@ export default function FilePreviewPane({
       const result = await api.downloadNamedWorkspaceFile(target.workspaceId, target.path);
       const serverMime = result.mimeType || "application/octet-stream";
       const file = decodeDownloadedFile(result.contentBase64, serverMime === "application/octet-stream" ? inferredMime : serverMime);
-      changed = lfText(file.content) !== lfText(editBaseRef.current);
+      changed = withLf(file.content) !== editBaseRef.current;
     } catch {
       // Unreadable now: say it may have changed, as before.
     }
@@ -435,18 +440,18 @@ export default function FilePreviewPane({
   const startEditing = useCallback(
     (place?: ReadingAnchor | null) => {
       handoff.hold(place);
-      editBaseRef.current = content;
+      editBaseRef.current = editableText;
       // The agent's highlighted lines give way once the person edits: back from the editor, the highlight would
       // scroll itself to the middle of the view rather than stay where they were.
       if (lineKey) setLineCleared(lineKey);
-      setDraft(content);
+      setDraft(editableText);
       setEditorMode("rich");
       setHtmlView("source");
       setChangedOnDisk(false);
       assetsChangedWhileEditingRef.current = false;
       setEditing(true);
     },
-    [content, handoff, lineKey],
+    [editableText, handoff, lineKey],
   );
   /**
    * Whether leaving the editor must redraw the page: its frame stayed up running the draft while a file it loads
@@ -467,23 +472,23 @@ export default function FilePreviewPane({
     handoff.hold();
     setEditing(false);
     setHtmlView("view");
-    if (changedOnDisk || redrawAfterEditing(draft === content)) setRevision((r) => r + 1);
+    if (changedOnDisk || redrawAfterEditing(draft === editableText)) setRevision((r) => r + 1);
     setChangedOnDisk(false);
-  }, [changedOnDisk, draft, content, handoff, redrawAfterEditing]);
+  }, [changedOnDisk, draft, editableText, handoff, redrawAfterEditing]);
   const cancelEditing = useCallback(() => {
-    if (draft !== content && !window.confirm("Discard your changes to this file?")) return;
+    if (draft !== editableText && !window.confirm("Discard your changes to this file?")) return;
     endEditing();
-  }, [draft, content, endEditing]);
+  }, [draft, editableText, endEditing]);
   // The HTML switch. View with nothing changed simply leaves the editor; with changes, the page runs the draft.
   const showHtmlPage = useCallback(() => {
     if (!editing) return;
-    if (draft === content) {
+    if (draft === editableText) {
       endEditing();
       return;
     }
     handoff.hold();
     setHtmlView("view");
-  }, [editing, draft, content, endEditing, handoff]);
+  }, [editing, draft, editableText, endEditing, handoff]);
   const showHtmlSource = useCallback(() => {
     if (editing) setHtmlView("source");
     else startEditing();
@@ -513,14 +518,15 @@ export default function FilePreviewPane({
     // The save's own echo from disk must read as unchanged, and it can arrive before the write's reply does.
     const previousBase = editBaseRef.current;
     editBaseRef.current = draft;
+    const saved = restoreLineEnds(content, draft);
     setSaving(true);
     try {
-      await api.uploadNamedWorkspaceFile(target.workspaceId, target.path, encodeTextFile(draft, textFormat));
+      await api.uploadNamedWorkspaceFile(target.workspaceId, target.path, encodeTextFile(saved, textFormat));
       toast.success(`Saved ${fileName}`);
       onSaved?.(target.path);
       // The pane moved on to another file while this one saved: nothing of this draft belongs on it.
       if (targetKeyRef.current !== savedKey) return true;
-      setContent(draft);
+      setContent(saved);
       setChangedOnDisk(false);
       if (close) {
         handoff.hold();
@@ -536,7 +542,7 @@ export default function FilePreviewPane({
     } finally {
       setSaving(false);
     }
-  }, [saving, changedOnDisk, textFormat, targetKey, api, target.workspaceId, target.path, draft, onSaved, fileName, handoff, redrawAfterEditing]);
+  }, [saving, changedOnDisk, textFormat, targetKey, api, target.workspaceId, target.path, content, draft, onSaved, fileName, handoff, redrawAfterEditing]);
   // Ctrl or Cmd + S saves while editing, inside this tab only, and keeps editing.
   const onEditKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -565,6 +571,12 @@ export default function FilePreviewPane({
   // The reading view drawn again (after an editor, or a reload) opens at the place waiting for it. An HTML page in its
   // frame cannot show one, so the place waits for the source editor coming back.
   const readingShown = !loading && !error && (!editing || htmlPreviewing);
+  const linesShown = Boolean(line) && lineKey !== lineCleared && isTextMime(mimeType) && !editing;
+  const pageShown = isHtmlFile && readingShown && !linesShown;
+  const pageText = htmlPreviewing ? draft : editableText;
+  const scriptsBlocked = useMemo(() => pageShown && hasBlockedScripts(pageText), [pageShown, pageText]);
+  // The page whose line about its scripts the person closed: it stays closed for as long as this tab is open.
+  const [scriptsLineClosed, setScriptsLineClosed] = useState<string | null>(null);
   useLayoutEffect(() => {
     if (!readingShown || !handoff.waiting() || !canShowPlace(contentRef.current)) return;
     const place = handoff.take();
@@ -824,7 +836,7 @@ export default function FilePreviewPane({
       {inBand && editing ? (
         <PanelBandControls slot={bandSlot}>
           {htmlSwitch}
-          {htmlPreviewing && draft !== content ? (
+          {htmlPreviewing && draft !== editableText ? (
             <span className="px-1 text-xs text-muted-foreground" role="status">
               Not saved yet
             </span>
@@ -972,6 +984,25 @@ export default function FilePreviewPane({
         </div>
       )}
 
+      {scriptsBlocked && scriptsLineClosed !== targetKey ? (
+        <div role="note" className="flex shrink-0 items-start gap-2 border-b border-border bg-muted px-4 py-2 text-xs text-muted-foreground">
+          <Info className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            Some of this page's scripts don't run here, so parts of it may be missing. To use the whole page, ask your agent
+            to host it.
+          </span>
+          <button
+            type="button"
+            onClick={() => setScriptsLineClosed(targetKey)}
+            aria-label="Hide this notice"
+            title="Hide this notice"
+            className="-my-0.5 grid h-5 w-5 shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+
       {/* Content */}
       <div ref={contentRef} className="flex-1 min-h-0" onKeyDown={onEditKeyDown} onDoubleClick={onReadingDoubleClick}>
         {editing && !htmlPreviewing ? (
@@ -994,14 +1025,15 @@ export default function FilePreviewPane({
               <p className="text-sm text-destructive">{error}</p>
             </div>
           </MissingFileOr>
-        ) : line && lineKey !== lineCleared && isTextMime(mimeType) && !editing ? (
+        ) : line && linesShown ? (
           <QuietScroller frameClassName="h-full" className="overflow-y-auto" {...anchorScroller}>
             <LineHighlightView content={content} start={line.start} end={line.end} onDismiss={() => setLineCleared(lineKey)} />
           </QuietScroller>
         ) : (
           <FileViewer
-            // An HTML page viewed while its source is being edited runs the draft (the switch above).
-            content={htmlPreviewing ? draft : content}
+            // An HTML page viewed while its source is being edited runs the draft (the switch above). It always runs in
+            // LF, as the draft is, so saving a CR LF page gives its frame the same text and does not redraw it.
+            content={htmlPreviewing ? draft : isHtmlFile ? editableText : content}
             mimeType={mimeType}
             fileName={fileName}
             directUrl={signedUrl}

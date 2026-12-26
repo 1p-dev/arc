@@ -100,6 +100,17 @@ describe("SystemNoticeCard explicit notice visibility", () => {
     expect(screen.getByText(text).closest("[data-notice]")).not.toBeNull();
   });
 
+  it("draws the line about a routing rule's model that isn't used", () => {
+    const text =
+      "Claude Code is answering with Model A, this agent's own model. A routing rule names Model B, but it isn't used because the agent already runs on Claude Code. To use it, set it as the agent's model.";
+    const system = { type: "harness-model", severity: "info", data: { source: "ignored-rule-model" } } as const;
+
+    render(<SystemNoticeCard system={system} text={text} />);
+
+    expect(screen.getByText(text).closest("[data-notice]")).not.toBeNull();
+    expect(drawsNothingForOperator(system)).toBe(false);
+  });
+
   // Lane W's live check, 23 Nov 2026: a harness chat that could not resume its session carried on fresh, unsaid.
   it("renders a Player One AI plan's running-low notice as a status strip", () => {
     const text = "Player One AI: 82% of this plan's weekly allowance is used. It resets 2026-12-04 12:00 UTC.";
@@ -134,6 +145,11 @@ describe("SystemNoticeCard explicit notice visibility", () => {
       text: "This conversation moved to Project Atlas.",
     },
     {
+      name: "harness start warning",
+      data: { source: "harness-start", event: "gateway-unfenced" },
+      text: "Arc's delete and protected-path checks don't apply here.",
+    },
+    {
       name: "tool-result unmask",
       data: { source: "tool-result-unmask", tool: "exec", names: ["OpenAI key"] },
       text: "Unmasked OpenAI key for exec",
@@ -147,6 +163,21 @@ describe("SystemNoticeCard explicit notice visibility", () => {
       name: "older chat moved off its inherited pool",
       data: { source: "account-pools", event: "moved" },
       text: "This chat now pays from pool Studio, not Client B.",
+    },
+    {
+      name: "new chat on a later sign-in of its pool",
+      data: { source: "account-pools", event: "sign-in-passed-over" },
+      text: "Antigravity CLI runs on the sign-in on box-beta in account pool \"Studio\".",
+    },
+    {
+      name: "new chat whose routing entry's harness was passed over",
+      data: { source: "account-pools", event: "harness-passed-over" },
+      text: "This chat runs on Arc: Account pool \"Studio\" does not allow Claude Code.",
+    },
+    {
+      name: "a card refused an answer that had waited",
+      data: { source: "card-answer", event: "refused" },
+      text: "Your answer “Send the report?: yes” did not reach the agent. This card is closed.",
     },
     {
       name: "harness memory nudge",
@@ -361,6 +392,21 @@ describe("SystemNoticeCard: a voice call a provider's terminal error ended", () 
       />,
     );
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("shows the person what they had answered when their card refused it", () => {
+    const data = { source: "card-answer", event: "refused", answer: "You pressed: Confirm\nYour name: Grace" };
+    render(<SystemNoticeCard system={{ type: "system-notice", severity: "warn", data }} text="The agent didn't get your answer." />);
+    expect(screen.getByText(/Your name: Grace/)).toBeInTheDocument();
+  });
+
+  it("shows the line for a question a restart left open", () => {
+    const system = { type: "system-notice", severity: "info" as const, data: { source: "operator-question-open" } };
+    const text = "Arc restarted while your last message was being handled, and this question is still open: “Send it today?”.";
+    render(<SystemNoticeCard system={system} text={text} />);
+
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(drawsNothingForOperator(system)).toBe(false);
   });
 
   it("offers no button for a voice error that did not end the call", () => {

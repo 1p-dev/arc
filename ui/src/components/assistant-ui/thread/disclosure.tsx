@@ -2,8 +2,9 @@
 // streaming remounts, the hooks that read them, an animated collapse wrapper,
 // and a copy-to-clipboard <pre>.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Check, Copy, Loader2 } from "lucide-react";
+import { useHeightReveal } from "@/components/ui-cards/components/reveal";
 
 // Expanded-state store (survives component remounts during streaming)
 
@@ -55,44 +56,16 @@ export function useCardExpanded(storeKey: string): [number | null, (idx: number 
   return [expandedIdx, setExpandedIdx];
 }
 
+const COLLAPSE_S = 0.2;
+
+/** Opens and closes by its own height; at once under reduced motion (`useHeightReveal`). */
 export const AnimatedCollapse = ({ open, children }: { open: boolean; children: ReactNode }) => {
-  const contentRef = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState<number | "auto">(open ? "auto" : 0);
-  const prevOpen = useRef(open);
-
-  useEffect(() => {
-    if (!contentRef.current) return;
-    if (open && !prevOpen.current) {
-      // Expanding: measure then animate from 0 to measured height
-      const h = contentRef.current.scrollHeight;
-      setHeight(0);
-      // Force reflow before setting target height
-      requestAnimationFrame(() => {
-        setHeight(h);
-        // After transition, switch to auto so content can reflow
-        const timer = setTimeout(() => setHeight("auto"), 200);
-        return () => clearTimeout(timer);
-      });
-    } else if (!open && prevOpen.current) {
-      // Collapsing: set explicit height first, then animate to 0
-      const h = contentRef.current.scrollHeight;
-      setHeight(h);
-      requestAnimationFrame(() => setHeight(0));
-    }
-    prevOpen.current = open;
-  }, [open]);
-
+  const { box, inner } = useHeightReveal(open, COLLAPSE_S);
   return (
-    <div
-      style={{
-        height: height === "auto" ? "auto" : `${height}px`,
-        overflow: "hidden",
-        transition: height === "auto" ? "none" : "height 200ms ease-in-out",
-      }}
-    >
+    <div ref={box} className="overflow-hidden">
       {/* A block formatting context, so a first or last child's margin stays inside and is measured: without it the
-          margin collapsed through, was not in scrollHeight, and the box snapped by it when it went to auto. */}
-      <div ref={contentRef} className="flow-root">
+          margin collapsed through, was not in the measured height, and the box snapped by it when it went to auto. */}
+      <div ref={inner} className="flow-root">
         {children}
       </div>
     </div>

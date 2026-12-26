@@ -24,12 +24,13 @@ export function arcLiveFile(name: string): string {
 }
 
 /**
- * The scripts the page loads, in its order. The shipped org chart (`__ui/`) is left out unless asked for: a test that
+ * The scripts the page loads, in its order, without the scroll bar's, which the web UI serves by an absolute address
+ * (`arc-live-scrollbar.test.ts` runs that one). The shipped org chart (`__ui/`) is left out unless asked for: a test that
  * draws the Organization tab hands the page a fake `PlayerOneUI.orgChart`, as the SDK is faked, and without one the tab
  * shows its plain list.
  */
 export function arcLiveScripts({ shipped = false }: { shipped?: boolean } = {}): string[] {
-  return [...arcLiveFile("index.html").matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]).filter((name) => shipped || !name.startsWith("__ui/"));
+  return [...arcLiveFile("index.html").matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]).filter((name) => !name.startsWith("/") && (shipped || !name.startsWith("__ui/")));
 }
 
 /** Runs these of the app's scripts (all of them, in the page's order, by default) in the test's window. */

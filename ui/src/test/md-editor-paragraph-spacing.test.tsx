@@ -179,6 +179,10 @@ describe("Markdown file editor paragraph spacing", () => {
     );
     expect(bottomReset?.decls["margin-bottom"]).toBe("0");
 
+    // List items are indented as prose-base indents a list, so bullets and numbers are not drawn in the page's margin.
+    const listRule = parsedRules.find((r) => r.selectors.includes(".md-file-editor > .slate-p:has(> ul, > ol)"));
+    expect(listRule?.decls["padding-inline-start"]).toBe("1.625em");
+
     // Both Markdown file editors load the stylesheet; card RichTextField and shared plugins do not.
     const fileTabSource = readFileSync(path.join(uiSrc, "components/right-panel/FileTabRichEditor.tsx"), "utf8");
     const fullscreenSource = readFileSync(path.join(uiSrc, "components/FullscreenMdEditor.tsx"), "utf8");

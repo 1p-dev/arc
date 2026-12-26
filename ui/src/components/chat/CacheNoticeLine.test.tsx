@@ -16,6 +16,12 @@ const state = vi.hoisted(() => ({
   },
   reports: [] as Array<{ startedBy?: string; createdAt?: string }>,
   surface: "webchat",
+  /** How often each was read, by the chat asked for. */
+  settingsReads: 0,
+  listReads: [] as string[],
+  listFails: false,
+  events: new Set<(event: unknown) => void>(),
+  statuses: new Set<(status: string) => void>(),
 }));
 
 vi.mock("@assistant-ui/store", () => ({
@@ -23,15 +29,38 @@ vi.mock("@assistant-ui/store", () => ({
     pick({ thread: { isRunning: state.running }, composer: { text: state.text } }),
 }));
 // One client for the page's life, as the app's is: a new one each render would read again and again.
-const gateway = vi.hoisted(() => ({}));
+const gateway = vi.hoisted(() => ({
+  onStatus: (handler: (status: string) => void) => {
+    state.statuses.add(handler);
+    return () => state.statuses.delete(handler);
+  },
+}));
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway }));
-vi.mock("@/gateway/useOrchestrationEvents", () => ({ useOrchestrationEvents: () => {} }));
+vi.mock("@/gateway/useOrchestrationEvents", async () => {
+  const { useEffect } = await import("react");
+  return {
+    useOrchestrationEvents: (handler: (event: unknown) => void) =>
+      useEffect(() => {
+        state.events.add(handler);
+        return () => {
+          state.events.delete(handler);
+        };
+      }, [handler]),
+  };
+});
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({ useChatPresenceSurface: () => state.surface }));
 vi.mock("@/components/chat-settings/compaction/compaction-read", () => ({
-  readCompaction: async () => ({ idle: { ...state.idle } }),
+  readCompaction: async () => {
+    state.settingsReads += 1;
+    return { idle: { ...state.idle } };
+  },
 }));
 vi.mock("@/components/chat-settings/compaction/compaction-history", () => ({
-  loadPastCompactions: async () => state.reports,
+  loadPastCompactions: async (_gateway: unknown, sessionKey: string) => {
+    state.listReads.push(sessionKey);
+    if (state.listFails) throw new Error("The compaction history could not be read.");
+    return state.reports;
+  },
 }));
 vi.mock("@/components/chat-settings/useChatSettingsRoute", () => ({
   useChatSettingsRoute: () => ({
@@ -83,10 +112,99 @@ beforeEach(() => {
   };
   state.reports = [];
   state.surface = "webchat";
+  state.settingsReads = 0;
+  state.listReads = [];
+  state.listFails = false;
+  state.events.clear();
+  state.statuses.clear();
 });
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+  });
+
+// The list of past compactions carries every summary in full: megabytes in a long chat, for one time.
+describe("how often the cache line reads the past compactions", () => {
+  const KEY = "agent:main:abc";
+  const comeBack = async () => {
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+  };
+
+  it("reads them once, however often a reply ends or the person comes back", async () => {
+    const view = await show(KEY, false);
+    expect(state.listReads).toEqual([KEY]);
+    const before = state.settingsReads;
+    for (let i = 0; i < 3; i += 1) {
+      state.running = true;
+      view.rerender(tree());
+      state.running = false;
+      view.rerender(tree());
+      await settle();
+      await comeBack();
+    }
+    // The settings are still read each time, so the countdown stays right.
+    expect(state.settingsReads).toBe(before + 6);
+    expect(state.listReads).toEqual([KEY]);
+  });
+
+  it("reads them once while it waits for the idle check to be armed", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers();
+    vi.setSystemTime(START + MIN);
+    state.idle.applies = true;
+    await show(KEY, false);
+    const before = state.settingsReads;
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+    }
+    expect(state.settingsReads).toBe(before + 3);
+    expect(state.listReads).toEqual([KEY]);
+  });
+
+  it("reads them again when a compaction of this chat ends, and not for another chat's", async () => {
+    await show(KEY, false);
+    const end = async (entityId: string) => {
+      for (const handler of [...state.events]) handler({ type: "chat.compaction.end", entityId, payload: {} });
+      await settle();
+    };
+    await end("agent:main:other");
+    expect(state.listReads).toEqual([KEY]);
+    await end(KEY);
+    expect(state.listReads).toEqual([KEY, KEY]);
+  });
+
+  it("finds a compaction made while the page was away, once the connection is back", async () => {
+    vi.setSystemTime(START + 70 * MIN);
+    await show();
+    expect(line()?.getAttribute("data-cache-notice")).toBe("quiet");
+    // The gateway restarted, so its timer no longer remembers the check, and no event reached the page.
+    state.reports = [{ startedBy: "idle", createdAt: new Date(START + 54 * MIN).toISOString() }];
+    for (const status of ["reconnecting", "connecting", "connected"]) {
+      for (const handler of [...state.statuses]) handler(status);
+    }
+    await waitFor(() => expect(line()?.getAttribute("data-cache-notice")).toBe("summarised"));
+    expect(state.listReads).toEqual([KEY, KEY]);
+  });
+
+  it("asks again after a read that failed, and for another chat", async () => {
+    state.listFails = true;
+    const view = await show(KEY, false);
+    expect(state.listReads).toEqual([KEY]);
+    state.listFails = false;
+    await comeBack();
+    expect(state.listReads).toEqual([KEY, KEY]);
+    view.rerender(tree("agent:main:other"));
+    await settle();
+    expect(state.listReads).toEqual([KEY, KEY, "agent:main:other"]);
+  });
 });
 
 // A-1126-39 (Frank, 26 Nov 2026): a line at the end of the chat, never in the transcript, about the chat's cache.

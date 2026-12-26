@@ -31,6 +31,7 @@ import {
   type MachineSignInRecord,
   type MachinesViewData,
 } from "@/gateway/harnessManager";
+import { formatPoolPlanLabel } from "@/lib/accountPoolDisplay";
 import { cn } from "@/lib/utils";
 import { readSignInQuotaGroup } from "./harness-inventory-model";
 import { HarnessMachinesSection } from "./HarnessMachinesSection";
@@ -382,7 +383,7 @@ export function MachinesTab({
                     const primaryLabel = customName || displayLabel;
                     const metaParts = [
                       customName && signIn.email ? signIn.email : undefined,
-                      signIn.plan,
+                      formatPoolPlanLabel({ provider: signIn.harness }, signIn.plan),
                       isoLabel,
                     ].filter(Boolean);
                     const limitHitsText = `${signIn.limitHitsToday} ${

@@ -17,6 +17,7 @@ vi.mock("@/gateway/jobsApi", () => ({
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 const gateway = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway }));
+vi.mock("@/gateway/modelPurposesApi", () => ({ useModelPurposes: () => ({ purposes: null }) }));
 
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import type { ModelChoice } from "@/monitors/hooks";

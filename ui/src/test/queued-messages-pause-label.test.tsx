@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { QueuedMessagesPanel } from "@/components/assistant-ui/thread/queued-messages";
 import type { QueuedChatMessagePreview } from "@/hooks/useChatSync";
-import { describeSteerRejection, type QueuePauseReason } from "@/lib/server-composer-queue";
+import type { QueuePauseReason } from "@/lib/server-composer-queue";
 
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(() => "toast-discard"), {
@@ -20,8 +20,12 @@ const mocks = vi.hoisted(() => ({
   isQueueReconnecting: false,
   resumeQueue: vi.fn(),
   clearQueuedMessages: vi.fn(),
+  poolsLoading: false,
 }));
 
+vi.mock("@/gateway/accountPools", () => ({
+  useAccountPools: () => ({ pools: [{ id: "g1", name: "Studio accounts" }], loading: mocks.poolsLoading }),
+}));
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   useChatComposer: () => ({
     queuedMessages: mocks.queuedMessages,
@@ -142,24 +146,14 @@ describe("the queue panel's hold label", () => {
     expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
   });
 
-  it("shows a row waiting for the next turn like any queued row: a grey Next turn, said once", () => {
-    const note = describeSteerRejection("origin_mismatch");
-    mocks.queuedMessages = [
-      message("next-turn-row", "wait for next turn", {
-        state: "next_turn",
-        editable: true,
-        waitNote: note,
-      }),
-    ];
+  it("says nothing about joining a reply while none runs, also for a message a reply didn't take", () => {
+    mocks.queuedMessages = [message("offered-row", "send me", { state: "next_turn", editable: true })];
     const { container } = render(<QueuedMessagesPanel />);
 
-    const label = screen.getByText("Next turn");
-    expect(label.className).not.toMatch(/amber/);
-    expect(label).toHaveAttribute("title", "Sent next, after this reply");
-    // No visible sub-line: the note is screen-reader text only.
-    expect(screen.getByText("Sent next, after this reply")).toHaveClass("sr-only");
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(container.querySelector(".lucide-triangle-alert")).toBeNull();
+    expect(screen.getByText("1 queued")).toBeInTheDocument();
+    expect(screen.queryByText("Next turn")).toBeNull();
+    expect(screen.queryByText(/^Joins|^Goes after/)).toBeNull();
+    expect(screen.getByTitle("Remove")).toBeEnabled();
     expect(container.querySelector("[class*='amber']")).toBeNull();
   });
 
@@ -168,9 +162,7 @@ describe("the queue panel's hold label", () => {
     render(<QueuedMessagesPanel />);
 
     expect(screen.getByText("Delivering…")).toBeInTheDocument();
-    expect(screen.queryByText("Waiting its turn")).toBeNull();
-    expect(screen.queryByText("Waiting for this reply")).toBeNull();
-    expect(screen.queryByText("Tidying memory first")).toBeNull();
+    expect(screen.queryByText(/^Joins|^Goes after/)).toBeNull();
   });
 
   it("keeps a real delivery issue in amber with its warning icon", () => {
@@ -180,15 +172,40 @@ describe("the queue panel's hold label", () => {
         state: "failed",
         editable: false,
         deliveryIssue: issue,
-        waitNote: "Sent next, after this reply",
       }),
     ];
     const { container } = render(<QueuedMessagesPanel />);
 
     expect(screen.getByRole("status")).toHaveTextContent(issue);
     expect(screen.getByRole("status").className).toMatch(/amber/);
-    expect(screen.queryByText("Sent next, after this reply")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Joins|^Goes after/)).not.toBeInTheDocument();
     expect(container.querySelector(".lucide-triangle-alert")).not.toBeNull();
+  });
+
+  it("offers Try again and Discard on the one message that couldn't be sent, while the rest of the queue goes on", () => {
+    mocks.queuedMessages = [
+      message("failed-row", "this one failed", {
+        state: "failed",
+        editable: true,
+        cancellable: true,
+        deliveryIssue: "Rate limit reached",
+      }),
+      message("next-row", "this one goes on", { state: "queued", editable: true, cancellable: true }),
+    ];
+    render(<QueuedMessagesPanel />);
+
+    expect(screen.getByText("2 queued")).toBeInTheDocument();
+    expect(screen.queryByText("Couldn’t send")).toBeNull();
+    expect(screen.queryByText("Paused")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Rate limit reached");
+    expect(screen.getAllByTitle("Discard")).toHaveLength(1);
+    expect(screen.getAllByTitle("Remove")).toHaveLength(1);
+
+    // It can be changed too: saving the edit sends it again.
+    expect(screen.getAllByTitle("Edit")).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(mocks.resumeQueue).toHaveBeenCalledTimes(1);
   });
 
   it("enables Discard as primary on an attachment failure, uses colons with no em dashes, and lets Try again retry", () => {
@@ -202,6 +219,7 @@ describe("the queue panel's hold label", () => {
         editable: false,
         cancellable: true,
         deliveryIssue: "Workspace attachment is not valid audio",
+        attachmentAtFault: true,
         preview: {
           role: "user",
           content: [
@@ -232,13 +250,59 @@ describe("the queue panel's hold label", () => {
     fireEvent.click(tryAgain);
     expect(mocks.resumeQueue).toHaveBeenCalledTimes(1);
   });
+
+  it("shows the reason alone, with Try again first, when a message with a file is held for another reason", () => {
+    const reason = "This chat can't start here. Open a new chat instead.";
+    mocks.isQueuePaused = true;
+    mocks.queuePauseReason = "error";
+    mocks.queuedMessages = [
+      message("refused-start-row", "", {
+        state: "failed",
+        editable: false,
+        cancellable: true,
+        deliveryIssue: reason,
+        preview: { role: "user", content: [{ type: "audio", fileName: "note.webm", mimeType: "audio/webm" }] },
+      }),
+    ];
+    render(<QueuedMessagesPanel />);
+
+    expect(screen.getByRole("status").textContent).toBe(reason);
+    expect(screen.queryByTitle("Discard to send again with a different file")).toBeNull();
+    const names = screen.getAllByRole("button").map((button) => button.textContent);
+    expect(names.indexOf("Try again")).toBeLessThan(names.indexOf("Discard"));
+  });
 });
 
-describe("describeSteerRejection", () => {
-  it.each(["no_active_run", "not_streaming", "compacting", "operator_waiting", "queue_cap", "origin_mismatch", "unknown"])(
-    "gives the one neutral wait note for %s",
-    (reason) => {
-      expect(describeSteerRejection(reason)).toBe("Sent next, after this reply");
-    },
-  );
+describe("a settings change that waits in the queue", () => {
+  const change = (patch: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    ({ kind: "session-settings", id: "change", patch, ...extra }) as QueuedChatMessagePreview;
+
+  beforeEach(() => {
+    mocks.isQueuePaused = false;
+    mocks.queuePauseReason = null;
+    mocks.isQueueReconnecting = false;
+    mocks.poolsLoading = false;
+  });
+
+  it.each([
+    ["the pool's name", { poolId: "g1" }, false, "Account pool: Studio accounts"],
+    ["the id of a pool that isn't in the list", { poolId: "gone" }, false, "Account pool: gone"],
+    ["no name while the list is being read", { poolId: "gone" }, true, "Account pool"],
+    ["a pool taken off", { poolId: null }, false, "Account pool: Inherit"],
+    ["the model beside it", { model: "openai/gpt-6-sol", poolId: "g1" }, false, "Model: openai/gpt-6-sol · Account pool: Studio accounts"],
+  ])("names %s", (_name, patch, loading, words) => {
+    mocks.poolsLoading = loading;
+    mocks.queuedMessages = [change(patch)];
+    render(<QueuedMessagesPanel />);
+    expect(screen.getByText(words)).toBeInTheDocument();
+  });
+
+  it("says why it is held", () => {
+    mocks.isQueuePaused = true;
+    mocks.queuePauseReason = "error";
+    mocks.queuedMessages = [change({ model: "openai/gpt-6-sol" }, { deliveryIssue: "No account for gpt-6-sol is in Studio accounts." })];
+    render(<QueuedMessagesPanel />);
+    expect(screen.getByRole("status")).toHaveTextContent("No account for gpt-6-sol is in Studio accounts.");
+    expect(screen.getByText("Held")).toBeInTheDocument();
+  });
 });

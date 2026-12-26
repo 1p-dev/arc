@@ -4,6 +4,7 @@ import {
   REVEAL_MAX_FRAME_MS,
   REVEAL_MIN_CHARS_PER_SECOND,
   nextRevealLength,
+  wholeWordsLength,
 } from "@/lib/stream-reveal";
 
 const FRAME_MS = 1000 / 60;
@@ -102,5 +103,50 @@ describe("a fast model watched for 20 seconds", () => {
       return next;
     });
     expect(largestStep).toBeLessThanOrEqual(4);
+  });
+});
+
+describe("wholeWordsLength", () => {
+  const shown = (text: string, length: number) => text.slice(0, wholeWordsLength(text, length));
+
+  it("shows a word only once it is whole", () => {
+    expect(shown("Friday is busy", 3)).toBe("");
+    expect(shown("Friday is busy", 6)).toBe("Friday");
+    expect(shown("Friday is busy", 8)).toBe("Friday ");
+  });
+
+  it("holds the last word back, since the model may still be writing it", () => {
+    expect(shown("Friday is bus", 13)).toBe("Friday is ");
+  });
+
+  it("does not wait for something too long to be a word", () => {
+    const address = `See ${"x".repeat(60)}`;
+    expect(shown(address, 50)).toBe(address.slice(0, 50));
+  });
+
+  it("does not wait in a script written without spaces", () => {
+    expect(shown("\u4eca\u65e5\u306f\u91d1\u66dc\u65e5", 3)).toHaveLength(3);
+  });
+
+  it("holds a picture and a link's address back until they are whole", () => {
+    const picture = "Here it is:\n\n![Takings by day](/files/takings chart.png)\n\nDone.";
+    const end = picture.indexOf(")") + 1;
+    expect(shown(picture, end - 6)).toBe("Here it is:");
+    expect(shown(picture, end + 1)).toContain("chart.png)");
+    const link = "See [the notes](https://example.com/a/long/address) first.";
+    expect(shown(link, 40)).toBe("See [the notes");
+    expect(shown(link, link.length - 1)).toContain("address) ");
+  });
+
+  it("does not open a reply with a bare mark", () => {
+    expect(shown("- Monday", 3)).toBe("");
+    expect(shown("- Monday was quiet", 9)).toBe("- Monday ");
+  });
+
+  it("never draws a list, heading or quote mark with nothing after it", () => {
+    for (const mark of ["- ", "* ", "1. ", "## ", "> ", ""]) {
+      const text = `Takings:\n${mark}Monday`;
+      expect(shown(text, "Takings:\n".length + mark.length + 2)).toBe("Takings:");
+    }
   });
 });

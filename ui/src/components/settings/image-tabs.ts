@@ -12,8 +12,6 @@ export type ImagesTab = "generation" | "vision";
 
 export const IMAGES_BASE_PATH = "/admin/images";
 
-export const IMAGES_PAGE_LABEL = "Image Models";
-
 /** In strip order. */
 export const IMAGES_TABS: readonly ImagesTab[] = ["generation", "vision"];
 

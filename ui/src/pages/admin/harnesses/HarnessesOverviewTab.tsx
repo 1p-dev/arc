@@ -22,6 +22,7 @@ import EmptyState from "@/components/EmptyState";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { PlanTag } from "@/components/provider-detail/PlanTag";
+import { formatPoolPlanLabel } from "@/lib/accountPoolDisplay";
 import { AccountRowName } from "@/components/settings/AccountRowName";
 import {
   SignInConfirmButton,
@@ -50,7 +51,7 @@ import {
   type MachineSignInRecord,
   type MachinesViewData,
 } from "@/gateway/harnessManager";
-import { inlineChain, type HarnessOnLimit, type HarnessPoolView } from "@/gateway/harnessPool";
+import { harnessSettingsFault, inlineChain, type HarnessOnLimit, type HarnessPoolView } from "@/gateway/harnessPool";
 import { useGateway } from "@/gateway/hooks";
 import { useProviderUsage } from "@/gateway/jobsApi";
 import { invalidateProviderUsage, type ProviderUsageSnapshot } from "@/gateway/providerUsage";
@@ -71,6 +72,7 @@ import {
   type HarnessSetupTarget,
   type SignInQuotaLine,
 } from "./harness-inventory-model";
+import { settingsFaultLabel } from "./harness-settings-fault-words";
 import { HarnessSetupDialog } from "./HarnessSetupDialog";
 import { HarnessesSkeleton } from "./HarnessesSkeleton";
 import {
@@ -118,7 +120,7 @@ function formatModelChain(view: HarnessPoolView | undefined): string {
   return useLine ? useLine.charAt(0).toUpperCase() + useLine.slice(1) : "Default from pool";
 }
 
-function poolStandingSummary(
+export function poolStandingSummary(
   view: HarnessPoolView | undefined,
   now: number,
 ): { text: string; tone: "ok" | "cooling" | "muted" } {
@@ -127,10 +129,12 @@ function poolStandingSummary(
   if (!accounts || accounts.length === 0) return { text: "No accounts", tone: "muted" };
   let ready = 0;
   let cooling = 0;
+  let onlyWhenPicked = 0;
   for (const entry of accounts) {
     const st = standingOf(entry, now);
     if (st === "ready") ready += 1;
     else if (st === "cooling") cooling += 1;
+    else if (st === "only-when-picked") onlyWhenPicked += 1;
   }
   if (cooling > 0 && ready === 0) {
     return { text: `${cooling} cooling`, tone: "cooling" };
@@ -140,6 +144,10 @@ function poolStandingSummary(
   }
   if (ready > 0) {
     return { text: `${ready} ready`, tone: "ok" };
+  }
+  // None it may use by itself: a new chat does not start, so this reads as something to look at.
+  if (onlyWhenPicked > 0) {
+    return { text: "Only when picked", tone: "cooling" };
   }
   return { text: `${accounts.length} listed`, tone: "muted" };
 }
@@ -156,11 +164,14 @@ export function countHarnessWarnings(views: Record<string, HarnessPoolView>, now
   let count = 0;
   for (const view of Object.values(views)) {
     if (view.transportMode === "machine-signed-in") continue;
+    // The accounts in the answer are not in use while the saved settings are damaged or can't be read.
+    if (harnessSettingsFault(view)) continue;
     const accounts = view.readyAccounts ?? view.list;
     if (!accounts || accounts.length === 0) continue;
     const hasReady = accounts.some((a) => standingOf(a, now) === "ready");
     const hasCooling = accounts.some((a) => standingOf(a, now) === "cooling");
-    if (!hasReady && hasCooling) count += 1;
+    const hasOnlyWhenPicked = accounts.some((a) => standingOf(a, now) === "only-when-picked");
+    if (!hasReady && (hasCooling || hasOnlyWhenPicked)) count += 1;
   }
   return count;
 }
@@ -168,6 +179,7 @@ export function countHarnessWarnings(views: Record<string, HarnessPoolView>, now
 function HarnessInventoryRow({
   id,
   view,
+  loadFailed,
   instances,
   machinesLoading,
   machinesSupported,
@@ -191,6 +203,8 @@ function HarnessInventoryRow({
 }: {
   id: string;
   view: HarnessPoolView | undefined;
+  /** Its last read failed, so there is no view. */
+  loadFailed: boolean;
   instances: readonly HarnessInventoryInstance[];
   machinesLoading: boolean;
   machinesSupported: boolean;
@@ -218,6 +232,15 @@ function HarnessInventoryRow({
   const name = harnessLabel(id);
   const mode = harnessTransportMode(id, view);
   const isMachine = mode === "machine-signed-in";
+  const fault = harnessSettingsFault(view);
+  // With no answer there is nothing to show as set either, so no default stands in for it.
+  const faultLabel = fault
+    ? settingsFaultLabel(fault, !isMachine)
+    : view || isMachine
+      ? null
+      : loadFailed
+        ? "Couldn't load settings"
+        : "Loading settings…";
 
   const poolId = view?.poolId?.trim() || DEFAULT_POOL_ID;
   const poolName = view?.poolName?.trim() || DEFAULT_POOL_NAME;
@@ -247,13 +270,15 @@ function HarnessInventoryRow({
   } else if (!machinesSupported) {
     if (isMachine) {
       summaryBits.push("Pays with machine sign-ins");
-    } else {
+    } else if (view) {
       summaryBits.push(plural(totalSessionsCount, "session"));
     }
   } else {
     summaryBits.push("Not checked on any computer yet");
   }
-  if (!isMachine) {
+  if (faultLabel) {
+    summaryBits.push(faultLabel);
+  } else if (!isMachine) {
     summaryBits.push(`Fallback: ${poolName}`);
   } else if (instances.length === 0 && !machinesSupported && !machinesLoading) {
     summaryBits.push("no account pool");
@@ -311,7 +336,7 @@ function HarnessInventoryRow({
           </CollapsibleTrigger>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {!isMachine ? (
+            {!isMachine && faultLabel ? null : !isMachine ? (
               <Link
                 to={poolTabHref(poolId)}
                 data-harness-pool-link={poolId}
@@ -608,7 +633,10 @@ function HarnessInventoryRow({
                                       {identityKind !== "drift" && signIn.email && displayName !== signIn.email ? (
                                         <span className="truncate text-muted-foreground">· {signIn.email}</span>
                                       ) : null}
-                                      <PlanTag plan={signIn.plan} className="[corner-shape:round]" />
+                                      <PlanTag
+                                        plan={formatPoolPlanLabel({ provider: signIn.harness }, signIn.plan)}
+                                        className="[corner-shape:round]"
+                                      />
                                     </div>
 
                                     <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -716,7 +744,25 @@ function HarnessInventoryRow({
             </section>
 
             {/* 2. Fallback defaults (endpoint-routed harnesses) — flat heading-led section */}
-            {!isMachine ? (
+            {!isMachine && faultLabel ? (
+              <section aria-labelledby={defaultsHeadingId} className="space-y-2 py-3 text-xs">
+                <h2 id={defaultsHeadingId} className="text-xs font-semibold text-foreground">
+                  Fallback defaults
+                </h2>
+                <Link
+                  to={harnessPath(id)}
+                  data-harness-settings-fault={id}
+                  className={cn(
+                    COARSE_TOUCH_REACH,
+                    "inline-flex items-center gap-1 font-medium text-foreground underline-offset-2 hover:underline",
+                  )}
+                >
+                  {faultLabel}
+                  <ArrowRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+                </Link>
+              </section>
+            ) : null}
+            {!isMachine && !faultLabel ? (
               <section aria-labelledby={defaultsHeadingId} className="space-y-2 py-3 text-xs">
                 <h2 id={defaultsHeadingId} className="text-xs font-semibold text-foreground">
                   Fallback defaults
@@ -814,6 +860,7 @@ function HarnessInventoryRow({
 export function HarnessesOverviewTab({
   endpointIds,
   views,
+  failedIds = [],
   loading,
   error,
   now,
@@ -825,6 +872,7 @@ export function HarnessesOverviewTab({
 }: {
   endpointIds: readonly string[];
   views: Record<string, HarnessPoolView>;
+  failedIds?: readonly string[];
   loading: boolean;
   error: string | null;
   now: number;
@@ -1118,6 +1166,7 @@ export function HarnessesOverviewTab({
               key={id}
               id={id}
               view={view}
+              loadFailed={failedIds.includes(id)}
               instances={instances}
               machinesLoading={machinesPending}
               machinesSupported={machinesSupported}

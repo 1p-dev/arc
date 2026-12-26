@@ -7,10 +7,11 @@
  * scrollHeight never under the view. A top room with an auto top margin (`mt-auto`) takes the view's free space above
  * the rows, as a flex column gives it.
  * The browser's frame is driven by hand: the commit, then what happens before the frame's resize callbacks (rows
- * changing shape, the reader's scroll event), then the content's resize callback.
+ * changing shape, the reader's scroll event), then the content's resize callback. Animation frames are too: the hold
+ * settles itself two frames after the commit, and on jsdom's own 16 ms timer a busy machine let those pass in between.
  */
 import type { ReactNode } from "react";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AssistantRuntimeProvider, useExternalStoreRuntime, type ThreadMessageLike } from "@assistant-ui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -23,6 +24,8 @@ import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { ProjectProvider } from "@/contexts/ProjectContext";
 import { SessionProvider } from "@/contexts/SessionContext";
 import { VoiceSettingsProvider } from "@/contexts/VoiceSettingsContext";
+import { keepInPlace } from "@/lib/keep-in-place";
+import { writeOwnHeight } from "@/lib/self-moving-height";
 
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 
@@ -108,11 +111,24 @@ const resized = (element: Element) =>
   act(() => {
     for (const o of observers) if (o.targets.includes(element)) o.callback([], o as unknown as ResizeObserver);
   });
+/** The animation frame callbacks waiting for the next frame, by id. Only `frames` runs them. */
+const waiting = new Map<number, FrameRequestCallback>();
+let lastFrameId = 0;
 /** `n` animation frames pass, with no resize callback among them. */
-const frames = (n: number) =>
-  act(async () => {
-    for (let i = 0; i < n; i += 1) await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-  });
+const frames = async (n: number) => {
+  for (let i = 0; i < n; i += 1) {
+    await act(async () => {
+      // What a frame's callbacks ask for comes in the next frame. One may also cancel another of its own frame.
+      for (const id of [...waiting.keys()]) {
+        const callback = waiting.get(id);
+        waiting.delete(id);
+        callback?.(performance.now());
+      }
+      // Timers and what React has scheduled get their turn between frames.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+};
 
 /** jsdom 20 has no DOMRect constructor: the rect as `getBoundingClientRect` returns it. */
 const rect = (top: number, height: number, width = 720): DOMRect =>
@@ -188,7 +204,9 @@ async function openChat(opening: ThreadMessageLike[], heights: Map<string, numbe
     return original.call(this);
   });
 
-  await waitFor(() => expect(content.className).toContain("chat-thread-reveal"));
+  const giveUpAt = Date.now() + 10_000;
+  while (!content.className.includes("chat-thread-reveal") && Date.now() < giveUpAt) await frames(1);
+  expect(content.className).toContain("chat-thread-reveal");
   // The follow's first look at the content.
   resized(content);
   const topOf = (id: string) => viewport.querySelector<HTMLElement>(`[data-message-id="${id}"]`)!.getBoundingClientRect().top;
@@ -211,6 +229,13 @@ beforeEach(() => {
   window_.hasOlder = false;
   observers.length = 0;
   vi.stubGlobal("ResizeObserver", CapturingResizeObserver);
+  waiting.clear();
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    lastFrameId += 1;
+    waiting.set(lastFrameId, callback);
+    return lastFrameId;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => void waiting.delete(id));
   // jsdom draws no canvas; what draws on one behind the composer copes with a missing context.
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   vi.stubGlobal(
@@ -230,6 +255,69 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("a frame in which something in the thread held its place", () => {
+  const opening = () => [entry("user", [10]), entry("assistant", [11])];
+
+  /** A chat at its end, its last reply holding a box of 30 px that closes by its own height. */
+  async function atEnd() {
+    const heights = new Map<string, number>([
+      ["msg-seq-10", 300],
+      ["msg-seq-11", 900],
+    ]);
+    const chat = await openChat(opening(), heights);
+    const { viewport } = chat;
+    // The class that makes it scroll has no style in jsdom.
+    viewport.style.overflowY = "auto";
+    const box = document.createElement("div");
+    box.style.height = "30px";
+    Object.defineProperty(box, "offsetHeight", { configurable: true, get: () => Number.parseFloat(box.style.height) || 0 });
+    viewport.querySelector('[data-message-id="msg-seq-11"]')!.append(box);
+    viewport.scrollTop = viewport.scrollHeight;
+    const fromEnd = () => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+    expect(fromEnd()).toBe(0);
+    return { ...chat, heights, box, fromEnd };
+  }
+
+  it("follows what grew in a frame of a box closing by its own height", async () => {
+    const { content, heights, box, fromEnd } = await atEnd();
+    writeOwnHeight(box, "20px", true);
+    keepInPlace(box, box.getBoundingClientRect().top);
+    // The box took 10 px off the reply and the saved reply is 120 px taller.
+    heights.set("msg-seq-11", 900 - 10 + 120);
+    resized(content);
+    expect(fromEnd()).toBe(0);
+  });
+
+  it("leaves a tab switch in a card alone", async () => {
+    const { content, heights, box, viewport } = await atEnd();
+    const before = viewport.scrollTop;
+    keepInPlace(box, box.getBoundingClientRect().top);
+    heights.set("msg-seq-11", 1_020);
+    resized(content);
+    expect(viewport.scrollTop).toBe(before);
+  });
+
+  it("leaves a tab switch alone for a reader further up, whose block moved with it", async () => {
+    const { content, heights, box, viewport, readerScrolls } = await atEnd();
+    readerScrolls(350);
+    keepInPlace(box, box.getBoundingClientRect().top);
+    heights.set("msg-seq-10", 340);
+    resized(content);
+    expect(viewport.scrollTop).toBe(350);
+  });
+
+  it("keeps a reader further up in place in a frame of a box closing by its own height", async () => {
+    const { content, heights, box, viewport, readerScrolls } = await atEnd();
+    readerScrolls(350);
+    writeOwnHeight(box, "20px", true);
+    keepInPlace(box, box.getBoundingClientRect().top);
+    // What stands above the reader grew by 40 px in that frame.
+    heights.set("msg-seq-10", 340);
+    resized(content);
+    expect(viewport.scrollTop).toBe(390);
+  });
 });
 
 describe("older history coming in above the reader, in the Thread", () => {
@@ -454,6 +542,28 @@ describe("older history coming in above the reader, in the Thread", () => {
     // In the commit, before any resize callback: held by the reply itself.
     expect(topOf("msg-seq-43")).toBe(topBefore);
     expect(viewport.scrollTop).toBe(atEnd + 34);
+  });
+
+  it("keeps a reader who had scrolled up where they were as team messages above them fold shut", async () => {
+    const opening = [entry("user", [10]), entry("assistant", [11]), entry("user", [12]), entry("assistant", [13]), entry("user", [14]), entry("assistant", [15])];
+    const heights = new Map<string, number>([
+      ["msg-seq-10", 300],
+      ["msg-seq-11", 180.5],
+      ["msg-seq-12", 220.25],
+      ["msg-seq-13", 394.25],
+      ["msg-seq-14", 700],
+      ["msg-seq-15", 2_400.5],
+    ]);
+    const { content, topOf, readerScrolls } = await openChat(opening, heights);
+    readerScrolls(1_100);
+    const before = ["msg-seq-14", "msg-seq-15"].map(topOf);
+
+    // Two messages of the run above the reader's line leave the layout in one frame.
+    heights.set("msg-seq-11", 0);
+    heights.set("msg-seq-12", 0);
+    resized(content);
+    // Chrome puts scrollTop on whole pixels, so half a pixel is the nearest it can be.
+    ["msg-seq-14", "msg-seq-15"].map(topOf).forEach((top, i) => expect(Math.abs(top - before[i])).toBeLessThanOrEqual(0.5));
   });
 
   it("opens a chat with older history at its end, just above the composer, as older pages come in after the reveal", async () => {

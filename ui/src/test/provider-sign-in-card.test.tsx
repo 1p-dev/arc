@@ -39,12 +39,19 @@ describe("the chat's GitHub Copilot sign-in card", () => {
   it("shows the entry's code and GitHub's page, and says to approve only Arc", () => {
     render(<ProviderSignInCard system={{ data: pending }} />);
     expect(screen.getByText("WDJB-MJHT")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Open GitHub/ })).toHaveAttribute("href", "https://github.com/login/device");
+    expect(screen.getByRole("link", { name: /Open GitHub/ })).toHaveAttribute(
+      "href",
+      "https://github.com/login/device",
+    );
     expect(screen.getByText(/Approve only if GitHub's page asks you to authorize/)).toHaveTextContent("Arc");
   });
 
   it("draws no link to a page that is not GitHub's own", () => {
-    render(<ProviderSignInCard system={{ data: { ...pending, verificationUri: "https://github.com.evil.example/login/device" } }} />);
+    render(
+      <ProviderSignInCard
+        system={{ data: { ...pending, verificationUri: "https://github.com.evil.example/login/device" } }}
+      />,
+    );
     expect(screen.getByText("WDJB-MJHT")).toBeInTheDocument();
     expect(screen.queryByRole("link")).toBeNull();
   });
@@ -52,14 +59,56 @@ describe("the chat's GitHub Copilot sign-in card", () => {
   it("names the GitHub login once the sign-in is done", () => {
     render(
       <ProviderSignInCard
-        system={{ data: { signInId: "boot.1.uuid", status: "done", login: "octocat", profileId: "github-copilot:octocat" } }}
+        system={{
+          data: { signInId: "boot.1.uuid", status: "done", login: "octocat", profileId: "github-copilot:octocat" },
+        }}
       />,
     );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Signed in to GitHub as octocat. GitHub Copilot is connected.",
+    );
+  });
+
+  it("says GitHub Copilot stayed off when the provider stayed off", () => {
+    render(
+      <ProviderSignInCard
+        system={{
+          data: {
+            signInId: "boot.1.uuid",
+            status: "done",
+            login: "octocat",
+            profileId: "github-copilot:octocat",
+            providerStayedOff: true,
+          },
+        }}
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Signed in to GitHub as octocat. The sign-in was saved. GitHub Copilot stayed off.",
+    );
+    expect(screen.getByRole("status")).not.toHaveTextContent("GitHub Copilot is connected.");
+  });
+
+  it("says that Chat was left off for the free trial, only when the done entry says so", () => {
+    const LEFT_OFF = "Chat was left off for this account, because switching it on ends your Player One free trial.";
+    const done = { signInId: "boot.1.uuid", status: "done", login: "octocat", profileId: "github-copilot:octocat" };
+    render(<ProviderSignInCard system={{ data: { ...done, chatHeldForTrial: true } }} />);
     expect(screen.getByRole("status")).toHaveTextContent("Signed in to GitHub as octocat. GitHub Copilot is connected.");
+    expect(screen.getByText(LEFT_OFF)).toBeInTheDocument();
+    cleanup();
+
+    render(<ProviderSignInCard system={{ data: done }} />);
+    expect(screen.queryByText(LEFT_OFF)).toBeNull();
+    cleanup();
+    render(<ProviderSignInCard system={{ data: { ...pending, chatHeldForTrial: true } }} />);
+    expect(screen.queryByText(LEFT_OFF)).toBeNull();
   });
 
   it("turns to the login when its live read says done", async () => {
-    state.request.mockResolvedValue({ ok: true, payload: { status: "done", profileId: "github-copilot:octocat", login: "octocat" } });
+    state.request.mockResolvedValue({
+      ok: true,
+      payload: { status: "done", profileId: "github-copilot:octocat", login: "octocat" },
+    });
     render(<ProviderSignInCard system={{ data: pending }} />);
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Signed in to GitHub as octocat"), {
       timeout: 6000,
@@ -67,8 +116,27 @@ describe("the chat's GitHub Copilot sign-in card", () => {
     expect(state.request).toHaveBeenCalledWith("onboard.oauth.status", { sessionId: "boot.1.uuid" });
   });
 
+  it("says this account stayed off when live polling finishes with only the account off", async () => {
+    state.request.mockResolvedValue({
+      ok: true,
+      payload: { status: "done", profileId: "github-copilot:octocat", login: "octocat", accountStayedOff: true },
+    });
+    render(<ProviderSignInCard system={{ data: pending }} />);
+    await waitFor(
+      () =>
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "Signed in to GitHub as octocat. The sign-in was saved. This account stayed off.",
+        ),
+      { timeout: 6000 },
+    );
+  });
+
   it("says an ended or expired sign-in ended, in the runtime's words where it has them", () => {
-    render(<ProviderSignInCard system={{ data: { signInId: "a", status: "denied", error: "The sign-in was declined on GitHub." } }} />);
+    render(
+      <ProviderSignInCard
+        system={{ data: { signInId: "a", status: "denied", error: "The sign-in was declined on GitHub." } }}
+      />,
+    );
     expect(screen.getByRole("status")).toHaveTextContent("The sign-in was declined on GitHub.");
     cleanup();
     render(<ProviderSignInCard system={{ data: { ...pending, expiresAt: Date.now() - 1 } }} />);

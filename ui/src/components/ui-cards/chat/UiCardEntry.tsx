@@ -52,7 +52,7 @@ import { questionRevealed } from "./quiz";
 import { DISMISS_ACTION, REOPEN_ACTION } from "./reservedActions";
 import { HiddenCardActionsContext, stripLiftedCardActions } from "./lifted-actions";
 import { lastCardAction, lastCardContext, lastCardSecrets } from "./transcript";
-import { useCardVaultCapture } from "./vaultCapture";
+import { useCardVaultCapture, VAULT_VALUE_PREFIX } from "./vaultCapture";
 import "../styles/tokens.css";
 import "../styles/surfaces.css";
 import "../styles/chat.css";
@@ -345,6 +345,9 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
   const markdownAssets = useMemo(() => cardMarkdownAssets(gateway, filesWorkspaceId), [gateway, filesWorkspaceId]);
   // Bumped when a press that carried secrets is refused: the runtime discarded them, so the fields ask again.
   const [surfaceEpoch, setSurfaceEpoch] = useState(0);
+  // The vault fields such a press had filled, and the card it was refused on: until that card changes, it sends no
+  // answer before they are filled again.
+  const [vaultAgain, setVaultAgain] = useState<{ round: number; revision: number; names: readonly string[] } | null>(null);
 
   const send = useCallback(
     (event: UiPress, reopens = false) => {
@@ -388,14 +391,23 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
           if (outcome.ok === false) {
             const { reason } = outcome;
             setPress((current) => (current?.key === envelope.idempotencyKey ? { ...current, refusal: reason } : current));
-            if (carriesSecrets) setSurfaceEpoch((epoch) => epoch + 1);
+            if (carriesSecrets) {
+              // Only the secret is asked for again: the redrawn card takes the other fields back from its draft.
+              const typed = Object.fromEntries(Object.entries(declared ?? {}).map(([field, value]) => [`/${field}`, value]));
+              chunk?.updateDraft(uiId, record.revision, (draft) => ({ ...draft, values: typed }));
+              const names = Object.keys(captures.values).map((key) => key.slice(VAULT_VALUE_PREFIX.length));
+              setVaultAgain({ round: record.round, revision: record.revision, names });
+              setSurfaceEpoch((epoch) => epoch + 1);
+            }
             refresh();
+          } else if (record.finalActions.includes(event.name)) {
+            setVaultAgain(null);
           }
         });
         void sendMessage(preview, undefined, undefined, preview, { uiResponse: envelope });
       })();
     },
-    [record, uiId, sendMessage, refresh, vault],
+    [record, uiId, sendMessage, refresh, vault, chunk],
   );
 
   // A press is over once the record has moved past it: an answer once the card is no longer open (pending, answered,
@@ -574,20 +586,26 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
                 answeredSecrets={answeredSecrets /* secret-scan-ok: vault field names, never values */}
                 sending={inFlight}
                 pressContext={pressContext}
+                vaultAgain={vaultAgain?.round === record.round && vaultAgain.revision === record.revision ? vaultAgain.names : undefined}
                 reopen={reopenable && owner ? reopen : undefined}
                 live
               />
             </MarkdownAssetsContext.Provider>
             {/*
-              The footer is a line only when there is something to show: a refused press. While a press is on
+              The footer is a line only when there is something to show: a refused press, or an answer that waits in the
+              chat's queue. While a press is on
               its way the pressed button carries the spinner and the line stays empty, read to a screen reader
               only, so a card that answers in place never grows and shrinks under the person (DECISIONS 41).
               The region exists before its text changes, so the announcement is heard.
             */}
-            <div role="status" data-ui-cards="footer" className={activePress?.refusal ? "mt-2 text-xs" : undefined}>
+            <div role="status" data-ui-cards="footer" className={activePress?.refusal || record.answerWaits ? "mt-2 text-xs" : undefined}>
               {activePress?.refusal ? (
-                <p data-ui-cards="refusal" className="m-0 truncate text-destructive">
+                <p data-ui-cards="refusal" className="m-0 break-words text-destructive">
                   {activePress.refusal}
+                </p>
+              ) : record.answerWaits ? (
+                <p data-ui-cards="waiting" className="m-0 text-muted-foreground">
+                  Your answer is waiting to be sent.
                 </p>
               ) : sending ? (
                 <span data-ui-cards="sending" className="sr-only">

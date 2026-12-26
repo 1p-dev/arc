@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { Plus, TriangleAlert } from "lucide-react";
 import { AddAccountDialog, type AddAccountOpening } from "@/components/add-account/AddAccountDialog";
@@ -6,18 +6,19 @@ import { NOT_AGENTIC_INFO } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { EffortButton } from "@/components/routing-list/EffortButton";
-import { RunOnButton } from "@/components/routing-list/RunOnButton";
+import { RunOnButton, type RunOnEligibilityContext } from "@/components/routing-list/RunOnButton";
 import { needsOkReason } from "@/components/routing-list/copy";
 import { NeedsOkBadge } from "@/components/routing-list/NeedsOkAllow";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingRow } from "@/components/routing-list/types";
 import { collapseProviderRows, displayModelName, providerRow, resolveProviderFamily } from "@/components/modelProviders";
 import { ApplyDiscardBar } from "@/components/settings/ApplyDiscardBar";
-import { useSwitchAsking } from "@/components/settings/useSwitchAsking";
+import { type SetChatModelSwitch, useSwitchAsking } from "@/components/settings/useSwitchAsking";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { useGateway } from "@/gateway/hooks";
 import type { RoutingUnavailableModel } from "@/gateway/routing";
+import { useRerenderAt } from "@/hooks/useRerenderAt";
 import {
   formatChainEntry,
   isChainEntryThinkingLevel,
@@ -31,6 +32,7 @@ import {
   resolveChainEntryModel,
 } from "@/lib/chainEntryDisplay";
 import {
+  chatModelWaits,
   chatModelKey,
   chatModelLevel,
   chatModelNeedsOk,
@@ -103,7 +105,7 @@ interface ModelRoutingEditorProps {
    * adding a model the default order would not use by itself switches it on
    * first (asking once when it can bill), and a refused fallback offers the same.
    */
-  onSetSwitch?: (modelKey: string, value: ChatModelSwitch) => Promise<boolean>;
+  onSetSwitch?: SetChatModelSwitch;
   /** A row being dragged (its chain entry), then null when the drag ends: for a page with a place of its own to drop on. */
   onRowDragMove?: (entry: string, pointer: { x: number; y: number } | null) => void;
   /** A drag released: return true when the page took the entry, and the chain is left to the page. */
@@ -115,10 +117,17 @@ interface ModelRoutingEditorProps {
   showNoFailoverNotice?: boolean;
   /**
    * Show the per-entry "Run on" harness selector beside effort on each row.
-   * Enabled only in Routing & Models rule entries; other callers omit it while
+   * Enabled in Routing & Models rule entries and an ordinary agent's own models; other callers omit it while
    * existing harness preferences on entries remain preserved through every edit.
    */
   showRunOn?: boolean;
+  /** Offer a coding harness in Run on only once the runtime has said it can run (`RunOnButton`'s `requireAnswer`). */
+  runOnRequiresAnswer?: boolean;
+  /**
+   * Optional context for `routing.eligibleHarnesses` queries in Run on menus: the agent whose own models these are,
+   * or for a rule only the fields that the rule itself fixes (agent, project, pool).
+   */
+  runOnContext?: RunOnEligibilityContext;
 }
 
 
@@ -154,6 +163,8 @@ export function ModelRoutingEditor({
   onRowDragRelease,
   showNoFailoverNotice = true,
   showRunOn = false,
+  runOnRequiresAnswer = false,
+  runOnContext,
 }: ModelRoutingEditorProps) {
   const [showPicker, setShowPicker] = useState(false);
   // Models a change would have put where this chain refuses them, shown with the way on.
@@ -211,7 +222,7 @@ export function ModelRoutingEditor({
       if (!model) return undefined;
       const level = levelOf(model);
       if (level === "off" || usedAutomatically(level)) return undefined;
-      return providerKeptOut(model.provider, models, connectedProviders) ? "always" : null;
+      return chatModelWaits(model) || providerKeptOut(model.provider, models, connectedProviders) ? "always" : null;
     },
     [levelOf, models, connectedProviders],
   );
@@ -305,16 +316,12 @@ export function ModelRoutingEditor({
   const entryAccountKind = (raw: string) => chainEntryAccountKind(raw, { models, rows: connectedProviders });
 
   // Timed windows expire by read-side derivation only: one timer on the nearest deadline re-renders.
-  const [, setAvailabilityTick] = useState(0);
-  useEffect(() => {
-    const deadline = nearestAvailabilityDeadline(
+  useRerenderAt(
+    nearestAvailabilityDeadline(
       models.map((m) => m.availability),
       Date.now(),
-    );
-    if (deadline === null) return;
-    const timer = window.setTimeout(() => setAvailabilityTick((t) => t + 1), Math.max(250, deadline - Date.now() + 50));
-    return () => window.clearTimeout(timer);
-  });
+    ),
+  );
 
   // Rows with no account behind them: nothing to set an effort on.
   const inRouter = useInRouterContext();
@@ -451,7 +458,7 @@ export function ModelRoutingEditor({
           ? {
               // Allowing it again is the account's yes too: the runtime places its account for chat when a model is
               // allowed and none of its provider's accounts is on for chat (4.0.34), after the same ask-once dialog.
-              reason: needsOkReason("chat"),
+              reason: needsOkReason("chat", Boolean(model.allowAccounts?.length)),
               action: (
                 <button
                   type="button"
@@ -527,8 +534,11 @@ export function ModelRoutingEditor({
     return (
       <RunOnButton
         modelName={row.name}
+        entry={raw}
+        context={runOnContext}
         harness={entry.harness ?? null}
         onChange={(harness) => setHarness(index, harness)}
+        requireAnswer={runOnRequiresAnswer}
         disabled={saving}
       />
     );

@@ -531,6 +531,125 @@ describe("AgentSlider active-agent spacing", () => {
   });
 });
 
+describe("AgentSlider in a narrow chat", () => {
+  /** The width the strip has to stand in; its right end is 24px in from it (`right-6`). */
+  let columnWidth = 0;
+  let resized: Array<() => void> = [];
+  let layoutReads = 0;
+
+  // jsdom lays nothing out, so the strip's place is worked out from what it draws: 6px of padding at each end, 32px a
+  // face, and the gaps its classes ask for.
+  const gapOf = (el: HTMLElement) => {
+    if (el.classList.contains("mr-3")) return 12;
+    if (el.classList.contains("mr-1")) return 4;
+    return el.classList.contains("-mr-2") ? -8 : 0;
+  };
+  const stripWidth = (strip: HTMLElement) =>
+    [...strip.querySelectorAll<HTMLElement>("button, div")].reduce(
+      (sum, el) => sum + gapOf(el) + (el.tagName === "BUTTON" ? 32 : 0),
+      12,
+    );
+  const strip = () => screen.getByRole("group", { name: "Agents in this chat" });
+  /** Where the first thing drawn in the strip starts, past its own padding. */
+  const leftEnd = () => columnWidth - 24 - stripWidth(strip()) + 6;
+  const faces = () => within(strip()).getAllByRole("img");
+
+  beforeEach(() => {
+    resized = [];
+    layoutReads = 0;
+    vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockImplementation(() => document.body);
+    vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+      if (!this.dataset.agentStripVisible) return 0;
+      layoutReads += 1;
+      return columnWidth - 24 - stripWidth(this);
+    });
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized.push(callback);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /** A chat with a parent chat and ten helpers, the first `working` of them working. */
+  const team = (working: number) => {
+    const chat = "agent:designer:aa:lead";
+    const now = Date.now();
+    state.group = {
+      rootKey: ROOT_KEY,
+      activeKey: chat,
+      members: [
+        member({ key: ROOT_KEY, role: "root", depth: 0 }),
+        member({ key: chat, agentId: "designer", parentKey: ROOT_KEY }),
+        ...Array.from({ length: 10 }, (_, i) =>
+          member({
+            key: `agent:writer:aa:c${i}`,
+            agentId: "writer",
+            parentKey: chat,
+            startedAt: now - 3 * ACTIVE_LINGER_MS - i,
+            ...(i < working ? { status: "running" } : { status: "done", endedAt: now - 2 * ACTIVE_LINGER_MS - i }),
+          }),
+        ),
+      ],
+    };
+    return chat;
+  };
+
+  it.each([
+    [390, 0],
+    [390, 4],
+    [390, 10],
+    [360, 0],
+    [360, 4],
+    [360, 10],
+  ])("keeps the whole row on a %ipx screen with %i of ten helpers working", (width, working) => {
+    columnWidth = width;
+    renderStrip(team(working));
+    expect(leftEnd()).toBeGreaterThanOrEqual(0);
+    // The parent chat is always there, and every helper without a face is in the "+N" list.
+    const helpers = faces().length - 1;
+    expect(helpers).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: /more agent/ })).toHaveTextContent(`+${10 - helpers}`);
+    // No fewer than fit: one more face would not have the room.
+    if (helpers < 8) expect(leftEnd()).toBeLessThan(36);
+  });
+
+  it("shows eight faces where they fit, and follows the width as it changes", () => {
+    columnWidth = 800;
+    renderStrip(team(10));
+    expect(faces()).toHaveLength(9);
+
+    columnWidth = 360;
+    act(() => resized.forEach((callback) => callback()));
+    expect(faces().length).toBeLessThan(9);
+    expect(leftEnd()).toBeGreaterThanOrEqual(0);
+
+    columnWidth = 800;
+    act(() => resized.forEach((callback) => callback()));
+    expect(faces()).toHaveLength(9);
+  });
+
+  it("does not read the layout again when it is only drawn again", () => {
+    columnWidth = 390;
+    const view = renderStrip(team(4));
+    const before = layoutReads;
+    expect(before).toBeGreaterThan(0);
+    view.rerender();
+    view.rerender();
+    expect(layoutReads).toBe(before);
+  });
+});
+
 describe("agent strip popup facts", () => {
   it("shows the real catalog count when one exists", () => {
     expect(memberMessageCount(member({ count: 4 }))).toBe(4);

@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { acpHarnessDisplayName, acpHarnessIdFromSessionKey } from "@/lib/acp-harness";
+import { acpHarnessDisplayName } from "@/lib/acp-harness";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 import { preserveSidebarComposerFocusFrame } from "@/lib/sidebar-navigation";
@@ -107,7 +107,7 @@ function TeamRow({
   // The opener is one line: the label takes the room a description would.
   const description = opener ? undefined : row.description?.trim() || undefined;
   // A coding-harness chat is named by its harness, as on its list row.
-  const harnessId = acpHarnessIdFromSessionKey(row.key);
+  const harnessId = row.acp?.agent;
   return (
     <button
       type="button"

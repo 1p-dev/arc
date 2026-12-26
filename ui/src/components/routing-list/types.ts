@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { AccountKind } from "@/lib/accountKind";
 import type { BillingPhrase } from "@/lib/billingPhrase";
+import type { CoveredAccount } from "@/lib/coveredAccounts";
 import type { ModelEffortSpec } from "@/monitors/hooks";
 import type { RoutableListId } from "@/lib/routableListMove";
 
@@ -48,6 +49,8 @@ export interface RoutingRow {
   provider?: string;
   /** The account or provider the row is on ("ChatGPT", "OpenAI API key"). */
   account?: string;
+  /** Wraps the account's line where the row is too narrow for it, so its end is never cut off (Accounts: the plan's name). */
+  accountWraps?: boolean;
   /** The account's kind, drawn as the small tag beside the account. */
   accountKind?: AccountKind;
   /** How the account bills as a whole, drawn as the shared billing chip right after the kind tag (Accounts: "Pay per use"). */
@@ -140,6 +143,13 @@ export interface RoutingListProps {
   loading?: boolean;
   /** Tighter rows, for a list inside a dialog. */
   compact?: boolean;
+  /** False where the order decides nothing: the rows have no grip and no rank, and still cross the line. Default true. */
+  ordered?: boolean;
+  /**
+   * The list is part of a surface it sits on (a settings row that has opened): it draws none of its own, counts no rows
+   * beside its headings, and on a phone keeps a row's controls on one line.
+   */
+  flush?: boolean;
   /** Names the lists for assistive technology when the headings are not text. */
   label?: string;
   /**
@@ -184,6 +194,8 @@ export interface BillingConfirmDialogProps {
   phrase: Extract<BillingPhrase, "pay_per_use" | "plan_can_cost_extra">;
   /** What it will be used for, in counts: `{ label: "Spoken replies", count: 1 }`, `{ label: "models", count: 31 }`. */
   uses: ReadonlyArray<{ label: string; count?: number }>;
+  /** The accounts a yes to a model covers, for the question to name. */
+  accounts?: readonly CoveredAccount[];
   /** The yes button's words. Defaults to "Use it automatically". */
   confirmLabel?: string;
   /**

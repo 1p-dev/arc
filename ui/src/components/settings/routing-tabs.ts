@@ -6,7 +6,7 @@
  * - Effort (`/admin/routing/effort`)
  * - Profiles (`/admin/routing/profiles`)
  * - Other Uses (`/admin/routing/other/...`) with clean sub-tabs for Images, Vision & PDFs,
- *   Voice & Audio (Speech, Transcription, Calls, Health), Decisions, Web Search, and Memory search.
+ *   Decisions, Web Search, and Memory search. Voice has a page of its own (`/admin/voice`).
  *
  * Every tab and sub-tab has a real URL so deep links, browser Back, and all 19 legacy
  * redirects (`ui/src/lib/legacy-routes.ts`) land on the exact right surface.
@@ -31,7 +31,7 @@ export const ROUTING_TOP_TABS = [
     description:
       "How hard your agents think by default. A routing entry can set its own level for particular work, and a single chat can still override both.",
     prompt:
-      "Explain effort in Player One: what changes when an agent thinks harder, what it costs, and when a lower setting is the better choice.",
+      "Explain effort in Arc: what changes when an agent thinks harder, what it costs, and when a lower setting is the better choice.",
   },
   {
     key: "profiles",
@@ -47,9 +47,9 @@ export const ROUTING_TOP_TABS = [
     label: "Other Uses",
     path: "/admin/routing/other/images",
     description:
-      "Model order for every non-chat job: Images, Vision & PDFs, Voice & Audio, Decisions, Web Search, and Memory search.",
+      "Model order for every non-chat job: Images, Vision & PDFs, Decisions, Web Search, and Memory search.",
     prompt:
-      "Explain how Other Uses routing works for images, vision, PDFs, voice, decisions, web search, and embeddings, and how the three availability tiers decide what runs.",
+      "Explain how Other Uses routing works for images, vision, PDFs, decisions, web search, and embeddings, and how the three availability tiers decide what runs.",
   },
 ] as const;
 
@@ -73,15 +73,6 @@ export const OTHER_USES_TABS = [
       "The models that describe images, videos, and PDFs an agent is sent when its chat model cannot read them itself.",
     prompt:
       "Explain vision and PDF reading: which models describe images, videos, and PDFs in what order, and when a chat model reads them directly instead.",
-  },
-  {
-    key: "voice",
-    label: "Voice & Audio",
-    path: "/admin/routing/other/voice",
-    description:
-      "Spoken replies, transcription, live calls, each agent's voice setup, and voice service health checks.",
-    prompt:
-      "Explain voice and audio routing: which models speak replies, transcribe audio, and handle live calls, and where an agent's own voice wins.",
   },
   {
     key: "decisions",
@@ -113,56 +104,12 @@ export const OTHER_USES_TABS = [
 
 export type OtherUsesTab = (typeof OTHER_USES_TABS)[number]["key"];
 
-export const ROUTING_VOICE_SUB_TABS = [
-  {
-    key: "speech",
-    label: "Speech",
-    path: "/admin/routing/other/voice",
-    segment: "",
-    description:
-      "The voices your agents' spoken replies, audio, and chained calls speak with, in the order they are tried. An agent's own voice wins over it.",
-    prompt:
-      "Explain spoken replies: which provider speaks my agents' replies and calls in what order, which model each uses, and which agents override it.",
-  },
-  {
-    key: "transcription",
-    label: "Transcription",
-    path: "/admin/routing/other/voice/transcription",
-    segment: "transcription",
-    description:
-      "The models that turn voice notes, recordings, and audio attachments into text, in the order they are tried, plus what a call listens with.",
-    prompt:
-      "Explain transcription: which models turn voice notes and recordings into text, in what order, and what a live call listens with.",
-  },
-  {
-    key: "calls",
-    label: "Calls",
-    path: "/admin/routing/other/voice/calls",
-    segment: "calls",
-    description:
-      "The call mode and realtime models, provider switches for calls, and what each agent's calls listen, think, and speak with.",
-    prompt:
-      "Explain calls: what each agent's calls listen, think, and speak with, what the call mode and realtime models are, and which agents override them.",
-  },
-  {
-    key: "health",
-    label: "Health",
-    path: "/admin/routing/other/voice/health",
-    segment: "health",
-    description: "Whether calls can reach the voice service. Each agent's voice and calls live under Calls.",
-    prompt: "Explain the voice health checks: what each check verifies, and how to fix one that fails.",
-  },
-] as const;
-
-export type RoutingVoiceSubTab = (typeof ROUTING_VOICE_SUB_TABS)[number]["key"];
-
 export interface ParsedRoutingRoute {
   topTab: RoutingTopTab;
   otherTab: OtherUsesTab;
-  voiceTab: RoutingVoiceSubTab;
 }
 
-/** Parse any `/admin/routing/...` pathname into its top tab, Other Uses sub-tab, and Voice sub-tab. */
+/** Parse any `/admin/routing/...` pathname into its top tab and Other Uses sub-tab. */
 export function routingRouteFromPath(pathname: string): ParsedRoutingRoute {
   const rest = pathname.replace(/^\/admin\/routing\/?/u, "");
   const segments = rest
@@ -172,22 +119,17 @@ export function routingRouteFromPath(pathname: string): ParsedRoutingRoute {
 
   const first = segments[0] ?? "";
   if (first === "effort") {
-    return { topTab: "effort", otherTab: "images", voiceTab: "speech" };
+    return { topTab: "effort", otherTab: "images" };
   }
   if (first === "profiles") {
-    return { topTab: "profiles", otherTab: "images", voiceTab: "speech" };
+    return { topTab: "profiles", otherTab: "images" };
   }
   if (first === "other") {
     const second = segments[1] ?? "images";
     const matchedOther = OTHER_USES_TABS.find((tab) => tab.key === second)?.key ?? "images";
-    if (matchedOther === "voice") {
-      const third = segments[2] ?? "";
-      const matchedVoice = ROUTING_VOICE_SUB_TABS.find((tab) => tab.segment === third)?.key ?? "speech";
-      return { topTab: "other", otherTab: "voice", voiceTab: matchedVoice };
-    }
-    return { topTab: "other", otherTab: matchedOther, voiceTab: "speech" };
+    return { topTab: "other", otherTab: matchedOther };
   }
-  return { topTab: "chat", otherTab: "images", voiceTab: "speech" };
+  return { topTab: "chat", otherTab: "images" };
 }
 
 export function routingTabMeta(parsed: ParsedRoutingRoute): {
@@ -198,15 +140,6 @@ export function routingTabMeta(parsed: ParsedRoutingRoute): {
 } {
   if (parsed.topTab === "other") {
     const other = OTHER_USES_TABS.find((tab) => tab.key === parsed.otherTab) ?? OTHER_USES_TABS[0];
-    if (parsed.otherTab === "voice") {
-      const voice = ROUTING_VOICE_SUB_TABS.find((tab) => tab.key === parsed.voiceTab) ?? ROUTING_VOICE_SUB_TABS[0];
-      return {
-        title: "Routing & Models",
-        description: voice.description,
-        prompt: voice.prompt,
-        assistSurface: `Admin › Routing & Models › Other Uses › Voice & Audio › ${voice.label}`,
-      };
-    }
     return {
       title: "Routing & Models",
       description: other.description,

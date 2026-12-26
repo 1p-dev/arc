@@ -20,10 +20,11 @@ import {
   type PoolContext,
 } from "@/gateway/poolContext";
 import type { ProviderAccountsMap } from "@/gateway/providerAccounts";
-import { inForceSentence } from "@/components/pools/pool-chooser-model";
+import { inForceReason, inForceSentence } from "@/components/pools/pool-chooser-model";
 import { acpHarnessDisplayName, acpHarnessSessionTag } from "@/lib/acp-harness";
 import { accountDisplayName } from "@/lib/accountName";
 import { sanitizeTileAccountLabel, stripInternalViaIds } from "@/lib/accountPoolDisplay";
+import { readHarnessChosenBy, type HarnessChosenBy } from "@/lib/harnessChosenBy";
 import { readModelChosenBy, type ModelChosenBy } from "@/lib/modelChosenBy";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { providerDisplayName } from "@/lib/provider-display";
@@ -80,6 +81,8 @@ export type CoderSessionRowMeta = {
   poolCoversChildren?: boolean;
   providerAccount?: SessionProviderAccount;
   sessionTarget?: SessionTargetView;
+  /** What chose that target; absent when the runtime doesn't say. */
+  harnessChosenBy?: HarnessChosenBy;
 };
 
 export type SessionWhyRouteSummary = {
@@ -194,6 +197,7 @@ export function parseSessionRowMeta(raw: unknown): CoderSessionRowMeta | null {
   const poolId = readText(raw.poolId);
   const providerAccount = parseProviderAccount(raw.providerAccount);
   const sessionTarget = parseSessionTarget(raw.sessionTarget);
+  const harnessChosenBy = readHarnessChosenBy(raw.harnessChosenBy);
   return {
     key,
     ...(readText(raw.title) ? { title: readText(raw.title) } : {}),
@@ -212,6 +216,7 @@ export function parseSessionRowMeta(raw: unknown): CoderSessionRowMeta | null {
       : {}),
     ...(providerAccount ? { providerAccount } : {}),
     ...(sessionTarget ? { sessionTarget } : {}),
+    ...(harnessChosenBy ? { harnessChosenBy } : {}),
   };
 }
 
@@ -276,6 +281,8 @@ function parseWhyRoute(payload: unknown): SessionWhyRouteSummary | null {
 export function useCoderSessionsMeta(sessionKeys: readonly string[]): {
   rowsByKey: Record<string, CoderSessionRowMeta>;
   error: string | null;
+  /** These rows have been read, or the read has failed. */
+  settled: boolean;
 } {
   const gw = useGateway();
   const { status } = useGatewayStatus();
@@ -300,6 +307,7 @@ export function useCoderSessionsMeta(sessionKeys: readonly string[]): {
   keysRef.current = boundedKeys;
   const [rowsByKey, setRowsByKey] = useState<Record<string, CoderSessionRowMeta>>({});
   const [error, setError] = useState<string | null>(null);
+  const [settledFor, setSettledFor] = useState<string | null>(null);
   const seq = useRef(0);
 
   useEffect(() => {
@@ -337,10 +345,13 @@ export function useCoderSessionsMeta(sessionKeys: readonly string[]): {
         if (id !== seq.current) return;
         const msg = err instanceof Error ? err.message : String(err);
         setError(isUnsupportedRpcMessage(msg) ? null : msg);
+      })
+      .finally(() => {
+        if (id === seq.current) setSettledFor(keysSignature);
       });
   }, [connected, gw, keysSignature]);
 
-  return { rowsByKey, error };
+  return { rowsByKey, error, settled: settledFor === keysSignature };
 }
 
 /**
@@ -915,6 +926,25 @@ export function sessionStateBadge(meta?: CoderSessionRowMeta): SessionStateBadge
   };
 }
 
+/**
+ * The project a running chat is in, as far as the page knows. The list of running chats is read again every few
+ * seconds and `meta` is not, so once that list says the project can't be read, the one `meta` holds no longer counts.
+ */
+export function projectIdOfSession(
+  session: CoderRunningSessionRef,
+  meta: CoderSessionRowMeta | undefined,
+): string | undefined {
+  return session.projectUnreadable ? undefined : (meta?.projectId ?? session.projectId);
+}
+
+/** The pool stored on a running chat, as far as it says who pays: without its project, only one no project sets aside. */
+function storedPoolIdOf(
+  session: CoderRunningSessionRef | undefined,
+  meta: CoderSessionRowMeta | undefined,
+): string | undefined {
+  return session?.projectUnreadable ? session.heldPoolId : meta?.poolId;
+}
+
 export type SessionPayerSummary = {
   /** Primary short text shown on the collapsed session row. */
   label: string;
@@ -928,6 +958,18 @@ export type SessionPayerSummary = {
   accountLabel: string | null;
 };
 
+/** Said in place of a pool's name while the projects, which decide the pool, can't be read. */
+export const POOL_DEPENDS_ON_PROJECT = "Depends on its project";
+
+/**
+ * Whether the pool stored on a chat pays whatever its project allows (`session-pool-rule.ts`, rule 1). One an agent set,
+ * or that was inherited, counts only where the project allows it; the page isn't sent the mark for one that was
+ * inherited from the operator.
+ */
+function storedPoolHolds(meta: CoderSessionRowMeta | undefined): boolean {
+  return Boolean(meta?.poolId) && meta?.poolAssignedBy === "operator";
+}
+
 export function resolveSessionPayerSummary(params: {
   coder: HarnessCoderOverviewRow;
   session: CoderRunningSessionRef;
@@ -935,11 +977,14 @@ export function resolveSessionPayerSummary(params: {
   pools: readonly AccountPool[];
   poolsSupported: boolean;
   projectById: ReadonlyMap<string, CoderProjectRef>;
+  /** The projects couldn't be read, so `coder.effectivePool` may not be this chat's pool. */
+  projectsUnreadable?: boolean;
   providerAccounts?: ProviderAccountsMap | null;
 }): SessionPayerSummary {
-  const { coder, session, meta, pools, poolsSupported, projectById, providerAccounts } = params;
+  const { coder, session, meta, pools, poolsSupported, projectById, projectsUnreadable, providerAccounts } = params;
   const poolById = new Map(pools.map((p) => [p.id, p]));
-  const sessionProjectId = meta?.projectId ?? session.projectId;
+  const sessionProjectId = projectIdOfSession(session, meta);
+  const storedPoolId = storedPoolIdOf(session, meta);
   const sessionProject = sessionProjectId ? projectById.get(sessionProjectId) : undefined;
   const accountLabel = meta?.providerAccount
     ? formatProfileLabel(meta.providerAccount.profileId, providerAccounts)
@@ -962,25 +1007,36 @@ export function resolveSessionPayerSummary(params: {
     };
   }
 
+  // Any other pool depends on a project that could not be read, and the account the chat was last on says nothing of
+  // the pool that pays next.
+  if (session.projectUnreadable && !storedPoolId) {
+    return { label: "Pool unavailable", poolId: null, poolName: null, unreadable: true, accountLabel: null };
+  }
+
   const isDeletedPool = (id: string) => poolsSupported && pools.length > 0 && !poolById.has(id);
 
+  // No account either: the one the chat was last on says nothing about the pool that pays next.
+  if (projectsUnreadable && !storedPoolHolds(meta)) {
+    return { label: POOL_DEPENDS_ON_PROJECT, poolId: null, poolName: null, unreadable: false, accountLabel: null };
+  }
+
   // Endpoint-routed: prefer explicit stored session poolId, then per-project effective pool, then coder's effective pool.
-  if (meta?.poolId) {
-    const matchedPool = poolById.get(meta.poolId);
-    const deleted = isDeletedPool(meta.poolId);
+  if (storedPoolId) {
+    const matchedPool = poolById.get(storedPoolId);
+    const deleted = isDeletedPool(storedPoolId);
     if (deleted) {
       return {
-        label: `Pool unavailable (${meta.poolId})`,
+        label: `Pool unavailable (${storedPoolId})`,
         poolId: null,
         poolName: null,
         unreadable: true,
         accountLabel,
       };
     }
-    const name = matchedPool?.name ?? (meta.poolId === DEFAULT_POOL_ID ? DEFAULT_POOL_NAME : meta.poolId);
+    const name = matchedPool?.name ?? (storedPoolId === DEFAULT_POOL_ID ? DEFAULT_POOL_NAME : storedPoolId);
     return {
       label: accountLabel ? `${name} · ${accountLabel}` : name,
-      poolId: meta.poolId,
+      poolId: storedPoolId,
       poolName: name,
       unreadable: false,
       accountLabel,
@@ -1038,6 +1094,11 @@ export function resolveSessionPayerSummary(params: {
 const FENCED_STORE_UNAVAILABLE_LINE =
   "Account pool settings could not be read on this fenced install, so nothing runs until the pool store is readable again.";
 
+/**
+ * Whether both reads name the same tier. `harnesses.pool.effective` has no source of its own for "nothing is set": an
+ * ordinary agent's harness chat then gets the Default Pool with the source `agent`, where `routing.test` says `default`.
+ * An agent whose own pool is set to the Default Pool reads `agent` in both.
+ */
 function harnessAndRoutingTierAgree(
   harnessSource: EffectivePoolSource,
   routingSource: ActivePoolSource,
@@ -1046,48 +1107,64 @@ function harnessAndRoutingTierAgree(
     return routingSource === "session_explicit" || routingSource === "session_inherited";
   }
   if (harnessSource === "project") return routingSource === "project";
-  if (harnessSource === "agent") return routingSource === "agent";
+  if (harnessSource === "agent") return routingSource === "agent" || routingSource === "default";
   return false;
 }
 
-function formatHarnessEffectiveReason(params: {
-  source: EffectivePoolSource;
-  poolName: string;
-  coder: HarnessCoderOverviewRow;
+/** What the pool's reason reads of a coder: a chat's model picker has no overview row to pass. */
+type WhyPoolCoder = Pick<
+  HarnessCoderOverviewRow,
+  "name" | "harnessName" | "effectivePool" | "effectivePoolByProject"
+>;
+
+/** Why a harness's pool is in force, in the few words that follow its name. */
+function harnessEffectiveReason(params: {
+  source: Exclude<EffectivePoolSource, "legacy">;
+  coder: WhyPoolCoder;
   sessionProject?: CoderProjectRef;
 }): string {
-  const { source, poolName, coder, sessionProject } = params;
+  const { source, coder, sessionProject } = params;
   switch (source) {
     case "session":
-      return `${poolName} is in force: set on this session.`;
+      return "set on this session";
     case "project":
-      return sessionProject?.name
-        ? `${poolName} is in force: ${sessionProject.name}'s pool.`
-        : `${poolName} is in force: this project's pool.`;
+      return sessionProject?.name ? `${sessionProject.name}'s pool` : "this project's pool";
     case "agent":
-      return `${poolName} is in force: ${coder.name}'s own pool.`;
+      return `${coder.name}'s own pool`;
     case "harness":
-      return `${poolName} is in force: ${coder.harnessName}'s harness default.`;
-    case "legacy":
-      return `Legacy account list is in force for ${coder.harnessName}.`;
+      return `${coder.harnessName}'s harness default`;
   }
 }
 
+/** What keeps a pool from paying, for a screen that says it in its own words. */
+export type WhyPoolFault = "unreadable" | "deleted" | "settings-unreadable";
+
 export function resolveWhyActivePool(params: {
   why: CoderSessionWhyData | null;
-  coder: HarnessCoderOverviewRow;
+  coder: WhyPoolCoder;
+  /** The agent may be an ordinary one, which Coders never lists: `agent` can then also mean that no pool is set. */
+  maybeOrdinaryAgent?: boolean;
   sessionProject?: CoderProjectRef;
+  session?: CoderRunningSessionRef;
   meta?: CoderSessionRowMeta;
   pools: readonly AccountPool[];
   poolsSupported: boolean;
+  /** The projects couldn't be read, so without the runtime's answer for this chat its pool may not be known. */
+  projectsUnreadable?: boolean;
 }): {
   poolId: string | null;
   poolName: string;
   unreadable: boolean;
+  /** Which pool pays isn't known; `poolName` says so in place of a name. */
+  unknown?: true;
   reasonLine: string;
+  /** The reason alone, for a line that already names the pool; absent where only the sentence says it. */
+  poolReason?: string;
+  /** The kind of problem `reasonLine` says; absent where there is none, or no kind of its own. */
+  fault?: WhyPoolFault;
   payerSummary: string | null;
 } {
-  const { why, coder, sessionProject, meta, pools, poolsSupported } = params;
+  const { why, coder, maybeOrdinaryAgent, sessionProject, meta, pools, poolsSupported, projectsUnreadable } = params;
   const poolById = new Map(pools.map((p) => [p.id, p]));
   const isDeletedPool = (id: string) => poolsSupported && pools.length > 0 && !poolById.has(id);
   const poolNameOf = (id: string, fallback?: string | null) => {
@@ -1097,6 +1174,7 @@ export function resolveWhyActivePool(params: {
   const payerSummaryForPool = (id: string, poolName: string) =>
     formatWhyPayerNote(poolById.get(id)?.payerSummary ?? null, poolName, id);
 
+  const storedPoolId = storedPoolIdOf(params.session, meta);
   const harnessEff = why?.harnessEffective;
   const routingActive: ActivePoolInfo | null = why?.poolContext.activePool ?? null;
 
@@ -1108,6 +1186,7 @@ export function resolveWhyActivePool(params: {
         poolName: "Pool unavailable",
         unreadable: true,
         reasonLine: "The pool set for this session could not be read, so this session is blocked until its pool is fixed.",
+        fault: "unreadable",
         payerSummary: null,
       };
     }
@@ -1136,6 +1215,7 @@ export function resolveWhyActivePool(params: {
         poolName: `Pool unavailable (${missingName})`,
         unreadable: true,
         reasonLine: `The account pool set here (${harnessEff.poolId}) was deleted, so nothing runs on it.`,
+        fault: "deleted",
         payerSummary: null,
       };
     }
@@ -1147,6 +1227,14 @@ export function resolveWhyActivePool(params: {
       !routingActive.storeUnavailableFenced &&
       routingActive.id === poolId &&
       harnessAndRoutingTierAgree(harnessEff.source, routingActive.source);
+    // For an ordinary agent the Default Pool from `agent` is its own pool or no pool set: only `routing.test` tells which.
+    const reasonUnknown =
+      maybeOrdinaryAgent && !routingAgrees && harnessEff.source === "agent" && poolId === DEFAULT_POOL_ID;
+    const poolReason = routingAgrees
+      ? inForceReason(routingActive.source)
+      : reasonUnknown
+        ? undefined
+        : harnessEffectiveReason({ source: harnessEff.source, coder, sessionProject });
 
     return {
       poolId,
@@ -1154,7 +1242,8 @@ export function resolveWhyActivePool(params: {
       unreadable: false,
       reasonLine: routingAgrees
         ? inForceSentence(routingActive)
-        : formatHarnessEffectiveReason({ source: harnessEff.source, poolName, coder, sessionProject }),
+        : `${poolName} is in force${poolReason ? `: ${poolReason}` : ""}.`,
+      ...(poolReason ? { poolReason } : {}),
       payerSummary: routingAgrees
         ? formatWhyPayerNote(routingActive.payerSummary ?? poolById.get(poolId)?.payerSummary, poolName, poolId)
         : payerSummaryForPool(poolId, poolName),
@@ -1169,6 +1258,7 @@ export function resolveWhyActivePool(params: {
         poolName: "Pool unavailable",
         unreadable: true,
         reasonLine: FENCED_STORE_UNAVAILABLE_LINE,
+        fault: "settings-unreadable",
         payerSummary: null,
       };
     }
@@ -1178,6 +1268,7 @@ export function resolveWhyActivePool(params: {
         poolName: `Pool unavailable (${routingActive.name})`,
         unreadable: true,
         reasonLine: inForceSentence({ ...routingActive, exists: false }),
+        fault: "deleted",
         payerSummary: null,
       };
     }
@@ -1187,6 +1278,7 @@ export function resolveWhyActivePool(params: {
       poolName: resolvedName,
       unreadable: false,
       reasonLine: inForceSentence(routingActive),
+      poolReason: inForceReason(routingActive.source),
       payerSummary: formatWhyPayerNote(
         routingActive.payerSummary ?? poolById.get(routingActive.id)?.payerSummary,
         resolvedName,
@@ -1259,27 +1351,48 @@ export function resolveWhyActivePool(params: {
     };
   }
 
+  // What is left is the pool stored on the chat and the coder's own, and either can depend on the project.
+  if (projectsUnreadable && !storedPoolHolds(meta)) {
+    return {
+      poolId: null,
+      poolName: POOL_DEPENDS_ON_PROJECT,
+      unreadable: false,
+      unknown: true,
+      reasonLine: "The projects couldn't be read, so which pool pays for this chat isn't known.",
+      payerSummary: null,
+    };
+  }
+
   // 4. Stored session poolId from `sessions.list`, checked against live pools when supported.
-  if (meta?.poolId) {
-    if (isDeletedPool(meta.poolId)) {
+  if (storedPoolId) {
+    if (isDeletedPool(storedPoolId)) {
       return {
         poolId: null,
-        poolName: `Pool unavailable (${meta.poolId})`,
+        poolName: `Pool unavailable (${storedPoolId})`,
         unreadable: true,
-        reasonLine: `The account pool stored on this session (${meta.poolId}) was deleted, so nothing runs on it.`,
+        reasonLine: `The account pool stored on this session (${storedPoolId}) was deleted, so nothing runs on it.`,
         payerSummary: null,
       };
     }
-    const poolName = poolNameOf(meta.poolId);
-    const assigned = formatPoolAssignedBy(meta.poolAssignedBy);
+    const poolName = poolNameOf(storedPoolId);
+    const assigned = formatPoolAssignedBy(meta?.poolAssignedBy);
     return {
-      poolId: meta.poolId,
+      poolId: storedPoolId,
       poolName,
       unreadable: false,
       reasonLine: assigned
         ? `${poolName} is stored on this session (${assigned}).`
         : `${poolName} is stored on this session.`,
-      payerSummary: payerSummaryForPool(meta.poolId, poolName),
+      payerSummary: payerSummaryForPool(storedPoolId, poolName),
+    };
+  }
+  if (params.session?.projectUnreadable) {
+    return {
+      poolId: null,
+      poolName: "Pool unavailable",
+      unreadable: true,
+      reasonLine: "This chat's project couldn't be read, so which pool pays for it isn't known.",
+      payerSummary: null,
     };
   }
 

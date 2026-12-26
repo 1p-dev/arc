@@ -21,11 +21,10 @@ import type {
   SignInUsageInfo,
 } from "@/components/settings/machine-sign-in/sign-in-identity-helpers";
 import { PoolHarnessSignInsSection } from "./PoolHarnessSignInsSection";
-import {
-  PoolUsedBySection,
-  type PoolUsedByHarnessRef,
-  type PoolUsedByProjectRef,
-} from "./PoolUsedBySection";
+import type { HarnessWithoutPool } from "./HarnessesWithoutPool";
+import { PoolSharedProjectsLine } from "./PoolSharedProjectsLine";
+import { PoolUsedBySection, type PoolUsedByHarnessRef } from "./PoolUsedBySection";
+import { projectsUsingPool, type PoolUsedByProjectRef } from "./poolProjects";
 import { UnpooledAccountsSection, type UnpooledAccountItem } from "./UnpooledAccountsSection";
 
 export interface PoolEditorProps {
@@ -74,7 +73,10 @@ export interface PoolEditorProps {
   ) => Promise<void> | void;
   onChangeAllowedHarnesses?: (next: string[] | null) => Promise<void> | void;
   projects: readonly PoolUsedByProjectRef[];
+  /** The last read of the project list failed, so `projects` may be empty or out of date. */
+  projectsReadFailed?: boolean;
   harnesses?: readonly PoolUsedByHarnessRef[];
+  harnessesWithoutPool?: readonly HarnessWithoutPool[];
   harnessesLoading?: boolean;
   harnessesError?: boolean;
   onSelectProject?: (projectId: string) => void;
@@ -140,7 +142,9 @@ export function PoolEditor({
   onRefreshSignIn,
   onChangeAllowedHarnesses,
   projects,
+  projectsReadFailed = false,
   harnesses = [],
+  harnessesWithoutPool = [],
   harnessesLoading = false,
   harnessesError = false,
   onSelectProject,
@@ -169,6 +173,14 @@ export function PoolEditor({
         activePool.harnessSignInRefsError !== undefined),
   );
 
+  const sharedProjectsLine =
+    multiPool && activePool ? (
+      <PoolSharedProjectsLine
+        projects={projectsUsingPool(activePool, projects)}
+        readFailed={projectsReadFailed}
+      />
+    ) : null;
+
   return (
     <div className="space-y-5" data-pool-editor={activePool?.id ?? "default"}>
       {revisionUnreadable && activePool ? (
@@ -194,50 +206,87 @@ export function PoolEditor({
         />
       ) : null}
 
-      {/* Account list — empty custom pool, empty filtered slice, or RoutingList */}
-      {poolsSupported && activePool && orderedProviders.length === 0 && !activePoolHasRouter ? (
-        <div
-          className="rounded-2xl border border-dashed border-border bg-card/50 px-6 py-8 text-center"
-          data-empty-custom-pool={activePool.id}
-        >
-          <Layers className="mx-auto mb-2.5 h-6 w-6 text-muted-foreground" aria-hidden="true" />
-          <h3 className="text-sm font-semibold text-foreground">
-            {activePool.name} has no accounts yet
-          </h3>
-          <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
-            Add any of your connected accounts to this pool, or connect a new one. Accounts are
-            shared by reference, never copied.
-          </p>
-          <div className="mt-4 flex justify-center">
-            <PoolAddAccountControl
-              poolName={activePool.name}
-              multiPool={multiPool}
-              availableToAdd={availableToAdd}
-              disabled={savesDisabled}
-              onAddExisting={onAddExistingToPool}
-              onConnectNew={onConnectNewAccount}
-              buttonVariant="default"
-            />
+      <div className="space-y-2">
+        {sharedProjectsLine}
+
+        {/* Account list — empty custom pool, empty filtered slice, or RoutingList */}
+        {poolsSupported && activePool && orderedProviders.length === 0 && !activePoolHasRouter ? (
+          <div
+            className="rounded-2xl border border-dashed border-border bg-card/50 px-6 py-8 text-center"
+            data-empty-custom-pool={activePool.id}
+          >
+            <Layers className="mx-auto mb-2.5 h-6 w-6 text-muted-foreground" aria-hidden="true" />
+            <h3 className="text-sm font-semibold text-foreground">
+              {activePool.name} has no accounts yet
+            </h3>
+            <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+              Add any of your connected accounts to this pool, or connect a new one. Accounts are
+              shared by reference, never copied.
+            </p>
+            <div className="mt-4 flex justify-center">
+              <PoolAddAccountControl
+                poolName={activePool.name}
+                multiPool={multiPool}
+                availableToAdd={availableToAdd}
+                disabled={savesDisabled}
+                onAddExisting={onAddExistingToPool}
+                onConnectNew={onConnectNewAccount}
+                buttonVariant="default"
+              />
+            </div>
           </div>
-        </div>
-      ) : accountRows.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card/50 px-6 py-6 text-center text-xs text-muted-foreground">
-          {accountFilter !== "all" ? (
-            <>
-              No accounts match this filter.{" "}
-              <button
-                type="button"
-                onClick={() => onChangeFilter("all")}
-                className="font-medium text-foreground underline underline-offset-2"
-              >
-                Show all
-              </button>
-            </>
-          ) : (
-            <div className="space-y-3">
-              <p>No individual accounts synced yet. Sync your router above or add an account.</p>
-              {multiPool && activePool ? (
-                <div className="flex justify-center">
+        ) : accountRows.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-border bg-card/50 px-6 py-6 text-center text-xs text-muted-foreground">
+            {accountFilter !== "all" ? (
+              <>
+                No accounts match this filter.{" "}
+                <button
+                  type="button"
+                  onClick={() => onChangeFilter("all")}
+                  className="font-medium text-foreground underline underline-offset-2"
+                >
+                  Show all
+                </button>
+              </>
+            ) : (
+              <div className="space-y-3">
+                <p>No individual accounts synced yet. Sync your router above or add an account.</p>
+                {multiPool && activePool ? (
+                  <div className="flex justify-center">
+                    <PoolAddAccountControl
+                      poolName={activePool.name}
+                      multiPool
+                      availableToAdd={availableToAdd}
+                      disabled={savesDisabled}
+                      onAddExisting={onAddExistingToPool}
+                      onConnectNew={onConnectNewAccount}
+                      buttonVariant="outline"
+                    />
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </div>
+        ) : (
+          <RoutingList
+            rows={accountRows}
+            line={false}
+            plainWhenAlone
+            label={multiPool && activePool ? `${activePool.name} accounts` : "Accounts"}
+            automaticHeading={embedded ? "Accounts" : undefined}
+            automaticHint={
+              accountFilter !== "all"
+                ? "Filtered view — drag order stays on the full list."
+                : "Tried in this order when more than one can serve."
+            }
+            automaticAction={
+              <div className="flex items-center gap-2">
+                <AccountFilterPopover
+                  accounts={orderedProviders}
+                  activeFilter={accountFilter}
+                  onChange={onChangeFilter}
+                />
+                {multiPool && activePool ? (
                   <PoolAddAccountControl
                     poolName={activePool.name}
                     multiPool
@@ -245,51 +294,18 @@ export function PoolEditor({
                     disabled={savesDisabled}
                     onAddExisting={onAddExistingToPool}
                     onConnectNew={onConnectNewAccount}
-                    buttonVariant="outline"
                   />
-                </div>
-              ) : null}
-            </div>
-          )}
-        </div>
-      ) : (
-        <RoutingList
-          rows={accountRows}
-          line={false}
-          plainWhenAlone
-          label={multiPool && activePool ? `${activePool.name} accounts` : "Accounts"}
-          automaticHeading={embedded ? "Accounts" : undefined}
-          automaticHint={
-            accountFilter !== "all"
-              ? "Filtered view — drag order stays on the full list."
-              : "Tried in this order when more than one can serve."
-          }
-          automaticAction={
-            <div className="flex items-center gap-2">
-              <AccountFilterPopover
-                accounts={orderedProviders}
-                activeFilter={accountFilter}
-                onChange={onChangeFilter}
-              />
-              {multiPool && activePool ? (
-                <PoolAddAccountControl
-                  poolName={activePool.name}
-                  multiPool
-                  availableToAdd={availableToAdd}
-                  disabled={savesDisabled}
-                  onAddExisting={onAddExistingToPool}
-                  onConnectNew={onConnectNewAccount}
-                />
-              ) : null}
-            </div>
-          }
-          onChange={(_next, move) => void onListMove(move)}
-          disabled={movingAccount || revisionUnreadable}
-          renderControls={renderRowControls}
-          renderFooter={renderRowFooter}
-          onOpen={onOpenRow}
-        />
-      )}
+                ) : null}
+              </div>
+            }
+            onChange={(_next, move) => void onListMove(move)}
+            disabled={movingAccount || revisionUnreadable}
+            renderControls={renderRowControls}
+            renderFooter={renderRowFooter}
+            onOpen={onOpenRow}
+          />
+        )}
+      </div>
 
       {/* Live API keys bound to the open pool (hidden on single-pool installs with none) */}
       {!embedded && poolsSupported && activePool ? (
@@ -341,6 +357,7 @@ export function PoolEditor({
           pool={activePool}
           multiPool={multiPool}
           busy={savesDisabled}
+          sharedProjectsLine={sharedProjectsLine}
           onChangeAllowed={onChangeAllowedHarnesses}
         />
       ) : null}
@@ -351,7 +368,9 @@ export function PoolEditor({
           pool={activePool}
           multiPool={multiPool}
           projects={projects}
+          projectsReadFailed={projectsReadFailed}
           harnesses={harnesses}
+          harnessesWithoutPool={harnessesWithoutPool}
           harnessesLoading={harnessesLoading}
           harnessesError={harnessesError}
           boundKeys={boundKeys}
@@ -367,6 +386,7 @@ export function PoolEditor({
           profiles={profiles}
           boundKeys={boundKeys}
           busy={savesDisabled}
+          sharedProjectsLine={sharedProjectsLine}
           onSavePatch={onSaveAdvancedPatch}
           onPrepareDeletePool={onPrepareDeletePool}
           onDeletePool={onDeletePool}

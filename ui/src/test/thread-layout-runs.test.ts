@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { buildThreadLayout, planOf, type LayoutContext, type LayoutRow, type RowPlan } from "@/lib/thread-layout";
-import { card, ctx, EXCHANGE, harnessReport, noReply, operator, reply, stamp, stepsOnly, teammateStep, withAgentTimer, withNotice } from "./thread-layout-fixtures";
+import { card, completion, completionEvent, completionText, ctx, EXCHANGE, harnessReport, noReply, operator, reply, stamp, stepsOnly, teammateStep, withAgentTimer, withNotice } from "./thread-layout-fixtures";
 
 type Mode = LayoutContext["mode"];
 const layOut = (rows: LayoutRow[], mode: Mode, extra: Partial<LayoutContext> = {}) => buildThreadLayout(rows, ctx(mode, extra));
@@ -37,6 +37,15 @@ describe("show", () => {
     for (const id of ["t1", "t2", "t3"]) expect(planOf(layout, id).draw).toBe("row");
     expect(chips(EXCHANGE, "show")).toEqual([]);
     expect(lines(EXCHANGE, "show")).toEqual([]);
+  });
+
+  it("draws a helper's finished task, in show and in a chat the setting does not apply to", () => {
+    const rows = [operator("u"), reply("a1"), completion("c1"), stepsOnly("s1")];
+    for (const layout of [layOut(rows, "show"), layOut(rows, "compact", { exempt: true })]) {
+      expect(planOf(layout, "c1").draw).toBe("row");
+      expect(planOf(layout, "a1").turn).toBeUndefined();
+      expect(planOf(layout, "s1").draw).toBe("row");
+    }
   });
 });
 
@@ -178,11 +187,70 @@ describe.each(["compact", "hide"] as const)("%s", (mode) => {
     expect(chips(rows, mode)).toEqual(["a1: t1×3"]);
   });
 
+  it("folds a helper's finished task into the chip, counted and named like any other message", () => {
+    const rows = [operator("u"), reply("a1"), completion("c1"), reply("a2")];
+    const layout = layOut(rows, mode);
+    expect(layout.runs).toEqual([
+      { runId: "c1", count: 1, agentIds: ["main", "researcher"], names: [], open: false, lineRowId: "c1" },
+    ]);
+    expect(chips(rows, mode)).toEqual(["a1: c1×1"]);
+    expect(drawn(layout.plans, ["a1", "c1", "a2"])).toEqual(["row", "none", "row"]);
+    // It no longer ends the turn, and each reply with words keeps its own footer.
+    const turns = layout.blocks.flatMap((block) => (block.kind === "turn" ? [block.footers.map((footer) => footer.pieceIds)] : []));
+    expect(turns).toEqual([[["a1"], ["a2"]]]);
+    expect(drawn(layOut(rows, mode, { open: new Set(["c1"]) }).plans, ["c1"])).toEqual(["row"]);
+  });
+
+  it("counts a finished task with the messages beside it, and folds the empty reply it woke", () => {
+    const rows = [operator("u"), reply("a1"), card("t1", "outgoing"), completion("c1"), noReply("q"), completion("c2"), stepsOnly("s1")];
+    const layout = layOut(rows, mode);
+    expect(chips(rows, mode)).toEqual(["a1: t1×3"]);
+    expect(planOf(layout, "a1").turn?.pieceIds).toEqual(["a1", "s1"]);
+    expect(planOf(layout, "s1").draw).toBe("none");
+  });
+
+  it("starts a turn of its own for a finished task the runtime numbered so", () => {
+    const rows = [stamp(operator("u"), 3), reply("a1"), stamp(completion("c1"), 4), reply("a2")];
+    expect(layOut(rows, mode).blocks.filter((block) => block.kind === "turn")).toHaveLength(2);
+    expect(chips(rows, mode)).toEqual(["a1: c1×1"]);
+  });
+
+  it("puts a line on a task that finishes while a reply is running, and its chip once that reply settles", () => {
+    const rows = (isRunning: boolean) => [operator("u"), reply("a1", {}, { isRunning }), completion("c1")];
+    expect(chips(rows(true), mode)).toEqual([]);
+    expect(lines(rows(true), mode)).toEqual(["c1: c1×1"]);
+    expect(chips(rows(false), mode)).toEqual(["a1: c1×1"]);
+    expect(lines(rows(false), mode)).toEqual([]);
+  });
+
+  it("keeps a failed task and a person's pasted words in view, and folds nothing across them", () => {
+    const failed = completion("f", completionText(completionEvent({ status: "failed: no answer" })));
+    for (const row of [failed, completion("f", undefined, null)]) {
+      const rows = [operator("u"), reply("a1"), completion("c1"), row, completion("c2"), reply("a2")];
+      const layout = layOut(rows, mode);
+      expect(planOf(layout, "f").draw).toBe("row");
+      expect(chips(rows, mode)).toEqual(["a1: c1×1"]);
+      expect(lines(rows, mode)).toEqual(["c2: c2×1"]);
+    }
+  });
+
   it("names the agents of a run, the chat's own first, and the harness that reported", () => {
     const rows = [operator("u"), teammateStep("s1"), harnessReport("h1"), card("t1", "incoming", "writer"), reply("a1")];
     expect(layOut(rows, mode).runs).toEqual([
       { runId: "h1", count: 2, agentIds: ["main", "writer"], names: ["Claude Code · e45"], open: false, lineRowId: "h1" },
     ]);
+  });
+
+  it("always draws a trusted contact's words, under their name, and never counts them in a run", () => {
+    const words = card("c1");
+    const custom = words.metadata?.custom ?? {};
+    const teamChat = { ...(custom.teamChat as object), fromContact: { id: "contact_robin", name: "Robin Example" } };
+    const person: LayoutRow = { ...words, metadata: { ...words.metadata, custom: { ...custom, teamChat } } };
+    const rows = [operator("u"), reply("a1"), card("t1", "outgoing"), person, reply("a2"), card("t2")];
+    const layout = layOut(rows, mode);
+    expect(planOf(layout, "c1").draw).toBe("row");
+    expect(layout.blocks).toContainEqual({ kind: "user", rowId: "c1", showName: true });
+    expect(chips(rows, mode)).toEqual(["a1: t1×1", "a2: t2×1"]);
   });
 
   it("makes no run of the agent's own steps alone: a message to a teammate with no card is no exchange", () => {

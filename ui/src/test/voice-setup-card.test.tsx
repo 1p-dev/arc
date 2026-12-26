@@ -67,4 +67,30 @@ describe("VoiceSetupCard", () => {
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(send).not.toHaveBeenCalled();
   });
+
+  it("names the chat's own pool when it has no voice account, never 'not connected', and offers no setup request", () => {
+    const send = vi.fn();
+    render(
+      <VoiceSendProvider value={{ current: send }}>
+        <VoiceSetupCard need={{ kind: "pool", agentId: "general", poolName: "G1" }} onDone={vi.fn()} />
+      </VoiceSendProvider>,
+    );
+    expect(
+      screen.getByText(
+        "This chat's pool G1 has no voice account, so the call did not start. Switch the chat's pool, or add a voice account to G1.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/No voice provider is connected/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Set up voice calling" })).toBeNull();
+  });
+
+  it("gives the reason only when the runtime sent no pool name (an outsider's chat)", () => {
+    const { container } = render(
+      <VoiceSendProvider value={{ current: vi.fn() }}>
+        <VoiceSetupCard need={{ kind: "pool" }} onDone={vi.fn()} />
+      </VoiceSendProvider>,
+    );
+    expect(screen.getByText("This chat's account pool has no voice account, so the call did not start.")).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/G1|Default Pool|elevenlabs:|openai:/);
+  });
 });

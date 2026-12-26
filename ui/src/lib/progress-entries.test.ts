@@ -387,6 +387,55 @@ describe("labels", () => {
     expect(contextSearchHint({ brief: "line one\n\nline two" })).toBe("line one line two");
   });
 
+  describe("masks keys in the thing a step names, before it is shortened", () => {
+    const key = ["ghp", "a1B2c3D4e5F6".repeat(3)].join("_");
+    const long = "x ".repeat(30);
+
+    it.each([
+      ["a command", "exec", { command: `deploy ${key} now` }, "Running command · deploy ****** now"],
+      ["a command longer than the row", "exec", { command: `deploy ${long}${key}` }, `Running command · deploy ${long}******`],
+      ["a flag's value in a device's command", "nodes", { action: "run", command: ["deploy", "--token", "sample-value-1"] }, "--token ******"],
+      ["a search", "web_search", { query: `${long}${key}` }, `Searching the web · ${long}******`],
+      ["a memory search", "context_search", { brief: `${long}${key}` }, `Searching memory · ${long}******`],
+      ["a page", "web_fetch", { url: `https://example.com/${key}` }, "Fetching page · example.com/******"],
+      ["a file", "read", { path: `/srv/sample/${key}` }, "Reading file · ******"],
+    ])("%s", (_what, tool, args, shown) => {
+      const label = toolEntryLabel(tool, args);
+      expect(label).toContain(shown);
+      expect(label).not.toContain("ghp_");
+      expect(label).not.toContain("sample-value-1");
+    });
+
+    it.each([
+      ["a thought", `I'll use ${key} next`, "I'll use ****** next"],
+      ["a thought with the key in bold", `Use **${key}** here`, "Use ****** here"],
+      ["a thought longer than the line", `${"x ".repeat(60)}${key}`, `${"x ".repeat(60)}******`],
+    ])("%s", (_what, text, shown) => {
+      expect(latestReasoningLine(text)).toBe(shown);
+    });
+
+    it("a thought with a key over several lines", () => {
+      const kind = ["PRIVATE", "KEY"].join(" ");
+      const block = [`-----BEGIN ${kind}-----`, "aB3dE5gH7".repeat(7), "cD4fG6hJ8".repeat(7), `-----END ${kind}-----`].join("\n");
+      expect(latestReasoningLine(`This is the one:\n${block}`)).toBe("******");
+    });
+
+    it("the agent's own notes, finished and arriving, with every other word kept", () => {
+      const labels = buildProgressEntries(
+        [{ type: "text", text: `[*] Checking the shop's **opening hours**\n[*] Trying ${key} first\n[*] Now with ${key}` }],
+        { isRunning: true },
+      ).map((entry) => entry.label);
+      expect(labels.slice(0, 3)).toEqual(["Checking the shop's **opening hours**", "Trying ****** first", "Now with ******"]);
+    });
+
+    it("and leaves the call itself as it was", () => {
+      const args = { command: `deploy ${key} now` };
+      const [entry] = buildProgressEntries([{ type: "tool-call", toolCallId: "t1", toolName: "exec", args, result: "ok" }], { isRunning: false });
+      expect(entry.hint?.text).toBe("deploy ****** now");
+      expect(entry.tool?.args).toEqual(args);
+    });
+  });
+
   it("clips a long hint to one line", () => {
     const label = toolEntryLabel("web_search", { query: "x".repeat(200) });
     expect(label.length).toBeLessThanOrEqual(100);
@@ -398,6 +447,7 @@ describe("labels", () => {
       "Then I check the dates",
     );
     expect(latestReasoningLine("")).toBe("");
+    expect(latestReasoningLine("A thought.\n\n---\n**\n")).toBe("---");
     expect(latestReasoningLine("One thought.")).toBe("One thought.");
   });
 });
@@ -601,6 +651,7 @@ describe("tools that take an action: the step names the action", () => {
     expect(toolEntryLabel("teammate", {})).toBe("Talking to a teammate");
     expect(toolEntryLabel("providers", { action: "list" })).toBe("Checking providers");
     expect(toolEntryLabel("providers", { action: "connect", provider: "xai" })).toBe("Connecting provider");
+    expect(toolEntryLabel("providers", { action: "use_reset", resetId: "r1" })).toBe("Asking to use a limit reset");
   });
 
   it("says a use switch turned on waits for the operator's card, and names turning one off", () => {
@@ -802,6 +853,8 @@ describe("tool refusal and confirm-required reasons", () => {
       const entry = row({ command, confirm: "confirm-sample", reason: "old build" }, "(no output)");
       expect(entry.status).toBe("done");
       expect(entry.refusal).toBeUndefined();
+      // The row opens to what was run and why, never to the token that was sent back.
+      expect(entry.tool?.args).toEqual({ command, reason: "old build" });
     });
 
     it.each([

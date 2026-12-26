@@ -78,10 +78,16 @@ export function isVisibleSystemNotice(system: EntryFacts | undefined): boolean {
   const event = typeof system.data?.event === "string" ? system.data.event : undefined;
   if (
     source === "project-assignment" ||
+    // A new chat told that its coding harness runs unfenced on Arc's own computer.
+    source === "harness-start" ||
     source === "tool-result-unmask" ||
     source === "harness-nudge" ||
     source === "pre-compaction-check" ||
-    // An older child chat told it keeps, or moved off, the pool it inherited.
+    // A restart cut short the turn that was handling the operator's message, and a question still waits.
+    source === "operator-question-open" ||
+    // A card refused an answer that had waited in the chat's queue: it had been changed, closed or answered.
+    source === "card-answer" ||
+    // An older child chat told it keeps, or moved off, the pool it inherited; a new chat told which sign-in it took.
     source === "account-pools"
   ) {
     return true;

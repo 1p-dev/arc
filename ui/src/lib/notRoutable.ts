@@ -38,8 +38,8 @@ export function notRoutablePresentation(notRoutable: ModelNotRoutable | undefine
     chip: NOT_ROUTABLE_CHIP,
     title:
       notRoutable.level === "account"
-        ? "Player One does not use it by itself: its account is used for chat only when you pick it."
-        : "Player One does not use it by itself: you switched it off for automatic use. It still works when you pick it.",
+        ? "Arc does not use it by itself: its account is used for chat only when you pick it."
+        : "Arc does not use it by itself: you switched it off for automatic use. It still works when you pick it.",
   };
 }
 
@@ -72,7 +72,7 @@ export function modelNotRoutablePresentation(model: {
         title:
           model.verdict.pickable && model.verdict.explanation
             ? model.verdict.explanation
-            : "Player One does not use it by itself: you switched it off for automatic use.",
+            : "Arc does not use it by itself: you switched it off for automatic use.",
       };
     }
     return undefined;

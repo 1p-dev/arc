@@ -20,7 +20,7 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
  * 2. Real token count and USD cost are read from `sessions.usage` right after
  *    Turn 1 and logged.
  * 3. Replying with a name in the real BootstrapChat composer runs Turn 2 on the
- *    normal flagship route (`anthropic/claude-opus-5-5`) at `high` effort with
+ *    normal flagship route (the recommended Opus, at its own starting effort) with
  *    tools restored and the full `main` + `BOOTSTRAP.md` prompt, completing one
  *    setup step cleanly.
  *
@@ -320,15 +320,14 @@ test.describe("fresh-install cheap onboarding greeting and normal Turn 2 (T-1208
 
       const systemText = flattenSystem(cap1.body.system);
       turn1SystemLen = systemText.length;
-      expect(systemText).toContain("## First-run welcome");
-      expect(systemText).not.toContain("web-ui-pages");
-      expect(systemText).not.toContain("silently load what this flow needs");
+      expect(systemText).toContain("## first-run-greeting/SKILL.md");
+      expect(systemText).not.toContain("## BOOTSTRAP.md");
+      expect(systemText).not.toContain("first-run-setup/SKILL.md");
       expect(systemText.length).toBeLessThan(6_000);
 
       const userText = flattenMessages(cap1.body.messages);
       expect(userText).toContain("languageHint=it");
       expect(userText).toContain("timezoneHint=Europe/Rome");
-      expect(userText).toContain('translated naturally into "it"');
 
       // Query real token count and USD cost from sessions.usage right after Turn 1.
       const usageRes = await readUsage(descriptor.controlUrl);
@@ -379,13 +378,21 @@ test.describe("fresh-install cheap onboarding greeting and normal Turn 2 (T-1208
       const cap2 = captures[1];
       expect(cap2.protocol).toBe("anthropic-messages");
       expect(cap2.body.model).not.toBe("claude-haiku-5-5");
-      expect(cap2.body.model).toBe("claude-opus-5-5");
-      expect(cap2.body.output_config?.effort).toBe("high");
+      // Whichever Opus the catalogue recommends today, at its own starting level and never at the greeting's low one.
+      expect(cap2.body.model).toMatch(/^claude-opus-/);
+      expect(cap2.body.output_config?.effort).toMatch(/^(medium|high|xhigh|max)$/);
       expect((cap2.body.tools ?? []).length).toBeGreaterThan(0);
+      // The welcome's tools are there in full from this first ordinary turn, with nothing loaded for them.
+      const inFull = (cap2.body.tools ?? [])
+        .map((tool) => tool as { name?: string; defer_loading?: boolean })
+        .filter((tool) => tool.defer_loading !== true)
+        .map((tool) => tool.name);
+      expect(inFull).toEqual(expect.arrayContaining(["site_admin", "onboarding_complete", "panel_command"]));
 
       const systemText2 = flattenSystem(cap2.body.system);
-      expect(systemText2).not.toContain("## First-run welcome");
+      expect(systemText2).not.toContain("## first-run-greeting/SKILL.md");
       expect(systemText2).toContain("## BOOTSTRAP.md");
+      expect(systemText2).toContain("## first-run-setup/SKILL.md");
       expect(systemText2.length).toBeGreaterThan(turn1SystemLen * 5);
 
       console.log(

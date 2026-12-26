@@ -124,6 +124,8 @@ export type SessionIndexListRow = {
   chatKind?: string | null;
   /** Absent on every chat no other instance is in. */
   room?: "shared" | "team" | null;
+  /** The coding harness the chat runs on (runtime `gateway/chat-harness.ts`), absent on every other chat. */
+  harness?: string | null;
 };
 export function rowToSidebarSession(
   r: SessionIndexListRow,
@@ -148,7 +150,21 @@ export function rowToSidebarSession(
     unreadAgentCount,
     pinLabel: r.pinLabel ?? null,
     ...(r.room ? { room: r.room } : {}),
+    ...(r.harness ? { harness: r.harness } : {}),
   };
+}
+
+/** A chat's row in any list the sidebar has read, or undefined. It carries the chat's harness when it has one. */
+export function listedChat(sessionKey: string | null): SidebarSession | undefined {
+  if (!sessionKey) return undefined;
+  for (const scope of SIDEBAR_SCOPE_CACHE.values()) {
+    const rows = [scope.sessions, scope.pinned, ...Object.values(scope.folderPages).map((page) => page.sessions)];
+    for (const list of rows) {
+      const row = list.find((held) => held.key === sessionKey);
+      if (row) return row;
+    }
+  }
+  return undefined;
 }
 
 export function mergeUniqueSidebarSessions(

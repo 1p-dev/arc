@@ -35,7 +35,7 @@ const WEB_SEARCH_ASSIST_DEF = defineAssist({
       "the operator's choice.",
   },
   summary:
-    "Admin → Agent Models → Web Search: the search providers the web_search tool uses. Right now names the " +
+    "Admin → Routing & Models → Other Uses → Web Search: the search providers the web_search tool uses. Right now names the " +
     "one that would search now. Used automatically is the order they are tried in: the first that can serve " +
     "searches, and when it fails the next does and the answer says so. Only when you pick it is never used by " +
     "itself. Each search provider runs on its provider's connection from the Accounts page; a provider that " +

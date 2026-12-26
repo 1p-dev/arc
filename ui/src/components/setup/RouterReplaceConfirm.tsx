@@ -1,6 +1,7 @@
 import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeText } from "@/components/ui/notice";
+import { RouterReplaceChatsText } from "@/components/setup/RouterReplaceChatsText";
 import { shortRouterAddress, type RouterReplaceConfirmFacts } from "@/lib/routerReplaceConfirm";
 
 /**
@@ -74,8 +75,10 @@ export function RouterReplaceConfirm({
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--status-warn))]" aria-hidden="true" />
           <div className="space-y-1.5">
             <NoticeText>
-              Replacing this connection loses its places and billing settings.
+              Replacing this connection loses its places and billing settings. Chats set to this router's accounts will
+              run on the new router's accounts with the same names, so a different account may pay.
             </NoticeText>
+            <RouterReplaceChatsText chats={facts.chats} />
             {facts.managementKeyLinked ? (
               <NoticeText>
                 Moving to a different router address also unlinks its management key.

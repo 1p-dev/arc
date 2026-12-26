@@ -10,6 +10,8 @@ import { modelListsEqual } from "@/components/model-routing";
 import { findAgentRule, isAutoPick, listRefModels, useRoutingApi, withAgentRule } from "@/gateway/routing";
 import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
 import { ListScopeNote } from "@/components/settings/ListScopeNote";
+import { CHAIN_ENTRY_NATIVE_HARNESS } from "@/lib/chainEntry";
+import { chainHarnesses } from "@/lib/chainEntryHarness";
 import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, deleteAgent, getSkillDefaults, saveSkillsConfig, useAgentTags, useAllTags, setAgentTagsRpc, useScopedAgentSkillList, useSkillList } from "@/monitors/hooks";
 import type { SkillsConfig } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
@@ -31,7 +33,7 @@ import { PromptTab } from "@/components/PromptTab";
 import { usePromptConfig } from "@/monitors/hooks";
 import { AgentToolsTab } from "@/components/agent-tools/AgentToolsTab";
 import { AgentMemoryAccess } from "@/components/agent-memory/AgentMemoryAccess";
-import { AgentVoiceEditor } from "@/components/AgentVoiceEditor";
+import { AgentVoiceSection } from "@/components/voice-page/agents/AgentVoiceSection";
 import { fuzzyMatch } from "@/lib/fuzzy-match";
 import { resolveAvatarRef } from "@/lib/agentAvatar";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
@@ -502,6 +504,10 @@ function AgentDetailContent({
   const agentModelDirty =
     !modelListsEqual(agentModelList, serverModelList.current) || agentAuto !== serverAgentAuto.current;
 
+  // One of the agent's models runs in a coding app: the section then says when that app is not used.
+  const namesAnApp =
+    !isEngram && chainHarnesses(agentModelList).some((harness) => harness !== CHAIN_ENTRY_NATIVE_HARNESS);
+
   const handleAgentModelApply = async () => {
     if (!agentId) return;
     setModelSaving(true);
@@ -634,7 +640,10 @@ function AgentDetailContent({
         />
       ) : undefined}
     >
-      <div className="space-y-6">
+      {/* A tab can end in a row of actions at the right gutter (Tools' Save, Prompt's Copy), where the Help launcher
+          floats over the page's foot from md up (site-assist/SiteAssistButton: 56px, 24px off the window's foot). The
+          room below keeps that row clear of it. */}
+      <div className="space-y-6 md:pb-12" data-testid="agent-page-body">
         {agent.unavailableHarnessNotice ? (
           <Notice
             tone="warning"
@@ -783,9 +792,13 @@ function AgentDetailContent({
                   // An Auto pick chooses among its models, so each is an automatic pick;
                   // otherwise the first model is a choice on purpose and the rest are fallbacks.
                   chainKind={agentAuto ? "default" : "rule"}
-                  onSetSwitch={async (modelKey, value) => {
+                  // The memory agent never runs in a coding harness, so it has no choice to make.
+                  showRunOn={!isEngram}
+                  runOnRequiresAnswer
+                  runOnContext={{ agentId }}
+                  onSetSwitch={async (modelKey, value, asked) => {
                     try {
-                      await routingApi.setModelSwitch(modelKey, value);
+                      await routingApi.setModelSwitch(modelKey, value, "chat", asked);
                       return true;
                     } catch (err) {
                       toast.error(`Couldn't change the model's switch: ${err instanceof Error ? err.message : String(err)}`);
@@ -798,13 +811,22 @@ function AgentDetailContent({
                         headingId="agent-models-heading"
                         title="Models"
                         count={<SectionCount value={agentModelList.length} label={agentModelList.length === 1 ? "model" : "models"} />}
-                        description="The first model runs the agent's chats, and the rest take over in order when it fails. Within a provider, each signed-in account is tried before the next model."
+                        description={
+                          namesAnApp
+                            ? "The first model runs the agent's chats, and on Arc the rest take over in order when it fails. If the app a model runs on can't start, the chat stops and says why. Within a provider, each signed-in account is tried before the next model."
+                            : "The first model runs the agent's chats, and the rest take over in order when it fails. Within a provider, each signed-in account is tried before the next model."
+                        }
                         actions={addModel}
                       />
                       <ListScopeNote scope="agent-models">
                         A chat's own pick, and a rule in Advanced Routing that matches first, come before these models.
                         Switching a model on here with Use it automatically switches it on for every agent.
                       </ListScopeNote>
+                      {namesAnApp ? (
+                        <ListScopeNote scope="agent-run-on">
+                          Chats started by a schedule or a channel message, and sub-agents, run on Arc.
+                        </ListScopeNote>
+                      ) : null}
                       <AutoPickToggle on={agentAuto} onChange={setAgentAuto} disabled={modelSaving} />
                     </>
                   )}
@@ -812,9 +834,7 @@ function AgentDetailContent({
               </section>
             )}
 
-            {displaySettingsSubTab === "voice" && agentId && (
-              <AgentVoiceEditor agentId={agentId} />
-            )}
+            {displaySettingsSubTab === "voice" && agent && <AgentVoiceSection key={agent.id} agent={agent} />}
 
             {displaySettingsSubTab === "memory" && agentId && (
               <AgentMemoryAccess agentId={agentId} />

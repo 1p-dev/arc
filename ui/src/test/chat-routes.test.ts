@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
+  chatPathForSessionKey,
   isChatSessionPath,
   isNewChatPath,
   parseChatRoute,
@@ -60,6 +61,15 @@ describe("chat route classification", () => {
     expect(isChatSessionPath("/CHAT/agent/main/aa/id")).toBe(true);
     expect(isChatSessionPath("/chat/Agent/main/aa/id")).toBe(false);
     expect(parseChatRoute("/DASHBOARD")).toEqual({ kind: "outside" });
+  });
+
+  // A known fault, written down as it is: a phone chat is stored under
+  // `voice:<number>`, and the page has no address for that key. What the full
+  // key gets is in `runtime/src/gateway/phone-chat-open.test.ts`.
+  it("reads a phone chat's own address as a blank chat, and asks for it only by its full key", () => {
+    expect(chatPathForSessionKey("voice:15550001234")).toBe("/chat/voice/15550001234");
+    expect(parseChatRoute("/chat/voice/15550001234")).toEqual({ kind: "newChat", agentId: null });
+    expect(sessionKeyFromChatPath("/chat/agent/main/voice/15550001234")).toBe("agent:main:voice:15550001234");
   });
 
   it("keeps Index on the canonical raw-path parser", () => {

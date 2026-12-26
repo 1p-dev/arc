@@ -94,6 +94,7 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
     return children;
   },
 }));
+vi.mock("@/components/pools/ChatPoolOnScreen", () => ({ ChatPoolOnScreen: () => null }));
 vi.mock("@/contexts/ChatModelContext", () => ({
   ChatModelProvider: ({ children }: { children: ReactNode }) => children,
 }));

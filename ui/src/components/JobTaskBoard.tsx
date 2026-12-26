@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { ChevronDown, FileText, Flag, Lock, MoreVertical, Play, RotateCcw, Trash2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { useJobsApi, type Run, type Task } from "@/gateway/jobsApi";
 import type { AgentEntry } from "@/monitors/agents";
@@ -241,7 +242,7 @@ export default function JobTaskBoard({
                           <div>
                             <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Summary</div>
                             <div className="prose prose-xs dark:prose-invert max-w-none mt-0.5 text-xs text-foreground prose-p:my-0.5 prose-ul:my-0.5 prose-ol:my-0.5 prose-li:my-0 prose-headings:text-foreground prose-headings:text-xs prose-headings:mt-1 prose-headings:mb-0.5">
-                              <ReactMarkdown remarkPlugins={[remarkGfm]}>{group.run.summary}</ReactMarkdown>
+                              <ReactMarkdown remarkPlugins={[remarkGfm]} components={OUTSIDE_LINK_COMPONENTS}>{group.run.summary}</ReactMarkdown>
                             </div>
                           </div>
                         )}

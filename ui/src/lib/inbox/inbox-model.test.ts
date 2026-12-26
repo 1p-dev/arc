@@ -241,6 +241,44 @@ describe("inbox model", () => {
     }
   });
 
+  it("shows the full username from answeredFrom.person in History instead of you, while leaving unnamed answers unchanged", () => {
+    const answeredAt = "2026-12-22T08:42:00.000Z"; // 09:42 Malta (UTC+1)
+    const namedInApp = model.historyRowOf(
+      makeRequest("p1", {
+        status: "answered",
+        answer: "Ship it",
+        answeredAt,
+        answeredVia: "in-app",
+        answeredFrom: { person: { id: "u-sam", name: "sam@example.com" } },
+      }),
+      NOW,
+    );
+    expect(namedInApp.outcomeSummary).toBe("Ship it · sam@example.com, 09:42");
+
+    const namedViaApp = model.historyRowOf(
+      makeRequest("p2", {
+        status: "answered",
+        answer: "Ship it",
+        answeredAt,
+        answeredVia: "arc-app",
+        answeredFrom: { displayName: "Live arc", person: { id: "u-sam", name: "sam@example.com" } },
+      }),
+      NOW,
+    );
+    expect(namedViaApp.outcomeSummary).toBe("Ship it · sam@example.com, 09:42, from Live arc");
+
+    const unnamedInApp = model.historyRowOf(
+      makeRequest("p3", {
+        status: "answered",
+        answer: "Ship it",
+        answeredAt,
+        answeredVia: "in-app",
+      }),
+      NOW,
+    );
+    expect(unnamedInApp.outcomeSummary).toBe("Ship it · you, 09:42");
+  });
+
   it("follows server row.unread strictly when present and falls back to state only when absent", () => {
     const readQuestion = model.waitingRowOf(makeRequest("r-read", { unread: false }), NOW);
     expect(readQuestion.state).toBe("waiting");
@@ -375,12 +413,29 @@ describe("History outcomes for entries the runtime stores cancelled", () => {
     ]);
   });
 
-  it("gives Approved and Denied only to entries with a Vault request, and lets other entries fall through", () => {
+  it("says a Vault request that ran out before it was decided expired, never that it was approved", () => {
+    for (const [entry, cancelReason] of [
+      [VAULT_FIXTURES.accessApprovedHistory, "access_request_expired"],
+      [VAULT_FIXTURES.capabilityDeniedHistory, "capability_request_expired"],
+    ] as const) {
+      const row = model.historyRowOf({ ...entry, cancelReason }, NOW);
+      expect([row.outcomeKind, row.outcomeLabel, row.outcomeSummary]).toEqual([
+        "expired",
+        "Expired",
+        "Nobody decided it in time",
+      ]);
+      expect(model.historyRowOf({ ...entry, cancelReason: "expired" }, NOW).outcomeKind).not.toBe("expired");
+    }
+  });
+
+  it("gives the Vault's outcomes only to entries with a Vault request, and lets other entries fall through", () => {
     for (const reason of [
       "access_request_approve",
       "access_request_deny",
+      "access_request_expired",
       "capability_request_approve",
       "capability_request_deny",
+      "capability_request_expired",
     ]) {
       const row = model.historyRowOf(
         makeRequest(`plain-${reason}`, { status: "cancelled", cancelReason: reason }),

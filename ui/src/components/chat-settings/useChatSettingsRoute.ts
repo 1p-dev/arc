@@ -1,39 +1,12 @@
 import { useCallback, useMemo } from "react";
 import { useLocation, useNavigate, useSearchParams, type To } from "react-router-dom";
+import { useHarnessChatChoosesPool } from "@/components/pools/harness-chat-pool";
 import { useIsHarnessChat } from "@/lib/harness-chat";
 import { applicableAreas, requestedItem, resolvePage } from "./chat-settings-address";
+import { CHAT_SETTINGS_PARAM, OPENED_HERE, OPENED_HERE_STATE, searchOf } from "./chat-settings-link";
 import { rememberChatSettingsOpener } from "./chat-settings-opener";
 import type { ChatSettingsArea, ChatSettingsChat } from "./contract";
 import { CHAT_SETTINGS_AREAS, CHAT_SETTINGS_OPENS_ON } from "./tabs";
-
-/**
- * Where the open modal and its page live: the chat's address carries
- * `?settings=<section>/<page>` (or `?settings=<section>` for its first page),
- * so a link opens the modal on a page, the browser's Back closes it, and a
- * reload keeps it. (A query and not a path segment: the chat's path is its
- * session key, whose depth varies, so a segment after it would be read as part
- * of the key.)
- *
- * The modal is open while the parameter is present. What an address that names
- * no page exactly opens is `resolvePage`'s rule (`chat-settings-address.ts`):
- * the nearest page that applies, and an empty value the first page of This
- * chat (of All chats on the new chat page, which has no chat yet). A link from before the sections (`?settings=compaction`,
- * `?settings=pinned-items`) opens that section's first page.
- */
-export const CHAT_SETTINGS_PARAM = "settings";
-
-/**
- * The query as the address shows it, with a page's slash as a slash (`?settings=compaction/history`) rather than the
- * `%2F` URLSearchParams writes: the same address once read, and the one the docs give and a person types.
- */
-function searchOf(params: URLSearchParams): string {
-  const query = params.toString().replace(/%2F/gi, "/");
-  return query ? `?${query}` : "";
-}
-
-/** Set on the history entry that opening the modal pushed, so closing it can step back over that entry. */
-const OPENED_HERE = "chatSettingsOpenedHere";
-const OPENED_HERE_STATE = { [OPENED_HERE]: true };
 
 export type ChatSettingsRoute = {
   /** The areas this chat is shown, each with the sections and pages that apply to it, in the list's order. */
@@ -68,9 +41,10 @@ export function useChatSettingsRoute(
   const { sessionKey, readOnly } = chat;
   // A harness chat's pages are decided by what the runtime says the chat is, never by its key's spelling.
   const harnessChat = useIsHarnessChat(sessionKey);
+  const choosesPool = useHarnessChatChoosesPool(sessionKey);
   const areas = useMemo(
-    () => applicableAreas(allAreas, { sessionKey, readOnly, harnessChat }),
-    [allAreas, sessionKey, readOnly, harnessChat],
+    () => applicableAreas(allAreas, { sessionKey, readOnly, harnessChat, choosesPool }),
+    [allAreas, sessionKey, readOnly, harnessChat, choosesPool],
   );
   const requested = params.get(CHAT_SETTINGS_PARAM);
   const isOpen = requested !== null && areas.length > 0;

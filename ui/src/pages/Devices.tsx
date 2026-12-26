@@ -11,13 +11,16 @@ import {
   ChevronLeft,
   ChevronRight,
   Loader2,
+  Lock,
   MonitorSmartphone,
   Pencil,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   ShieldOff,
   Smartphone,
   Trash2,
+  Unlink,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -91,6 +94,39 @@ interface PendingDevice {
   ts?: number;
 }
 
+interface PhoneControlStatus {
+  armed: true;
+  group?: "camera" | "screen" | "writes" | "all";
+  armedAtMs: number;
+  expiresAtMs: number | null;
+  armedCommands: string[];
+}
+
+interface StoredThreadBinding {
+  channel: "telegram" | "discord" | "matrix";
+  accountId: string;
+  conversationId: string;
+  targetSessionKey: string;
+  targetKind: "subagent" | "acp";
+  boundBy?: string;
+  boundAt: number;
+  isOwnerBound: boolean;
+  isKnownNonOwner?: boolean;
+  targetsMain: boolean;
+  indefinite: boolean;
+}
+
+interface SessionExecOverride {
+  agentId: string;
+  sessionKey: string;
+  execHost?: string;
+  execSecurity?: string;
+  execAsk?: string;
+  execNode?: string;
+  loosened: boolean;
+  updatedAt?: number;
+}
+
 const PAGE_SIZE = 15;
 const ACTIVE_WINDOW_MS = 2 * 60 * 1000;
 /** The page has no event feed, so it re-reads the list on this beat while open. */
@@ -141,6 +177,136 @@ function absTime(ms?: number): string {
   }
 }
 
+function joinPlainList(items: string[]): string {
+  if (items.length === 0) return "";
+  if (items.length === 1) return items[0];
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+function describePhoneAbilities(commands: string[]): string {
+  const set = new Set(commands.map((c) => c.trim().toLowerCase()).filter(Boolean));
+  const parts: string[] = [];
+
+  const hasSnap = set.has("camera.snap");
+  const hasClip = set.has("camera.clip");
+  if (hasSnap && hasClip) parts.push("take photos and videos");
+  else if (hasSnap) parts.push("take photos");
+  else if (hasClip) parts.push("record videos");
+
+  if (set.has("screen.record")) parts.push("record the screen");
+
+  const adds: string[] = [];
+  if (set.has("calendar.add")) adds.push("calendar entries");
+  if (set.has("contacts.add")) adds.push("contacts");
+  if (set.has("reminders.add")) adds.push("reminders");
+  if (adds.length > 0) parts.push(`add ${joinPlainList(adds)}`);
+
+  if (set.has("sms.send")) parts.push("send texts");
+
+  if (parts.length === 0) {
+    return "Extra phone actions are temporarily unlocked.";
+  }
+  const joined =
+    parts.length === 1
+      ? parts[0]
+      : parts.some((p) => p.includes(" and "))
+        ? `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`
+        : joinPlainList(parts);
+  return `Your phone can currently ${joined}.`;
+}
+
+function channelDisplayName(channel: string): string {
+  switch (channel.trim().toLowerCase()) {
+    case "telegram":
+      return "Telegram";
+    case "discord":
+      return "Discord";
+    case "matrix":
+      return "Matrix";
+    case "slack":
+      return "Slack";
+    case "whatsapp":
+      return "WhatsApp";
+    case "signal":
+      return "Signal";
+    default:
+      return channel.charAt(0).toUpperCase() + channel.slice(1);
+  }
+}
+
+function describeChannelConversation(channel: StoredThreadBinding["channel"], conversationId: string): string {
+  const app = channelDisplayName(channel);
+  const trimmed = conversationId.trim();
+  const topicMatch = /^([^:]+):topic:(.+)$/i.exec(trimmed);
+  if (channel === "telegram" && topicMatch) {
+    return `${app} topic #${topicMatch[2]}`;
+  }
+  if (channel === "discord") {
+    return `${app} thread (${trimmed})`;
+  }
+  if (channel === "matrix") {
+    return `${app} thread`;
+  }
+  return `${app} conversation (${trimmed})`;
+}
+
+function describeSessionTarget(
+  sessionKey: string,
+  agentNames: Record<string, string>,
+  sessionTitles: Record<string, string>,
+): string {
+  const title = sessionTitles[sessionKey]?.trim();
+  if (title) return title;
+  const parts = sessionKey.split(":");
+  if (parts[0] === "agent" && parts[1]) {
+    const agentId = parts[1];
+    const agentLabel = agentNames[agentId] || (agentId === "main" ? "Main agent" : agentId);
+    const rest = parts.slice(2);
+    if (rest.length === 1 && rest[0] === "main") {
+      return `${agentLabel} main chat`;
+    }
+    if (rest[0] === "subagent") {
+      return `${agentLabel} background task`;
+    }
+    if (rest[0] === "acp") {
+      return `${agentLabel} coding chat`;
+    }
+    if (rest.length >= 2) {
+      const app = channelDisplayName(rest[0]);
+      if (rest.includes("direct") || rest.includes("dm")) {
+        return `${app} direct chat (${agentLabel})`;
+      }
+      if (rest.includes("group") || rest.includes("channel")) {
+        return `${app} group chat (${agentLabel})`;
+      }
+      return `${app} chat (${agentLabel})`;
+    }
+    return `${agentLabel} chat`;
+  }
+  return "Chat";
+}
+
+function describeExecPermission(override: SessionExecOverride): string {
+  const where =
+    override.execHost === "gateway"
+      ? "on this computer"
+      : override.execHost === "node" || override.execNode
+        ? "on a paired device"
+        : override.execHost === "sandbox"
+          ? "in the sandbox"
+          : "";
+  if (override.execAsk === "off" || override.execSecurity === "full") {
+    return where ? `Can run commands without asking ${where}` : "Can run commands without asking";
+  }
+  if (override.execSecurity === "allowlist") {
+    return where ? `Can run allow-listed commands ${where}` : "Can run allow-listed commands";
+  }
+  if (where) {
+    return `Runs commands ${where}`;
+  }
+  return "Has custom command permissions";
+}
+
 const DEVICES_ASSIST_DEF = defineAssist({
   id: "devices",
   title: "Devices",
@@ -171,6 +337,14 @@ export default function Devices() {
   const gateway = useGateway();
   const [devices, setDevices] = useState<PairedDevice[]>([]);
   const [pending, setPending] = useState<PendingDevice[]>([]);
+  const [phoneControl, setPhoneControl] = useState<PhoneControlStatus | null>(null);
+  const [storedBindings, setStoredBindings] = useState<StoredThreadBinding[]>([]);
+  const [execOverrides, setExecOverrides] = useState<SessionExecOverride[]>([]);
+  const [agentNames, setAgentNames] = useState<Record<string, string>>({});
+  const [sessionTitles, setSessionTitles] = useState<Record<string, string>>({});
+  const [lockingPhone, setLockingPhone] = useState(false);
+  const [unbindingKey, setUnbindingKey] = useState<string | null>(null);
+  const [resettingExecKey, setResettingExecKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
@@ -202,9 +376,76 @@ export default function Devices() {
         const payload = (res.payload ?? {}) as {
           paired?: PairedDevice[];
           pending?: PendingDevice[];
+          phoneControl?: PhoneControlStatus;
         };
         setDevices(Array.isArray(payload.paired) ? payload.paired : []);
         setPending(Array.isArray(payload.pending) ? payload.pending : []);
+        setPhoneControl(payload.phoneControl?.armed ? payload.phoneControl : null);
+
+        // Fetch persisted channel bindings and loosened session exec overrides
+        // defensively so older gateways or non-admin callers never break this page.
+        const [bindingsRes, overridesRes] = await Promise.all([
+          gateway.request("sessions.bindings.list").catch(() => null),
+          gateway.request("sessions.execOverrides.list").catch(() => null),
+        ]);
+        const nextBindings = bindingsRes?.ok
+          ? ((bindingsRes.payload as { bindings?: StoredThreadBinding[] } | undefined)?.bindings ?? [])
+          : [];
+        const nextOverrides = overridesRes?.ok
+          ? ((overridesRes.payload as { overrides?: SessionExecOverride[] } | undefined)?.overrides ?? []).filter(
+              (row) => row.loosened,
+            )
+          : [];
+        setStoredBindings(Array.isArray(nextBindings) ? nextBindings : []);
+        setExecOverrides(Array.isArray(nextOverrides) ? nextOverrides : []);
+
+        // Enrich linked chats and loosened sessions with friendly agent names and chat titles.
+        if (nextBindings.length > 0 || nextOverrides.length > 0) {
+          const keys = [
+            ...new Set([
+              ...nextBindings.map((b) => b.targetSessionKey),
+              ...nextOverrides.map((o) => o.sessionKey),
+            ].filter(Boolean)),
+          ];
+          const [agentsRes, sessionsRes] = await Promise.all([
+            gateway.request("agents.list", {}).catch(() => null),
+            keys.length > 0
+              ? gateway.request("sessions.list", { keys, limit: keys.length }).catch(() => null)
+              : Promise.resolve(null),
+          ]);
+          if (agentsRes?.ok) {
+            const rows = (
+              agentsRes.payload as {
+                agents?: Array<{ id?: string; name?: string; identity?: { name?: string } }>;
+              } | undefined
+            )?.agents;
+            if (Array.isArray(rows)) {
+              const map: Record<string, string> = {};
+              for (const row of rows) {
+                const id = row.id?.trim();
+                const name = row.name?.trim() || row.identity?.name?.trim();
+                if (id && name) map[id] = name;
+              }
+              setAgentNames(map);
+            }
+          }
+          if (sessionsRes?.ok) {
+            const rows = (
+              sessionsRes.payload as {
+                sessions?: Array<{ key?: string; title?: string; label?: string; displayName?: string }>;
+              } | undefined
+            )?.sessions;
+            if (Array.isArray(rows)) {
+              const map: Record<string, string> = {};
+              for (const row of rows) {
+                const key = row.key?.trim();
+                const title = row.title?.trim() || row.label?.trim() || row.displayName?.trim();
+                if (key && title && title !== key) map[key] = title;
+              }
+              setSessionTitles(map);
+            }
+          }
+        }
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
       } finally {
@@ -491,6 +732,67 @@ export default function Devices() {
     [gateway, load, renameDraft],
   );
 
+  const lockPhoneControls = useCallback(async () => {
+    setLockingPhone(true);
+    try {
+      const res = await gateway.request("device.phoneControl.lock", {});
+      if (!res.ok) throw new Error(res.error?.message ?? "Could not lock phone controls");
+      toast.success("Phone controls locked");
+      await load({ quiet: true });
+    } catch (e) {
+      toast.error(`Lock failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setLockingPhone(false);
+    }
+  }, [gateway, load]);
+
+  const unbindChannelBinding = useCallback(
+    async (binding: StoredThreadBinding) => {
+      const key = `${binding.channel}:${binding.accountId}:${binding.conversationId}`;
+      setUnbindingKey(key);
+      try {
+        const res = await gateway.request("sessions.bindings.unbind", {
+          channel: binding.channel,
+          accountId: binding.accountId,
+          conversationId: binding.conversationId,
+        });
+        if (!res.ok) throw new Error(res.error?.message ?? "Could not unlink conversation");
+        toast.success(`Unlinked ${describeChannelConversation(binding.channel, binding.conversationId)}`);
+        await load({ quiet: true });
+      } catch (e) {
+        toast.error(`Unlink failed: ${e instanceof Error ? e.message : String(e)}`);
+      } finally {
+        setUnbindingKey(null);
+      }
+    },
+    [gateway, load],
+  );
+
+  const resetExecOverride = useCallback(
+    async (override: SessionExecOverride) => {
+      setResettingExecKey(override.sessionKey);
+      try {
+        const res = await gateway.request("sessions.patch", {
+          key: override.sessionKey,
+          execHost: null,
+          execSecurity: null,
+          execAsk: null,
+          execNode: null,
+        });
+        if (!res.ok) throw new Error(res.error?.message ?? "Could not reset command permissions");
+        toast.success(
+          `Restored default command permissions for ${describeSessionTarget(override.sessionKey, agentNames, sessionTitles)}`,
+        );
+        await load({ quiet: true });
+      } catch (e) {
+        toast.error(`Reset failed: ${e instanceof Error ? e.message : String(e)}`);
+      } finally {
+        setResettingExecKey(null);
+      }
+    },
+    [agentNames, gateway, load, sessionTitles],
+  );
+
   const pageCount = Math.max(1, Math.ceil(otherDevices.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
   const pageItems = useMemo(
@@ -509,7 +811,7 @@ export default function Devices() {
           title="Devices"
           titleAction={(
             <AssistExplainButton
-              prompt="Explain devices in Player One: what pairing a device does, what a paired device can reach, and the difference between forgetting one and revoking it."
+              prompt="Explain devices in Arc: what pairing a device does, what a paired device can reach, and the difference between forgetting one and revoking it."
               title="Help with devices"
             />
           )}
@@ -543,6 +845,34 @@ export default function Devices() {
         {error && (
           <Notice tone="danger" accent>
             <NoticeText>{error}</NoticeText>
+          </Notice>
+        )}
+
+        {phoneControl?.armed && (
+          <Notice tone="warning" accent className="space-y-2">
+            <div className="flex items-start justify-between gap-3 flex-wrap">
+              <div className="space-y-1 min-w-0">
+                <h2 className="text-sm font-semibold text-foreground">
+                  Phone controls are unlocked
+                </h2>
+                <NoticeText>
+                  {`${describePhoneAbilities(phoneControl.armedCommands)} `}
+                  {phoneControl.expiresAtMs
+                    ? `Locks automatically at ${absTime(phoneControl.expiresAtMs)}.`
+                    : "Locks automatically within 24 hours."}
+                </NoticeText>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs shrink-0"
+                disabled={lockingPhone || busy}
+                onClick={() => void lockPhoneControls()}
+              >
+                {lockingPhone ? <Loader2 className="animate-spin" /> : <Lock />}
+                Lock phone controls
+              </Button>
+            </div>
           </Notice>
         )}
 
@@ -930,6 +1260,104 @@ export default function Devices() {
               </div>
             )}
           </>
+        )}
+
+        {(storedBindings.length > 0 || execOverrides.length > 0) && (
+          <div className="space-y-3 pt-2">
+            <h2 className="text-sm font-semibold text-foreground">
+              Linked chats and command permissions
+            </h2>
+
+            {storedBindings.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-xs text-muted-foreground">
+                  Chat conversations tied to a chat ({storedBindings.length})
+                </div>
+                <ul className="divide-y divide-border rounded-lg bg-card shadow-surface overflow-hidden">
+                  {storedBindings.map((binding) => {
+                    const key = `${binding.channel}:${binding.accountId}:${binding.conversationId}`;
+                    const rowBusy = unbindingKey === key || busy;
+                    const convLabel = describeChannelConversation(binding.channel, binding.conversationId);
+                    const targetLabel = describeSessionTarget(binding.targetSessionKey, agentNames, sessionTitles);
+                    return (
+                      <li key={key} className="flex items-center justify-between gap-3 px-3 py-2 bg-card">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-medium text-foreground truncate">
+                              {convLabel}
+                            </span>
+                            {binding.isKnownNonOwner === true && (
+                              <span className="text-[10px] font-medium px-1.5 py-px rounded bg-amber-500/10 text-amber-700 dark:text-amber-400 shrink-0">
+                                Set by another person
+                              </span>
+                            )}
+                            {binding.indefinite && (
+                              <span className="text-[10px] font-medium px-1.5 py-px rounded bg-muted text-muted-foreground shrink-0">
+                                No expiry
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground truncate">
+                            Tied to {targetLabel}
+                            {binding.boundBy ? ` · set by ${binding.boundBy}` : ""}
+                          </div>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs shrink-0"
+                          disabled={rowBusy}
+                          onClick={() => void unbindChannelBinding(binding)}
+                        >
+                          {unbindingKey === key ? <Loader2 className="animate-spin" /> : <Unlink />}
+                          Unlink
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+
+            {execOverrides.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-xs text-muted-foreground">
+                  Chats with wider command permissions ({execOverrides.length})
+                </div>
+                <ul className="divide-y divide-border rounded-lg bg-card shadow-surface overflow-hidden">
+                  {execOverrides.map((override) => {
+                    const rowBusy = resettingExecKey === override.sessionKey || busy;
+                    const chatLabel = describeSessionTarget(override.sessionKey, agentNames, sessionTitles);
+                    const summary = describeExecPermission(override);
+                    return (
+                      <li key={override.sessionKey} className="flex items-center justify-between gap-3 px-3 py-2 bg-card">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-medium text-foreground truncate">
+                            {chatLabel}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground truncate">{summary}</div>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs shrink-0"
+                          disabled={rowBusy}
+                          onClick={() => void resetExecOverride(override)}
+                        >
+                          {resettingExecKey === override.sessionKey ? (
+                            <Loader2 className="animate-spin" />
+                          ) : (
+                            <RotateCcw />
+                          )}
+                          Reset permissions
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+          </div>
         )}
       </div>
     </PageShell>

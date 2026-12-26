@@ -88,14 +88,15 @@ export function shouldReloadHtmlFilePreview(
 }
 
 /**
- * URL previews watch a whole hosted workspace rather than one file. They still
- * ignore legacy pathless watcher noise, while any identified customer file or
- * an explicit full sync remains a valid reload signal.
+ * A hosted page reloads for the same changes as an HTML file's own tab. One whose file isn't known (`page` null: an
+ * expired site, an app's address) reloads on a full sync alone: any other change is most likely not its own, and in a
+ * busy workspace it reloaded every few seconds and could not be read.
  */
-export function shouldReloadWorkspacePreview(
-  payload?: WorkspaceFileUpdatePayload,
+export function shouldReloadHostedPage(
+  payload: WorkspaceFileUpdatePayload | undefined,
+  page: string | null,
+  assetPaths: ReadonlySet<string>,
 ): boolean {
-  if (workspaceEventPaths(payload).length > 0) return true;
-  if (payload?.pathsTruncated === true) return true;
-  return payload?.action === "sync_all";
+  if (page) return shouldReloadHtmlFilePreview(payload, page, assetPaths);
+  return workspaceEventPaths(payload).length === 0 && payload?.action === "sync_all";
 }

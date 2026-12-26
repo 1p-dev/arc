@@ -587,8 +587,8 @@ describe("a sent reply stays until the entry's thread carries it", () => {
     );
     const r = render(view());
     // Every read hands a new array, as useInboxEntry does, whether or not anything changed.
-    const reread = (next: RawChatMessage[]) => {
-      current = { ...current, messages: [...next] };
+    const reread = (next: RawChatMessage[], answeredRuns: string[] = []) => {
+      current = { ...current, messages: [...next], answeredRuns };
       r.rerender(view());
     };
     return { front, reread };
@@ -647,6 +647,96 @@ describe("a sent reply stays until the entry's thread carries it", () => {
     expect(count(front.current as Handles, "Too late?")).toBe(0);
   });
 
+  /** The files the thread's rows draw, in order: what each is drawn as, its name, its address and its place. */
+  const drawnFiles = (handles: Handles) =>
+    handles.aui
+      .thread()
+      .getState()
+      .messages.flatMap((m: { content: ReadonlyArray<Record<string, unknown>> }) =>
+        m.content
+          .filter((p) => p.type !== "text")
+          .map((p) => [p.type, p.filename, p.type === "image" ? p.image : p.data, p.path]),
+      );
+  const PDF = () => new File(["pdf bytes"], "brief.pdf", { type: "application/pdf" });
+  const DRAWN_PDF = ["file", "brief.pdf", "https://example.test/signed", "attachments/brief.pdf"];
+  async function attach(handles: Handles, ...files: File[]) {
+    await act(async () => {
+      for (const file of files) await handles.aui.composer().addAttachment(file);
+    });
+  }
+
+  it("shows a reply of files alone as its files, until the answer to it is in the thread", async () => {
+    const { front, reread } = mountReadable();
+    await waitFor(() => expect(front.current).not.toBeNull());
+    const handles = front.current as Handles;
+    await attach(handles, PDF(), new File(["png"], "shot.png", { type: "image/png" }));
+    await act(async () => {
+      await handles.aui.composer().send();
+    });
+    await waitFor(() => expect(replies()).toHaveLength(1));
+    const both = [DRAWN_PDF, ["image", "shot.png", "https://example.test/signed", "attachments/shot.png"]];
+    expect(drawnFiles(front.current as Handles)).toEqual(both);
+    const runId = String((await gateway.request.mock.results.at(-1)?.value)?.payload?.runId);
+    await act(async () => reread([agentRow("a1", "Still checking.")], ["run-of-another-reply"]));
+    expect(drawnFiles(front.current as Handles)).toEqual(both);
+    await act(async () => reread([agentRow("a2", "Got them.")], ["run-of-another-reply", runId]));
+    expect(drawnFiles(front.current as Handles)).toEqual([]);
+  });
+
+  it("draws the files a read names by their place alone, signed by this browser", async () => {
+    const part = (type: string, fileName: string, mimeType: string) =>
+      ({ type, fileName, mimeType, workspaceId: "ws-planner", path: `attachments/${fileName}` });
+    const row: RawChatMessage = {
+      role: "user",
+      content: [{ ...part("file", "brief.pdf", "application/pdf"), url: "" }, part("image", "shot.png", "image/png")],
+      messageId: "inbox-thread:m1",
+    };
+    const { front } = mountReadable([row]);
+    await waitFor(() =>
+      expect(drawnFiles(front.current as Handles)).toEqual([
+        DRAWN_PDF,
+        ["image", "shot.png", "https://example.test/signed", "attachments/shot.png"],
+      ]),
+    );
+  });
+
+  it("shows a reply's files under its words", async () => {
+    const { front } = mountReadable();
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await typeAndSend(front.current as Handles, "Here is the brief.", PDF());
+    await waitFor(() => expect(replies()).toHaveLength(1));
+    expect(threadTexts(front.current as Handles)).toEqual(["Here is the brief."]);
+    expect(drawnFiles(front.current as Handles)).toEqual([DRAWN_PDF]);
+  });
+
+  it("shows the files sent with a voice note", async () => {
+    const { front } = mountReadable();
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await act(async () => {
+      await (front.current as Handles).audio.sendAudio({ blob: new Blob(["v"], { type: "audio/webm" }), durationMs: 900 }, [
+        { file: PDF(), name: "brief.pdf", contentType: "application/pdf" },
+      ]);
+    });
+    await waitFor(() => expect(count(front.current as Handles, "Voice note")).toBe(1));
+    expect(drawnFiles(front.current as Handles)).toEqual([DRAWN_PDF]);
+  });
+
+  it("takes a refused reply's files off the thread and puts them back in the box", async () => {
+    const release = holdNextReply(() => ({ ok: false, error: { code: "not_pending", message: "This entry is no longer waiting." } }));
+    const { front } = mountReadable();
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await attach(front.current as Handles, PDF());
+    await act(async () => {
+      void (front.current as Handles).aui.composer().send();
+    });
+    await waitFor(() => expect(drawnFiles(front.current as Handles)).toEqual([DRAWN_PDF]));
+    await act(async () => release());
+    await waitFor(() =>
+      expect((front.current as Handles).aui.composer().getState().attachments.map((a) => a.name)).toEqual(["brief.pdf"]),
+    );
+    expect(drawnFiles(front.current as Handles)).toEqual([]);
+  });
+
   it("keeps two quick replies, in order, until each is carried", async () => {
     const { front, reread } = mountReadable();
     await waitFor(() => expect(front.current).not.toBeNull());
@@ -659,6 +749,38 @@ describe("a sent reply stays until the entry's thread carries it", () => {
     const firstId = String(replies()[0] && (await gateway.request.mock.results[0]?.value)?.payload?.userMessageId);
     await act(async () => reread([operatorRow(firstId, "First.")]));
     expect(threadTexts(front.current as Handles)).toEqual(["First.", "Second."]);
+  });
+
+  it("keeps a voice note while the agent posts other things, until the answer to that note is in the thread", async () => {
+    const { front, reread } = mountReadable();
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await act(async () => {
+      await (front.current as Handles).audio.sendAudio({ blob: new Blob(["v"], { type: "audio/webm" }), durationMs: 900 });
+    });
+    await waitFor(() => expect(count(front.current as Handles, "Voice note")).toBe(1));
+    const runId = String((await gateway.request.mock.results.at(-1)?.value)?.payload?.runId);
+    // Another turn of the agent's lands first: the note is still waiting for its own.
+    const other = { ...agentRow("a1", "Still checking."), createdAt: new Date(Date.now() + 1000) };
+    await act(async () => reread([other], ["run-of-another-reply"]));
+    expect(count(front.current as Handles, "Voice note")).toBe(1);
+    await act(async () => reread([other, agentRow("a2", "Got it.")], ["run-of-another-reply", runId]));
+    expect(count(front.current as Handles, "Voice note")).toBe(0);
+  });
+
+  it("lets a voice note the server named no run for go once the thread has the answer under the note's own id", async () => {
+    gateway.request.mockImplementationOnce(async (method: string, params: Record<string, unknown>) => {
+      state.calls.push({ method, params });
+      return { ok: true, payload: { ok: true, requestId: params.requestId, userMessageId: "m-note", sessionKey: "s", replyTurnAt: "t", request: { id: params.requestId } } } as never;
+    });
+    const { front, reread } = mountReadable();
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await act(async () => {
+      await (front.current as Handles).audio.sendAudio({ blob: new Blob(["v"], { type: "audio/webm" }), durationMs: 900 });
+    });
+    await act(async () => reread([agentRow("a1", "Still checking.")], ["run-of-another-reply"]));
+    expect(count(front.current as Handles, "Voice note")).toBe(1);
+    await act(async () => reread([agentRow("a2", "Got it.")], ["m-note"]));
+    expect(count(front.current as Handles, "Voice note")).toBe(0);
   });
 
   it("drops a reply the server gave no id for at the next read, since only a read can show it", async () => {

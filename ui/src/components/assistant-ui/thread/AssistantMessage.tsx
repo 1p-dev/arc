@@ -24,17 +24,22 @@ import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
+import { EasedChange } from "@/components/chat/EasedChange";
+import { GLIDE_BODY } from "./glide-units";
+import { ReplyRoom } from "./ReplyRoom";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import type { UiRemoteLiveVoice, UiTeamChatRecord } from "@/lib/message-converter";
 import { importedReplyName, importSourceLogo, type UiImportedFrom } from "@/lib/imported-reply";
 import type { UiScheduledTaskPost } from "@/lib/scheduled-task-post";
+import { answersTrustedContact } from "@/lib/trusted-contact-message";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { resolveProviderFamily } from "@/components/modelProviders";
 import {
   PROGRESS_IN_PROGRESS_ID,
   buildProgressEntries,
   isAnswerStreaming,
+  progressLineEntries,
   progressLogEntries,
   splitProgressNotes,
   type ProgressEntry,
@@ -43,7 +48,7 @@ import { PROGRESS_IN_PROGRESS_GRACE_MS } from "@/lib/progress-queue";
 import {
   CompactLayoutContext,
   CurrentReplyContext,
-  LatestTodoCallContext,
+  LatestTodoCallsContext,
   OutboardAvatarsContext,
 } from "./contexts";
 import { ReplyWaitingLabelContext } from "./reply-waiting-label";
@@ -133,11 +138,14 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // header (the phone layout) serves at every window size, so nothing sits
   // past the viewport's edge to grow a horizontal scrollbar.
   const outboard = useContext(OutboardAvatarsContext);
-  const latestTodoCallKey = useContext(LatestTodoCallContext);
+  const latestTodoCallKeys = useContext(LatestTodoCallsContext);
   const { showInline: showSubagentsInline } = useSubagentInline();
   const { segments, isRunning, threadIsRunning, content } = useMessageSegments(message);
-  const [confirmedEmptyTodoCallKey, setConfirmedEmptyTodoCallKey] = useState<string | null>(null);
-  const visibleSegments = visibleReplySegments(segments, latestTodoCallKey, confirmedEmptyTodoCallKey);
+  // A reply to a trusted contact's words loads no picture from elsewhere by itself.
+  const answersContact = useAuiState((s) => answersTrustedContact(s.thread.messages, message.id));
+  // One key for each list that turned out empty: a reply can hold several.
+  const [emptyTodoCallKeys, setEmptyTodoCallKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const visibleSegments = visibleReplySegments(segments, latestTodoCallKeys, emptyTodoCallKeys);
 
   // The steps behind this reply, in order: what the progress line shows while
   // it runs and what the progress log opens to afterwards. One derivation
@@ -162,6 +170,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // The live log's last row: what the run is doing beyond its steps.
   const liveTailEntry = isRunning && lastEntry?.transient ? lastEntry : undefined;
   const logEntries = useMemo(() => progressLogEntries(progressEntries), [progressEntries]);
+  const lineEntries = useMemo(() => progressLineEntries(progressEntries), [progressEntries]);
   // What the thread's layout says this row draws (lib/thread-layout). A reply with words draws its own footer, with the
   // steps, models and usage of the replies with nothing to read folded into it (`turn`), and their steps in its log.
   const view = useThreadRowView(message.id);
@@ -399,7 +408,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // so a faulty card throws inside its own render, where the boundary sees it.
   const renderSegment = (seg: (typeof visibleSegments)[number]) => {
     if (seg.kind === "text") {
-      return <SmartText text={seg.text} textPart="reply" />;
+      return (
+        <SmartText text={seg.text} textPart="reply" allowHtml={!answersContact} untrustedMedia={answersContact} />
+      );
     }
     if (seg.kind === "divider") {
       return <hr className="my-3 border-0 border-t border-border/60" />;
@@ -444,12 +455,18 @@ export const AssistantMessage = memo(function AssistantMessage() {
     }
     if (seg.kind === "todo") {
       return (
-        <TodoCard
-          result={seg.result}
-          isRunning={seg.isRunning}
-          live={threadIsRunning}
-          onConfirmedEmpty={() => setConfirmedEmptyTodoCallKey(seg.renderKey)}
-        />
+        // Of each list only the newest call draws, so this one leaves when its own list's next call comes.
+        <EasedChange on="todo" className="todo-place">
+          <TodoCard
+            result={seg.result}
+            isRunning={seg.isRunning}
+            live={threadIsRunning}
+            list={seg.list}
+            onConfirmedEmpty={() =>
+              setEmptyTodoCallKeys((keys) => (keys.has(seg.renderKey) ? keys : new Set([...keys, seg.renderKey])))
+            }
+          />
+        </EasedChange>
       );
     }
     if (seg.kind === "media") {
@@ -531,7 +548,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
               >
                 {lineMounted && (
                   <ProgressLine
-                    entries={progressEntries}
+                    entries={lineEntries}
                     active={lineActive}
                     sequenceKey={sessionKey}
                     handoff={handingOff}
@@ -652,7 +669,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
               the thread would otherwise pay for it forever. */}
           {lineMounted && (
             <ProgressLine
-              entries={progressEntries}
+              entries={lineEntries}
               active={lineActive}
               sequenceKey={sessionKey}
               handoff={handingOff}
@@ -771,7 +788,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
           // be read BEFORE the text it qualifies, not after it.
           <FailedAttemptNotice stopped={failedAttempt.reason === "aborted"} />
         )}
-        <div className={`text-foreground pb-3 text-base${failedAttempt ? " opacity-70" : ""}`}>
+        <div {...{ [GLIDE_BODY]: "" }} className={`text-foreground pb-3 text-base${failedAttempt ? " opacity-70" : ""}`}>
           {visibleSegments.map((seg) => (
             // One malformed card must not take the chat down with it. Card args
             // are unvalidated model output off a persisted tool call, so a render
@@ -786,6 +803,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
               {renderSegment(seg)}
             </ErrorBoundary>
           ))}
+          <ReplyRoom open={isRunning} />
         </div>
         {view.footer !== "none" && footer}
       </MessagePrimitive.Root>

@@ -14,7 +14,7 @@ import { bytesOf, installBlobReaders, manifestFile, tarHeader, tarOf, zipPart } 
 
 beforeAll(() => installBlobReaders());
 
-const NOTE = "A Player One backup\n\nMade: 1 October 2026\n";
+const NOTE = "An Arc backup\n\nMade: 1 October 2026\n";
 
 async function entryOf(file: File): Promise<{ name: string; data: Uint8Array }> {
   return { name: file.name, data: await bytesOf(file) };

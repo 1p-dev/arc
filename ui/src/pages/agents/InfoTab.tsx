@@ -16,6 +16,8 @@ import {
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { useJobsApi } from "@/gateway/jobsApi";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
+import { base64ToBytes, decodeTextLossy, encodeTextFile, readTextBytes, type TextFileFormat } from "@/lib/file-mime";
+import { restoreLineEnds, withLf } from "@/lib/line-ends";
 import { INFO_FILES, type InfoFileKey } from "./agent-page-subtabs";
 import { ContactCardsLine, InfoFilePane } from "./InfoFilePane";
 
@@ -31,6 +33,29 @@ const EMPTY_FILE_TEXT: Record<InfoFileKey, (agentName: string) => string> = {
   "ROLE.md": (agentName) => `No role yet. A role tells ${agentName} who it is and what it is for.`,
   "AGENTS.md": (agentName) => `No instructions yet. Instructions tell ${agentName} how to work, and it reads them every turn.`,
 };
+
+/** A file as it is on disk: its text with its own line ends, and how its bytes were written. */
+interface WrittenFile {
+  text: string;
+  format: TextFileFormat;
+}
+
+/** What a file written here for the first time starts from. */
+const NEW_FILE: WrittenFile = { text: "", format: { encoding: "utf-8", bom: false, crlf: false } };
+
+/**
+ * A downloaded file as this page shows and edits it, in LF, and as it was written. `written` is null when the file is
+ * not plain UTF-8 text (a NUL near its start counts): saving back what is shown could lose what was not read, so the
+ * page offers no edit.
+ */
+function readInfoFile(contentBase64: string): { text: string; written: WrittenFile | null } {
+  const bytes = base64ToBytes(contentBase64);
+  const read = readTextBytes(bytes);
+  // Agents read these files as UTF-8, so UTF-16, which the file tab can edit, is refused here too.
+  return read?.format.encoding === "utf-8"
+    ? { text: withLf(read.text), written: read }
+    : { text: decodeTextLossy(bytes), written: null };
+}
 
 /**
  * Info's instruction files. The page draws their submenu and reads the file
@@ -54,6 +79,8 @@ export function InfoTab({ workspaceId, agentName, showOperatorNotesLink = true, 
   const [fileContents, setFileContents] = useState<Record<string, string | null>>({});
   // The runtime's word on a file every prompt cuts (#859), per tab.
   const [fileWarnings, setFileWarnings] = useState<Record<string, string | undefined>>({});
+  // Each file as it was written, so a save keeps what was not edited; null for one that is not UTF-8 and cannot be edited.
+  const [writtenFiles, setWrittenFiles] = useState<Record<string, WrittenFile | null | undefined>>({});
   const [loadingFiles, setLoadingFiles] = useState(true);
   const showLoader = useDelayedTrue(loadingFiles, LOADER_DELAY_MS);
   const [editing, setEditing] = useState(false);
@@ -75,17 +102,17 @@ export function InfoTab({ workspaceId, agentName, showOperatorNotesLink = true, 
       INFO_FILES.map(async (tab) => {
         try {
           const result = await api.downloadNamedWorkspaceFile(workspaceId, tab.key);
-          const bytes = Uint8Array.from(atob(result.contentBase64), (c) => c.charCodeAt(0));
-          const text = new TextDecoder().decode(bytes);
-          return [tab.key, text, result.warning] as const;
+          const { text, written } = readInfoFile(result.contentBase64);
+          return [tab.key, text, result.warning, written] as const;
         } catch {
-          return [tab.key, null, undefined] as const;
+          return [tab.key, null, undefined, undefined] as const;
         }
       }),
     ).then((entries) => {
       if (cancelled) return;
       setFileContents(Object.fromEntries(entries.map(([key, text]) => [key, text])));
       setFileWarnings(Object.fromEntries(entries.map(([key, , warning]) => [key, warning])));
+      setWrittenFiles(Object.fromEntries(entries.map(([key, , , written]) => [key, written])));
       setLoadingFiles(false);
     });
 
@@ -94,6 +121,7 @@ export function InfoTab({ workspaceId, agentName, showOperatorNotesLink = true, 
 
   const activeContent = fileContents[activeTab];
   const fileMissing = activeContent === null || activeContent === undefined;
+  const notUtf8 = writtenFiles[activeTab] === null;
 
   const activeTabDef = INFO_FILES.find((t) => t.key === activeTab);
 
@@ -130,7 +158,9 @@ export function InfoTab({ workspaceId, agentName, showOperatorNotesLink = true, 
     setSaving(true);
     setSaveError(null);
     try {
-      const contentBase64 = btoa(unescape(encodeURIComponent(draft)));
+      const before = writtenFiles[activeTab] ?? NEW_FILE;
+      const written = { ...before, text: restoreLineEnds(before.text, draft) };
+      const contentBase64 = encodeTextFile(written.text, written.format);
       // A file over the always-on limit is refused with what to cut; the
       // throw below keeps the editor open with the operator's text in it.
       // A new file is created and never written over (`overwrite` off): the
@@ -139,6 +169,7 @@ export function InfoTab({ workspaceId, agentName, showOperatorNotesLink = true, 
       setFileContents((prev) => ({ ...prev, [activeTab]: draft }));
       // Saved within the limit, so nothing the prompt carries is cut any more.
       setFileWarnings((prev) => ({ ...prev, [activeTab]: undefined }));
+      setWrittenFiles((prev) => ({ ...prev, [activeTab]: written }));
       setEditing(false);
       setCreating(false);
     } catch (err) {
@@ -166,12 +197,25 @@ export function InfoTab({ workspaceId, agentName, showOperatorNotesLink = true, 
           variant="ghost"
           size="sm"
           onClick={handleEdit}
-          disabled={loadingFiles || !workspaceId}
+          disabled={loadingFiles || !workspaceId || notUtf8}
           className="ml-auto h-8 gap-1.5 text-xs text-muted-foreground"
         >
           <Pencil className="h-3.5 w-3.5" /> Edit
         </Button>
       </div>
+
+      {notUtf8 ? (
+        <Notice tone="warning" accent role="alert" data-file-not-utf8="true" className="mb-4">
+          <AlertTriangle aria-hidden="true" />
+          <NoticeText>
+            {activeTab} is not plain UTF-8 text, so it cannot be edited here: saving it would replace what could not be read,
+            everywhere in the file. The file has not been changed.
+          </NoticeText>
+          <NoticeText className="text-muted-foreground">
+            Convert it to UTF-8 first, with an editor that can save as UTF-8 or a command such as iconv, then reload this page.
+          </NoticeText>
+        </Notice>
+      ) : null}
 
       {fileWarnings[activeTab] ? (
         <Notice

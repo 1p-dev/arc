@@ -10,12 +10,14 @@ import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
-import { DEFAULT_POOL_ID, useAccountPools } from "@/gateway/accountPools";
 import { useGateway } from "@/gateway/hooks";
 import { resetKindLists, setKindOrder, setModelSwitch, type ListedKind, type ModelSwitch } from "@/gateway/kindLists";
 import type { PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
 import { billingCanCost } from "@/lib/billingPhrase";
+import { accountsToAsk } from "@/lib/coveredAccounts";
+import { cn } from "@/lib/utils";
 import { writeForMove } from "./kind-moves";
+import { useKindOffInPool } from "./kind-pool";
 import { hasAccount, rowBilling, servingRows, shownListRows, toRoutingRow } from "./kind-rows";
 import { listRowProviderTitle, saveErrorText } from "./purposes";
 import { KindRowOptions } from "./KindRowOptions";
@@ -54,22 +56,30 @@ type Props = {
   use: string;
   /** Names the lists for assistive technology: "Image generation models". */
   label: string;
+  automaticHeading?: ReactNode;
   automaticHint?: ReactNode;
+  pickedHeading?: ReactNode;
   pickedHint?: ReactNode;
   automaticEmpty?: ReactNode;
+  /** False where the order decides nothing (the services allowed on calls): no grip, no rank, only the switches. */
+  ordered?: boolean;
+  /** Drawn inside a row that has opened, on that row's surface, rather than as a page's own list. */
+  flush?: boolean;
   /** Draws "Right now" above the list. Default true. */
   rightNow?: boolean;
   /** What "Right now" says when no row used automatically can serve. */
   rightNowEmpty?: ReactNode;
-  /** What a page adds under "Right now"'s answer (the Voice Models tabs: the agents the list does not decide for). */
-  rightNowExtra?: ReactNode;
+  /** What a row is used for, in a few words under its name, before its account. A function that stays the same. */
+  rowUse?: (row: PurposeListRow) => string | undefined;
+  /** What else stops when a row is turned off, for its options to say before it is pressed. */
+  turnOffNote?: (row: PurposeListRow) => string | undefined;
   /** What a page adds in a row, before its billing chip (a voice model, a Test button). */
   renderControls?: (row: PurposeListRow) => ReactNode;
   /** What a page adds on a row's status line, under its name (a test's result). */
   renderStatus?: (row: PurposeListRow) => ReactNode;
 };
 
-type Asking = { row: PurposeListRow; cancelLabel?: string; resolve: (yes: boolean) => void };
+type Asking = { row: PurposeListRow; modelSwitch: ModelSwitch; cancelLabel?: string; resolve: (yes: boolean) => void };
 
 type UndoToastEntry = {
   id: string | number;
@@ -80,7 +90,7 @@ type UndoToastEntry = {
 
 /** Both Turn back on and Undo ask once before restoring "always" on a model that can add to a bill. */
 function restoreNeedsConfirm(targetSwitch: ModelSwitch, row: PurposeListRow): boolean {
-  return targetSwitch === "always" && billingCanCost(rowBilling(row));
+  return targetSwitch === "always" && (billingCanCost(rowBilling(row)) || accountsToAsk(targetSwitch, row) !== undefined);
 }
 
 function findLiveRow(current: PurposeLists | undefined, key: string): PurposeListRow | undefined {
@@ -93,14 +103,10 @@ function findLiveRow(current: PurposeLists | undefined, key: string): PurposeLis
 }
 
 export function KindLists(props: Props) {
-  const { kind, lists, refresh, what } = props;
+  const { kind, lists, refresh, what, ordered = true, flush = false, rowUse } = props;
   const gateway = useGateway();
-  const { pools, defaultPoolId } = useAccountPools();
-  const activePool = useMemo(
-    () => pools.find((pool) => pool.id === defaultPoolId || pool.isDefault || pool.id === DEFAULT_POOL_ID) ?? pools[0],
-    [pools, defaultPoolId],
-  );
-  const poolDisabled = activePool?.disabledKinds?.[kind] === true;
+  const offInPool = useKindOffInPool()(kind);
+  const poolDisabled = offInPool !== undefined;
   // The rows as the operator left them, held until the runtime's answer has caught up.
   const [pending, setPending] = useState<RoutingRow[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -122,6 +128,7 @@ export function KindLists(props: Props) {
       shown.map((entry) =>
         toRoutingRow(entry.row, entry.place, {
           kind,
+          use: rowUse?.(entry.row),
           allow: (row) => (
             <NeedsOkAllow
               kind={kind}
@@ -129,12 +136,20 @@ export function KindLists(props: Props) {
               biller={listRowProviderTitle(row)}
               name={row.name}
               phrase={rowBilling(row)}
+              allowModel={
+                row.allowAccounts?.length
+                  ? {
+                      accounts: row.allowAccounts,
+                      write: () => setModelSwitch(gateway, kind, row.key, "always", row.allowAccounts),
+                    }
+                  : undefined
+              }
               onAllowed={refresh}
             />
           ),
         }),
       ),
-    [pending, shown, kind, refresh],
+    [pending, shown, kind, refresh, rowUse, gateway],
   );
   const anyHidden = useMemo(
     () => [...(lists?.routable ?? []), ...(lists?.notRoutable ?? [])].some((row) => !hasAccount(row)),
@@ -158,8 +173,8 @@ export function KindLists(props: Props) {
   );
 
   const askBilling = useCallback(
-    (row: PurposeListRow, cancelLabel?: string) =>
-      new Promise<boolean>((resolve) => setAsking({ row, cancelLabel, resolve })),
+    (row: PurposeListRow, modelSwitch: ModelSwitch, cancelLabel?: string) =>
+      new Promise<boolean>((resolve) => setAsking({ row, modelSwitch, cancelLabel, resolve })),
     [],
   );
   const answer = (yes: boolean) => {
@@ -190,10 +205,11 @@ export function KindLists(props: Props) {
   const restoreRow = useCallback(
     async (row: PurposeListRow, targetSwitch: ModelSwitch) => {
       if (restoreNeedsConfirm(targetSwitch, row)) {
-        const yes = await askBilling(row, "Leave it turned off");
+        const yes = await askBilling(row, targetSwitch, "Leave it turned off");
         if (!yes) return;
       }
-      await write(() => setModelSwitch(gateway, kind, row.key, targetSwitch));
+      // The accounts as they were when it was asked: one switched on since gets no yes from this answer.
+      await write(() => setModelSwitch(gateway, kind, row.key, targetSwitch, accountsToAsk(targetSwitch, row)));
     },
     [askBilling, gateway, kind, write],
   );
@@ -226,11 +242,12 @@ export function KindLists(props: Props) {
     if (!row) return;
     const planned = writeForMove(move, next, row);
     if (planned.write === "none") return;
-    if (planned.write === "switch" && planned.asks && !(await askBilling(row))) return;
+    if (planned.write === "switch" && planned.asks && !(await askBilling(row, planned.modelSwitch))) return;
     setPending(next);
     await write(async () => {
       if (planned.write === "switch") {
-        await setModelSwitch(gateway, kind, planned.key, planned.modelSwitch);
+        const asked = accountsToAsk(planned.modelSwitch, row);
+        await setModelSwitch(gateway, kind, planned.key, planned.modelSwitch, asked);
       }
       if (planned.order) await setKindOrder(gateway, kind, planned.order);
     });
@@ -292,13 +309,19 @@ export function KindLists(props: Props) {
       disabled={busy}
       onClick={() => void write(() => resetKindLists(gateway, kind))}
     >
-      Reset the order
+      {ordered ? "Reset the order" : "Reset"}
     </Button>
   ) : undefined;
 
   const footer =
     anyHidden || shown.length === 0 ? (
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-muted-foreground" data-add-provider>
+      <div
+        className={cn(
+          "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-muted-foreground",
+          flush && "px-5",
+        )}
+        data-add-provider
+      >
         <p>More models come with providers you have not connected.</p>
         <AddProviderButton kind={kind} onChanged={() => void refresh()} />
       </div>
@@ -314,16 +337,17 @@ export function KindLists(props: Props) {
       : undefined;
 
   const asked = asking?.row;
-  const askedPhrase = asked ? rowBilling(asked) : undefined;
+  // A yes for the model itself is asked as it bills there, whatever another account makes of the row.
+  const askedPhrase = !asked || !asking ? undefined : accountsToAsk(asking.modelSwitch, asked) ? "pay_per_use" : rowBilling(asked);
   const effectiveRightNowEmpty = poolDisabled
-    ? `Nothing answers right now — ${props.use.toLowerCase()} is switched off for ${activePool?.name ?? "Default Pool"}. Re-enable it in Accounts & Pools.`
+    ? `Nothing answers right now — ${props.use.toLowerCase()} is switched off for ${offInPool}. Re-enable it in Accounts & Pools.`
     : allAccountsCooling
       ? "Nothing answers right now — all accounts for these models are cooling or temporarily unavailable."
       : props.rightNowEmpty;
   return (
-    <div className="space-y-6" data-kind-lists={kind}>
+    <div className={flush ? "space-y-4 py-4" : "space-y-6"} data-kind-lists={kind}>
       {props.error ? (
-        <Notice role="alert" tone="danger" accent data-kind-error>
+        <Notice role="alert" tone="danger" accent data-kind-error className={flush ? "mx-5" : undefined}>
           <AlertCircle aria-hidden="true" />
           <NoticeText>{props.error}</NoticeText>
           <NoticeEnd>
@@ -335,10 +359,10 @@ export function KindLists(props: Props) {
         </Notice>
       ) : null}
       {poolDisabled ? (
-        <Notice role="status" tone="warning" accent data-kind-pool-disabled>
+        <Notice role="status" tone="warning" accent data-kind-pool-disabled className={flush ? "mx-5" : undefined}>
           <ShieldOff aria-hidden="true" />
           <NoticeText>
-            {props.use} is switched off for {activePool?.name ?? "Default Pool"}. Models here will not run
+            {props.use} is switched off for {offInPool}. Models here will not run
             automatically until it is turned back on.
           </NoticeText>
           <NoticeEnd>
@@ -349,9 +373,7 @@ export function KindLists(props: Props) {
         </Notice>
       ) : null}
       {props.rightNow === false || props.loading ? null : (
-        <RightNow serving={poolDisabled ? [] : serving} empty={effectiveRightNowEmpty}>
-          {props.rightNowExtra}
-        </RightNow>
+        <RightNow serving={poolDisabled ? [] : serving} empty={effectiveRightNowEmpty} />
       )}
       <RoutingList
         rows={rows}
@@ -359,7 +381,11 @@ export function KindLists(props: Props) {
         loading={props.loading}
         disabled={busy}
         label={props.label}
+        ordered={ordered}
+        flush={flush}
+        automaticHeading={props.automaticHeading}
         automaticHint={props.automaticHint}
+        pickedHeading={props.pickedHeading}
         pickedHint={props.pickedHint}
         automaticEmpty={props.automaticEmpty}
         automaticAction={resetAction}
@@ -374,6 +400,7 @@ export function KindLists(props: Props) {
               use={props.use}
               onAcross={moves.across}
               onTurnOff={() => turnOff(source)}
+              turnOffNote={props.turnOffNote?.(source)}
               disabled={busy}
             />
           ) : null;
@@ -382,7 +409,9 @@ export function KindLists(props: Props) {
       />
       {props.loading ? null : (
         // Every row turned off is drawn, its provider connected or not, so none is out of reach of Turn back on.
-        <TurnedOffRows rows={lists?.off ?? []} use={props.use} onTurnBackOn={turnBackOn} disabled={busy} />
+        <div className={cn(flush && "px-5", !lists?.off?.length && "hidden")}>
+          <TurnedOffRows rows={lists?.off ?? []} use={props.use} onTurnBackOn={turnBackOn} disabled={busy} />
+        </div>
       )}
       {asked && (askedPhrase === "pay_per_use" || askedPhrase === "plan_can_cost_extra") ? (
         <BillingConfirmDialog
@@ -391,6 +420,7 @@ export function KindLists(props: Props) {
           biller={listRowProviderTitle(asked)}
           phrase={askedPhrase}
           uses={[{ label: `${asked.name}, for ${props.use.toLowerCase()}` }]}
+          accounts={asking ? accountsToAsk(asking.modelSwitch, asked) : undefined}
           copy={asking?.cancelLabel ? { cancelLabel: asking.cancelLabel } : undefined}
           onConfirm={() => answer(true)}
         />

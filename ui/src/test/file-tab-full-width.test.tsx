@@ -71,6 +71,23 @@ describe("a file takes the width of its tab", () => {
     render(<LineHighlightView content={"one\ntwo"} start={2} onDismiss={vi.fn()} />);
     expectFullWidth(screen.getByText("two"));
   });
+
+  it("and says one line or several", () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const { rerender } = render(<LineHighlightView content={"one\ntwo\nthree"} start={2} onDismiss={vi.fn()} />);
+    expect(screen.getByText("Line 2 highlighted")).toBeTruthy();
+    rerender(<LineHighlightView content={"one\ntwo\nthree"} start={2} end={3} onDismiss={vi.fn()} />);
+    expect(screen.getByText("Lines 2–3 highlighted")).toBeTruthy();
+  });
+
+  it("with a highlighted line's number and text on one row, however long the line is", () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const long = "word ".repeat(200).trim();
+    render(<LineHighlightView content={`one\n${long}`} start={2} onDismiss={vi.fn()} />);
+    const row = screen.getByText(long).parentElement!;
+    expect(row.firstElementChild?.textContent).toBe("2");
+    expect(row.classList.contains("whitespace-pre")).toBe(true);
+  });
 });
 
 describe("a Markdown file takes the width of the window in full screen", () => {

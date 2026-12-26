@@ -4,7 +4,7 @@ import type { ListedKind } from "@/gateway/kindLists";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
 import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { useRowAccountTests } from "@/components/account-test/useRowAccountTests";
-import { imagesTabPath, IMAGES_PAGE_LABEL, type ImagesTab } from "@/components/settings/image-tabs";
+import { imagesTabPath, type ImagesTab } from "@/components/settings/image-tabs";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -27,11 +27,11 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 
 // One definition per tab, each registered by the list it describes, so the
 // assistant answers about the tab that is open.
-const PANEL = { autoOpen: true, title: IMAGES_PAGE_LABEL, placeholder: "Ask about image models…" } as const;
+const PANEL = { autoOpen: true, placeholder: "Ask about image models…" } as const;
 
 const GENERATION_ASSIST_DEF = defineAssist({
   id: "settings-images",
-  title: `${IMAGES_PAGE_LABEL}: Generation`,
+  title: "Images",
   coverage: {
     level: "partial",
     notes:
@@ -39,17 +39,18 @@ const GENERATION_ASSIST_DEF = defineAssist({
       "operator's choice. Generating is a tool, not this page.",
   },
   summary:
-    "Admin → Image Models → Generation: the models the image-generation tool creates images with. Right now " +
+    "Admin → Routing & Models → Other Uses → Images: the models the image-generation tool creates images with. Right now " +
     "names the model that would draw now. Used automatically is the order they are tried in: the first model " +
     "that can serve creates the image, and the next takes over when it fails. Only when you pick it is never " +
     "used by itself. The order is the same whichever chat model is in use, and a ChatGPT sign-in's image model " +
     "is a row like the others. A provider that was never connected has no row; a row whose account cannot " +
     "serve is greyed with the fix. A call that names its model is not " +
-    `moved to another. The models that describe images are on the Vision tab (${imagesTabPath("vision")}). The ` +
+    `moved to another. The models that describe images are on the Vision & PDFs tab (${imagesTabPath("vision")}). The ` +
     "assistant generates images and recommends models with its tools; the order is the operator's.",
   skills: ["ui-images"],
   panel: {
     ...PANEL,
+    title: "Images",
     greeting: "I can generate an image, or help you order which models create them.",
   },
   prompts: [
@@ -71,7 +72,7 @@ const GENERATION_ASSIST_DEF = defineAssist({
 
 const VISION_ASSIST_DEF = defineAssist({
   id: "settings-images-vision",
-  title: `${IMAGES_PAGE_LABEL}: Vision`,
+  title: "Vision & PDFs",
   coverage: {
     level: "partial",
     notes:
@@ -79,16 +80,17 @@ const VISION_ASSIST_DEF = defineAssist({
       "operator's choice. Describing is a tool, not this page.",
   },
   summary:
-    "Admin → Image Models → Vision: three lists, the models that describe an image, a video or a PDF an agent " +
+    "Admin → Routing & Models → Other Uses → Vision & PDFs: three lists, the models that describe an image, a video or a PDF an agent " +
     "is sent. In each, Used automatically is the order they are tried in: the first model that can serve " +
     "describes it, and the next takes over when it fails; Only when you pick it is never used by itself. " +
     "Images are only described when the chat model cannot see them; the image tool uses the same list. A " +
     "provider that was never connected has no row; a row whose account cannot serve is greyed with the fix. " +
-    `The models that create images are on the Generation tab (${imagesTabPath("generation")}). ` +
+    `The models that create images are on the Images tab (${imagesTabPath("generation")}). ` +
     "The assistant describes images and recommends models with its tools; the order is the operator's.",
   skills: ["ui-images"],
   panel: {
     ...PANEL,
+    title: "Vision & PDFs",
     greeting: "I can describe an image, or help you order which models describe images and videos.",
   },
   prompts: [

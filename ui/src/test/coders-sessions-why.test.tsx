@@ -55,6 +55,7 @@ import {
   formatProfileLabel,
   formatWhyPayerNote,
   parseSessionTarget,
+  resolveSessionPayerSummary,
   resolveSessionTargetDisplay,
   resolveWhyActivePool,
 } from "@/pages/admin/harnesses/coder-session-why";
@@ -2061,6 +2062,83 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
     expect(tableClasses.filter((cls) => /^(sm|md|lg|xl):/.test(cls))).toEqual([]);
   });
 
+  describe("a running chat whose project can't be read", () => {
+    const coder = OVERVIEW.coders[0]!;
+    // As the page read it before the project became unreadable.
+    const meta = {
+      key: "agent:claude-coder:acp:run-1",
+      projectId: "proj-b",
+      projectName: "Project Beta",
+      poolId: "team-b",
+      poolAssignedBy: "inherited" as const,
+      providerAccount: { profileId: "anthropic:work", source: "harness-pin" as const },
+    };
+    const sessionWith = (heldPoolId?: string) => ({
+      sessionKey: meta.key,
+      projectUnreadable: true,
+      lastActivityAt: NOW,
+      ...(heldPoolId ? { heldPoolId } : {}),
+    });
+    const known = { pools: POOLS as AccountPool[], poolsSupported: true };
+
+    it("names no pool or account in its row, whatever was read of it before", () => {
+      const payer = (heldPoolId?: string) =>
+        resolveSessionPayerSummary({
+          coder,
+          session: sessionWith(heldPoolId),
+          meta,
+          projectById: new Map(OVERVIEW.projects.map((project) => [project.id, project])),
+          ...known,
+        });
+      expect(payer()).toEqual({
+        label: "Pool unavailable",
+        poolId: null,
+        poolName: null,
+        unreadable: true,
+        accountLabel: null,
+      });
+      expect(payer("team-b")).toMatchObject({ poolId: "team-b", poolName: "Team B Pool", unreadable: false });
+    });
+
+    it("names no pool under Why while its live reads haven't answered", () => {
+      const why = (heldPoolId?: string) =>
+        resolveWhyActivePool({ why: null, coder, session: sessionWith(heldPoolId), meta, ...known });
+      expect(why()).toMatchObject({ poolId: null, poolName: "Pool unavailable", unreadable: true });
+      expect(why().reasonLine).toContain("project couldn't be read");
+      expect(why("team-b")).toMatchObject({ poolId: "team-b", poolName: "Team B Pool", unreadable: false });
+    });
+
+    it("shows none of its earlier project, pool or account on the page", async () => {
+      state.gateway.request.mockImplementation(async (method: string) => {
+        if (method === "pools.list") {
+          return { ok: true, payload: { defaultPoolId: "default", pools: POOLS, agentPools: {} } };
+        }
+        if (method === "sessions.list") return { ok: true, payload: { sessions: [meta] } };
+        return { ok: false, error: { message: "store busy" } };
+      });
+      const overview = {
+        ...OVERVIEW,
+        coders: [{ ...coder, runningCount: 1, runningSessions: [sessionWith()] }],
+      };
+      const { container } = render(
+        <MemoryRouter initialEntries={["/admin/harnesses"]}>
+          <HarnessManagerSourceProvider
+            value={makeSource({ getOverview: async () => ({ supported: true, data: overview }) })}
+          >
+            <AdminHarnesses />
+          </HarnessManagerSourceProvider>
+        </MemoryRouter>,
+      );
+      const find = (attribute: string) => container.querySelector(`[${attribute}="${meta.key}"]`);
+      await waitFor(() => expect(find("data-coder-session-pays")?.textContent).toContain("Pool unavailable"));
+      fireEvent.click(find("data-coder-session-toggle")!);
+      await waitFor(() => expect(find("data-why-pays")?.textContent).toContain("Pool unavailable"));
+      expect(find("data-why-stored-pool")).toBeNull();
+      expect(find("data-why-account")).toBeNull();
+      expect(find("data-coder-session-row")?.textContent).not.toMatch(/Team B Pool|Project Beta/);
+    });
+  });
+
   it("formats harness project-pool reasons without calling the project pool default", () => {
     const coder = {
       agentId: "claude-coder",
@@ -2107,6 +2185,49 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
       poolsSupported: true,
     });
     expect(named.reasonLine).toBe("Team B Pool is in force: Project Beta's pool.");
+  });
+
+  it.each([
+    ["no pool is set for an ordinary agent", "agent", "default", "no chat, agent or project pool is set", false],
+    ["the agent's own pool is the Default Pool", "agent", "agent", "this agent's own pool", false],
+    ["the harness falls back to the Default Pool", "harness", "default", "Claude Code's harness default", false],
+    ["a coder's own pool is the Default Pool and the route couldn't be read", "agent", null, "Robin's own pool", false],
+    ["the agent may be an ordinary one and the route couldn't be read", "agent", null, undefined, true],
+  ] as const)("says why the Default Pool is in force when %s", (_name, source, routingSource, reason, ordinary) => {
+    const why = resolveWhyActivePool({
+      why: {
+        harnessEffective: {
+          sessionKey: "agent:robin:acp:1",
+          harness: "claude",
+          projectId: null,
+          source,
+          poolId: "default",
+          poolName: "Default Pool",
+          unreadable: false,
+        },
+        poolContext: {
+          activePool: routingSource && {
+            id: "default",
+            name: "Default Pool",
+            source: routingSource,
+            exists: true,
+            payerSummary: null,
+            inheritedFallback: null,
+          },
+          sessionPool: null,
+          projectPoolPolicy: null,
+        },
+        route: null,
+        routingSupported: true,
+      },
+      coder: { name: "Robin", harnessName: "Claude Code" },
+      maybeOrdinaryAgent: ordinary,
+      pools: [],
+      poolsSupported: true,
+    });
+    expect(why.poolName).toBe("Default Pool");
+    expect(why.poolReason).toBe(reason);
+    expect(why.reasonLine).toBe(reason ? `Default Pool is in force: ${reason}.` : "Default Pool is in force.");
   });
 });
 

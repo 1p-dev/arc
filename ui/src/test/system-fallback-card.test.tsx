@@ -1,4 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 
 import { formatAvailabilityUntil, formatResetPhrase } from "@/lib/modelAvailability";
@@ -6,6 +8,8 @@ import {
   ROUTING_CARD_TITLE,
   SystemNoticeCard,
 } from "@/components/assistant-ui/thread/cards";
+
+const renderInRouter = (card: ReactElement) => render(card, { wrapper: MemoryRouter });
 
 describe("SystemNoticeCard model fallback", () => {
   it("keeps the provider's own words out of the card body, behind the disclosure", () => {
@@ -247,7 +251,7 @@ describe("the explainer (ruling: give the cards an explainer)", () => {
     reason: "Its provider is switched off",
     cause: "operator_intent",
     detail: "You've switched off the provider of openai/gpt-4.1-mini",
-    why: "You pinned openai/gpt-4.1-mini. Tried openai/gpt-4.1-mini — provider switched off by you. Serving from anthropic/claude-opus-4-5. The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. What you can do: re-enable the provider under Admin → Accounts, or pick another model.",
+    why: "You pinned openai/gpt-4.1-mini. Tried openai/gpt-4.1-mini — provider switched off by you. Serving from anthropic/claude-opus-4-5. The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. What you can do: re-enable the provider under Admin → Accounts & Pools, or pick another model.",
     trace: [
       { ref: "openai/gpt-4.1-mini", outcome: "skipped", reason: "provider_switched_off" },
       { ref: "anthropic/claude-opus-4-5", outcome: "served" },
@@ -333,6 +337,22 @@ describe("the explainer (ruling: give the cards an explainer)", () => {
     expect(screen.getByText(/window is 128k/)).toBeInTheDocument();
     // Nothing was tried, so there is no walk to show.
     expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+  });
+
+  it("shows the operator's own sentence of a refusal when the entry carries one", () => {
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "model-refused",
+          severity: "warn",
+          data: { operatorText: "Claude (Pat Work) is not used in Arc." },
+        }}
+        text="This account is not used in Arc."
+      />,
+    );
+
+    expect(screen.getByText(/Claude \(Pat Work\) is not used in Arc/)).toBeInTheDocument();
+    expect(screen.queryByText(/This account is not used/)).not.toBeInTheDocument();
   });
 
   it("titles a refusal with the same family name", () => {
@@ -477,19 +497,20 @@ describe("a turn the installation took away", () => {
   });
 });
 
+// A turn no account could answer has a card of its own (no-answer-notice.test.tsx). A chat too long for its models keeps this one.
 describe("the terminal all-models-failed card explains itself too", () => {
   // {9a2}'s fixture verbatim. Terminal, so no row ever reads "served".
   const MODEL_FAILURE = {
-    reason: "auth",
+    reason: "context_too_small",
     title: "No model could serve this turn",
     message: "Every model in the chain failed.",
-    action: { label: "Open Providers", path: "/admin/accounts" as const },
+    action: { label: "Choose a larger model", path: "/admin/models" as const },
     attempts: [
       { provider: "openai-codex", model: "gpt-5.6-terra", error: "signed out" },
       { provider: "openai-codex", model: "gpt-5.5", error: "signed out" },
     ],
     availableProviders: [],
-    why: "No model could serve this turn. Tried openai-codex/gpt-5.6-terra — signed out, needs reconnecting. Tried openai-codex/gpt-5.5 — signed out, needs reconnecting. No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Admin → Accounts, or pick another model.",
+    why: "No model could serve this turn. Tried openai-codex/gpt-5.6-terra — signed out, needs reconnecting. Tried openai-codex/gpt-5.5 — signed out, needs reconnecting. No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Admin → Accounts & Pools, or pick another model.",
     trace: [
       { ref: "openai-codex/gpt-5.6-terra", outcome: "failed", reason: "auth" },
       { ref: "openai-codex/gpt-5.5", outcome: "skipped", reason: "auth" },
@@ -499,7 +520,7 @@ describe("the terminal all-models-failed card explains itself too", () => {
   it("offers the panel and names the missing fallback as the thing to fix", () => {
     // Through SystemNoticeCard so the test exercises the PARSER too: it must
     // pass `why`/`trace` through, having always dropped unknown keys.
-    render(
+    renderInRouter(
       <SystemNoticeCard
         system={{ type: "auth", severity: "error", data: { modelFailure: MODEL_FAILURE } }}
         text="Every model in the chain failed."
@@ -515,7 +536,7 @@ describe("the terminal all-models-failed card explains itself too", () => {
   });
 
   it("carries the family name above its own headline", () => {
-    render(
+    renderInRouter(
       <SystemNoticeCard
         system={{ type: "auth", severity: "error", data: { modelFailure: MODEL_FAILURE } }}
         text="Every model in the chain failed."
@@ -531,7 +552,7 @@ describe("the terminal all-models-failed card explains itself too", () => {
   // Same panel, same rules as the fallback card: the terminal card is the end
   // of the same walk, so someone who learns to read one can read the other.
   it("renders the ranked clauses and the remedy, like the fallback card does", () => {
-    render(
+    renderInRouter(
       <SystemNoticeCard
         system={{
           type: "auth",
@@ -547,7 +568,7 @@ describe("the terminal all-models-failed card explains itself too", () => {
                   cause: true,
                 },
               ],
-              remedy: "Reconnect the account under Admin → Accounts.",
+              remedy: "Reconnect the account under Admin → Accounts & Pools.",
             },
           },
         }}
@@ -557,7 +578,7 @@ describe("the terminal all-models-failed card explains itself too", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Why am I seeing this/ }));
     expect(screen.getByText(/signed out, needs reconnecting/)).toBeInTheDocument();
-    expect(screen.getByText(/Reconnect the account under Admin → Accounts/)).toBeInTheDocument();
+    expect(screen.getByText(/Reconnect the account under Admin → Accounts & Pools/)).toBeInTheDocument();
     // Rows replace the prose; the paragraph must not render beside them.
     expect(screen.queryByText(/^No model could serve this turn\. Tried/)).not.toBeInTheDocument();
   });
@@ -566,7 +587,7 @@ describe("the terminal all-models-failed card explains itself too", () => {
     const { why, trace, ...older } = MODEL_FAILURE;
     void why;
     void trace;
-    render(
+    renderInRouter(
       <SystemNoticeCard
         system={{ type: "auth", severity: "error", data: { modelFailure: older } }}
         text="Every model in the chain failed."
@@ -595,6 +616,22 @@ describe("the terminal all-models-failed card explains itself too", () => {
     );
 
     expect(screen.getByText(line)).toBeInTheDocument();
+  });
+
+  it("shows the operator's own sentence of a sandboxed session's account failover, else its text", () => {
+    const agentLine = "Your pinned Claude account (anthropic:acct-1a2b3c4d5e) is cooling down.";
+    const operatorLine = "Jane's account is cooling down; moved this turn to Work.";
+    const { unmount } = render(
+      <SystemNoticeCard
+        system={{ type: "account-failover", severity: "info", data: { operatorText: operatorLine } }}
+        text={agentLine}
+      />,
+    );
+    expect(screen.getByText(operatorLine)).toBeInTheDocument();
+    expect(screen.queryByText(agentLine)).not.toBeInTheDocument();
+    unmount();
+    render(<SystemNoticeCard system={{ type: "account-failover", severity: "info", data: {} }} text={agentLine} />);
+    expect(screen.getByText(agentLine)).toBeInTheDocument();
   });
 
   it("formats a rate-limit routing card reset time in local time matching the waiting line instead of UTC", () => {

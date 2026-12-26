@@ -308,6 +308,45 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
     });
   });
 
+  it("says which chats are set to the router's accounts once the address differs", async () => {
+    const answer = mocks.request.getMockImplementation();
+    mocks.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) =>
+      method === "providers.get"
+        ? {
+            ok: true,
+            payload: {
+              replaceConfirm: {
+                provider: "cliproxy",
+                existingProfileId: "cliproxy:default",
+                existingBaseUrl: "https://router.example.com",
+                keyLabel: "Router key",
+                isMintedKey: false,
+                managementKeyLinked: false,
+                syncedAccountCount: 1,
+                poolNames: [],
+                chats: { total: 1, helpers: 0, named: [{ sessionKey: "agent:main:a", title: "Budget" }] },
+                fingerprint: "fp-1",
+              },
+            },
+          }
+        : answer?.(method, params),
+    );
+    renderAddAccount({
+      step: "connect",
+      providerId: "cliproxy",
+      profileId: "cliproxy:default",
+      address: { current: "https://router.example.com/v1" },
+    });
+    const addressInput = await screen.findByLabelText("Router address");
+    expect(document.querySelector("[data-address-chats]")).toBeNull();
+    fireEvent.change(addressInput, { target: { value: "https://other.example.com/v1" } });
+    await waitFor(() =>
+      expect(document.querySelector("[data-address-chats]")).toHaveTextContent(
+        "1 chat is set to this router's accounts now: “Budget”.",
+      ),
+    );
+  });
+
   it("names what else a new address moves and notes the management key is unlinked, saving only once ticked", async () => {
     renderAddAccount({
       step: "connect",

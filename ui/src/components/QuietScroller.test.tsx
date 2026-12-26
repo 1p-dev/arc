@@ -31,9 +31,13 @@ describe("QuietScroller", () => {
     const frame = container.firstElementChild as HTMLElement;
     const scroller = frame.firstElementChild as HTMLElement;
     expect(frame.className).toMatch(/\brelative\b/);
+    expect(frame.className).toMatch(/\bflex\b/);
+    expect(frame.className).toMatch(/\bflex-col\b/);
+    expect(frame.className).toMatch(/\bmin-h-0\b/);
     expect(frame.className).toMatch(/\bflex-1\b/);
     expect(scroller.className).toMatch(/\bscrollbar-none\b/);
-    expect(scroller.className).toMatch(/\bh-full\b/);
+    expect(scroller.className).toMatch(/\bmin-h-0\b/);
+    expect(scroller.className).toMatch(/\bflex-auto\b/);
     expect(scroller.className).toMatch(/\boverflow-y-auto\b/);
     // The scroller, not the frame, is the ref and the reading place's scroller.
     expect(ref.current).toBe(scroller);

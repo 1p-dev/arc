@@ -4,7 +4,6 @@
  * - `/admin/routing/effort`: Effort defaults tab (desktop, light + dark)
  * - `/admin/routing/profiles`: Shared Routing Profiles tab (desktop, light + dark)
  * - `/admin/routing/other/images`: Other Uses > Images (`GPT Image 2` under ChatGPT + collapsed Turned off, desktop + mobile, light + dark)
- * - `/admin/routing/other/voice`: Other Uses > Voice & Audio (desktop, light + dark)
  *
  * Verifies 0 console/page errors and zero leaked raw pool UUIDs or `via:cliproxy:*` ids.
  * Run on a browser runner (`RUN_ON_IMAGE=browser`):
@@ -96,20 +95,6 @@ const SHOTS = [
       if (!text.includes("GPT Image 2")) errs.push("Missing GPT Image 2");
       if (!text.includes("Used automatically")) errs.push("Missing Used automatically tier");
       if (!text.includes("Only when you pick it")) errs.push("Missing Only when you pick it tier");
-      if (/via:cliproxy/i.test(text)) errs.push("Leaked via:cliproxy ID");
-      return errs;
-    },
-  },
-  {
-    name: "p5-1-other-voice",
-    route: "/admin/routing/other/voice",
-    waitFor: '[data-voice-section="speech"]',
-    sizes: [["desktop", 1280, 860, false]],
-    fullPage: false,
-    assert: (text) => {
-      const errs = [];
-      if (!text.includes("ElevenLabs")) errs.push("Missing ElevenLabs row");
-      if (!text.includes("Transcription")) errs.push("Missing Transcription sub-tab");
       if (/via:cliproxy/i.test(text)) errs.push("Leaked via:cliproxy ID");
       return errs;
     },

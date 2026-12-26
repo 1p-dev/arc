@@ -9,6 +9,7 @@ import { EditorBody } from "./EditorBody";
 import { NotesToolbar } from "./NotesToolbar";
 import { STICKER_FRAME_CLASS, STICKER_TOOLBAR_CLASS, STICKER_Z_BASE } from "./sticker-frame";
 import { useNotes, type NoteEntry, type StickerEntry } from "@/contexts/useNotes";
+import "./note-editor.css";
 
 interface NoteStickerProps {
   sticker: StickerEntry;
@@ -248,7 +249,7 @@ export function NoteSticker({ sticker, note }: NoteStickerProps) {
         <EditorBody>
           <MarkdownEditorContent
             placeholder="Write..."
-            className="prose prose-sm max-w-none focus:outline-none min-h-full px-3 py-2 text-sm text-gray-900"
+            className="note-editor prose prose-sm max-w-none focus:outline-none min-h-full px-3 py-2 text-sm text-gray-900"
           />
         </EditorBody>
       </MarkdownEditorRoot>

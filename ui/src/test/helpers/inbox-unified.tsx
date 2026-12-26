@@ -12,7 +12,7 @@ import OperatorInbox from "@/components/OperatorInbox";
 import { InboxSourcesProvider } from "@/components/inbox-unified/InboxSources";
 import { InboxPanelHost } from "@/components/inbox-unified/InboxSurfaces";
 import { resetInboxPanelForTests } from "@/lib/inbox/inbox-open";
-export { resetFakeInboxList, setInboxEntries, setInboxOthers } from "./inbox-fake-list";
+export { resetFakeInboxList, setInboxEntries, setInboxNotRead, setInboxOthers } from "./inbox-fake-list";
 
 function WhereAmI() {
   const location = useLocation();

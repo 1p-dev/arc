@@ -17,6 +17,7 @@ import type { AddressAlsoMoves } from "@/lib/routerAddress";
 import {
   parseRouterReplaceConfirmFacts,
   routerConnectedAccountName,
+  type RouterReplaceChats,
   type RouterReplaceConfirmFacts,
 } from "@/lib/routerReplaceConfirm";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
@@ -33,6 +34,7 @@ import { AddAccountChooser } from "./AddAccountChooser";
 import {
   connectLabelOf,
   connectedByChoice,
+  CUSTOM_CHOICE_ID,
   memoryProviderChoices,
   providerChoices,
   type ProviderChoice,
@@ -263,8 +265,11 @@ type Step =
       fromChooser: boolean;
       keyForm?: boolean;
       acknowledgeReplace?: string;
+      /** Change address: the chats set to the router's accounts, said beside the new address. */
+      routerChats?: RouterReplaceChats;
     }
-  | { step: "used-for"; profileId: string; accountName: string }
+  /** `keyJustAdded`: straight from the connect step, for an account with a key of its own. */
+  | { step: "used-for"; profileId: string; accountName: string; keyJustAdded?: boolean }
   /** `afterSave`: straight from the connect step, with nothing shown since the save. */
   | { step: "memory-used-for"; account: MemoryAccount; afterSave?: boolean };
 
@@ -342,7 +347,7 @@ function AddAccountSteps({
       if (step.profileId && !step.rotateKey && facts) {
         setStep((prev) =>
           prev.step === "connect" && prev.providerId === step.providerId && prev.profileId === step.profileId
-            ? { ...prev, acknowledgeReplace: facts.fingerprint }
+            ? { ...prev, acknowledgeReplace: facts.fingerprint, ...(facts.chats ? { routerChats: facts.chats } : {}) }
             : prev,
         );
         setRouterCheck({ key: routerCheckKey, loading: false, facts });
@@ -494,6 +499,7 @@ function AddAccountSteps({
           gateway={gateway}
           profileId={step.profileId}
           accountName={step.accountName}
+          keyJustAdded={step.keyJustAdded}
           nameOf={nameOf}
           firstKinds={firstKinds}
           close={<CloseButton />}
@@ -584,6 +590,7 @@ function AddAccountSteps({
           {...(step.address?.current ? { initialBaseUrl: step.address.current } : {})}
           {...(step.address?.alsoMoves ? { addressAlsoMoves: step.address.alsoMoves } : {})}
           {...(step.acknowledgeReplace ? { acknowledgeReplace: step.acknowledgeReplace } : {})}
+          {...(step.routerChats ? { routerChats: step.routerChats } : {})}
           {...(existingRouterFacts ? { existingRouter: existingRouterFacts } : {})}
           notice={step.notice}
           onBusyChange={onBusyChange}
@@ -601,6 +608,8 @@ function AddAccountSteps({
               step: "used-for",
               profileId: account.profileId,
               accountName: account.baseUrl ? routerConnectedAccountName(baseName, account.baseUrl) : baseName,
+              // An address of the person's own can run with no key, and then there is none to speak of.
+              keyJustAdded: !account.signIn && step.providerId !== CUSTOM_CHOICE_ID,
             });
           }}
         />

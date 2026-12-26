@@ -262,7 +262,7 @@ export function MemorySleepFaultsMarkup() {
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold text-foreground">Memory sleep needs attention</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Player One could not finish organising this Memory Space in the background. Review the affected spaces, or ask
+              Arc could not finish organising this Memory Space in the background. Review the affected spaces, or ask
               the assistant to investigate and repair them.
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -356,7 +356,7 @@ export function JobNeedsInputMarkup() {
   );
 }
 
-/** components/AgentVoiceEditor.tsx:310 (main :309) */
+/** components/voice-page/agents/AgentCallRow.tsx */
 export function VoiceUnavailableMarkup() {
   return (
     <Notice tone="warning" accent>
@@ -387,7 +387,7 @@ export function RuntimeUnsupportedMarkup() {
     <Notice tone="warning" accent>
       <NoticeTitle>Your runtime doesn&apos;t support endpoints yet</NoticeTitle>
       <NoticeText>
-        This page needs a newer version of the Player One runtime. Update the runtime, then reload this page.
+        This page needs a newer version of the Arc runtime. Update the runtime, then reload this page.
       </NoticeText>
     </Notice>
   );
@@ -432,7 +432,7 @@ export function WorkloadProtectionMarkup({ posture }: { posture: "halt" | "conse
         <span className="font-medium">Workload protection: {posture}.</span>{" "}
         {posture === "halt"
           ? "New background jobs are held. Non-main workers are asked to stop until memory recovers."
-          : "Player One is observing these restrictions without enforcing them."}
+          : "Arc is observing these restrictions without enforcing them."}
       </NoticeText>
     </Notice>
   );
@@ -741,7 +741,7 @@ export function ProviderSetupErrorMarkup() {
 // Inline warnings
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** components/AgentVoiceEditor.tsx:317 (main :316) */
+/** components/voice-page/agents/AgentVoiceProblems.tsx */
 export function VoicePlanRefusedMarkup() {
   return (
     <Notice role="status" tone="warning" accent>
@@ -793,7 +793,7 @@ export function ChainBlockedMarkup() {
         <span className="font-mono">anthropic/claude-sonnet-4-5</span>.
       </NoticeText>
       <NoticeText className="text-muted-foreground">
-        Each entry above says why it is off — unignore it in model information, turn its accounts back on under Admin → Accounts, or replace it.
+        Each entry above says why it is off — unignore it in model information, turn its accounts back on under Admin → Accounts & Pools, or replace it.
       </NoticeText>
     </Notice>
   );
@@ -986,7 +986,7 @@ export function InstructionsCostMarkup() {
   return (
     <Notice tone="warning" accent>
       <AlertTriangle aria-hidden="true" />
-      <NoticeText>Instructions in ALL-AGENTS.md are loaded for every agent on this Player One site, on every turn.</NoticeText>
+      <NoticeText>Instructions in ALL-AGENTS.md are loaded for every agent on this Arc site, on every turn.</NoticeText>
       <NoticeText className="text-muted-foreground">
         Keep them short: every line adds recurring prompt tokens to every turn in this scope.
       </NoticeText>
@@ -1318,7 +1318,7 @@ export function DropZoneNoticeMarkup() {
   return (
     <Notice tone="warning" accent className="space-y-2">
       <p>
-        <span className="font-medium">holiday-photos.zip</span> isn&apos;t part of a Player One backup.
+        <span className="font-medium">holiday-photos.zip</span> isn&apos;t part of an Arc backup.
       </p>
       <p>
         Still needed: <span className="font-medium">part 3</span>. Drop it here to carry on.
@@ -1329,7 +1329,7 @@ export function DropZoneNoticeMarkup() {
 
 /** pages/backups/restore/RestoreTab.tsx:193 (main :189; RestoreNotice: the danger tone for error, warning for warn, info for info) */
 export function RestoreNoticeMarkup({ tone }: { tone: "error" | "warn" | "info" }) {
-  const title = tone === "error" ? "This backup won't fit on this instance" : tone === "warn" ? "Not encrypted" : "Player One is restarting";
+  const title = tone === "error" ? "This backup won't fit on this instance" : tone === "warn" ? "Not encrypted" : "Arc is restarting";
   let children: ReactNode;
   if (tone === "error") {
     children = (
@@ -1349,7 +1349,7 @@ export function RestoreNoticeMarkup({ tone }: { tone: "error" | "warn" | "info" 
     children = (
       <p className="flex items-center gap-2 text-muted-foreground">
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-        Player One restarts once so the restored plugins and hooks load. This page reconnects by itself.
+        Arc restarts once so the restored plugins and hooks load. This page reconnects by itself.
       </p>
     );
   }
@@ -1374,7 +1374,7 @@ export function HoldPanelMarkup() {
         <li>3 scheduled tasks: Morning brief, Weekly report, Invoice reminders</li>
       </ul>
       <NoticeText>
-        Stop the old instance first, then press Go live. Two instances on one Telegram bot, Discord bot, WhatsApp session or mailbox fight over it, and a shared sign-in stops working on whichever refreshes second.
+        If the old Arc is still running, stop it before you press Go live. Two Arcs on one Telegram bot, Discord bot, WhatsApp session or mailbox fight over it, and an account can be signed out of one of them.
       </NoticeText>
       <NoticeText>{GO_LIVE_RESTART_WORDS}</NoticeText>
       <Button type="button" className="justify-self-start" onClick={noop}>
@@ -1543,7 +1543,7 @@ export function ProviderAlertNoticeMarkup({ kind }: { kind: "issue" | "cooldown"
       <Notice tone="danger" accent className="h-full content-start">
         <X aria-hidden="true" />
         <NoticeTitle>Signed out</NoticeTitle>
-        <NoticeText>This account&apos;s sign-in has expired. Reconnect it under Admin → Accounts.</NoticeText>
+        <NoticeText>This account&apos;s sign-in has expired. Reconnect it under Admin → Accounts & Pools.</NoticeText>
         <NoticeText className="mt-0.5 break-words opacity-80">invalid_grant: refresh token revoked (HTTP 401)</NoticeText>
       </Notice>
     );

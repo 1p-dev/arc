@@ -10,13 +10,14 @@ import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDi
 import { needsOkReason } from "@/components/routing-list/copy";
 import { NeedsOkBadge } from "@/components/routing-list/NeedsOkAllow";
 import type { DragIntoOrder } from "@/components/settings/useDragIntoOrder";
-import { useSwitchAsking } from "@/components/settings/useSwitchAsking";
+import { type SetChatModelSwitch, useSwitchAsking } from "@/components/settings/useSwitchAsking";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CHIP_BASE, CHIP_NEUTRAL, CHIP_WARN } from "@/components/chat/model-picker/pickerStyles";
 import { Switch } from "@/components/ui/switch";
 import { BILLING_ASKING_AGAIN_LEAD, type UsedForShownBilling } from "@/gateway/accountUsedFor";
 import type { BillingPhrase } from "@/lib/billingPhrase";
 import {
+  chatModelWaits,
   chatModelBilling,
   chatModelGroups,
   providerProfileIds,
@@ -24,7 +25,6 @@ import {
   type ChatModelEntry,
   type ChatModelGroup,
   type ChatModelRow,
-  type ChatModelSwitch,
   type ChatSwitches,
 } from "@/lib/chatModelSwitches";
 import { availabilityPresentation, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
@@ -62,7 +62,7 @@ export interface AlsoUsedAutomaticallyProps {
   /** Models the router skips because the operator ignored them (`routing.get`'s flags). */
   ignored?: ReadonlySet<string>;
   /** Write one model's switch; resolves true when written. */
-  onSetSwitch: (modelKey: string, value: ChatModelSwitch) => Promise<boolean>;
+  onSetSwitch: SetChatModelSwitch;
   /** Write a provider's accounts' place for chat: used automatically, or only when picked. */
   onSetAccountChat?: (
     provider: string,
@@ -142,10 +142,10 @@ export const AlsoUsedAutomatically = forwardRef<HTMLElement, AlsoUsedAutomatical
       autoOpened: boolean;
     }>
   >([]);
-  const asking = useSwitchAsking(async (key, value) => {
+  const asking = useSwitchAsking(async (key, value, asked) => {
     setWriting(key);
     try {
-      return await onSetSwitch(key, value);
+      return await (asked ? onSetSwitch(key, value, asked) : onSetSwitch(key, value));
     } finally {
       setWriting(null);
     }
@@ -155,7 +155,9 @@ export const AlsoUsedAutomatically = forwardRef<HTMLElement, AlsoUsedAutomatical
   const on = shown.filter((entry) => entry.on).length;
 
   const flip = (entry: ChatModelEntry, group: ChatModelGroup, next: boolean) => {
-    const value = switchWrite(entry.level, next, group.keptOut, chatModelBilling(entry.model));
+    // A model that waits for its own yes is allowed by its own switch, though its account is on.
+    const byModel = group.keptOut || (next && chatModelWaits(entry.model));
+    const value = switchWrite(entry.level, next, byModel, chatModelBilling(entry.model));
     if (value !== undefined) asking.run(entry.model, value, undefined, next);
   };
 
@@ -534,7 +536,7 @@ function EntryRow({
         {entry.needsOk ? (
           <span className="flex w-full flex-wrap items-center gap-x-2 text-xs text-muted-foreground" data-needs-ok-reason>
             <NeedsOkBadge />
-            <span>{needsOkReason("chat")}</span>
+            <span>{needsOkReason("chat", Boolean(entry.model.allowAccounts?.length))}</span>
           </span>
         ) : null}
       </label>

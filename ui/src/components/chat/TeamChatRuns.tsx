@@ -25,7 +25,8 @@ import {
 import { MessagePrimitive, useMessage, type ThreadMessage } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { ChevronDown, MessagesSquare } from "lucide-react";
-import { CurrentReplyContext, LatestTodoCallContext } from "@/components/assistant-ui/thread/contexts";
+import { EasedChange } from "./EasedChange";
+import { CurrentReplyContext, LatestTodoCallsContext } from "@/components/assistant-ui/thread/contexts";
 import { layoutRowOf, settledLog } from "@/components/assistant-ui/thread/thread-layout-rows";
 import { useHostedChat } from "@/components/chat/hosted-chat-context";
 import { useChatTeamChatDisplay } from "@/hooks/useChatTeamChatDisplay";
@@ -106,7 +107,7 @@ export function TeamChatRunsProvider({
   const messages = useAuiState((s) => s.thread.messages);
   const threadIsRunning = useAuiState((s) => s.thread.isRunning) === true;
   const currentReplyId = useContext(CurrentReplyContext);
-  const latestTodoCallKey = useContext(LatestTodoCallContext);
+  const latestTodoCallKeys = useContext(LatestTodoCallsContext);
   const offered = useMemo(() => applies && threadHasTeamChat(messages), [applies, messages]);
   const mode: TeamChatDisplayMode = applies ? chat.mode : "show";
   const [open, setOpen] = useState<ReadonlySet<string>>(NONE_OPEN);
@@ -125,13 +126,13 @@ export function TeamChatRunsProvider({
     if (!MODE_RULES[mode].aggregate) return NO_VIEWS;
     const rows = messages.map((message, index) =>
       layoutRowOf(message, {
-        latestTodoCallKey,
+        latestTodoCallKeys,
         isRunning: isRunningReply(message, index, messages.length, threadIsRunning, currentReplyId),
       }),
     );
     const layout = buildThreadLayout(rows, { mode, exempt: false, ownAgentId: agentId, open });
     return viewsOf(layout.plans, new Map(messages.map((message) => [message.id, message])));
-  }, [mode, messages, threadIsRunning, currentReplyId, latestTodoCallKey, agentId, open]);
+  }, [mode, messages, threadIsRunning, currentReplyId, latestTodoCallKeys, agentId, open]);
   // Before paint, so a row never draws a frame of what the layout has just changed.
   useLayoutEffect(() => store.replace(views), [store, views]);
 
@@ -139,7 +140,7 @@ export function TeamChatRunsProvider({
   return <TeamChatRunsContext.Provider value={value}>{children}</TeamChatRunsContext.Provider>;
 }
 
-/** What a message between agents does as its run opens: a quick fade, off under `prefers-reduced-motion`. */
+/** What a message between agents does as its run opens: a quick fade, off under `prefers-reduced-motion`. It fades out as the run folds (EasedChange). */
 const REVEAL_CLASS = "animate-in fade-in-0 duration-200 motion-reduce:animate-none";
 
 /** One thread row, drawn as the layout says: its run's line before it, the row itself, or nothing. */
@@ -150,7 +151,7 @@ export function TeamChatFold({ children }: { children: ReactNode }) {
   const body = view.draw === "row" ? children : null;
   const tally = view.line;
   // A message that draws because its run was opened fades in, with the line's own body when there is one.
-  if (!tally) return view.reveal && body ? <div className={REVEAL_CLASS}>{body}</div> : <>{body}</>;
+  if (!tally) return view.reveal && body ? <EasedChange on="open" className={REVEAL_CLASS}>{body}</EasedChange> : <>{body}</>;
   const onToggle = () => toggle(tally.runId);
   return (
     <>
@@ -161,7 +162,7 @@ export function TeamChatFold({ children }: { children: ReactNode }) {
           <TeamChatRunLine tally={tally} open={tally.open} onToggle={onToggle} />
         )}
       </MessagePrimitive.Root>
-      {tally.open ? <div className={REVEAL_CLASS}>{body}</div> : null}
+      {tally.open && body ? <EasedChange on="open" className={REVEAL_CLASS}>{body}</EasedChange> : null}
     </>
   );
 }

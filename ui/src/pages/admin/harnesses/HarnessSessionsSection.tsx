@@ -5,7 +5,7 @@ import EmptyState from "@/components/EmptyState";
 import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
 import { Button } from "@/components/ui/button";
 import { readOlderHarnessSessions } from "@/gateway/harnessOlderSessions";
-import type { HarnessPoolSession, HarnessPoolView } from "@/gateway/harnessPool";
+import { harnessSettingsFault, type HarnessPoolSession, type HarnessPoolView } from "@/gateway/harnessPool";
 import { useGateway } from "@/gateway/hooks";
 import { acpHarnessSessionTag } from "@/lib/acp-harness";
 import { chatPathForSessionKey } from "@/lib/chat-routes";
@@ -217,6 +217,8 @@ function OlderSessionsControl({ total, older }: { total: number; older: OlderSta
 function SessionRow({ view, session, now }: { view: HarnessPoolView; session: HarnessPoolSession; now: number }) {
   const standing = sessionStanding(session);
   const accounts = sessionAccountNames(view, session);
+  // The accounts in the answer aren't the ones it uses while the saved settings can't be read: name only its computer.
+  const accountsUnknown = harnessSettingsFault(view) !== null;
   const title = session.label?.trim() || `Session ${acpHarnessSessionTag(session.sessionKey)}`;
   const back = session.waiting ? formatTimeUntil(session.waiting.until, now) : "";
   const last = formatRelativeInstant(session.lastActivityAt, now, { midSentence: true });
@@ -241,7 +243,11 @@ function SessionRow({ view, session, now }: { view: HarnessPoolView; session: Ha
           </span>
         </div>
         <p className="text-xs leading-[18px] text-muted-foreground">
-          {session.machine && view.transportMode === "machine-signed-in" ? (
+          {accountsUnknown ? (
+            session.machine ? (
+              `On ${session.machine.name}${session.machine.home ? ` (~/${session.machine.home})` : ""}`
+            ) : null
+          ) : session.machine && view.transportMode === "machine-signed-in" ? (
             <>
               On {session.machine.name}
               {session.machine.home ? ` (~/${session.machine.home})` : ""}
@@ -259,7 +265,7 @@ function SessionRow({ view, session, now }: { view: HarnessPoolView; session: Ha
           )}
           {session.waiting ? (
             <span className="text-[hsl(var(--tone-warning-fg))]">
-              {" · "}
+              {accountsUnknown && !session.machine ? null : " · "}
               {back ? `Account back in ${back}` : "Account back any moment"}
             </span>
           ) : null}

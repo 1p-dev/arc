@@ -164,7 +164,7 @@ const ACCOUNTS_ASSIST = defineAssist({
   id: "gallery-accounts",
   title: "Accounts",
   coverage: { level: "partial", notes: "The gallery's stand-in for Admin's Accounts page." },
-  summary: "Admin → Accounts: the operator's accounts with AI providers.",
+  summary: "Admin → Accounts & Pools: the operator's accounts with AI providers.",
 });
 
 const ACCOUNTS = [

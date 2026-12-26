@@ -18,11 +18,15 @@ import {
 } from "@/monitors/hooks";
 import { displayModelName, stripEffortFromModelName } from "@/components/modelProviders";
 import { modelRowMatchesRef, resolveEffortVariantRef } from "@/lib/foldedModelRef";
+import { onAntigravitySignIn } from "@/lib/harness-agents";
 import {
+  harnessChatPlace,
   harnessEffortOn,
   harnessEffortSpec,
   harnessFallbackModel,
+  harnessPickerRefs,
   type HarnessChatModels,
+  type HarnessChatPlace,
 } from "@/lib/harness-chat-models";
 import {
   chatEffortFor,
@@ -58,6 +62,16 @@ export interface ModelEffortState {
   activeModel: string | null;
   /** What following routing gives this chat. */
   routingModel: string | null;
+  /** Where a harness agent's new chat runs; its harness's own models apply only in the usual place. */
+  place?: HarnessChatPlace;
+  /**
+   * The pool to ask the runtime about Run on with. A harness agent's start settles its own pool, which can differ from
+   * the one Arc's routing gives, so for one it is only a pool picked for this chat, which its first message carries;
+   * null leaves the pool to the runtime.
+   */
+  askPoolId?: string | null;
+  /** A new chat sent to Antigravity with no model named: the start settles one, not Arc's routing. */
+  modelUnnamed?: boolean;
   /** Active account pool id for this chat (from `routing.test` `route.poolId`), or null for default/unknown. */
   poolId?: string | null;
   /** The effective model's catalogue row (`models.get`), once known. */
@@ -78,8 +92,12 @@ export interface ModelEffortState {
    *  effort default gives it. Tagged "Set by your route" and marked on the
    *  bar. */
   routeLevel: string | null;
-  /** Fast mode is on AND the effective model has it. */
+  /** Fast mode is on AND the effective model has it. Never while a new chat is on Auto: its first message leaves Fast
+   *  out (ChatModelContext), since nobody has seen the cost of the model Auto will pick. */
   fast: boolean;
+  /** The chat's own Fast switch, whatever its model: it stays on through a change of model, so a model with Fast that is
+   *  picked next runs fast. Off on a coding harness, where it does nothing. */
+  chatFast: boolean;
   /** A settings change waits for the next turn. */
   pendingApply: boolean;
   /** "Selected X, running on Y", with display names, or null. */
@@ -125,6 +143,11 @@ export interface ModelEffortState {
     /** A level the operator set in the picker for this model: it goes with the
      *  switch in place of the one the keep rule would carry. */
     effort?: string,
+    /** Name the model as picked, not a variant of it for a level. */
+    plain?: boolean,
+    /** Fast turned on or off for this model: it goes in the same change, so a refused model leaves it out. Not sent on
+     *  "unchanged". */
+    fast?: boolean,
   ) => "retracted" | "unpinned" | "pinned" | "unchanged";
   pickEffort: (level: string) => void;
   setFast: (on: boolean) => void;
@@ -147,6 +170,9 @@ export interface ModelEffortState {
   pickRunOn?: (harness: string | null) => void;
   /** This chat's route is an Auto pick and the chat has not started: Follow routing means Auto. */
   routeIsAutoPick: boolean;
+  /** The chat's route is an Auto pick, started or not: without a pin the chat asks Auto once, and Auto may pick another
+   *  model than the one routing gives. Whether a started chat has asked already isn't known here. */
+  routeAsksAuto: boolean;
   /** Set this new chat to Auto. */
   pickAuto: () => void;
   /** What chose the model the chat shows, from the runtime's records: the
@@ -274,22 +300,51 @@ export function chosenByFor(params: {
  * `harness`: the chat runs on a coding harness (lib/harness-chat-models.ts).
  * Its model is the chat's own pick, else what its session runs, else the
  * agent's default, never what Arc's routing gives a chat: a harness reaches
- * its models through its own account. Its effort is the levels the model takes
- * in that chat (`harness.efforts`, in the harness's own words), at the chat's
- * own level, else the agent's default; Fast, Auto, fallbacks and the route's
+ * its models through its own account. For a started chat
+ * `useStartedHarnessChat` has settled which of them it is. Its effort is the
+ * levels the model takes in that chat (`harness.efforts`, in the harness's own
+ * words), at the chat's own level, else the agent's default; Fast, Auto, fallbacks and the route's
  * levels are Arc's own and do not apply, so they read as absent.
+ *
+ * A harness agent's new chat with another place under Run on reads as an
+ * ordinary chat instead. `stagedRunOn`: a place highlighted in the picker and
+ * not applied yet, read in place of the chat's own.
  */
-export function useModelEffortState(harness?: HarnessChatModels | null): ModelEffortState | null {
-  const ctx = useChatModelOptional();
+export function useModelEffortState(
+  usualHarness?: HarnessChatModels | null,
+  stagedRunOn?: string,
+): ModelEffortState | null {
+  const chat = useChatModelOptional();
+  // What routing gives the chat is read for the highlighted place too: on Arc it can be another model and payer.
+  const ctx = useMemo(
+    () => (chat?.routeAt && stagedRunOn !== undefined ? { ...chat, ...chat.routeAt(stagedRunOn) } : chat),
+    [chat, stagedRunOn],
+  );
+  const isNewChat = ctx?.isChatStarted?.() === false;
+  const appliedPlace = harnessChatPlace(usualHarness, ctx?.runOn, isNewChat);
+  const place = harnessChatPlace(usualHarness, stagedRunOn ?? ctx?.runOn, isNewChat);
+  const harness = place === "usual" ? usualHarness : null;
   const onHarness = harness != null;
+  // Back at the usual place, a model picked for another one stays only if the harness lists it, and a level or Auto
+  // picked there does not come along.
+  const comingBack = onHarness && appliedPlace !== "usual";
+  // A started chat's stored pick that isn't what it runs is none (`useStartedHarnessChat`).
+  const chatPick = harness?.pickSetAside ? null : (ctx?.activeModel ?? null);
+  const activeModel =
+    comingBack && chatPick && !harnessPickerRefs(harness, harnessFallbackModel(harness)).includes(chatPick)
+      ? null
+      : chatPick;
   // Auto chooses this chat's model: set on the new chat, or its route is an
   // Auto pick and the new chat has no model of its own yet.
   const autoModel =
     !onHarness &&
+    place !== "other" &&
     (ctx?.autoModel === true ||
       (ctx?.routeIsAutoPick === true && ctx.activeModel === null && ctx.isChatStarted?.() === false));
-  const harnessModel = harnessFallbackModel(harness);
-  const effectiveModel = onHarness ? (ctx?.activeModel ?? harnessModel) : (ctx?.effectiveModel ?? null);
+  // Another harness with no model named runs the agent's own default too, never what Arc's routing gives.
+  const harnessModel = harnessFallbackModel(usualHarness);
+  const effectiveModel =
+    onHarness || place === "other" ? (activeModel ?? harnessModel) : (ctx?.effectiveModel ?? null);
   // A harness chat's own effort: one picked in this tab, a new chat's pick waiting for its first message, else the
   // runtime's.
   const pickedEffort = useSyncExternalStore(
@@ -299,11 +354,12 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
   );
   const harnessOwnEffort = !onHarness
     ? null
-    : ((pickedEffort && pickedEffort.models === harness ? pickedEffort.level : null) ??
-      (ctx?.isChatStarted?.() === false && ctx.activeEffortIsOverride === true ? ctx.activeEffort : null) ??
+    : ((pickedEffort && !comingBack && pickedEffort.models === (harness?.readAs ?? harness) ? pickedEffort.level : null) ??
+      (!comingBack && ctx?.isChatStarted?.() === false && ctx.activeEffortIsOverride === true ? ctx.activeEffort : null) ??
       harness?.effort ??
       null);
-  const chatPoolId = onHarness ? null : (ctx?.poolId ?? null);
+  const chatPoolId = onHarness || place === "other" ? null : (ctx?.poolId ?? null);
+  const askPoolId = (usualHarness ? ctx?.poolDraft?.poolId : ctx?.poolId) ?? null;
   const [provider, modelId] = splitModelRef(effectiveModel);
   const lookup = useSingleModelLookup(provider, modelId, chatPoolId);
   const fallbackNotice = ctx?.modelFallback ?? null;
@@ -398,10 +454,9 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
   const selectEffort = ctx?.selectEffort;
   const selectFast = ctx?.selectFast;
   const cancelQueuedModelChange = ctx?.cancelQueuedModelChange;
-  const activeModel = ctx?.activeModel ?? null;
-  const routingModel = onHarness ? harnessModel : (ctx?.routingModel ?? null);
+  const routingModel = onHarness ? harnessModel : place === "other" ? null : (ctx?.routingModel ?? null);
   const pickModel = useCallback<ModelEffortState["pickModel"]>(
-    (ref, rowOf, effort) => {
+    (ref, rowOf, effort, plain, fast) => {
       if (!selectModel) return "unchanged";
       // The model and its level go as one change (B53): the chosen level
       // when the new model has it, else none, so a chosen level still waiting
@@ -413,7 +468,7 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
         const chosenEffort = onHarness ? effort : (effort ?? effortOnSwitch(activeEffort, activeEffortIsOverride, nextRow?.effort));
         const targetLevel = chosenEffort ?? nextRow?.effort?.default;
         const dispatchModel =
-          next !== null && nextRow && !onHarness
+          next !== null && nextRow && !onHarness && !plain
             ? resolveEffortVariantRef(nextRow, targetLevel, next)
             : next;
         const rememberedRef = dispatchModel ?? nextRef;
@@ -432,8 +487,15 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
         );
         // A harness chat's switch names a level only when one was set for the new model in the picker; with none,
         // the runtime puts it on the agent's default where the model takes it.
-        if (onHarness && effort && harness) rememberPickedHarnessEffort({ models: harness, level: effort });
-        selectModel(dispatchModel, chosenEffort);
+        if (onHarness && effort && harness) {
+          rememberPickedHarnessEffort({ models: harness.readAs ?? harness, level: effort });
+        }
+        harness?.onPick?.(dispatchModel);
+        // A level goes with a named model: another harness that chooses its own may not take it.
+        const effortSent = place === "other" && dispatchModel === null ? null : chosenEffort;
+        // A coding harness is never told of Fast.
+        if (fast === undefined || onHarness) selectModel(dispatchModel, effortSent);
+        else selectModel(dispatchModel, effortSent, fast);
       };
       const follow = (): "unpinned" | "unchanged" => {
         // A new chat on Auto has no pin, but following routing still takes Auto off.
@@ -444,7 +506,11 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
       if (ref === null) return follow();
       // Clicking the model a queued change shows means "forget it", not
       // "queue a second change": retract the row and put the picker back.
-      if (matchesModelRef(ref, effectiveModel) && cancelQueuedModelChange?.()) return "retracted";
+      // A model shown in place of the stored pick is no queued change, so choosing it is a pick. So is choosing it with
+      // a Fast change of its own.
+      if (fast === undefined && !harness?.pickSetAside && matchesModelRef(ref, effectiveModel) && cancelQueuedModelChange?.()) {
+        return "retracted";
+      }
       switchTo(ref, ref);
       return "pinned";
     },
@@ -457,6 +523,7 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
       effectiveModel,
       harness,
       onHarness,
+      place,
       routingModel,
       selectModel,
     ],
@@ -500,8 +567,19 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
   }, [repinNewLookup.model, repinOldLookup.model, repinRaw]);
 
   if (!ctx) return null;
-  const isNewChat = ctx.isChatStarted?.() === false;
-  const pickRunOn = (next: string | null) => ctx.selectRunOn?.(next);
+  const onSignIn = isNewChat && onAntigravitySignIn(ctx.agentId, ctx.runOn);
+  const pickRunOn = (next: string | null) => {
+    const toSignIn = onAntigravitySignIn(ctx.agentId, next);
+    if (toSignIn) {
+      // Auto is Arc's own. A level stays for a way back to Arc: the first message leaves it out (ChatModelContext).
+      if (ctx.autoModel) selectModel?.(null);
+    } else if (comingBack || (place === "other" && !activeModel)) {
+      // To another harness with no model named, a level or Auto picked elsewhere does not come along either.
+      rememberPickedHarnessEffort(null);
+      selectModel?.(activeModel, null);
+    }
+    ctx.selectRunOn?.(next);
+  };
   if (onHarness) {
     const harnessSpec = harnessEffortSpec(harness, effectiveModel);
     const harnessLevel = harnessEffortOn(harness, effectiveModel, harnessOwnEffort);
@@ -509,6 +587,8 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
       effectiveModel,
       activeModel,
       routingModel,
+      place,
+      askPoolId,
       poolId: ctx.poolId ?? null,
       current,
       ready: !modelId || lookup.settled || interim !== null,
@@ -519,16 +599,21 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
       effortText: triggerEffortText(harnessSpec, harnessLevel),
       routeLevel: null,
       fast: false,
+      chatFast: false,
       pendingApply: ctx.pendingApply,
       fallback: null,
       routeLevelFor: () => null,
       // Another model starts on the agent's default, else its own starting level, where the runtime names those
       // (a harness on its own sign-in): a switch with no level puts the chat there (runtime `write.ts`).
       levelOn: (ref) =>
-        harnessEffortOn(harness, ref, ref === effectiveModel || !harness?.defaultEfforts ? harnessOwnEffort : null),
+        harnessEffortOn(
+          harness,
+          ref,
+          (ref === effectiveModel && !harness?.pickSetAside) || !harness?.defaultEfforts ? harnessOwnEffort : null,
+        ),
       pickModel,
       pickEffort: (next) => {
-        if (harness) rememberPickedHarnessEffort({ models: harness, level: next });
+        if (harness) rememberPickedHarnessEffort({ models: harness.readAs ?? harness, level: next });
         selectEffort?.(next);
       },
       setFast: () => {},
@@ -541,15 +626,23 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
       runOn: ctx.runOn ?? null,
       pickRunOn,
       routeIsAutoPick: false,
+      routeAsksAuto: false,
       pickAuto: () => {},
       chosenBy: null,
     };
   }
   const shape = effortShape(spec);
+  // A coding harness is never told of Fast, so the chat's switch counts only for a chat that runs on Arc: by the place
+  // highlighted under Run on, applied or not, so a chat on its way back to Arc shows what it will do there.
+  const runsAt = stagedRunOn ?? ctx.runOn;
+  const chatFast =
+    ctx.activeFast === true && (!isNewChat || !runsAt || runsAt === "auto" || runsAt === "arc");
   return {
     effectiveModel,
     activeModel,
     routingModel,
+    place,
+    askPoolId,
     poolId: chatPoolId,
     current,
     ready: ctx.modelReady && (!modelId || lookup.settled || interim !== null || Boolean(decisionMatchesEffective)),
@@ -557,9 +650,11 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
     spec,
     shape,
     level,
-    effortText: autoModel ? null : triggerEffortText(spec, level),
+    effortText: autoModel || onSignIn ? null : triggerEffortText(spec, level),
     routeLevel: effectiveModel ? routeLevelFor(effectiveModel) : null,
-    fast: ctx.activeFast === true && spec?.toggles?.fast === true,
+    modelUnnamed: onSignIn && activeModel === null,
+    fast: !autoModel && chatFast && spec?.toggles?.fast === true,
+    chatFast,
     pendingApply: ctx.pendingApply,
     fallback,
     temporaryFallback,
@@ -569,10 +664,13 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
     dismissRepinNotice: () => ctx.dismissRepinNotice?.(),
     modelRefusal: ctx.modelRefusal ?? null,
     dismissModelRefusal: () => ctx.dismissModelRefusal?.(),
-    ...servedBillingField(
-      fallback ? fallbackLookup.model : lookup.model,
-      servedAccountBilling(fallback ? fbProvider : provider, fallback ? fbModelId : modelId, ctx.accountBilling),
-    ),
+    // Another harness runs on a pool of its own, which this chat's route doesn't know.
+    ...(place === "other" || onSignIn
+      ? {}
+      : servedBillingField(
+          fallback ? fallbackLookup.model : lookup.model,
+          servedAccountBilling(fallback ? fbProvider : provider, fallback ? fbModelId : modelId, ctx.accountBilling),
+        )),
     routeLevelFor,
     levelOn,
     pickModel,
@@ -594,14 +692,15 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
     },
     setFast: (on) => selectFast?.(on),
     autoModel,
-    needsSelection: ctx.needsModelSelection === true && activeModel === null,
+    needsSelection: place !== "other" && !onSignIn && ctx.needsModelSelection === true && activeModel === null,
     canStartOnAuto: isNewChat,
     isNewChat,
     agentId: ctx.agentId ?? null,
     projectId: ctx.blankChatProjectId ?? null,
     runOn: ctx.runOn ?? null,
     pickRunOn,
-    routeIsAutoPick: ctx.routeIsAutoPick === true && isNewChat,
+    routeIsAutoPick: place !== "other" && ctx.routeIsAutoPick === true && isNewChat,
+    routeAsksAuto: place !== "other" && ctx.routeIsAutoPick === true,
     pickAuto: () => ctx.selectAuto?.(),
     chosenBy: chosenByFor({
       autoModel,

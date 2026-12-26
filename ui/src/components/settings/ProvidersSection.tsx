@@ -57,6 +57,7 @@ import { routerConnectedAccountName } from "@/lib/routerReplaceConfirm";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { usageBarColor } from "@/components/UsageBar";
 import { BillingChip } from "@/components/routing-list/BillingChip";
+import { LimitResetMark } from "@/components/limit-resets/LimitResetMark";
 import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -77,15 +78,20 @@ import {
 } from "@/gateway/disconnectReferences";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
-import { ProvidersBillLine } from "@/components/settings/used-for/ProvidersBillLine";
+import { ProvidersBillLine, type BillLineAccount } from "@/components/settings/used-for/ProvidersBillLine";
 import { kindsWithNothingAutomatic } from "@/components/settings/used-for/quietKinds";
+import { clearedWithPlanAnswer } from "@/components/settings/used-for/usedForWords";
 import {
   type AccountPlace,
+  confirmUsedFor,
+  type PlanAnswerGiven,
   readUsedFor,
   setUsedForPlace,
+  usedByItself,
   type UsedForAnswer,
   UsedForBillingChangedError,
   usedForBillingRefusedMessage,
+  type UsedForPlaces,
   type UsedForShownBilling,
 } from "@/gateway/accountUsedFor";
 import { pauseAccountInRouter, setAccountUse } from "@/gateway/accountUseApi";
@@ -96,6 +102,7 @@ import {
   useRegisterProviderAddTrigger,
 } from "@/components/settings/provider-add-trigger";
 import {
+  accountPlan,
   accountRowTag,
   accountServiceLogoId,
   deriveLegacyOrderFromFlat,
@@ -169,10 +176,10 @@ import {
   type ProviderUiMeta,
 } from "@/lib/providerConnectCards";
 import { ACCOUNT_KINDS, type AccountKind } from "@/lib/accountKind";
+import { planUnanswered, savedPlanOf } from "@/lib/planQuestion";
 import { accountKindFor, type AccountKindEvidence } from "@/lib/providerAccountKind";
 import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
-import { accountDisplayName } from "@/lib/accountName";
-import { disambiguateAccountNames } from "@/lib/accountNameDisambiguate";
+import { accountPageName as accountName, accountPageNames } from "@/lib/accountPageName";
 import {
   isAccountNotUsedInArc,
   machineOverlapLine as buildMachineOverlapLine,
@@ -220,8 +227,9 @@ import {
   type MachineQuotaSnapshot,
   type MachineSignInRecord,
 } from "@/gateway/harnessManager";
-import { HARNESS_POOL_METHOD, type HarnessPoolView } from "@/gateway/harnessPool";
+import { HARNESS_POOL_METHOD, harnessSettingsFault, type HarnessPoolView } from "@/gateway/harnessPool";
 import { ALWAYS_HARNESSES, harnessLabel } from "@/pages/admin/harnesses/model";
+import type { HarnessWithoutPool } from "@/components/settings/pools/HarnessesWithoutPool";
 import type { PoolUsedByHarnessRef } from "@/components/settings/pools/PoolUsedBySection";
 import { MachineSignInFooter } from "@/components/settings/machine-sign-in/MachineSignInFooter";
 import { parseAgentUse, type AgentUseView } from "@/lib/agentUse";
@@ -356,6 +364,8 @@ type ProviderInfo = {
   missingExtensionHint?: string;
   /** True when the provider itself has been retired (D-1215), so the row shows "No longer supported" and only Remove. */
   extensionRetired?: boolean;
+  /** An API key its provider never uses, so no extension is advised for it. */
+  keyNeverUsed?: boolean;
   /** Header chip display mode declared by the provider extension manifest. */
   headerChipMode?: ProviderHeaderChipMode;
   /** Display hints declared by the provider extension manifest. */
@@ -486,21 +496,6 @@ function isAccountKind(value: unknown): value is AccountKind {
   return typeof value === "string" && (ACCOUNT_KINDS as readonly string[]).includes(value);
 }
 
-/**
- * The account as the list, its Used for panel, the account window and the last
- * step name it: the operator's name for the connection, else the account's
- * email (shown in full, this is the operator's own page), else the provider's
- * name. One rule (`accountDisplayName`, pinned to the runtime's), so a key with
- * neither reads as its provider.
- */
-function accountName(info: Pick<ProviderInfo, "provider" | "customName" | "account">): string {
-  return accountDisplayName({
-    accountName: info.customName,
-    email: info.account?.email,
-    providerName: providerDisplayName(info.provider),
-  });
-}
-
 /** Every line the Test button produces -- probing, ok, failed --
  *  is the same kind of statement in the same place, so it is one typography
  *  with the colour varying. It used to be four independent choices at 11px,
@@ -549,8 +544,9 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
     "synced router account or held-out account not yet in a pool also appears in an unpooled notice with a pool picker " +
     "and Add button (and is marked Not in any pool in Add account) so nothing routes to it until placed. Each row " +
     "shows essentials only: service logo, name, concise tag, abnormal status pill (Off, Signed out, Cooling, Router " +
-    "unreachable, Finish setup, Not serving, or Disabled in CLIProxyAPI), billing chip, and weekly usage bar. Clicking " +
-    "any row opens the floating two-column Account Detail modal with every action, inline rename, Usage, Used for " +
+    "unreachable, Finish setup, Not serving, or Disabled in CLIProxyAPI), a limit reset mark when the provider gave the " +
+    "account one (green when it can be used now), billing chip, and weekly usage bar. Clicking " +
+    "any row opens the floating two-column Account Detail modal with every action, inline rename, Usage, Limit resets, Used for " +
     "switches, Agent access, Billing, and facts. Connected routers appear in a compact Routers block at the top with " +
     "Open Management, Sync, and Settings (address, keys, unpinned pool toggle, and Disconnect).",
   skills: ["ui-providers"],
@@ -657,6 +653,7 @@ export function ProvidersSection({
   const [refreshingSignInId, setRefreshingSignInId] = useState<string | null>(null);
   const [confirmSignInErrors, setConfirmSignInErrors] = useState<Record<string, SignInConfirmRefusal>>({});
   const [harnessPoolUsages, setHarnessPoolUsages] = useState<PoolUsedByHarnessRef[]>([]);
+  const [harnessesWithoutPool, setHarnessesWithoutPool] = useState<HarnessWithoutPool[]>([]);
   const [harnessPoolUsagesState, setHarnessPoolUsagesState] = useState<
     "idle" | "loading" | "loaded" | "error"
   >("idle");
@@ -744,7 +741,6 @@ export function ProvidersSection({
           ...prev,
           [currentPool.id]: {
             ...existing,
-            freshPool: currentPool,
             attempt: remainingAttempts[0],
             attempts: remainingAttempts,
           },
@@ -774,8 +770,16 @@ export function ProvidersSection({
             ...prev,
             [freshPool.id]: {
               poolId: freshPool.id,
-              beforePool: existing ? existing.beforePool : beforePool,
+              beforePool,
               freshPool,
+              ...(existing
+                ? {
+                    earlierRefusals: [
+                      ...(existing.earlierRefusals ?? []),
+                      { beforePool: existing.beforePool, freshPool: existing.freshPool },
+                    ],
+                  }
+                : {}),
               attempt: mergedAttempts[0],
               attempts: mergedAttempts,
               serverMessage: err.message,
@@ -1027,6 +1031,7 @@ export function ProvidersSection({
           extensionStatus: rawExtensionStatus,
           missingExtensionHint: rawMissingHint,
           extensionRetired: rawExtensionRetired,
+          keyNeverUsed: rawKeyNeverUsed,
           headerChipMode: rawHeaderChipMode,
           providerDisplay: rawProviderDisplay,
           ...rest
@@ -1070,6 +1075,7 @@ export function ProvidersSection({
           ...(extensionStatus ? { extensionStatus } : {}),
           ...(missingExtensionHint ? { missingExtensionHint } : {}),
           ...(extensionRetired ? { extensionRetired: true } : {}),
+          ...(rawKeyNeverUsed === true ? { keyNeverUsed: true } : {}),
           ...(headerChipMode ? { headerChipMode } : {}),
           ...(providerDisplay ? { providerDisplay } : {}),
         };
@@ -1375,6 +1381,8 @@ export function ProvidersSection({
   // Uniform billing phrase for every account row, derived strictly from the runtime's
   // Used for answer (or onboard.status paidExtra / billingPhrase fallback before usedFor loads).
   const billingPhraseForAccount = useCallback((row: ProviderInfo): BillingPhrase | undefined => {
+    // How it bills follows from an answer nobody has given yet.
+    if (planUnanswered(row, usedFor[row.id])) return undefined;
     const rows = usedFor[row.id]?.rows ?? [];
     if (rows.length > 0) {
       const hasPerModelPayPerUse = Object.values(row.ownerBilling?.models ?? {}).some(
@@ -1404,14 +1412,7 @@ export function ProvidersSection({
 
   // Disambiguated names for lines that name accounts ("D1 (Claude)" when two accounts share "D1").
   const disambiguatedAccountNames = useMemo(
-    () =>
-      disambiguateAccountNames(
-        providers.map((entry) => ({
-          id: entry.id,
-          name: accountName(entry),
-          serviceLabel: entry.providerDisplay?.displayName ?? providerDisplayName(entry.provider),
-        })),
-      ),
+    () => accountPageNames(providers),
     [providers],
   );
   const nameOfAccount = useCallback(
@@ -1443,7 +1444,8 @@ export function ProvidersSection({
       name: disambiguatedAccountNames[row.id] ?? accountName(row),
       provider: accountServiceLogoId(row),
       account: tag,
-      ...(row.accountKind ? { accountKind: row.accountKind } : {}),
+      accountWraps: true,
+      ...(row.accountKind && !planUnanswered(row, usedFor[row.id]) ? { accountKind: row.accountKind } : {}),
       ...(row.migratable ? { note: "Legacy env key" } : {}),
       ...(surfaceClassName ? { surfaceClassName } : {}),
       ...(poolsSupported && activePool
@@ -1602,13 +1604,19 @@ export function ProvidersSection({
     let settled = false;
     void Promise.all(
       ALWAYS_HARNESSES.map(
-        async (harness): Promise<{ ref: PoolUsedByHarnessRef | null; failed: boolean }> => {
+        async (
+          harness,
+        ): Promise<{ ref: PoolUsedByHarnessRef | null; withoutPool?: HarnessWithoutPool; failed: boolean }> => {
           try {
             const res = await gw.request(HARNESS_POOL_METHOD, { harness });
             if (!res?.ok) return { ref: null, failed: true };
             if (!res.payload) return { ref: null, failed: false };
             const view = res.payload as Partial<HarnessPoolView>;
             if (view.transportMode === "machine-signed-in") return { ref: null, failed: false };
+            const fault = harnessSettingsFault(view);
+            if (fault) {
+              return { ref: null, withoutPool: { id: harness, label: harnessLabel(harness), fault }, failed: false };
+            }
             const poolId =
               typeof view.poolId === "string" && view.poolId.trim()
                 ? view.poolId.trim()
@@ -1635,6 +1643,7 @@ export function ProvidersSection({
         .filter((row): row is PoolUsedByHarnessRef => row !== null);
       const anyFailed = results.some((result) => result.failed);
       setHarnessPoolUsages(refs);
+      setHarnessesWithoutPool(results.flatMap((result) => (result.withoutPool ? [result.withoutPool] : [])));
       setHarnessPoolUsagesState(anyFailed ? "error" : "loaded");
     });
     return () => {
@@ -1651,16 +1660,16 @@ export function ProvidersSection({
       if (record) return record.customName?.trim() || signInDefaultName(record);
       const ref =
         activePool?.harnessSignIns?.find((entry) => entry.profileId === profileId) ??
-        activeConflict?.freshPool.harnessSignIns?.find((entry) => entry.profileId === profileId) ??
-        activeConflict?.beforePool.harnessSignIns?.find((entry) => entry.profileId === profileId);
+        (activeConflict ? [activeConflict, ...(activeConflict.earlierRefusals ?? [])] : [])
+          .flatMap((rows) => [...(rows.freshPool.harnessSignIns ?? []), ...(rows.beforePool.harnessSignIns ?? [])])
+          .find((entry) => entry.profileId === profileId);
       if (ref) return ref.home ? `~/${ref.home}` : ref.nodeId || ref.profileId;
       return undefined;
     },
     [
       harnessSignIns,
       activePool?.harnessSignIns,
-      activeConflict?.freshPool.harnessSignIns,
-      activeConflict?.beforePool.harnessSignIns,
+      activeConflict,
     ],
   );
 
@@ -1973,6 +1982,24 @@ export function ProvidersSection({
     [gw],
   );
 
+  // The answer to an account's plan question, or its correction, with every use's place. A refusal is the window's to
+  // show; once saved, the accounts are read again, since the account's kind follows from the answer too.
+  const confirmPlan = useCallback(
+    async (p: ProviderInfo, places: UsedForPlaces, plan: PlanAnswerGiven): Promise<void> => {
+      const { clearedAllowed } = await confirmUsedFor(gw, p.id, places, plan);
+      const cleared = clearedWithPlanAnswer(clearedAllowed, providerDisplayName(p.provider));
+      if (cleared) toast.success(cleared);
+      const fresh = await readUsedFor(gw, p.id).catch(() => undefined);
+      setUsedFor((prev) => {
+        if (fresh) return { ...prev, [p.id]: fresh };
+        const { [p.id]: _gone, ...rest } = prev;
+        return rest;
+      });
+      void loadProviders();
+    },
+    [gw, loadProviders],
+  );
+
   const activeAccountCount = useMemo(
     () => accountEntries.filter((row) => row.extensionRetired !== true).length,
     [accountEntries],
@@ -1981,10 +2008,34 @@ export function ProvidersSection({
   // The top line reads every active account's rows (never retired or absent-extension
   // accounts, which cannot route or bill); the kinds nothing is used for automatically
   // are the runtime's lists (models.purposes), and chat's is the accounts' own answer for chat.
-  const billLineAccounts = orderedProviders.flatMap((row) => {
-    if (row.extensionRetired === true || row.extensionStatus === "extension_not_installed") return [];
-    const answer = usedFor[row.id];
-    return answer ? [{ profileId: row.id, name: disambiguatedAccountNames[row.id] ?? accountName(row), rows: answer.rows }] : [];
+  const toBillLineAccounts = (rows: readonly ProviderInfo[]): BillLineAccount[] =>
+    rows.flatMap((row) => {
+      if (row.extensionRetired === true || row.extensionStatus === "extension_not_installed") return [];
+      const answer = usedFor[row.id];
+      return answer ? [{ profileId: row.id, name: disambiguatedAccountNames[row.id] ?? accountName(row), rows: answer.rows }] : [];
+    });
+  const listedAccounts = toBillLineAccounts(orderedProviders);
+  // What can add to a bill is the whole install's, not the open pool's list: a router's own connection is drawn in
+  // the Routers block, and another pool's accounts under its own tab. An account the page says is in no pool counts
+  // only for a coding harness that has it in its own list, since nothing else uses it by itself until it is placed.
+  const listedIds = new Set(orderedProviders.map((row) => row.id));
+  const inNoPool = new Set(poolsSupported && pools.length > 1 ? unpooledProfileIds : []);
+  // With pools, a router with accounts synced behind it is used by itself through those accounts, each a row of its
+  // own; its own connection counts only for a coding harness that has it in its own list.
+  const routersWithAccounts = new Set(
+    poolsSupported ? accountEntries.flatMap((row) => (row.via ? [row.via.connectionProfileId] : [])) : [],
+  );
+  const defaultPool = poolsSupported ? pools.find((pool) => pool.id === defaultPoolId) : undefined;
+  const onlyByHarness = (id: string) => routersWithAccounts.has(id) || (inNoPool.has(id) && !listedIds.has(id));
+  const billLineAccounts = [
+    ...toBillLineAccounts(routerConnections),
+    ...listedAccounts,
+    ...toBillLineAccounts(accountEntries.filter((row) => !listedIds.has(row.id))),
+  ].map((account) => {
+    if (onlyByHarness(account.profileId)) return { ...account, rows: account.rows.filter((row) => row.harnessBills) };
+    // `modelsOff` is Default Pool's view of a kind's list: it says nothing of an account only another pool has.
+    if (!defaultPool || defaultPool.accountOrder.includes(account.profileId)) return account;
+    return { ...account, rows: account.rows.map((row) => ({ ...row, modelsOff: undefined })) };
   });
   // Every active account on the page has the runtime's answer: a legacy key or a
   // failed read is no evidence that nothing bills, nor that chat has nothing.
@@ -1997,18 +2048,22 @@ export function ProvidersSection({
     .filter((answer): answer is UsedForAnswer => answer !== undefined);
   const quietKinds = kindsWithNothingAutomatic({
     purposes: purposes.purposes,
-    served: billLineAccounts.flatMap((account) => account.rows.map((row) => row.kind)),
+    served: listedAccounts.flatMap((account) => account.rows.map((row) => row.kind)),
     // Chat's answer is the accounts' own; a keyless endpoint has no account and serves chat by itself.
     chatHasAutomaticAccount:
       !usedForComplete ||
       providers.some((row) => row.keyless === true && row.extensionRetired !== true) ||
-      activeUsedForAnswers.some((answer) => answer.rows.some((row) => row.kind === "chat" && row.routable)),
+      activeUsedForAnswers.some((answer) => answer.rows.some((row) => row.kind === "chat" && usedByItself(row))),
   });
 
   const openDetail = useCallback((profileId: string, focus?: "used-for") => {
     setDetailFocusSection(focus);
     setDetailProviderId(profileId);
   }, []);
+
+  /** A press on an account's row: at the uses when its plan question waits there. */
+  const openAccountWindow = (profileId: string) =>
+    openDetail(profileId, usedFor[profileId]?.planQuestion !== undefined ? "used-for" : undefined);
 
   const showAccount = useCallback((profileId: string) => {
     setFocusAccount(profileId);
@@ -2713,7 +2768,7 @@ export function ProvidersSection({
     // The provider (or the runtime) refused the refresh: say why on the card,
     // where it stays until dismissed, and open this account's sign-in with the
     // same reason above it.
-    const reason = res.error?.message ?? "Player One gave no reason";
+    const reason = res.error?.message ?? "Arc gave no reason";
     setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: `Refresh failed: ${reason}`, ok: false } }));
     openModal(
       setupIdForProvider(p, activeProviderDefs),
@@ -3179,6 +3234,7 @@ export function ProvidersSection({
       !signedOutAccounts[p.id] &&
       !stepOffered &&
       !effectiveCooldown &&
+      !answer?.rows.some((r) => r.planInUse) &&
       (p.routable === false ||
         p.place === "not_routable" ||
         (answer !== undefined && answer.rows.length > 0 && answer.rows.every((r) => !r.routable)));
@@ -3249,6 +3305,7 @@ export function ProvidersSection({
           operatorDisabled={operatorDisabled}
           extensionNotInstalled={extensionNotInstalled}
           extensionRetired={extensionRetired}
+          keyNeverUsed={p.keyNeverUsed}
           missingExtensionHint={p.missingExtensionHint}
           suspendedByProvider={suspendedByProvider}
           providerName={providerName}
@@ -3271,7 +3328,7 @@ export function ProvidersSection({
     const controls = (
       <div
         className="flex cursor-pointer flex-wrap items-center justify-end gap-2"
-        onClick={() => openDetail(p.id)}
+        onClick={() => openAccountWindow(p.id)}
       >
         {providerSwitchedOff ? (
           <button
@@ -3289,6 +3346,8 @@ export function ProvidersSection({
         ) : null}
 
         {statusBadge}
+
+        {notUsedInArc || extensionRetired ? null : <LimitResetMark profileId={p.id} nowMs={nowMs} />}
 
         {ownBilling ? <BillingChip phrase={ownBilling} /> : null}
 
@@ -3473,6 +3532,7 @@ export function ProvidersSection({
           operatorDisabled: st.operatorDisabled,
           extensionNotInstalled: st.extensionNotInstalled,
           extensionRetired: st.extensionRetired,
+          keyNeverUsed: row.keyNeverUsed,
           missingExtensionHint: row.missingExtensionHint,
           suspendedByProvider: st.suspendedByProvider,
           providerName: providerDisplayName(row.provider),
@@ -3663,6 +3723,7 @@ export function ProvidersSection({
           operatorDisabled={operatorDisabled}
           extensionNotInstalled={extensionNotInstalled}
           extensionRetired={extensionRetired}
+          keyNeverUsed={p.keyNeverUsed}
           missingExtensionHint={p.missingExtensionHint}
           suspendedByProvider={suspendedByProvider}
           providerName={providerName}
@@ -3700,6 +3761,7 @@ export function ProvidersSection({
       notUsedInArc,
       extensionNotInstalled,
       extensionRetired,
+      keyNeverUsed: p.keyNeverUsed,
       missingExtensionHint: p.missingExtensionHint,
       managedInLabel: p.via?.label,
       providerSwitchedOff,
@@ -3760,8 +3822,9 @@ export function ProvidersSection({
       needsAddress: Boolean(!isVia && p.needsAddress && p.source === "profile"),
       onSetAddress: !isVia && p.needsAddress && p.source === "profile" ? () => openAddress(p) : undefined,
       stepOffered,
-      stepOfferedChatOff: answer ? answer.rows.some((row) => row.kind === "chat" && !row.routable) : true,
-      onChooseUsedFor: stepOffered ? () => openStep(p) : undefined,
+      stepOfferedChatOff: answer ? answer.rows.some((row) => row.kind === "chat" && !usedByItself(row)) : true,
+      // With the plan question open the window asks it itself, and the last step can't be confirmed without it.
+      onChooseUsedFor: stepOffered && !planUnanswered(p, answer) ? () => openStep(p) : undefined,
       removing: removing === p.id,
       poolName: poolsSupported && activePool ? activePool.name : undefined,
       onRemoveFromPool: !isVia && poolsSupported && activePool ? () => openRemoveAsk(p.id) : undefined,
@@ -3795,15 +3858,13 @@ export function ProvidersSection({
                 ? (kind: RoutingKind, place: AccountPlace, shown?: UsedForShownBilling) =>
                     switchUse(p, kind, place, shown, name)
                 : undefined,
+            onConfirmPlan: answer ? (places: UsedForPlaces, plan: PlanAnswerGiven) => confirmPlan(p, places, plan) : undefined,
             machineContent,
           }
         : undefined;
 
     const usageObs = usagePlanObservationForRow(p, providerUsage?.providers);
-    const accountFetchedAt = p.account?.fetchedAt ?? 0;
-    const preferUsagePlan =
-      Boolean(usageObs.plan) && (!p.account?.planLabel || (usageObs.observedAt ?? 0) > accountFetchedAt);
-    const planTier = preferUsagePlan ? usageObs.plan : (p.account?.planLabel ?? usageObs.plan);
+    const planTier = accountPlan(p, { usagePlan: usageObs.plan, usagePlanObservedAt: usageObs.observedAt }).name;
     const planObservedAt = machine
       ? (machine.planAt ?? machineUsage?.planObservedAt)
       : (usageObs.observedAt ?? p.account?.fetchedAt);
@@ -3856,7 +3917,7 @@ export function ProvidersSection({
           accounts={billLineAccounts}
           quietKinds={quietKinds}
           onShow={showAccount}
-          complete={usedForComplete}
+          complete={usedForComplete && !activeUsedForAnswers.some((answer) => answer.rows.some((row) => row.harnessUnread))}
         />
       ) : null}
 
@@ -3993,7 +4054,7 @@ export function ProvidersSection({
           onListMove={handleListMove}
           renderRowControls={(row) => rowParts.get(row.id)?.controls}
           renderRowFooter={(row) => rowParts.get(row.id)?.footer}
-          onOpenRow={(row) => openDetail(row.id)}
+          onOpenRow={(row) => openAccountWindow(row.id)}
           availableToAdd={availableToAdd}
           onAddExistingToPool={handleAddExistingToPool}
           onConnectNewAccount={() => openModal()}
@@ -4058,7 +4119,9 @@ export function ProvidersSection({
           onRefreshSignIn={handleRefreshSignIn}
           onChangeAllowedHarnesses={handleChangeAllowedHarnesses}
           projects={projectCtx?.projects ?? []}
+          projectsReadFailed={projectCtx?.projectsReadFailed}
           harnesses={harnessPoolUsages}
+          harnessesWithoutPool={harnessesWithoutPool}
           harnessesLoading={harnessesPoolLoading}
           harnessesError={harnessesPoolError}
           onSelectProject={projectCtx?.setSelectedProjectId}
@@ -4338,7 +4401,8 @@ export function ProvidersSection({
           }
           settingOwnerBilling={settingOwnerBilling === detailModalProps.p.id}
           settingOwnerBillingModel={settingOwnerBillingModel}
-          onPlan={detailModalProps.p.source === "profile" ? detailModalProps.p.accountPlan === true : undefined}
+          onPlan={detailModalProps.p.source === "profile" ? savedPlanOf(detailModalProps.p) : undefined}
+          planUnanswered={planUnanswered(detailModalProps.p, usedFor[detailModalProps.p.id])}
           showRouterPanelControls={
             !detailModalProps.p.via &&
             (detailModalProps.p.routerType === "cliproxy" ||

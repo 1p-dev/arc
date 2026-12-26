@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
+import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
 import { ChevronDown, ChevronRight, Clock, MessageSquare } from "lucide-react";
 
 import type { RunOutcome } from "@/components/dashboard/run-rows";
@@ -141,8 +142,13 @@ function RunDetails({ entry, id }: { entry: CronRunLogEntry; id: string }) {
         <div className="prose prose-sm prose-neutral max-h-96 max-w-none overflow-auto rounded-xl bg-sidebar p-3 text-sm dark:prose-invert prose-headings:mb-1 prose-headings:mt-0 prose-headings:text-sm prose-headings:font-semibold prose-p:my-1 prose-p:text-sm prose-p:leading-6 prose-blockquote:border-l-border prose-blockquote:text-muted-foreground prose-strong:text-foreground prose-code:text-xs prose-pre:my-1 prose-pre:p-2 prose-ol:my-1 prose-ul:my-1 prose-li:my-0.5 prose-li:text-sm prose-li:leading-6 prose-table:my-1 prose-hr:my-2">
           {/* remarkBreaks keeps single newlines as line breaks: summaries are
               often plain text, and markdown would run those lines together. */}
-          <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{entry.summary}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} components={OUTSIDE_LINK_COMPONENTS}>{entry.summary}</ReactMarkdown>
         </div>
+      ) : null}
+      {entry.modelNotice ? (
+        <Notice tone="warning" accent compact>
+          <NoticeText>{entry.modelNotice}</NoticeText>
+        </Notice>
       ) : null}
       {entry.deliveryError ? (
         <Notice tone="warning" accent compact>

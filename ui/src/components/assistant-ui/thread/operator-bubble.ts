@@ -10,7 +10,6 @@
  */
 import { parseGatewayRestartMarker } from "@/components/chat/GatewayRestartCard";
 import { parseInboundFlowMessageMarker } from "@/components/chat/InboundFlowMessageCard";
-import { parseInternalTaskCompletionMarker } from "@/components/chat/InternalTaskCompletionCard";
 import { parseJobCancelledMarker } from "@/components/chat/JobCancelledCard";
 import { parseJobNeedsInputMarker } from "@/components/chat/JobNeedsInputCard";
 import { parseTaskEventMarker } from "@/components/chat/TaskEventCard";
@@ -20,6 +19,7 @@ import { parseWorkerRuntimeNotice } from "@/components/chat/WorkerRuntimeNoticeC
 import { parseWorkerTaskInitMarker } from "@/components/chat/WorkerTaskInitCard";
 import { isCompactionRequestText } from "@/components/chat/CompactionRunningIndicator";
 import { cardAnswerEntry } from "@/components/ui-cards/chat/uiResponseEntry";
+import { parseInternalTaskCompletionMarker } from "@/lib/internal-task-completion";
 import { isA2AAnnounceStepText } from "./a2a-control";
 import { extractMessageText, getUserContentParts } from "./message-helpers";
 import { isSystemOriginatedMessage } from "./smart-text";

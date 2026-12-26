@@ -107,7 +107,7 @@ export function PassphraseFields({
         </span>
       </div>
       <p id={`${base}-warning`} className="text-xs font-medium text-foreground">
-        If you lose this passphrase, the backup cannot be opened. Player One does not keep a copy.
+        If you lose this passphrase, the backup cannot be opened. Arc does not keep a copy.
       </p>
     </div>
   );

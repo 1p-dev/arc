@@ -18,10 +18,10 @@ export const API_KEYS_ASSIST_DEF = defineAssist({
     "Admin > API keys, LLM endpoints tab: the keys external apps and scripts use to call this installation's models. " +
     "Under the tabs (LLM endpoints and MCP) the header has the page's filter, Search API keys..., which narrows every " +
     "list on the tab by name, the start of the key, pool name, allowed models or what it may do. The section 'LLM endpoint keys' (with its " +
-    "count) has New API key at its right; each row shows the key's name with Expired, Revoked, Blocked: pool deleted or Chat off in pool beside it when " +
+    "count) has New API key at its right; each row shows the key's name with Expired, Blocked: pool deleted or Chat off in pool beside it when " +
     "attention is needed, then its bound account pool and allowed models (hidden when unbound on single-pool installs), its safe prefix, what it may do (Calls models, Reads chat history or Phone line), when " +
     "it was made, when it expires, how many requests it has made and when it was last used, and at the right what " +
-    "it has spent over the last 30 days, Settings (for live plain model keys) and Revoke. The full key is shown exactly once, " +
+    "it has spent over the last 30 days, Settings (for live plain model keys) and Revoke. Revoked keys are kept but hidden: Show revoked, the list's last row, says how many there are and opens them, and the count leaves them out. The full key is shown exactly once, " +
     "at creation. Revoking one cuts off every app using it immediately. Below, only while there is one to list, " +
     "'Seat keys made by agents' lists the keys an older version let agents make for a seat on another machine, each " +
     "with its machine, holder and why it ended. Agents no longer make them and none of them works: each is ended " +
@@ -59,10 +59,10 @@ export const HARNESS_KEYS_ASSIST_DEF = defineAssist({
   },
   summary:
     "Admin > API keys, MCP tab: the section 'Harness access (MCP)', the keys a coding harness such as Claude Code, " +
-    "Codex or Cursor uses to connect to Player One, with New harness key at its right and the page's filter in the " +
-    "header. Each row shows the key's name with Expired or Revoked beside it when it no longer works, then its safe " +
+    "Codex or Cursor uses to connect to Arc, with New harness key at its right and the page's filter in the " +
+    "header. Each row shows the key's name with Expired beside it when it no longer works, then its safe " +
     "prefix, what the harness may do (Read, Chat, Decide, Notify, Memory, Change a chat's model, and Owner when it " +
-    "is on), when it was made and expires, when it was last used or never used, and Revoke. Each harness appears " +
+    "is on), when it was made and expires, when it was last used or never used, and Revoke. Revoked keys are kept but hidden: Show revoked, the list's last row, says how many there are and opens them. Each harness appears " +
     "in Contacts as an agent of its own. New harness key opens the same key picker as the MCP page: create a key, " +
     "or choose an existing one and paste the key the operator saved or reissue it. Once the dialog holds a key it " +
     "shows it masked with Show and Copy, and how to connect a harness with it filled in. How to connect a harness, " +
@@ -121,7 +121,7 @@ export const KEY_CREATED_ASSIST_DEF = defineAssist({
   },
   summary:
     "The new key is visible exactly once. Copy it into the external app's secure credential store before closing " +
-    "this dialog; Player One keeps only the safe prefix and cannot show the full key again.",
+    "this dialog; Arc keeps only the safe prefix and cannot show the full key again.",
   skills: ["ui-endpoints"],
 });
 

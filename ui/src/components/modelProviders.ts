@@ -12,7 +12,7 @@
  * pickers share one set; this module only decides display + grouping.
  */
 
-import type { AccountKind } from "@/lib/accountKind";
+import { ACCOUNT_KIND_LABELS, type AccountKind } from "@/lib/accountKind";
 import { providerDisplayName } from "@/lib/provider-display";
 import { PROVIDER_LOGOS } from "@/lib/providerLogos";
 import { compareServingProviders, providerOrderRank, type ServingProvider } from "@/lib/providerPreference";
@@ -548,6 +548,8 @@ export function providerAccountTypeLabel(provider: string, evidence?: BillingEvi
   const family = resolveProviderFamily(provider);
   const credentialType = evidence?.type;
   if (isSubscriptionServed(evidence)) return `${family.label} subscription`;
+  // An account that comes with Player One holds a key of Player One's own: the picker's word for it, never "API".
+  if (evidence?.accountKind === "included") return `${family.label} · ${ACCOUNT_KIND_LABELS.included}`;
   if (credentialType === "api_key" || credentialType === "api-key") {
     // The subscription brand is Claude; direct usage is sold as the Anthropic API.
     if (provider === "moonshot") return family.label;

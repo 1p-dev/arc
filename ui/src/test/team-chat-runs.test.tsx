@@ -95,6 +95,7 @@ import { OperatorIdentityProvider, useOperatorTeamChatDisplay } from "@/contexts
 import { TeamChatChip } from "@/components/chat/TeamChatChip";
 import { TeamChatFold, TeamChatRunsProvider, useThreadRowView } from "@/components/chat/TeamChatRuns";
 import { clearSessionIndexReadCache } from "@/gateway/sessionIndexReadCache";
+import { registerGhostLayer } from "@/lib/leaving-ghost";
 import { useChatTeamChatDisplay } from "@/hooks/useChatTeamChatDisplay";
 
 const record = (from: string, to: string, direction: "incoming" | "outgoing") => ({
@@ -814,5 +815,89 @@ describe("a chat's own mode (This chat › Messages)", () => {
     });
     await waitFor(() => expect(shown()).toHaveLength(7));
     expect(document.querySelector("[data-team-chat-run]")).toBeNull();
+  });
+});
+
+/**
+ * An opened run folding shut: its messages leave the layout at once, and copies of them fade out over their old place
+ * (lib/leaving-ghost.ts). jsdom lays nothing out and animates nothing, so the thread's scroller, its rows' boxes and
+ * `animate` are stood in for; what is under test is when a copy is made, and that it goes.
+ */
+describe("an opened run folding shut", () => {
+  type Fade = { onfinish: (() => void) | null; cancel: () => void };
+  const fades: Fade[] = [];
+
+  async function openRun({ easing = true, reduced = false } = {}) {
+    fades.length = 0;
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: reduced && query.includes("reduce"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+    }));
+    Object.defineProperty(HTMLElement.prototype, "animate", {
+      configurable: true,
+      value: () => {
+        const fade: Fade = { onfinish: null, cancel: () => {} };
+        fades.push(fade);
+        return fade;
+      },
+    });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ top: 10, bottom: 50, left: 0, right: 300, width: 300, height: 40, x: 0, y: 10, toJSON: () => ({}) } as DOMRect);
+    h.mode = "compact";
+    let view!: ReturnType<typeof renderChat>;
+    await act(async () => {
+      view = renderChat();
+    });
+    view.container.style.overflowY = "auto";
+    const layer = document.createElement("div");
+    document.body.append(layer);
+    const off = registerGhostLayer(view.container, { element: layer, easing: () => easing, left: () => 0 });
+    const line = await screen.findByRole("button", { name: /Show team messages: Mai ↔ Rex, 3 messages/ });
+    fireEvent.click(line);
+    expect(shown()).toEqual(["u1", "a1", "t1", "t2", "t3", "a2"]);
+    const fold = () =>
+      act(async () => {
+        fireEvent.click(line);
+      });
+    return { layer, fold, off };
+  }
+
+  /** The rows in the thread itself, not their copies. */
+  const inThread = (layer: HTMLElement) => screen.queryAllByTestId(/^row-/).filter((row) => !layer.contains(row)).length;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    delete (HTMLElement.prototype as { animate?: unknown }).animate;
+  });
+
+  it("fades a copy of each message, out of reach, and leaves nothing behind", async () => {
+    const { layer, fold, off } = await openRun();
+    await fold();
+    expect(inThread(layer)).toBe(3);
+    expect(layer.children).toHaveLength(3);
+    for (const copy of layer.children) expect(copy).toHaveAttribute("aria-hidden", "true");
+    for (const fade of [...fades]) fade.onfinish?.();
+    expect(layer.children).toHaveLength(0);
+    off();
+  });
+
+  it("folds at once under reduced motion", async () => {
+    const { layer, fold, off } = await openRun({ reduced: true });
+    await fold();
+    expect(inThread(layer)).toBe(3);
+    expect(layer.children).toHaveLength(0);
+    off();
+  });
+
+  it("folds at once for a reader away from the end, where the thread eases nothing", async () => {
+    const { layer, fold, off } = await openRun({ easing: false });
+    await fold();
+    expect(inThread(layer)).toBe(3);
+    expect(layer.children).toHaveLength(0);
+    off();
   });
 });

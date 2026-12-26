@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { formatResetPhrase } from "@/lib/modelAvailability";
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
+import { CardActionSessionContext } from "@/components/assistant-ui/thread/contexts";
 
 vi.mock("@/monitors/hooks", () => ({
   useConnectedModels: () => ({ models: [] }),
@@ -59,10 +60,10 @@ describe("SystemNoticeCard provider failures", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("Arc is working")).toBeInTheDocument();
-    expect(screen.getByText("Your model providers need attention. See below.")).toBeInTheDocument();
-    expect(screen.getByText("Anthropic connection expired")).toBeInTheDocument();
-    expect(screen.getByText("Reconnect Anthropic under Admin → Accounts.")).toBeInTheDocument();
+    expect(screen.queryByText("Arc is working")).not.toBeInTheDocument();
+    expect(screen.getByText("gpt-5.6-terra can't answer right now")).toBeInTheDocument();
+    expect(screen.getByText("Anthropic connection expired.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Accounts & Pools" })).toHaveAttribute("href", "/admin/accounts");
     expect(screen.getByRole("button", { name: "Details" })).toHaveAttribute(
       "aria-expanded",
       "false",
@@ -81,7 +82,7 @@ describe("SystemNoticeCard provider failures", () => {
   // selected) leaves ONE typed entry, and this card is how the chat shows it:
   // the same entry a harness reads as text through `chat_read`. The data is the
   // shape mai wrote on 2026-11-14.
-  it("draws a run refused at its limit as the limit card: the key that could serve, and when it resets", () => {
+  it("draws a run refused at its limit with the reason on the card and the old advice in Details", () => {
     const now = Date.now();
     const resetAt = 1794650408000;
     const { prefix, timeText } = formatResetPhrase(resetAt, now);
@@ -120,13 +121,15 @@ describe("SystemNoticeCard provider failures", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("ChatGPT usage limit reached")).toBeInTheDocument();
+    expect(screen.getByText("gpt-6-sol can't answer right now")).toBeInTheDocument();
+    expect(screen.getByText("ChatGPT usage limit reached.")).toBeInTheDocument();
+    expect(screen.getByText(/could answer now/).closest("[aria-hidden]")).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByText(new RegExp(`to reset ${prefix}${timeText}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))).toBeInTheDocument();
     expect(screen.getByText(/OpenAI \(G1\) is connected and could answer now/)).toBeInTheDocument();
     expect(screen.getByText(/make it routable under Admin → Accounts/)).toBeInTheDocument();
   });
 
-  it("draws a turn with no model to run on as the No model is selected card", () => {
+  it("draws a turn with no model to run on as a chat without a model, and offers the picker", () => {
     const modelFailure = {
       reason: "no_usable_account",
       title: "No model is selected",
@@ -138,16 +141,18 @@ describe("SystemNoticeCard provider failures", () => {
     };
     render(
       <MemoryRouter>
-        <SystemNoticeCard
-          system={{ type: "auth", severity: "error", data: { rawError: modelFailure.message, modelFailure } }}
-          text={`⚠️ ${modelFailure.title}. ${modelFailure.message}`}
-        />
+        <CardActionSessionContext.Provider value="agent:main:chat">
+          <SystemNoticeCard
+            system={{ type: "auth", severity: "error", data: { rawError: modelFailure.message, modelFailure } }}
+            text={`⚠️ ${modelFailure.title}. ${modelFailure.message}`}
+          />
+        </CardActionSessionContext.Provider>
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("No model is selected")).toBeInTheDocument();
-    // The sentence is on the face and again behind Details, which is the raw text.
-    expect(screen.getAllByText(/Select a model for this chat/).length).toBeGreaterThan(0);
+    expect(screen.getByText("No model is picked for this chat")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose a model" })).toBeInTheDocument();
+    expect(screen.getByText(/Select a model for this chat/).closest("[aria-hidden]")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("localizes UTC cooldown times inside the collapsed Details block to match the summary", () => {

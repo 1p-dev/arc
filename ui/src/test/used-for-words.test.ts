@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { UsedForRow } from "@/gateway/accountUsedFor";
-import { allowedWords, USED_FOR_WORDS, usedForNote } from "@/components/settings/used-for/usedForWords";
+import { allowedWords, USED_FOR_WORDS, usedForCounts, usedForNote, usedForSummary } from "@/components/settings/used-for/usedForWords";
 
 const off = (kind: UsedForRow["kind"], extra: Partial<UsedForRow> = {}): UsedForRow =>
   ({ kind, place: "not_routable", routable: false, phrase: "pay_per_use", canBill: true, decidedBy: "account", why: "plan_covers", ...extra }) as UsedForRow;
+
+describe("the open Used for panel's counts", () => {
+  it("count what the panel's own switches show, not what a coding harness or one model adds", () => {
+    expect(usedForCounts([off("chat", { harnessBills: true })])).toBe("0 on, 1 off");
+    expect(usedForCounts([off("chat", { routable: true, canBill: false, billingModels: ["paid-y"] })])).toBe("1 on, 0 off");
+    expect(usedForCounts([off("chat", { routable: true })])).toBe("1 on, 0 off, 1 can bill");
+  });
+});
 
 describe("the Used for note names a kind with its own capitals", () => {
   const nameOf = (id: string) => (id === "openai-codex:plus" ? "ChatGPT" : undefined);
@@ -33,6 +41,13 @@ describe("the operator's yes on a Used for row", () => {
   const NOW = Date.UTC(2026, 10, 16, 12);
   const on = (extra: Partial<UsedForRow> = {}): UsedForRow =>
     ({ kind: "spoken-replies", place: "routable", routable: true, phrase: "pay_per_use", canBill: true, ...extra }) as UsedForRow;
+
+  it("does not call a use automatic when its models for the kind are switched off", () => {
+    const row = on({ kind: "embedding", modelsOff: true });
+    expect(usedForNote(row, true, () => undefined)).toBe(USED_FOR_WORDS.modelsOff);
+    expect(usedForNote({ ...row, routable: false }, false, () => undefined)).toBe(USED_FOR_WORDS.off);
+    expect(usedForSummary([row, on()])).toBe("Used for Spoken replies.");
+  });
 
   it("says when the operator allowed a use that bills, and when the upgrade found it on", () => {
     expect(usedForNote(on({ allowed: { by: "operator", at: NOW, via: "page" } }), true, () => undefined)).toBe(

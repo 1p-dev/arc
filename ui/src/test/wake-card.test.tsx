@@ -136,6 +136,14 @@ describe("the wake card", () => {
     expect(document.querySelector("[data-share-wake-slot]")?.getAttribute("data-share-wake-slot")).toBe(placement);
   });
 
+  it("in a chat on a coding harness the card says what to do and draws no button", async () => {
+    setup({ ...WAKE, harnessChat: true });
+    render(<WakeCardSlot sessionKey={SESSION} placement="transcript" />);
+    expect(await screen.findByText(/This chat runs on a coding harness, so a share starts no turn here/)).toBeTruthy();
+    expect(screen.queryAllByRole("button")).toEqual([]);
+    expect(document.querySelector("[data-share-wake-card]")?.textContent).not.toContain("Nothing runs until you choose.");
+  });
+
   it("past the budget the card says so and keeps Wake now", async () => {
     setup({ ...WAKE, budget: { used: 100, limit: 100, resetsAt: null } });
     render(<WakeCardSlot sessionKey={SESSION} placement="transcript" />);

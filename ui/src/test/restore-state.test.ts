@@ -107,7 +107,7 @@ describe("restore-state: restore from files", () => {
       { type: "files/read", parts: [], manifest: null, rejected: [{ name: "holiday.jpg", reason: "notBackup" }] },
     ]);
     expect(state.phase).toBe("wrongFile");
-    expect(announcement(state)).toMatch(/isn't part of a Player One backup/);
+    expect(announcement(state)).toMatch(/isn't part of an Arc backup/);
   });
 
   it("reports a part dropped twice as a duplicate, keeping the first", () => {
@@ -405,7 +405,7 @@ describe("restore-state: after the parts arrive", () => {
     expect(lines.map((line) => line.heading)).toEqual([
       "Your work",
       "Accounts and keys",
-      "Things added to Player One",
+      "Things added to Arc",
       "Settings and history",
     ]);
     const text = lines.map((line) => line.words).join(" | ");

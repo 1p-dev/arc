@@ -4,7 +4,6 @@
  * - `?route=/admin/routing/effort` — Effort defaults tab
  * - `?route=/admin/routing/profiles` — Shared Routing Profiles tab
  * - `?route=/admin/routing/other/images` — Other Uses > Images (`GPT Image 2` under ChatGPT + direct & via CLIProxyAPI)
- * - `?route=/admin/routing/other/voice` — Other Uses > Voice & Audio
  *
  * Nothing here ships; run on a browser runner (`RUN_ON_IMAGE=browser`).
  */
@@ -504,7 +503,6 @@ function GalleryApp() {
                 <Route path="/admin/routing/profiles" element={<AdminRouting />} />
                 <Route path="/admin/routing/other" element={<AdminRouting />} />
                 <Route path="/admin/routing/other/:otherTab" element={<AdminRouting />} />
-                <Route path="/admin/routing/other/voice/:voiceTab" element={<AdminRouting />} />
               </Routes>
             </MemoryRouter>
           </TooltipProvider>

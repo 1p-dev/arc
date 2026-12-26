@@ -338,9 +338,8 @@ describe("PoolUsedBySection", () => {
     expect(container.querySelector('[data-used-by-key="key-1"]')?.getAttribute("href")).toBe(
       "/admin/api-keys",
     );
-    expect(container.querySelector("[data-pool-shared-projects-note]")?.textContent).toContain(
-      "5 projects and 1 API key",
-    );
+    // The tab names the projects sharing the pool beside its controls, so the count isn't said again here.
+    expect(container.querySelector("[data-pool-shared-projects-note]")).toBeNull();
 
     const moreBtn = container.querySelector("[data-used-by-more-projects]") as HTMLButtonElement;
     expect(moreBtn.textContent).toContain("1 more project");
@@ -411,6 +410,68 @@ describe("PoolUsedBySection", () => {
     );
     expect(container.querySelector('[data-used-by-project="p-list-with-default-first"]')?.textContent).toContain("Project pool");
     expect(container.querySelector('[data-used-by-project="p-none"]')?.textContent).toContain("Project (follows Default Pool)");
+  });
+
+  describe("when the project list couldn't be read", () => {
+    const usedBy = (props: Partial<React.ComponentProps<typeof PoolUsedBySection>>) => {
+      const { container } = render(
+        <MemoryRouter>
+          <PoolUsedBySection
+            pool={POOL_G1}
+            multiPool
+            projects={[]}
+            projectsReadFailed
+            boundKeys={[]}
+            {...props}
+          />
+        </MemoryRouter>,
+      );
+      return container.querySelector("[data-pool-used-by]") as HTMLElement;
+    };
+
+    it("never says no projects use the pool", () => {
+      const section = usedBy({});
+      expect(section.textContent).toBe(
+        "Used byNo harnesses or API keys use G1. Projects could not be read.",
+      );
+    });
+
+    it("says so beside what else uses the pool", () => {
+      const section = usedBy({ boundKeys: [KEY_G1] });
+      expect(section.querySelector("h3")?.nextElementSibling?.textContent).toBe("1 API key");
+      expect(section.querySelector("[data-used-by-projects-error]")?.textContent).toBe(
+        "Projects could not be read.",
+      );
+    });
+
+    it("keeps the projects of an earlier list, uncounted, and says they may be out of date", () => {
+      const section = usedBy({
+        projects: [
+          { id: "p1", name: "Alpha", defaultPoolId: "g1" },
+          { id: "p2", name: "Beta", defaultPoolId: "g1" },
+        ],
+      });
+      expect(section.querySelectorAll("[data-used-by-project]")).toHaveLength(2);
+      expect(section.querySelector("h3")?.nextElementSibling).toBeNull();
+      expect(section.textContent).not.toContain("2 projects");
+      expect(section.querySelector("[data-used-by-projects-error]")?.textContent).toBe(
+        "Projects could not be read again, so the ones listed may be out of date.",
+      );
+    });
+
+    it("says both when the harnesses couldn't be read either", () => {
+      expect(usedBy({ harnessesError: true }).textContent).toBe(
+        "Used byNo API keys use G1. Projects and harnesses could not be read.",
+      );
+      cleanup();
+      const section = usedBy({ harnessesError: true, boundKeys: [KEY_G1] });
+      expect(section.querySelector("[data-used-by-projects-error]")?.textContent).toBe(
+        "Projects could not be read.",
+      );
+      expect(section.querySelector("[data-used-by-harnesses-error]")?.textContent).toBe(
+        "Harnesses could not be read.",
+      );
+    });
   });
 
   it("hides Used by in Default Pool only even when 2+ projects and bound keys exist", () => {
@@ -539,6 +600,37 @@ describe("PoolAdvancedSection", () => {
     );
     expect(container.querySelector("[data-pool-advanced-name]")).toBeNull();
     expect(container.querySelector("[data-pool-delete-trigger]")).toBeNull();
+  });
+
+  it("keeps the name row on one line with the button's place held while the field is left", () => {
+    const onSavePatch = vi.fn();
+    const section = (pool: AccountPool) => (
+      <MemoryRouter>
+        <PoolAdvancedSection pool={pool} multiPool profiles={[]} boundKeys={[]} onSavePatch={onSavePatch} />
+      </MemoryRouter>
+    );
+    const { container, rerender } = render(section(POOL_G1));
+    fireEvent.click(container.querySelector("[data-pool-advanced-trigger]")!);
+    const nameInput = container.querySelector("[data-pool-advanced-name]") as HTMLInputElement;
+    const save = container.querySelector("[data-pool-advanced-name-save]") as HTMLButtonElement;
+
+    // Nothing to save: the button can't be seen or pressed, and its place is held.
+    expect(save).not.toBeNull();
+    expect(save).toHaveClass("invisible");
+    expect(save.disabled).toBe(true);
+    expect(nameInput.parentElement).not.toHaveClass("flex-wrap");
+
+    fireEvent.change(nameInput, { target: { value: "G1 Production" } });
+    expect(save).not.toHaveClass("invisible");
+    expect(save.disabled).toBe(false);
+
+    // Leaving the field saves the name; the new name comes back at once and the row keeps the same parts.
+    fireEvent.blur(nameInput);
+    expect(onSavePatch.mock.calls).toEqual([[{ name: "G1 Production" }]]);
+    rerender(section({ ...POOL_G1, name: "G1 Production" }));
+    expect(container.querySelector("[data-pool-advanced-name-save]")).toBe(save);
+    expect(save).toHaveClass("invisible");
+    expect(nameInput.value).toBe("G1 Production");
   });
 
   it("saves routing strategy changes as exact partial patches and handles empty profiles cleanly", async () => {

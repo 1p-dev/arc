@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { ExternalLink, RotateCcw, X } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
 import { useJobsApi, type Task, type TaskActivity } from "@/gateway/jobsApi";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import ActivityTimeline from "./ActivityTimeline";
@@ -143,7 +144,7 @@ export default function TaskDetail({ task, jobId, onClose }: Props) {
             <div>
               <p className="text-xs font-medium text-muted-foreground mb-1">Description</p>
               <div className="prose prose-sm dark:prose-invert max-w-none text-foreground text-[15px] prose-p:my-1 prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-headings:text-foreground prose-headings:text-[15px] prose-headings:mt-2 prose-headings:mb-1">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{task.description}</ReactMarkdown>
+                <ReactMarkdown remarkPlugins={[remarkGfm]} components={OUTSIDE_LINK_COMPONENTS}>{task.description}</ReactMarkdown>
               </div>
             </div>
           )}

@@ -90,6 +90,7 @@ const DROPPED_REASONS: Record<RouteDroppedModel["reason"], { text: string; tone:
   account_not_routable: { text: "Accounts set to only when you pick them", tone: "intent" },
   model_not_routable: { text: "Only when you pick it (set by you)", tone: "intent" },
   account_removed: { text: "Its account was removed", tone: "automatic" },
+  router_name: { text: "Names the router, not one of its accounts", tone: "automatic" },
   not_used_in_arc: { text: "Not used in Arc (switched off in its account window)", tone: "intent" },
 };
 

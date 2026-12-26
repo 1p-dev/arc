@@ -22,7 +22,7 @@ const ALL_AGENTS_ASSIST_DEF = defineAssist({
       "file) puts a card in the operator's chat showing exactly the text it would write.",
   },
   summary:
-    "Site-wide instructions. ALL-AGENTS.md is loaded into every agent's prompt on this Player One site, ahead " +
+    "Site-wide instructions. ALL-AGENTS.md is loaded into every agent's prompt on this Arc site, ahead " +
     "of the project file and the agent's own AGENTS.md. Every line costs recurring prompt tokens on " +
     "every turn of every agent, so the file stays short and is consolidated rather than appended to. A second " +
     "section, Instructions for every harness agent, holds HARNESS-AGENTS.md: the practices every harness " +
@@ -77,7 +77,7 @@ export default function AllAgentsInstructions() {
             className="min-w-0 flex-1"
             icon={Globe}
             title="All agents"
-            description="Instructions in ALL-AGENTS.md are loaded for every agent on this Player One site. Keep them short: every line adds recurring prompt tokens."
+            description="Instructions in ALL-AGENTS.md are loaded for every agent on this Arc site. Keep them short: every line adds recurring prompt tokens."
             actions={(
               <Button variant="outline" size="sm" asChild>
                 <Link to={AGENTS_ROUTE}>
@@ -96,7 +96,7 @@ export default function AllAgentsInstructions() {
           <InstructionsEditor
             target={{ scope: "site" }}
             surfaceLabel="Agents › All agents"
-            description="Instructions in ALL-AGENTS.md are loaded for every agent on this Player One site, on every turn."
+            description="Instructions in ALL-AGENTS.md are loaded for every agent on this Arc site, on every turn."
           />
         </section>
 
@@ -109,7 +109,7 @@ export default function AllAgentsInstructions() {
           <InstructionsEditor
             target={{ scope: "harness" }}
             surfaceLabel="Agents › All agents › Harness agents"
-            description="Instructions in HARNESS-AGENTS.md are handed to every harness agent on this Player One site, at the start of each session."
+            description="Instructions in HARNESS-AGENTS.md are handed to every harness agent on this Arc site, at the start of each session."
             emptyText="Nothing here: harness agents are handed no shared practices. Saving text creates the file; saving it blank removes it."
           />
         </section>

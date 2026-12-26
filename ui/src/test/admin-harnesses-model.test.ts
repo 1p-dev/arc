@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { HarnessPoolListEntry, HarnessPoolSession, HarnessPoolView, HarnessReadyAccount } from "@/gateway/harnessPool";
 import {
   CODERS_TAB_PATH,
+  coolingChip,
   coolingChipText,
   coolingLine,
   endpointHarnessTabs,
@@ -24,6 +25,7 @@ import {
   standingOf,
   waitingCount,
 } from "@/pages/admin/harnesses/model";
+import { countHarnessWarnings, poolStandingSummary } from "@/pages/admin/harnesses/HarnessesOverviewTab";
 
 const NOW = Date.UTC(2026, 10, 17, 12, 0, 0);
 const MIN = 60_000;
@@ -130,15 +132,36 @@ describe("a cooling account", () => {
     );
     expect(coolingLine({ restingUntil: NOW + 3 * 60 * MIN }, NOW)).toMatch(/^Cooling\. Back /);
   });
+
+  it("says a used-up trial allowance is used up, with no time it is back", () => {
+    const resting = { reason: "plan-limit", restingUntil: NOW + 164 * MIN };
+    expect(coolingChip({ ...resting, profileId: "player-one-trial:plan-free-trial" }, NOW)).toEqual({
+      text: "Allowance used up",
+      title: "Allowance used up.",
+    });
+    const paid = coolingChip({ ...resting, profileId: "player-one-provider:plan-pro" }, NOW);
+    expect(paid.text).toBe("Cooling 2h 44m");
+    expect(paid.title).toMatch(/^Plan usage limit reached\. Back /);
+  });
 });
 
 describe("standing and session names", () => {
   it("reads an expired cooldown as Ready and preserves router/operator states", () => {
     expect(standingOf(ready("a", { state: "cooling", restingUntil: NOW + MIN }), NOW)).toBe("cooling");
     expect(standingOf(ready("a", { state: "cooling", restingUntil: NOW - MIN }), NOW)).toBe("ready");
-    for (const state of ["ready", "parked", "signed-out", "needs-ok", "disabled-in-router", "router-down", "not-serving"] as const) {
+    for (const state of ["ready", "parked", "signed-out", "needs-ok", "only-when-picked", "disabled-in-router", "router-down", "not-serving"] as const) {
       expect(standingOf(ready("a", { state }), NOW)).toBe(state);
     }
+  });
+
+  it("reads a pool with only accounts used when picked as that, and counts it as a warning", () => {
+    const kept = view({ readyAccounts: [ready("a", { state: "only-when-picked" })] });
+    expect(poolStandingSummary(kept, NOW)).toEqual({ text: "Only when picked", tone: "cooling" });
+    expect(countHarnessWarnings({ claude: kept }, NOW)).toBe(1);
+
+    const withReady = view({ readyAccounts: [ready("a", { state: "only-when-picked" }), ready("b")] });
+    expect(poolStandingSummary(withReady, NOW)).toEqual({ text: "1 ready", tone: "ok" });
+    expect(countHarnessWarnings({ claude: withReady }, NOW)).toBe(0);
   });
 
   it("names a session's account from readyAccounts or list, falling back to provider display name", () => {

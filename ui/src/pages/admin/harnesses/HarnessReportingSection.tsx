@@ -10,7 +10,7 @@ import { connectorsHelp, reportingHelp, SETTING_CHANGE_REACHES } from "./reporti
 type Setting = "reporting" | "connectors";
 
 /**
- * Reporting: whether the harness's sessions report usage and errors to its maker, and (Claude Code) load the
+ * Reporting: whether the harness's sessions send telemetry and error reports to its maker, and (Claude Code) load the
  * connectors of the account it signs in with. Each is the harness's own setting, kept with its list of accounts
  * (`harnesses.settings.set`); both are off unless the operator turns them on (Frank, 25 Nov 2026).
  * An agent changes them with the `harness_pools` tool, only on the operator's own message.
@@ -76,14 +76,15 @@ export function HarnessReportingSection({
       <div className={SECTION_LIST_CLASS}>
         <AdminSettingRow
           title={`Reporting to ${settings.maker}`}
-          help={reportingHelp(name, settings)}
+          // The switches it names are single long words, which break inside the column on a phone.
+          help={<span className="break-words">{reportingHelp(name, settings)}</span>}
           data-harness-reporting-row
           {...(settings.reporting ? { control: control("reporting", settings.reporting) } : {})}
         />
         {settings.connectors ? (
           <AdminSettingRow
             title={`Load my ${settings.connectors.service} connectors`}
-            help={connectorsHelp(name, settings)}
+            help={<span className="break-words">{connectorsHelp(name, settings)}</span>}
             data-harness-connectors-row
             control={control("connectors", settings.connectors)}
           />

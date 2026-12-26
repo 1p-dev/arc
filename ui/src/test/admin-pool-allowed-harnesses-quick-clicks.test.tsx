@@ -581,6 +581,167 @@ describe("PoolAllowedHarnessesRow quick clicks save queue", () => {
     expect(switchFor(container, "antigravity").getAttribute("aria-checked")).toBe("false");
   });
 
+  it("keeps a block someone else made when a harness switched off and straight back on is refused and redone", async () => {
+    const flights: Array<Deferred<ResponseFrame>> = [];
+    const { container, updateCalls } = mountPools({
+      pools: [
+        makePool({ id: "default", name: "Default Pool", isDefault: true, revision: "rev-d1" }),
+        makePool({ id: "studio", name: "Studio", revision: "rev-1" }),
+      ],
+      onUpdate: () => {
+        const d = deferred<ResponseFrame>();
+        flights.push(d);
+        return d.promise;
+      },
+    });
+
+    await openStudioAllowedHarnesses(container);
+
+    // Codex off (save #1 in flight), then straight back on.
+    fireEvent.click(switchFor(container, "codex"));
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    fireEvent.click(switchFor(container, "codex"));
+    expect(switchFor(container, "codex").getAttribute("aria-checked")).toBe("true");
+
+    await act(async () => {
+      flights[0].resolve(
+        okFrame({
+          pool: makePool({
+            id: "studio",
+            name: "Studio",
+            revision: "rev-2",
+            allowedHarnessesPolicy: {
+              mode: "restricted",
+              harnesses: ["arc", "claude", "kimi", "opencode", "copilot", "antigravity"],
+            },
+          }),
+        }),
+      );
+    });
+    await waitFor(() => expect(updateCalls).toHaveLength(2));
+    expect(updateCalls[1]).toEqual({ id: "studio", allowedHarnesses: null, expectedRevision: "rev-2" });
+
+    // Someone else blocked Antigravity meanwhile, so save #2 is refused.
+    await act(async () => {
+      flights[1].resolve(
+        conflictFrame(
+          makePool({
+            id: "studio",
+            name: "Studio",
+            revision: "rev-other",
+            allowedHarnessesPolicy: {
+              mode: "restricted",
+              harnesses: ["arc", "claude", "kimi", "opencode", "copilot"],
+            },
+          }),
+        ),
+      );
+    });
+    const banner = await waitFor(() => {
+      const el = container.querySelector('[data-pool-conflict-banner="studio"]') as HTMLElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(banner.textContent).toContain("Allow Codex in Studio");
+
+    // Redo switches Codex on and leaves Antigravity blocked.
+    fireEvent.click(within(banner).getByRole("button", { name: "Redo my change" }));
+    await waitFor(() => expect(updateCalls).toHaveLength(3));
+    expect(updateCalls[2]).toEqual({
+      id: "studio",
+      allowedHarnesses: ["arc", "claude", "codex", "kimi", "opencode", "copilot"],
+      expectedRevision: "rev-other",
+    });
+  });
+
+  it("names and redoes both switches when one refused save carried two", async () => {
+    const flights: Array<Deferred<ResponseFrame>> = [];
+    const { container, updateCalls } = mountPools({
+      pools: [
+        makePool({ id: "default", name: "Default Pool", isDefault: true, revision: "rev-d1" }),
+        makePool({ id: "studio", name: "Studio", revision: "rev-1" }),
+      ],
+      onUpdate: () => {
+        const d = deferred<ResponseFrame>();
+        flights.push(d);
+        return d.promise;
+      },
+    });
+
+    await openStudioAllowedHarnesses(container);
+
+    // Codex off (save #1 in flight), then two more switches that go out together as save #2.
+    fireEvent.click(switchFor(container, "codex"));
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    fireEvent.click(switchFor(container, "kimi"));
+    fireEvent.click(switchFor(container, "copilot"));
+
+    await act(async () => {
+      flights[0].resolve(
+        okFrame({
+          pool: makePool({
+            id: "studio",
+            name: "Studio",
+            revision: "rev-2",
+            allowedHarnessesPolicy: {
+              mode: "restricted",
+              harnesses: ["arc", "claude", "kimi", "opencode", "copilot", "antigravity"],
+            },
+          }),
+        }),
+      );
+    });
+    await waitFor(() => expect(updateCalls).toHaveLength(2));
+    expect(updateCalls[1]).toEqual({
+      id: "studio",
+      allowedHarnesses: ["arc", "claude", "opencode", "antigravity"],
+      expectedRevision: "rev-2",
+    });
+
+    // Someone else blocked Antigravity meanwhile.
+    const freshPool = makePool({
+      id: "studio",
+      name: "Studio",
+      revision: "rev-other",
+      allowedHarnessesPolicy: { mode: "restricted", harnesses: ["arc", "claude", "kimi", "opencode", "copilot"] },
+    });
+    await act(async () => {
+      flights[1].resolve(conflictFrame(freshPool));
+    });
+    const banner = await waitFor(() => {
+      const el = container.querySelector('[data-pool-conflict-banner="studio"]') as HTMLElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(banner.textContent).toContain("Block Kimi Code in Studio");
+    expect(banner.textContent).toContain("Block GitHub Copilot CLI in Studio");
+
+    fireEvent.click(within(banner).getByRole("button", { name: "Redo my changes" }));
+    await waitFor(() => expect(updateCalls).toHaveLength(3));
+    expect(updateCalls[2]).toEqual({
+      id: "studio",
+      allowedHarnesses: ["arc", "claude", "opencode", "copilot"],
+      expectedRevision: "rev-other",
+    });
+    await act(async () => {
+      flights[2].resolve(
+        okFrame({
+          pool: makePool({
+            ...freshPool,
+            revision: "rev-after-kimi",
+            allowedHarnessesPolicy: { mode: "restricted", harnesses: ["arc", "claude", "opencode", "copilot"] },
+          }),
+        }),
+      );
+    });
+    await waitFor(() => expect(updateCalls).toHaveLength(4));
+    expect(updateCalls[3]).toEqual({
+      id: "studio",
+      allowedHarnesses: ["arc", "claude", "opencode"],
+      expectedRevision: "rev-after-kimi",
+    });
+  });
+
   it("enforces at least one allowed harness on the pending choice and supports Reset to all compatible mid-save", async () => {
     const flights: Array<Deferred<ResponseFrame>> = [];
     const { container, updateCalls } = mountPools({

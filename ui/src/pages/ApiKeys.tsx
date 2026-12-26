@@ -54,7 +54,9 @@ import {
   keyMatches,
   keysCount,
   keyStatus,
+  POOLS_LOAD_FAILED_MESSAGE,
   sortKeys,
+  splitRevoked,
   type ApiKeyRecord,
 } from "./api-keys/key-format";
 import { COMPLETIONS_OWNER_SCOPE } from "@/lib/apiKeyScopes";
@@ -147,10 +149,14 @@ export default function ApiKeys() {
 
   const {
     pools,
-    supported: poolsSupported,
+    supported: poolsListSupported,
     loading: poolsLoading,
-    error: poolsError,
+    error: poolsListError,
+    storeUnavailable: poolStoreUnavailable,
   } = useAccountPools();
+  // A list read while the pool store was shut lacks the named pools: the same to a key as a list that didn't load.
+  const poolsError = poolsListError ?? (poolStoreUnavailable ? POOLS_LOAD_FAILED_MESSAGE : null);
+  const poolsSupported = poolsListSupported && !poolStoreUnavailable;
   const [models, setModels] = useState<ModelChoice[]>([]);
 
   const [keys, setKeys] = useState<ApiKeyRecord[] | null>(null);
@@ -363,8 +369,32 @@ export default function ApiKeys() {
     onRetry: () => void refresh(),
     query,
   };
-  const modelCount = keysCount(read.loaded, query, modelKeys.length, shownModelKeys.length, ["key", "keys"]);
-  const harnessCount = keysCount(read.loaded, query, harnessKeys.length, shownHarnessKeys.length, ["key", "keys"]);
+  // Revoked keys wait behind each list's Show revoked, and its count leaves them out.
+  const shownModel = splitRevoked(shownModelKeys);
+  const shownHarness = splitRevoked(shownHarnessKeys);
+  const modelCount = keysCount(read.loaded, query, splitRevoked(modelKeys).current.length, shownModel.current.length, ["key", "keys"]);
+  const harnessCount = keysCount(read.loaded, query, splitRevoked(harnessKeys).current.length, shownHarness.current.length, ["key", "keys"]);
+
+  const modelKeyRow = (k: ApiKeyRecord) => (
+    <ModelKeyRow
+      key={k.id}
+      k={k}
+      pools={pools}
+      poolsLoading={poolsLoading}
+      poolsError={poolsError}
+      spend={spendByKey.get(k.id)}
+      onSettings={
+        isPlainCompletionsKey(k)
+          ? () => {
+              setSettingsError(null);
+              setSettingsTargetId(k.id);
+            }
+          : undefined
+      }
+      onRevoke={() => setRevokeTarget(k)}
+    />
+  );
+  const harnessKeyRow = (k: ApiKeyRecord) => <HarnessKeyRow key={k.id} k={k} onRevoke={() => setRevokeTarget(k)} />;
 
   const stickyHeader = (
     <ResponsiveTabHeader role="navigation" aria-label="API keys sections">
@@ -435,31 +465,14 @@ export default function ApiKeys() {
                 read={read}
                 total={modelKeys.length}
                 shown={shownModelKeys.length}
+                revoked={shownModel.revoked.map(modelKeyRow)}
                 empty={{
                   icon: KeyRound,
                   title: "No API keys yet",
                   description: "Create one with New API key to call your models from an app or script.",
                 }}
               >
-                {shownModelKeys.map((k) => (
-                  <ModelKeyRow
-                    key={k.id}
-                    k={k}
-                    pools={pools}
-                    poolsLoading={poolsLoading}
-                    poolsError={poolsError}
-                    spend={spendByKey.get(k.id)}
-                    onSettings={
-                      isPlainCompletionsKey(k)
-                        ? () => {
-                            setSettingsError(null);
-                            setSettingsTargetId(k.id);
-                          }
-                        : undefined
-                    }
-                    onRevoke={() => setRevokeTarget(k)}
-                  />
-                ))}
+                {shownModel.current.map(modelKeyRow)}
               </KeyListBody>
             </section>
 
@@ -512,15 +525,14 @@ export default function ApiKeys() {
               read={read}
               total={harnessKeys.length}
               shown={shownHarnessKeys.length}
+              revoked={shownHarness.revoked.map(harnessKeyRow)}
               empty={{
                 icon: TerminalSquare,
                 title: "No harness keys yet",
-                description: "Create one with New harness key to connect Claude Code, Codex, Cursor or VS Code to Player One.",
+                description: "Create one with New harness key to connect Claude Code, Codex, Cursor or VS Code to Arc.",
               }}
             >
-              {shownHarnessKeys.map((k) => (
-                <HarnessKeyRow key={k.id} k={k} onRevoke={() => setRevokeTarget(k)} />
-              ))}
+              {shownHarness.current.map(harnessKeyRow)}
             </KeyListBody>
           </section>
         )}

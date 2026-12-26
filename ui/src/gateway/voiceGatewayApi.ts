@@ -34,7 +34,7 @@ function classifyGatewayVoiceError(message: string): string {
     return message;
   }
   if (/credential|api.?key|unauthorized|auth/i.test(lower)) {
-    return "The voice provider refused its key. Check its connection on the Accounts page (Admin → Accounts).";
+    return "The voice provider refused its key. Check its connection on the Accounts page (Admin → Accounts & Pools).";
   }
   if (/voice_id.*does not exist|voice.*not found/i.test(lower)) {
     return message + " Update the agent's voice settings with a valid voice ID from your TTS provider.";
@@ -43,9 +43,29 @@ function classifyGatewayVoiceError(message: string): string {
   return message;
 }
 
-/** Each voice provider's connection: connected, or why not and where to fix it (the Accounts page). */
-export async function listVoiceConnections(gateway: GatewayClient): Promise<VoiceConnectionStatus[]> {
-  const response = await gateway.request("voice.connections", {}) as GatewayResponse<{
+/** The chat a call is for: its key, or what a new chat the call opens will be made with. */
+export interface VoiceCallChat {
+  sessionKey?: string;
+  agentId?: string;
+  poolId?: string;
+  projectId?: string;
+}
+
+/**
+ * Each voice provider's connection: connected, or why not and where to fix it (the Accounts page). A call button names
+ * its chat (`sessionKey`, or a new chat's agent, pool and project), so the answer is read for that chat's account pool,
+ * as the call's start reads it.
+ */
+export async function listVoiceConnections(
+  gateway: GatewayClient,
+  { sessionKey, agentId, poolId, projectId }: VoiceCallChat = {},
+): Promise<VoiceConnectionStatus[]> {
+  const params = sessionKey
+    ? { sessionKey }
+    : agentId
+      ? { agentId, ...(poolId ? { poolId } : {}), ...(projectId ? { projectId } : {}) }
+      : {};
+  const response = await gateway.request("voice.connections", params) as GatewayResponse<{
     providers?: VoiceConnectionStatus[];
   }>;
   return unwrap(response, "Failed to load the voice providers' connections").providers ?? [];

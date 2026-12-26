@@ -52,6 +52,7 @@ export function ModelRow({
   hideUpstream,
   muted,
   groupOffInArc,
+  runOnRefusal,
 }: {
   model: ModelChoice;
   facts: ModelRowFacts;
@@ -80,11 +81,13 @@ export function ModelRow({
   muted?: boolean;
   /** The provider group's placed account is switched off in Arc. */
   groupOffInArc?: boolean;
+  /** Why the harness picked under Run on can't run this model, in the runtime's words. */
+  runOnRefusal?: string;
 }) {
   const detailsId = useId();
   const chips = capabilityChips(model, accountKind, { routerPicks, hideUpstream, harness: facts.harness, groupOffInArc });
   const compactCta = facts.tooSmall && !!onCompact;
-  const unusable = facts.disabled;
+  const unusable = facts.disabled || runOnRefusal !== undefined;
   const notRoutable = modelNotRoutablePresentation(model);
   const servingRefusalText =
     facts.servingRefusal && groupOffInArc
@@ -133,7 +136,7 @@ export function ModelRow({
         aria-pressed={highlighted}
         aria-disabled={unusable || undefined}
         tabIndex={tabStop ? 0 : -1}
-        title={facts.title}
+        title={runOnRefusal ?? facts.title}
         onFocus={onFocusItem}
         onKeyDown={onRowKeyDown}
         onClick={() => {
@@ -243,7 +246,12 @@ export function ModelRow({
             {facts.switchedOffReason}
           </span>
         )}
-        {servingRefusalText && !facts.switchedOffReason && (
+        {runOnRefusal && !facts.switchedOffReason && (
+          <span data-run-on-refusal className="text-xs leading-[1.4] text-muted-foreground">
+            {runOnRefusal}
+          </span>
+        )}
+        {servingRefusalText && !facts.switchedOffReason && !runOnRefusal && (
           <span
             data-serving-refusal
             className="text-xs leading-[1.4] text-muted-foreground"
@@ -251,7 +259,7 @@ export function ModelRow({
             {servingRefusalText}
           </span>
         )}
-        {model.tagline && !facts.switchedOffReason && !facts.servingRefusal && (
+        {model.tagline && !facts.switchedOffReason && !facts.servingRefusal && !runOnRefusal && (
           <span className={MODEL_DESCRIPTION}>{model.tagline}</span>
         )}
       </button>

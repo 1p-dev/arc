@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AddAccountDialog, type AddAccountOpening } from "@/components/add-account/AddAccountDialog";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
+import { clearedWithPlanAnswer } from "@/components/settings/used-for/usedForWords";
+import type { ConfirmPlan } from "./PlanUsesPanel";
 import { useUsedForSaveQueue } from "./usedForSaveQueue";
 import { DisconnectConfigEntriesDialog } from "@/components/settings/DisconnectConfigEntriesDialog";
 import { DisconnectReferencesDialog } from "@/components/settings/DisconnectReferencesDialog";
@@ -40,6 +42,7 @@ import {
   type ProviderAccountIssue,
 } from "@/gateway/providerUsage";
 import {
+  confirmUsedFor,
   readUsedFor,
   setUsedForPlace,
   UsedForBillingChangedError,
@@ -71,9 +74,11 @@ import type { OwnerBillingMode, OwnerBillingView } from "@/lib/ownerBilling";
 import { accountCooldownDescription } from "@/lib/cooldown-copy";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { formatTimeUntil } from "@/lib/duration";
+import { planUnanswered, savedPlanOf } from "@/lib/planQuestion";
 import { providerDisplayName } from "@/lib/provider-display";
 import {
   extensionStatusFromWire,
+  parseAccountNotes,
   parseProviderUiMeta,
   type ProviderAccountNotes,
   type ProviderExtensionStatus,
@@ -103,6 +108,8 @@ interface StatusAccountRow {
   account?: ProviderAccount;
   accountKind?: AccountKind;
   accountPlan?: boolean;
+  accountPlanDeclined?: boolean;
+  placeStepOpen?: boolean;
   catalogueAccount?: ProviderAccountNotes;
   catalogueLinks?: ProviderPageLinks;
   disabled?: { until: number | null; setAt: number; note?: string };
@@ -125,6 +132,7 @@ interface StatusAccountRow {
   extensionStatus?: ProviderExtensionStatus;
   missingExtensionHint?: string;
   extensionRetired?: boolean;
+  keyNeverUsed?: boolean;
   providerDisplay?: ProviderUiMeta;
 }
 
@@ -301,7 +309,9 @@ export function ConnectedProviderDetailModal({
             account?: ProviderAccount;
             accountKind?: AccountKind;
             accountPlan?: boolean;
-            catalogueAccount?: ProviderAccountNotes;
+            accountPlanDeclined?: boolean;
+            placeStepOpen?: boolean;
+            catalogueAccount?: unknown;
             catalogueLinks?: ProviderPageLinks;
             disabled?: { until: number | null; setAt: number; note?: string };
             providerSwitchedOff?: boolean;
@@ -323,6 +333,7 @@ export function ConnectedProviderDetailModal({
             extensionStatus?: unknown;
             missingExtensionHint?: unknown;
             extensionRetired?: unknown;
+            keyNeverUsed?: unknown;
             providerDisplay?: unknown;
           }>;
         };
@@ -361,12 +372,14 @@ export function ConnectedProviderDetailModal({
             setRow({
               ...entry,
               profileId: id,
+              catalogueAccount: parseAccountNotes(entry.catalogueAccount),
               ...(parsedUses ? { uses: parsedUses } : { uses: undefined }),
               ...(parsedTraining ? { training: parsedTraining } : { training: undefined }),
               ...(parsedVia ? { via: parsedVia } : { via: undefined }),
               ...(extensionStatus ? { extensionStatus } : { extensionStatus: undefined }),
               ...(missingExtensionHint ? { missingExtensionHint } : { missingExtensionHint: undefined }),
               ...(extensionRetired ? { extensionRetired: true } : { extensionRetired: undefined }),
+              keyNeverUsed: entry.keyNeverUsed === true ? true : undefined,
               ...(providerDisplay ? { providerDisplay } : { providerDisplay: undefined }),
             });
           }
@@ -517,7 +530,7 @@ export function ConnectedProviderDetailModal({
         notifyAfterChange();
         await loadAccount();
       } else {
-        const reason = res.error?.message ?? "Player One gave no reason";
+        const reason = res.error?.message ?? "Arc gave no reason";
         setRefreshMsg({ text: `Refresh failed: ${reason}`, ok: false });
         setAddOpening({
           step: "connect",
@@ -667,6 +680,18 @@ export function ConnectedProviderDetailModal({
       notifyAfterChange();
     },
     [gw, profileId, displayTitle, displayName, notifyAfterChange],
+  );
+
+  const handleConfirmPlan = useCallback<ConfirmPlan>(
+    async (places, plan) => {
+      const { clearedAllowed } = await confirmUsedFor(gw, profileId, places, plan);
+      const cleared = clearedWithPlanAnswer(clearedAllowed, displayTitle);
+      if (cleared) toast.success(cleared);
+      // The account's kind follows from the answer too, so the whole account is read again.
+      await loadAccount();
+      notifyAfterChange();
+    },
+    [gw, profileId, displayTitle, loadAccount, notifyAfterChange],
   );
 
   const handleSetAccountUse = useCallback(
@@ -957,6 +982,7 @@ export function ConnectedProviderDetailModal({
       operatorDisabled={operatorDisabled}
       extensionNotInstalled={extensionNotInstalled}
       extensionRetired={extensionRetired}
+      keyNeverUsed={row?.keyNeverUsed}
       missingExtensionHint={missingExtensionHint}
       suspendedByProvider={suspendedByProvider}
       providerName={displayTitle}
@@ -986,6 +1012,7 @@ export function ConnectedProviderDetailModal({
         notUsedInArc,
         extensionNotInstalled,
         extensionRetired,
+        keyNeverUsed: row?.keyNeverUsed,
         missingExtensionHint,
         managedInLabel: effectiveVia?.label,
         providerSwitchedOff,
@@ -1043,7 +1070,8 @@ export function ConnectedProviderDetailModal({
         catalogueAccount={row?.catalogueAccount}
         catalogueLinks={row?.catalogueLinks}
         accountKind={row?.accountKind ?? effectiveAccount?.accountKind}
-        onPlan={row?.source === "profile" ? row.accountPlan === true : undefined}
+        onPlan={row?.source === "profile" ? savedPlanOf(row) : undefined}
+        planUnanswered={row ? planUnanswered(row, usedForAnswer) : false}
         uses={usedForAnswer?.rows ?? fallbackUses}
         onlyHarness={usedForAnswer?.onlyHarness}
         usedFor={
@@ -1054,6 +1082,7 @@ export function ConnectedProviderDetailModal({
                 biller: displayTitle,
                 nameOf: (id) => accountNames[id],
                 onSwitch: handleSwitchUsedFor,
+                onConfirmPlan: handleConfirmPlan,
               }
             : undefined
         }

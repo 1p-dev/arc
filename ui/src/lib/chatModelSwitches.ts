@@ -107,6 +107,14 @@ export function chatModelNeedsOk(
   );
 }
 
+/**
+ * Whether the model waits for a yes of its own: it bills on an account that otherwise adds nothing to a bill, and the
+ * runtime holds it for that, though the account may be on for chat.
+ */
+export function chatModelWaits(model: ChatModelRow): boolean {
+  return model.decidedBy === "account" && Boolean(model.allowAccounts?.length);
+}
+
 /** The rule, in its order, on what the page knows now. */
 export function chatModelLevel(
   model: ChatModelRow,
@@ -118,6 +126,7 @@ export function chatModelLevel(
   if (chatModelNeedsOk(model, context)) return "account";
   if (context.switches.allowed.has(key)) return "allowed";
   if (context.switches.blocked.has(key)) return "blocked";
+  if (chatModelWaits(model)) return "account";
   if (context.keptOut) {
     const billing = chatModelBilling(model);
     // A kept-out account can still let non-billable models through (`models.list` reports `decidedBy: "nothing"`).

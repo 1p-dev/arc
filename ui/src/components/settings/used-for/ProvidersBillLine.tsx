@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ChevronDown, Info, TriangleAlert } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Notice, NoticeText } from "@/components/ui/notice";
-import { usesThatBill, type UsedForRow } from "@/gateway/accountUsedFor";
+import { mayChargePastPlan, usesInBillLine, type UsedForRow } from "@/gateway/accountUsedFor";
 import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 import { cn } from "@/lib/utils";
 import { listSentence } from "./usedForWords";
@@ -30,7 +30,8 @@ export interface ProvidersBillLineProps {
   /**
    * Every account on the page has the runtime's answer. Without it the line
    * never says that nothing can add to a bill: a legacy key or a failed read
-   * is no evidence of that.
+   * is no evidence of that. Nor does it while a use is on whose plan charges
+   * for use past what it includes.
    */
   complete: boolean;
 }
@@ -59,7 +60,7 @@ function writeOpen(open: boolean) {
 
 export function ProvidersBillLine({ accounts, quietKinds, onShow, complete }: ProvidersBillLineProps) {
   const billing = accounts.flatMap((account) => {
-    const uses = usesThatBill(account.rows);
+    const uses = usesInBillLine(account.rows);
     return uses.length > 0 ? [{ ...account, uses }] : [];
   });
   const total = billing.reduce((sum, account) => sum + account.uses.length, 0);
@@ -73,7 +74,7 @@ export function ProvidersBillLine({ accounts, quietKinds, onShow, complete }: Pr
     ) : null;
 
   if (total === 0) {
-    if (!complete) {
+    if (!complete || accounts.some((account) => mayChargePastPlan(account.rows))) {
       return quiet ? (
         <Notice data-bill-line="quiet">
           <Info aria-hidden="true" />

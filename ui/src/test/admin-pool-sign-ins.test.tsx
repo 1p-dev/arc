@@ -1232,4 +1232,120 @@ describe("ProvidersSection step 2 integration", () => {
       /harnesses could not be read/i,
     );
   });
+
+  it("never says no harness uses the pool while one's pool isn't known and the projects can't be read either", () => {
+    render(
+      <MemoryRouter>
+        <PoolUsedBySection
+          pool={{ ...BASE_POOL, id: "studio", name: "Studio Pool" }}
+          multiPool
+          projects={[]}
+          projectsReadFailed
+          harnessesWithoutPool={[
+            { id: "claude", label: "Claude Code", fault: { state: "damaged", resetKeeps: "nothing" } },
+          ]}
+          boundKeys={[]}
+        />
+      </MemoryRouter>,
+    );
+    expect(document.querySelector("[data-used-by-projects-error]")?.textContent).toBe(
+      "No API keys or other harnesses use Studio Pool. Projects could not be read.",
+    );
+    expect(document.querySelector('[data-used-by-harness-fault="claude"]')).not.toBeNull();
+  });
+
+  it("lists a harness with damaged or unreadable settings under no pool, and says why under every pool", async () => {
+    const poolRow = (id: string, name: string) => ({
+      id,
+      name,
+      isDefault: id === "default",
+      accountOrder: ["anthropic:work"],
+      accountCount: 1,
+      strategy: { kind: "inherit" },
+      allowedHarnessesPolicy: { mode: "all-compatible" },
+    });
+    const storedOf: Record<string, unknown> = {
+      claude: { state: "damaged", resetKeeps: "nothing" },
+      codex: { state: "damaged", resetKeeps: "rest" },
+      kimi: { state: "unavailable" },
+    };
+    state.request.mockImplementation(async (method: string, params?: { harness?: string }) => {
+      switch (method) {
+        case "onboard.status":
+          return {
+            ok: true,
+            payload: {
+              providers: [
+                { id: "anthropic:work", provider: "anthropic", source: "profile", account: { email: "a@example.com" } },
+              ],
+            },
+          };
+        case "pools.list":
+          return {
+            ok: true,
+            payload: {
+              defaultPoolId: "default",
+              agentPools: {},
+              unpooledProfileIds: [],
+              pools: [poolRow("default", "Default Pool"), poolRow("studio", "Studio Pool")],
+            },
+          };
+        case "harnesses.signIns.list":
+          return { ok: true, payload: { now: Date.now(), harness: "antigravity", signIns: [] } };
+        case "harnesses.quota.get":
+          return { ok: true, payload: { harness: "antigravity", now: Date.now(), hold: { thresholdPercent: 3 }, machines: [] } };
+        case "harnesses.pool.get": {
+          const harness = params?.harness ?? "";
+          const storedSettings = storedOf[harness];
+          return {
+            ok: true,
+            payload: {
+              harness,
+              transportMode: "endpoint-routed",
+              ...(storedSettings ? { storedSettings } : { storedSettings: { state: "ok" }, poolId: "default" }),
+            },
+          };
+        }
+        default:
+          return { ok: true, payload: {} };
+      }
+    });
+    render(
+      <MemoryRouter>
+        <ProvidersSection />
+      </MemoryRouter>,
+    );
+
+    const usedBy = async (poolId: string) =>
+      waitFor(() => {
+        const section = document.querySelector<HTMLElement>(`[data-pool-used-by="${poolId}"]`);
+        expect(section?.querySelector("[data-used-by-harness-fault]")).toBeTruthy();
+        return section!;
+      });
+    const expectFaults = (section: HTMLElement) => {
+      const said = (harness: string) => section.querySelector<HTMLElement>(`[data-used-by-harness-fault="${harness}"]`)!;
+      expect(said("claude").textContent).toBe(
+        "Claude Code's saved settings are damaged, so Claude Code isn't listed under any pool. Choose a pool and reset.",
+      );
+      expect(within(said("claude")).getByRole("link")).toHaveAttribute("href", "/admin/harnesses/claude");
+      expect(said("codex").textContent).toContain("saved pool is damaged");
+      expect(said("kimi").textContent).toMatch(
+        /^Couldn't read .+ Open its settings to try again\. If this keeps happening, restart Arc\.$/,
+      );
+      for (const harness of Object.keys(storedOf)) {
+        expect(section.querySelector(`[data-used-by-harness="${harness}"]`)).toBeNull();
+      }
+    };
+
+    const onDefault = await usedBy("default");
+    expectFaults(onDefault);
+    // A harness whose settings read well is still listed.
+    expect(onDefault.querySelector('[data-used-by-harness="opencode"]')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Studio Pool/i }));
+    const onStudio = await usedBy("studio");
+    expectFaults(onStudio);
+    expect(within(onStudio).queryByText(/Nothing yet/i)).toBeNull();
+    expect(within(onStudio).getByText("No projects, API keys or other harnesses use Studio Pool.")).toBeInTheDocument();
+  });
 });

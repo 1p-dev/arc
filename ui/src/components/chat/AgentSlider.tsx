@@ -22,14 +22,13 @@ import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { SESSION_PILL_CLASS, SessionRoleBadge, SessionTeamRows, sessionPlace } from "@/components/chat/SessionPlace";
 import { ShowHelpersButton, hasTeamLevels } from "@/components/chat/ShowHelpersButton";
+import { AVATAR_PX, OVERLAP, SPACED, facesThatFit, facesWidth, useFacesRoom } from "@/components/chat/strip-fit";
 import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { RosterFaces } from "@/components/sharing/RosterFaces";
 import { useChatShares } from "@/components/sharing/useChatShares";
 
-/** Avatar diameter (px). */
-const AVATAR_PX = 32;
 /** How far (px) the avatars hang below the strip, over the composer's top
  *  edge, so they read as attached to the input. Just under a quarter of the avatar:
  *  the operator judged a half-and-half straddle too low and tuned it by eye. */
@@ -40,7 +39,8 @@ const OVERHANG_PX = 7;
  *  input). The transcript's last line can sit under the faces at the right
  *  when scrolled to the end; that was the trade the operator chose. */
 const STRIP_H = 0;
-/** Avatars shown before the rest collapse into a "+N" overflow button. */
+/** Avatars shown before the rest collapse into a "+N" overflow button; fewer where the strip is too narrow for them
+ *  (strip-fit.ts). */
 const MAX_VISIBLE = 8;
 /**
  * How many helpers the strip asks the gateway for, most recent first. The
@@ -52,12 +52,6 @@ const MAX_VISIBLE = 8;
  * gateway's own page size, and past it the tree modal is the surface.
  */
 export const STRIP_HELPER_LIMIT = 64;
-/** The overlap between neighbouring faces at rest, and the gap a face keeps
- *  on each side while it is active. Per item, not `-space-x`, because the
- *  overlap has to change per member and animate: a member's own class beats
- *  nothing a sibling selector sets. Right margins, since the row is reversed. */
-const OVERLAP_CLASS = "-mr-2";
-const SPACED_CLASS = "mr-1";
 
 /** Session key (colon-delimited) -> chat route path (slash-delimited). */
 
@@ -138,7 +132,7 @@ export function lastActiveAt(m: SessionGroupMemberRow, now: number): number {
 }
 
 export interface StripArrangement<T> {
-  /** Faces in the row, newest first, at most MAX_VISIBLE. */
+  /** Faces in the row, newest first, at most `limit`. */
   visible: T[];
   /** Everything in the "+N" list, the overflow past the cap and the stale,
    *  ordered by latest activity. */
@@ -147,16 +141,20 @@ export interface StripArrangement<T> {
   spaced: boolean[];
 }
 
-export function arrangeStrip<T extends { m: SessionGroupMemberRow }>(children: T[], now: number): StripArrangement<T> {
+export function arrangeStrip<T extends { m: SessionGroupMemberRow }>(
+  children: T[],
+  now: number,
+  limit = MAX_VISIBLE,
+): StripArrangement<T> {
   const fresh = children.filter((c) => !isStale(c.m, now));
   const stale = children.filter((c) => isStale(c.m, now));
   const byLatest = (a: T, b: T) =>
     lastActiveAt(b.m, now) - lastActiveAt(a.m, now) || (b.m.startedAt ?? 0) - (a.m.startedAt ?? 0);
   const ranked = [...fresh].sort(byLatest);
-  const visible = ranked.slice(0, MAX_VISIBLE);
+  const visible = ranked.slice(0, limit);
   return {
     visible,
-    overflow: [...ranked.slice(MAX_VISIBLE), ...stale].sort(byLatest),
+    overflow: [...ranked.slice(limit), ...stale].sort(byLatest),
     spaced: visible.map((c) => isRecentlyActive(c.m, now)),
   };
 }
@@ -485,9 +483,10 @@ function OverflowAvatars({
  *
  * Positions are layout positions (`offsetLeft`), never bounding rects: a rect
  * includes an in-flight translate, and a second reorder inside the 300ms
- * would then measure a half-moved face and jump. A move that interrupts a
- * slide starts from where the face visibly is, by adding the translate it
- * still carries.
+ * would then measure a half-moved face and jump. They are taken from the
+ * strip's right end, which stays put; its left end moves with every face that
+ * comes or goes there. A move that interrupts a slide starts from where the
+ * face visibly is, by adding the translate it still carries.
  */
 const FLIP_MS = 300;
 function currentTranslateX(el: HTMLElement): number {
@@ -509,7 +508,7 @@ function useFlipRow(rowRef: React.RefObject<HTMLElement>, deps: unknown[]) {
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     for (const el of anchors) {
       const key = el.dataset.flipKey!;
-      const left = el.offsetLeft;
+      const left = el.offsetLeft - ((el.offsetParent as HTMLElement | null)?.offsetWidth ?? 0);
       next.set(key, left);
       const before = lastLeft.current.get(key);
       if (reduce || before === undefined) continue;
@@ -632,15 +631,26 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   // Hold the order while the pointer or keyboard focus is on the row: an
   // agent starting or stopping would otherwise shuffle the faces under a
   // hand that is reaching for one. The arrangement catches up on leave. A
-  // held arrangement is dropped if a member it shows has gone.
+  // held arrangement is dropped if a member it shows has gone, or if it no
+  // longer fits the strip.
   const [held, setHeld] = useState(false);
-  const fresh = arrangeStrip(children, now);
+  const levels = hasTeamLevels(team);
+  const { stripRef, drawnRef, room } = useFacesRoom(
+    hasMembers ? [sessionKey, Boolean(parent), hasTeam, shareMembers, levels, treeOpen].join("|") : "",
+  );
+  const all = arrangeStrip(children, now);
+  const fits = facesThatFit(all.spaced, room, (shown) => !levels && children.length > shown);
+  const fresh = fits < all.visible.length ? arrangeStrip(children, now, fits) : all;
   const heldRef = useRef(fresh);
   const knownKeys = new Set(children.map((c) => c.m.key));
+  const widthOf = (row: StripArrangement<StripMember>) => facesWidth(row.spaced, !levels && row.overflow.length > 0);
   const holdable =
-    held && [...heldRef.current.visible, ...heldRef.current.overflow].every((c) => knownKeys.has(c.m.key));
+    held &&
+    widthOf(heldRef.current) <= room &&
+    [...heldRef.current.visible, ...heldRef.current.overflow].every((c) => knownKeys.has(c.m.key));
   if (!holdable) heldRef.current = fresh;
   const { visible, overflow, spaced } = heldRef.current;
+  drawnRef.current = widthOf(heldRef.current);
   const rowRef = useRef<HTMLDivElement>(null);
   useFlipRow(rowRef, [visible.map((c) => c.m.key).join("|"), spaced.join(","), overflow.length]);
   // An active child slides out to its own space; the rest overlap. The row is
@@ -650,7 +660,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   // active face is clear on both sides.
   const rowClassAt = (i: number, self: boolean): string | undefined => {
     if (i === 0) return undefined;
-    return self || spaced[i - 1] ? SPACED_CLASS : OVERLAP_CLASS;
+    return self || spaced[i - 1] ? SPACED.className : OVERLAP.className;
   };
 
   const openSession = useOpenChat();
@@ -672,6 +682,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
             // not only when it first mounts, so the blur-in runs on each
             // click (operator, 2026-09-16: "only happens sometimes").
             key={sessionKey ?? "none"}
+            ref={stripRef}
             role="group"
             aria-label="Agents in this chat"
             data-agent-strip-visible="true"
@@ -713,7 +724,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
               {visible.map((member, i) => (
                 <MemberAvatar key={member.m.key} member={member} rowClass={rowClassAt(i, spaced[i])} now={now} appearIndex={i + 1} onOpen={openSession} onTooltipOpen={closeOverflow} />
               ))}
-              {overflow.length > 0 && !hasTeamLevels(team) && (
+              {overflow.length > 0 && !levels && (
                 <OverflowAvatars
                   members={overflow}
                   rowClass={rowClassAt(visible.length, false)}
@@ -729,7 +740,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
                 team={team}
                 popup={sessionKey ? { open: treeOpen, onOpenChange: setTreeOpen, sessionKey } : undefined}
                 onTooltipOpen={closeOverflow}
-                className={rowClassAt(visible.length + (overflow.length > 0 && !hasTeamLevels(team) ? 1 : 0), true)}
+                className={rowClassAt(visible.length + (overflow.length > 0 && !levels ? 1 : 0), true)}
               />
             </div>
             {/* Share members, last in DOM order: the far left of the mirrored row, in their own space. */}

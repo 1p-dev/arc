@@ -1,9 +1,11 @@
 import { Ban, MapPinOff, PackageX, PowerOff, ShieldAlert, Snowflake, UserX, AlertCircle, WifiOff } from "lucide-react";
 import {
-  cooldownSentence,
+  accountCooldownDescription,
   isModelScopedCooldown,
+  isOneOffAllowanceUsedUp,
   modelScopedCooldownLabel,
   modelScopedCooldownSentence,
+  ONE_OFF_ALLOWANCE_USED_UP,
 } from "@/lib/cooldown-copy";
 import { availabilityToneClasses, formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
@@ -21,6 +23,8 @@ export interface AccountStatusBadgeInput {
   extensionNotInstalled?: boolean;
   /** True when the provider itself has been retired (D-1215), rendering "No longer supported" instead of "Extension not installed". */
   extensionRetired?: boolean;
+  /** An API key its provider never uses: "API key not used" instead of "Extension not installed". */
+  keyNeverUsed?: boolean;
   /** Optional operator-facing hint explaining which extension is missing or retired. */
   missingExtensionHint?: string;
   /** The vendor suspended this account: outranks "Disabled in CLIProxyAPI", which is only how the router reacted. */
@@ -63,6 +67,7 @@ export function AccountStatusBadge({
   operatorDisabled,
   extensionNotInstalled,
   extensionRetired,
+  keyNeverUsed,
   missingExtensionHint,
   suspendedByProvider,
   providerName,
@@ -167,7 +172,7 @@ export function AccountStatusBadge({
         data-extension-not-installed={profileId}
       >
         <PackageX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span className={textClass}>Extension not installed</span>
+        <span className={textClass}>{keyNeverUsed ? "API key not used" : "Extension not installed"}</span>
       </span>
     );
   }
@@ -301,12 +306,16 @@ export function AccountStatusBadge({
           title={
             modelScoped
               ? modelScopedCooldownSentence(cooldown, nowMs)
-              : `${cooldownSentence(cooldown.reason, cooldown.until, nowMs)} Routing is skipping this account.`
+              : `${accountCooldownDescription({ ...cooldown, profileId }, nowMs)} Routing is skipping this account.`
           }
         >
           <Snowflake className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className={textClass}>
-            {modelScoped ? modelScopedCooldownLabel(cooldown) : `Cooling ${formatRemaining(cooldown.until, nowMs)}`}
+            {modelScoped
+              ? modelScopedCooldownLabel(cooldown)
+              : isOneOffAllowanceUsedUp({ ...cooldown, profileId })
+                ? ONE_OFF_ALLOWANCE_USED_UP
+                : `Cooling ${formatRemaining(cooldown.until, nowMs)}`}
           </span>
         </span>
       </>

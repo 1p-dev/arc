@@ -5,7 +5,7 @@ import type { AccountPool } from "@/gateway/accountPools";
 import {
   conflictAttempts,
   describeAttemptedEdit,
-  describePoolChanges,
+  describeConflictChanges,
   evaluateConflictRedo,
   planNullRevisionRepair,
   type PoolConflictFormatContext,
@@ -151,7 +151,7 @@ export function PoolConflictBanner({
   onDismiss: () => void;
 }) {
   const basePool = currentPool ?? conflict.freshPool;
-  const changes = describePoolChanges(conflict.beforePool, conflict.freshPool, formatContext);
+  const changes = describeConflictChanges(conflict, formatContext);
   const attempts = conflictAttempts(conflict);
   const attemptLines = attempts.map((attempt) =>
     describeAttemptedEdit(attempt, basePool.name, formatContext),
@@ -170,7 +170,7 @@ export function PoolConflictBanner({
     <Notice tone="warning" accent role="alert" data-pool-conflict-banner={conflict.poolId}>
       <AlertTriangle aria-hidden="true" />
       <NoticeTitle>
-        Someone else changed {conflict.freshPool.name} before your {multiple ? "changes" : "change"} saved
+        Someone else changed {basePool.name} before your {multiple ? "changes" : "change"} saved
       </NoticeTitle>
       <NoticeText className="space-y-2">
         {changes.length > 0 ? (

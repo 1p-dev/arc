@@ -10,6 +10,7 @@ import UrlPreviewPane from "@/components/right-panel/UrlPreviewPane";
 import ForgePane from "@/components/right-panel/ForgePane";
 import ProviderApprovalPane from "@/components/right-panel/ProviderApprovalPane";
 import { useRightPanel } from "@/components/right-panel/RightPanelContext";
+import { hostedPageFile } from "@/components/right-panel/hosted-page-files";
 import { withPreviewCacheBuster } from "@/components/right-panel/preview-url";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
 import { readWorkspaceSortDir, readWorkspaceSortKey, sortWorkspaceEntries } from "@/components/workspace/workspace-sort";
@@ -847,6 +848,8 @@ function PageTab({
   // own, says where it is in a message. Any other site's location
   // is the browser's secret.
   const [shownUrl] = useState(() => restoredPageUrl(url, tab.view?.url));
+  // The page of the site on show, for which of its files are watched.
+  const [pageAt, setPageAt] = useState(shownUrl);
   const lastAtRef = useRef<string | null>(null);
   const frameHostRef = useRef<HTMLDivElement>(null);
   const noteLocation = useCallback(
@@ -880,23 +883,31 @@ function PageTab({
   // Only this tab's own frame is heard, and only about a page inside the site
   // the tab opened (`hostedPageLocationOf` checks the path the page sends).
   useEffect(() => {
-    const site = hostedSiteOf(sameOriginPath(url));
+    const ownPath = sameOriginPath(url);
+    // A site opened by its address on the content host is known by its folder, and heard from that host alone.
+    const elsewhere = ownPath === null && tab.source.folder !== undefined ? parsedUrl(url) : null;
+    const site = hostedSiteOf(ownPath ?? (elsewhere && pathOf(elsewhere)));
     if (!site) return;
     const onMessage = (event: MessageEvent) => {
       const frame = frameHostRef.current?.querySelector("iframe");
       if (!frame || event.source !== frame.contentWindow) return;
+      if (elsewhere && event.origin !== elsewhere.origin) return;
       const at = hostedPageLocationOf(event.data, site);
-      if (at) noteLocation(at);
+      if (!at) return;
+      setPageAt(at);
+      if (ownPath) noteLocation(at);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [url, noteLocation]);
+  }, [url, tab.source.folder, noteLocation]);
   return (
     <div ref={frameHostRef} className="h-full" onLoadCapture={onFrameLoad}>
       <UrlPreviewPane
         url={shownUrl}
         block={tab.source.blocked ?? null}
         watchWorkspaceId={tab.source.workspaceId ?? null}
+        watchPage={hostedPageFile(pageAt, tab.source.folder)}
+        watchFolder={tab.source.folder}
         refreshNonce={refreshNonce}
         onClose={onClose}
         browserLogin={ownSite}
@@ -906,14 +917,23 @@ function PageTab({
   );
 }
 
-/** A URL as a path on this origin, or null when it is on another. */
-function sameOriginPath(url: string): string | null {
+function parsedUrl(url: string): URL | null {
   try {
-    const parsed = new URL(url, window.location.href);
-    return parsed.origin === window.location.origin ? `${parsed.pathname}${parsed.search}${parsed.hash}` : null;
+    return new URL(url, window.location.href);
   } catch {
     return null;
   }
+}
+
+/** A URL's path. A hosted site's address without its last slash gets it, as the server's redirect gives it. */
+function pathOf(parsed: URL): string {
+  return `${parsed.pathname}${parsed.search}${parsed.hash}`.replace(/^\/__files__\/[^/?#]+(?=[?#]|$)/, "$&/");
+}
+
+/** A URL as a path on this origin, or null when it is on another. */
+function sameOriginPath(url: string): string | null {
+  const parsed = parsedUrl(url);
+  return parsed?.origin === window.location.origin ? pathOf(parsed) : null;
 }
 
 /**

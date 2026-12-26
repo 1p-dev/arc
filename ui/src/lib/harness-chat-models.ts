@@ -54,6 +54,12 @@ export interface HarnessChatModels {
   catalogue?: Record<string, string>;
   /** How every model bills, where the harness says it for all: its own sign-in's plan. */
   billing?: BillingPhrase;
+  /** Set by the page, not the runtime (`hooks/useStartedHarnessChat.ts`): the chat's stored pick isn't what it runs. */
+  pickSetAside?: true;
+  /** Set by the page for a started chat: called with the model picked in it, null for the agent's default. */
+  onPick?: (ref: string | null) => void;
+  /** Set by the page for a started chat: the runtime's answer this was made from. */
+  readAs?: HarnessChatModels;
 }
 
 function levelList(value: unknown): string[] {
@@ -164,18 +170,38 @@ export function harnessPickerRefs(models: HarnessChatModels, current: string | n
   return current && !models.models.includes(current) ? [...models.models, current] : models.models;
 }
 
+/** Where a harness agent's new chat runs: its usual place, natively on Arc, or on another harness. */
+export type HarnessChatPlace = "usual" | "arc" | "other";
+
+/** The place a Run on pick names. A chat that has started, or an ordinary agent's (`models` null), is always "usual". */
+export function harnessChatPlace(
+  models: HarnessChatModels | null | undefined,
+  runOn: string | null | undefined,
+  isNewChat: boolean,
+): HarnessChatPlace {
+  if (!models || !isNewChat || !runOn || runOn === "auto" || runOn === models.harness) return "usual";
+  return runOn === "arc" ? "arc" : "other";
+}
+
 /**
  * The open or new harness chat's models, read when the chat opens and again
  * whenever the model choice may have moved (gateway/modelCatalogRevision.ts,
  * a reconnect included), or when `refresh` is called (the picker opening).
  * Null for any other chat, and until the first answer.
+ *
+ * `anyKey`: ask for a chat whose key doesn't say it is on a harness, as an ordinary agent's chat on one doesn't.
  */
-export function useHarnessChatModels(sessionKey: string | null | undefined): {
+export function useHarnessChatModels(
+  sessionKey: string | null | undefined,
+  options: { anyKey?: boolean } = {},
+): {
   models: HarnessChatModels | null;
+  /** The runtime has answered for this chat, or failed to. */
+  settled: boolean;
   refresh: () => void;
 } {
   const gw = useGateway();
-  const key = sessionKey && isAcpHarnessSession(sessionKey) ? sessionKey : null;
+  const key = sessionKey && (options.anyKey || isAcpHarnessSession(sessionKey)) ? sessionKey : null;
   const [state, setState] = useState<{ key: string; models: HarnessChatModels | null } | null>(null);
   const [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((t) => t + 1), []);
@@ -183,17 +209,21 @@ export function useHarnessChatModels(sessionKey: string | null | undefined): {
   useEffect(() => {
     if (!key || gw.status !== "connected") return;
     let live = true;
+    // A read again that fails leaves the last answer: the message box keeps its model control.
+    const keepLast = (last: typeof state) => (last?.key === key ? last : { key, models: null });
     void gw
       .request("agent.harness.models", { sessionKey: key })
       .then((res) => {
-        if (live) setState({ key, models: res.ok ? readHarnessChatModels(res.payload) : null });
+        if (res.ok && live) setState({ key, models: readHarnessChatModels(res.payload) });
+        else if (live) setState(keepLast);
       })
       .catch(() => {
-        if (live) setState({ key, models: null });
+        if (live) setState(keepLast);
       });
     return () => {
       live = false;
     };
   }, [gw, key, tick]);
-  return { models: key && state?.key === key ? state.models : null, refresh };
+  const settled = key !== null && state?.key === key;
+  return { models: settled ? state.models : null, settled, refresh };
 }

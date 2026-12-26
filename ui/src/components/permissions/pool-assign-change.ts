@@ -1,7 +1,8 @@
 /**
  * A `pool-assign` permission request's change, as the card reads it off the wire: an agent asks to use or assign an
  * account pool outside its project's allowed pools, bind an agent's default pool, set a project's pools, a pool's
- * placement, the install's placement stop, a pool's harness sign-in references, or a pool's allowed harnesses
+ * placement, the install's placement stop, a pool's harness sign-in references, or a pool's allowed harnesses, to
+ * create, update or delete a pool, or to unassign an agent's own pool
  * (`runtime/src/canon/permission-requests-pool-assign.ts`). The card draws it in `PoolAssignTerms`, with the same facts
  * block the operator's own cross-payer dialog uses.
  */
@@ -9,6 +10,12 @@
 import { appliesToWords } from "@/components/pools/pool-chooser-model";
 import { parseAccountPoolPlacement, type AccountPoolPlacement } from "@/gateway/accountPools";
 import { poolHarnessLabel, summarizePoolPlacement } from "@/lib/accountPoolDisplay";
+import {
+  isPoolLifecycleKind,
+  readPoolLifecycleFields,
+  type PoolLifecycleFields,
+  type PoolLifecycleKind,
+} from "./pool-lifecycle-change";
 
 export interface PoolAssignAddedSignInSummary {
   profileId: string;
@@ -22,7 +29,7 @@ export interface PoolAssignAddedSignInSummary {
   otherProjectsWarning?: string[];
 }
 
-export interface PoolAssignChange {
+export interface PoolAssignChange extends PoolLifecycleFields {
   kind: "pool-assign";
   poolId: string;
   poolName: string;
@@ -36,7 +43,8 @@ export interface PoolAssignChange {
     | "placement"
     | "placement-stop"
     | "harness-sign-ins"
-    | "allowed-harnesses";
+    | "allowed-harnesses"
+    | PoolLifecycleKind;
   targetId: string;
   /** Whether approval covers the task's delegated children too. */
   coversChildren: boolean;
@@ -194,12 +202,16 @@ export function readPoolAssignChange(raw: Record<string, unknown>): PoolAssignCh
     raw.targetKind === "placement" ||
     raw.targetKind === "placement-stop" ||
     raw.targetKind === "harness-sign-ins" ||
-    raw.targetKind === "allowed-harnesses"
+    raw.targetKind === "allowed-harnesses" ||
+    isPoolLifecycleKind(raw.targetKind)
       ? raw.targetKind
       : undefined;
   if (!poolId || !poolName || !payerSummary || !targetId || !targetKind || typeof raw.coversChildren !== "boolean") {
     return undefined;
   }
+  const lifecycle = isPoolLifecycleKind(targetKind) ? readPoolLifecycleFields(targetKind, raw) : {};
+  if (!lifecycle) return undefined;
+
   let placement: AccountPoolPlacement | null | undefined;
   if (targetKind === "placement") {
     if (raw.placement === null) {
@@ -315,6 +327,7 @@ export function readPoolAssignChange(raw: Record<string, unknown>): PoolAssignCh
     targetKind,
     targetId,
     coversChildren: raw.coversChildren,
+    ...lifecycle,
     ...(placement !== undefined ? { placement } : {}),
     ...(stopPercentLeft !== undefined ? { stopPercentLeft } : {}),
     ...(harnessSignInRefs !== undefined ? { harnessSignInRefs } : {}),

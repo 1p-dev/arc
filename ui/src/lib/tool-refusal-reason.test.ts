@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractToolRefusal } from "./tool-refusal-reason";
+import { extractStoppedCommand, extractToolRefusal, withoutConfirmToken } from "./tool-refusal-reason";
 
 describe("extractToolRefusal", () => {
   it("extracts confirm_required reasons and strips the model retry tail and confirm token", () => {
@@ -81,5 +81,48 @@ describe("extractToolRefusal", () => {
     expect(extractToolRefusal(JSON.stringify({ status: "error", error: "timeout", message: "Timed out" }))).toBeNull();
     expect(extractToolRefusal({ status: "error", error: "confirm_required", message: "   " })).toBeNull();
     expect(extractToolRefusal(null)).toBeNull();
+  });
+});
+
+describe("withoutConfirmToken", () => {
+  it("leaves the one-time token out, and nothing else", () => {
+    expect(withoutConfirmToken({ command: "rm -rf build", confirm: "confirm-sample", reason: "old build" })).toEqual({
+      command: "rm -rf build",
+      reason: "old build",
+    });
+    expect(withoutConfirmToken({ confirm: " confirm-sample " })).toEqual({});
+  });
+
+  it.each([[{ path: "docs", confirm: "docs" }], [{ confirm: true }], [{ command: "ls" }], [undefined]])(
+    "gives back %j as it is",
+    (args) => {
+      expect(withoutConfirmToken(args as Record<string, unknown> | undefined)).toBe(args);
+    },
+  );
+});
+
+describe("extractStoppedCommand with a stored secret in the command", () => {
+  const reason = "This is a recursive forced delete, so it did not run and nobody was asked.";
+  const note = "[masked] stands for a stored secret (Sample key) taken out of this result.";
+  const held = (command: string) =>
+    `${reason} Check the facts below.\n${JSON.stringify(
+      { status: "confirm-required", classLabel: "recursive forced delete", command, confirm: { token: "confirm-sample" } },
+      null,
+      2,
+    )}`;
+
+  it("reads it as held when the runtime's note follows the facts", () => {
+    const expected = { kind: "confirm_required", reason };
+    expect(extractStoppedCommand(`${held("KEY=[masked] rm -rf build")}\n${note}`, "KEY=sample-value rm -rf build")).toEqual(expected);
+    expect(extractStoppedCommand(`${held("a [masked] b [masked]")}\n${note}`, "a one b two")).toEqual(expected);
+  });
+
+  it.each([
+    ["another command", `${held("KEY=[masked] rm -rf build")}\n${note}`, "KEY=sample-value rm -rf dist"],
+    ["the same words in another order", `${held("a [masked] b [masked] c")}\n${note}`, "a b c"],
+    ["a masked command without the note", held("KEY=[masked] rm -rf build"), "KEY=sample-value rm -rf build"],
+    ["other text after the facts", `${held("rm -rf build")}\nlast line`, "rm -rf build"],
+  ])("does not for %s", (_what, result, command) => {
+    expect(extractStoppedCommand(result, command)).toBeNull();
   });
 });

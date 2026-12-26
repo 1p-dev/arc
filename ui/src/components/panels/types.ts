@@ -18,6 +18,8 @@ export type PanelTab = {
     workspaceId?: string;
     path?: string;
     url?: string;
+    /** A hosted site's folder in its workspace ("" for the root); absent when the runtime doesn't say. */
+    folder?: string;
     templateId?: string;
     providerId?: string;
     blocked?: { reason: string; header?: string };

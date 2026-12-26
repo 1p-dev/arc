@@ -3,7 +3,7 @@
  * real page over a fake gateway that answers `chatMeaning.status`, `models.purposes` and the two writes, so the switch
  * and the rebuild show. The example instance is built on Gemini Embedding 2 with 8,422 chat titles and summaries.
  *
- * `?state=off|starting|embedding|done|done-unknown|paused-account|paused-failed|paused-index|rebuild|loading|error`,
+ * `?state=off|starting|embedding|done|done-unknown|paused-account|paused-turned-off|paused-ignored|paused-off-and-ignored|paused-failed|paused-index|rebuild|loading|error`,
  * `&theme=dark`. `window.__writes` lists the writes, for the shooter. Served by `vite` from `ui/` at
  * `/dev-cards/gallery-chat-meaning-page.html`; `gallery-chat-meaning.shoot.mjs` shoots it on a runner. Nothing here
  * ships.
@@ -68,6 +68,19 @@ function status(): ChatMeaningStatus {
         account: undefined,
         reason:
           "The index is built on gemini-embedding-2, and Gemini is switched off on the Accounts page. Fix that on the Accounts page. An index is never moved to another model by itself.",
+      };
+    case "paused-turned-off":
+    case "paused-ignored":
+    case "paused-off-and-ignored":
+      return {
+        ...ON,
+        first: OPENAI,
+        rebuildTo: OPENAI,
+        embedded: 3120,
+        serving: false,
+        modelOff: state === "paused-ignored" ? "ignored" : state === "paused-turned-off" ? "turned-off" : "turned-off-and-ignored",
+        account: undefined,
+        reason: "The index is built on gemini-embedding-2, and searching by meaning is paused.",
       };
     case "paused-failed":
       return {

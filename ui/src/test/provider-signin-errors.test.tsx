@@ -130,7 +130,7 @@ describe("the sign-in window", () => {
 
     await pasteCode();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Player One answered without confirming the sign-in.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Arc answered without confirming the sign-in.");
     await act(() => new Promise((resolve) => setTimeout(resolve, 1700)));
     expect(onSuccess).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toBeInTheDocument();

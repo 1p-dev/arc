@@ -39,8 +39,10 @@ export interface Project {
   defaultWorkspaceId: string | null;
   /** The project's parent, or null at the top level. Read through `lib/project-tree.ts`. */
   parentId: string | null;
-  /** Optional account pool IDs this project allows (saved order preserved); when set without `defaultPoolId`, the first entry is the project's pool. */
+  /** Optional account pool IDs this project's agents may use freely (saved order preserved): without `defaultPoolId`, the first entry is the project's pool; absent allows only `defaultPoolId`, or Default Pool without one. */
   allowedPools?: string[];
+  /** The saved allowed pools can't be read: the project's chats stop until its pools are chosen again. */
+  allowedPoolsUnreadable?: true;
   /** Optional default account pool ID for this project; absent uses the first entry of `allowedPools`, or falls back to the agent/Default/harness pool when neither is set. */
   defaultPoolId?: string;
   createdAt: string;
@@ -408,6 +410,14 @@ export async function getEntityProjectIds(
     "project.membership.get",
     { entityType, entityId },
   )).projectIds;
+}
+
+/**
+ * Every project an agent's chats are in or can be filed in: those it is a member of, those its chats are in, and those
+ * its channels, phone lines, scheduled jobs and webhooks file chats in. The runtime answers with an error when any of it can't be read, never a shorter list.
+ */
+export async function getAgentChatProjectIds(gw: GatewayClient, agentId: string): Promise<string[]> {
+  return (await projectRequest<{ projectIds: string[] }>(gw, "project.chatProjects.get", { agentId })).projectIds;
 }
 
 export async function registerProjectEntityCreated(

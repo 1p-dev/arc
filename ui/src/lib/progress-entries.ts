@@ -4,6 +4,9 @@
 // produce the same steps in the same order: what the line showed is what the
 // log opens to. Nothing here keeps its own event history.
 
+// Relative, not `@/`: the runtime's progress-notes.ui-parity test loads this module, and its vitest has no such alias.
+import { maskSecrets } from "../components/assistant-ui/thread/utils";
+import { readTodoCallList, type ConversationTodoItem } from "../components/chat/todo-state";
 import { PROGRESS_HINT_SEPARATOR, type ProgressHint } from "./progress-hints";
 import {
   TOOL_LIST_EXPANSIONS,
@@ -13,7 +16,7 @@ import {
   toolProgressLabel,
 } from "./tool-names";
 import { isToolsLoadErrorResult } from "./tools-loaded";
-import { extractStoppedCommand, extractToolRefusal, type ToolRefusalInfo } from "./tool-refusal-reason";
+import { extractStoppedCommand, extractToolRefusal, withoutConfirmToken, type ToolRefusalInfo } from "./tool-refusal-reason";
 
 function loadedToolLabel(name: string): string {
   return TOOL_LIST_EXPANSIONS.tools_load.item(name);
@@ -88,6 +91,8 @@ export type ProgressToolRef = {
   /** The tool renders its own panel in the message body (a CLI console), so
    *  the log shows the row without a second copy of the detail. */
   inlineDetail?: boolean;
+  /** A hidden to-do list as the call left it: the step opens to its rows, not to the raw arguments and result. */
+  ownTodos?: readonly ConversationTodoItem[];
 };
 
 export interface ProgressEntry {
@@ -104,6 +109,8 @@ export interface ProgressEntry {
    * ("Thinking", "Writing"); never part of the log.
    */
   transient?: boolean;
+  /** Listed in the log and never shown on the running line. */
+  logOnly?: boolean;
   tool?: ProgressToolRef;
   /**
    * One of several steps expanded from a single tool call (each skill of a
@@ -152,13 +159,28 @@ function firstList(args: Record<string, unknown> | undefined, keys: string[]): s
   return [];
 }
 
+/** Masked texts by their original: a running reply builds its steps again on every frame. */
+const maskedTexts = new Map<string, string>();
+const MASKED_TEXTS_MAX = 500;
+
+/** An argument's text with its keys masked. Done on the whole text, before a hint shortens or rewords it. */
+function maskedText(text: string): string {
+  const known = maskedTexts.get(text);
+  if (known !== undefined) return known;
+  const masked = maskSecrets(text);
+  if (maskedTexts.size >= MASKED_TEXTS_MAX) maskedTexts.clear();
+  maskedTexts.set(text, masked);
+  return masked;
+}
+
+/** The first of these arguments that says something, as text to show: its keys are masked. */
 function firstString(args: Record<string, unknown> | undefined, keys: string[]): string {
   for (const key of keys) {
     const value = args?.[key];
-    if (typeof value === "string" && value.trim()) return value.trim();
+    if (typeof value === "string" && value.trim()) return maskedText(value.trim());
     if (Array.isArray(value)) {
       const items = value.filter((item): item is string => typeof item === "string" && item.trim() !== "");
-      if (items.length > 0) return items.join(", ");
+      if (items.length > 0) return maskedText(items.join(", "));
     }
   }
   return "";
@@ -248,7 +270,7 @@ export function toolHint(toolName: string, args: Record<string, unknown> | undef
       // action with its own verb is already said by the verb; any other
       // reads as words ("access mode") before the subject.
       const subject =
-        firstList(args, ["command"]).join(" ") || firstString(args, ["path", "name", "query", "ref", "item", "label"]);
+        maskedText(firstList(args, ["command"]).join(" ")) || firstString(args, ["path", "name", "query", "ref", "item", "label"]);
       if (actionProgressLabel(toolName, args)) return clip(subject);
       const action = firstString(args, ["action"]).replace(/_/g, " ");
       return clip(subject ? `${action}: ${subject}` : action);
@@ -303,13 +325,25 @@ export function expandToolListSteps(
 
 const MARKDOWN_NOISE_RE = /[*_`#>]+/g;
 const SENTENCE_MAX = 140;
+/** What `maskSecrets` puts in a key's place. */
+const KEY_MASK = "******";
+
+/** Masked text without its markdown marks. A key's mask is made of such marks, and stays. */
+function withoutMarkdownMarks(masked: string): string {
+  return masked
+    .split(KEY_MASK)
+    .map((words) => words.replace(MARKDOWN_NOISE_RE, ""))
+    .join(KEY_MASK);
+}
 
 /**
  * The most recent sentence of a reasoning stream, as one plain line. Reasoning
  * arrives as paragraphs of markdown; the line wants the thought it is on now.
+ * Its keys are masked first, in the whole text: a key can span lines, and can
+ * hold a character that reads as a markdown mark.
  */
-export function latestReasoningLine(text: string): string {
-  const plain = text.replace(MARKDOWN_NOISE_RE, "").trim();
+export function latestReasoningLine(text: string, mask: (text: string) => string = maskSecrets): string {
+  const plain = withoutMarkdownMarks(mask(text)).trim();
   if (!plain) return "";
   const lines = plain.split("\n").map((line) => line.trim()).filter(Boolean);
   const lastLine = lines[lines.length - 1] ?? "";
@@ -322,6 +356,27 @@ function argsRecord(args: unknown): Record<string, unknown> | undefined {
   return args && typeof args === "object" && !Array.isArray(args)
     ? (args as Record<string, unknown>)
     : undefined;
+}
+
+/**
+ * The step for a call on a to-do list the agent keeps for itself. The list is never drawn in the reply, so its log is
+ * where the person can look at it. Null for a list the reply draws, and until the result says which it is.
+ */
+function ownTodoListEntry(part: ProgressSourcePart, partIndex: number): ProgressEntry | null {
+  const list = readTodoCallList(part.args, part.result);
+  if (list.kind !== "hidden") return null;
+  const verb = "Updating its own to-do list";
+  const hint: ProgressHint = { text: clip(list.name), kind: "name" };
+  return {
+    id: `tool:${part.toolCallId ?? partIndex}`,
+    kind: "tool",
+    label: `${verb}${PROGRESS_HINT_SEPARATOR}${hint.text}`,
+    verb,
+    hint,
+    status: "done",
+    logOnly: true,
+    tool: { toolName: "todo", toolCallId: part.toolCallId, ownTodos: list.state.items },
+  };
 }
 
 /**
@@ -363,7 +418,7 @@ export function buildProgressEntries(
     if (part.type === "text") {
       const split = splitProgressNotes(part.text ?? "");
       for (const note of split.notes) {
-        entries.push({ id: `note:${noteIndex}`, kind: "note", label: note, status: "done" });
+        entries.push({ id: `note:${noteIndex}`, kind: "note", label: maskedText(note), status: "done" });
         noteIndex += 1;
       }
       if (split.trailingNote !== null) {
@@ -375,7 +430,7 @@ export function buildProgressEntries(
           entries.push({
             id: `note:${noteIndex}`,
             kind: "note",
-            label: split.trailingNote,
+            label: maskSecrets(split.trailingNote),
             status: partial ? "running" : "done",
             partial,
           });
@@ -389,6 +444,8 @@ export function buildProgressEntries(
     if (part.type === "tool-call") {
       const toolName = part.toolName ?? "unknown";
       if (INLINE_CARD_TOOLS.has(toolName)) {
+        const ownList = toolName === "todo" ? ownTodoListEntry(part, partIndex) : null;
+        if (ownList) entries.push(ownList);
         lastKind = "other";
         continue;
       }
@@ -411,7 +468,8 @@ export function buildProgressEntries(
         toolCallId: part.toolCallId,
         // A stopped command's result is the agent's own checklist and one-time
         // token: the row says why it stopped, and its detail carries neither.
-        args: stopped ? { ...args, confirm: undefined } : args,
+        // Nor does the call that sends the token back.
+        args: withoutConfirmToken(args),
         result: stopped ? undefined : part.result,
         isError: part.isError,
         inlineDetail: isConsoleTool(toolName),
@@ -454,7 +512,8 @@ export function buildProgressEntries(
       entries.push({
         id: `thinking:${thinkingIndex}`,
         kind: "thinking",
-        label: latestReasoningLine(part.text) || "Thinking",
+        // A thought still arriving is a new text on every frame, so only a finished one is remembered.
+        label: latestReasoningLine(part.text, running ? maskSecrets : maskedText) || "Thinking",
         status: running ? "running" : "done",
         text: part.text,
       });
@@ -539,6 +598,11 @@ export const PROGRESS_INTERRUPTED_LABEL = "Gateway interrupted";
  */
 export function isAnswerStreaming(entries: readonly ProgressEntry[]): boolean {
   return entries[entries.length - 1]?.id === PROGRESS_WRITING_ID;
+}
+
+/** The entries the running line shows: every one but those kept to the log. */
+export function progressLineEntries(entries: readonly ProgressEntry[]): ProgressEntry[] {
+  return entries.filter((entry) => !entry.logOnly);
 }
 
 /** The entries the log shows once a message has settled. */

@@ -292,7 +292,7 @@ describe("AgentRuntimeProvider audio attachment transport", () => {
       // takes the fast inline route and is transcribed only on request. Only a
       // microphone recording, whose transcript IS the message, needs the
       // runtime to open it before the turn starts.
-      undefined,
+      { typedInComposer: true },
     );
     const submittedAttachment = state.sendMessage.mock.calls[0]?.[2]?.[0];
     expect(submittedAttachment).not.toHaveProperty("content");

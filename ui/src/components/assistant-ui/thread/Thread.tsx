@@ -2,14 +2,13 @@
 // states, the message list, and the composer + voice orb. Wires the message
 // callbacks and streaming flags into context for the message components.
 
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
-import { ThreadPrimitive, ComposerPrimitive, useMessage } from "@assistant-ui/react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { ThreadPrimitive, ComposerPrimitive } from "@assistant-ui/react";
 import { chatDebug } from "@/lib/chat-debug";
 import { useAuiState } from "@assistant-ui/store";
 import { Link } from "react-router-dom";
 import { AlertCircle, ArrowDown, ArrowUp, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { avatarPopClass } from "@/lib/avatarPop";
 import { useNow } from "@/hooks/useNow";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
@@ -28,12 +27,17 @@ import { workingAnimationActive } from "./working-animation-active";
 import { useChatAgentIsRemote, useMessageWindow, useChatComposer, useChatHistoryState, useChatIsCompacting } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { RemoteReplyWaitingLine } from "@/components/chat/RemoteReplyWaitingLine";
 import { StuckReplyLine } from "@/components/chat/StuckReplyLine";
+import { DamagedChatCard } from "./DamagedChatCard";
 import { CacheNoticeLine } from "@/components/chat/CacheNoticeLine";
 import { ChatWaitingForResetLine, useChatCooldownWait } from "@/components/chat/WaitingForResetNotice";
 import { WakeCardSlot } from "@/components/sharing/WakeCardSlot";
 import { chatRoute } from "@/components/assistant-ui/entry-navigation";
-import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
-import { CompactLayoutContext, HiddenSystemNoticesContext, HomeNoticesSlotContext, HomeQuickActionsSlotContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks,
+import {
+  findLatestTodoCallRenderKeys,
+  joinTodoCallRenderKeys,
+  splitTodoCallRenderKeys,
+} from "@/components/chat/todo-visibility";
+import { cardActionSession, CardActionSessionContext, CompactLayoutContext, HiddenSystemNoticesContext, HomeNoticesSlotContext, HomeQuickActionsSlotContext, LatestTodoCallsContext, MessageCallbacksContext, NowContext, WaitingCardContext, type MessageCallbacks,
   CurrentReplyContext,
   ComposerSheetContext,
   ENTRY_SHEET_COLUMN_CLASS,
@@ -42,6 +46,7 @@ import { CompactLayoutContext, HiddenSystemNoticesContext, HomeNoticesSlotContex
   hasOutboardAvatarRoom,
   offeredTranscriptActions,
 } from "./contexts";
+import { findWaitingCard } from "./waiting-card";
 import { MIN_HOME_NOTICE_ROOM_PX, useRoomAboveTranscript } from "./home-notices-slot";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
@@ -65,6 +70,7 @@ import {
   getThreadReaderAnchorAdjustment,
   getThreadMessageScrollTop,
   reconcileCompletedThreadNavigationKey,
+  renewThreadReaderAnchor,
   scheduleThreadMessageCentering,
   scheduleThreadNavigationTargetLookup,
   shiftThreadReaderAnchor,
@@ -75,36 +81,19 @@ import {
 } from "./thread-navigation";
 import { createBlockGrowthTracker, createBottomSpacer, createFollowSkip, holdsReplyStart } from "./reply-start-hold";
 import { createThreadLanding } from "./thread-landing";
-import { listEndKeyOf, PrependAnchorHold, settlePrependHold } from "./prepend-anchor";
+import { isReplyWrittenDown, listEndKeyOf, PrependAnchorHold, settlePrependHold } from "./prepend-anchor";
 import { registerScrollerHold } from "@/lib/keep-in-place";
+import { registerGhostLayer } from "@/lib/leaving-ghost";
+import { hasSelfMoves, ownGrowth } from "@/lib/self-moving-height";
+import { moveLeft } from "./glide-spring";
+import { GLIDE_IGNORE } from "./glide-units";
+import { createPointerHold, type PointerHold } from "./pointer-hold";
+import { createRowGlide, type RowGlide } from "./row-glide";
 import { VoiceSetupCard } from "@/components/voice/VoiceSetupCard";
 import type { VoiceSetupNeed } from "@/components/voice/voiceRepairRequest";
 
 // The orb and the voice client it carries load the first time voice mode starts, not with every chat.
 const VoiceOrb = lazyWithRetry(() => import("@/components/voice/VoiceOrb"));
-
-/** Entrance bounce for genuinely-new messages. Gating on the shared, short
- *  avatar-arrival window -- not a global "live" flag -- means the
- *  initial history load and scroll-up load-older (both old timestamps) never
- *  bounce; only a fresh send or streamed reply does. Latched at mount via
- *  useState so streaming / poll / reconcile re-renders never re-fire it. The
- *  bounce is transform-only (see `.bounce-in`) so it can't reflow neighbours. */
-function withBounceIn(Comp: ComponentType): ComponentType {
-  return function BounceInMessage() {
-    const message = useMessage();
-    const [bounce] = useState(
-      () => avatarPopClass(message.createdAt) !== "",
-    );
-    if (!bounce) return <Comp />;
-    return (
-      <div className="bounce-in">
-        <Comp />
-      </div>
-    );
-  };
-}
-const BounceUserMessage = withBounceIn(UserMessage);
-const BounceAssistantMessage = withBounceIn(AssistantMessage);
 
 /** Keep the folded system timeline as a DOM sibling of the message bubble so
  * it occupies the same visual position as the former standalone system row.
@@ -116,7 +105,7 @@ function UserMessageRow() {
     <>
       <InlineSystemTimeline placement="before" />
       <TeamChatFold>
-        <BounceUserMessage />
+        <UserMessage />
       </TeamChatFold>
       <InlineSystemTimeline />
     </>
@@ -127,7 +116,7 @@ function AssistantMessageRow() {
   return (
     <>
       <TeamChatFold>
-        <BounceAssistantMessage />
+        <AssistantMessage />
       </TeamChatFold>
       <InlineSystemTimeline />
     </>
@@ -169,6 +158,9 @@ function PrependAnchorKeeper({
 // run our own lock at this distance. Bump it up to make the lock stickier; drop
 // it to let go sooner.
 const SCROLL_LOCK_PX = 300;
+
+/** How long after a chat shows its late cards still count as opening it (useThreadReveal.ts waits for them 1.5 s at most). */
+const OPENING_MS = 2000;
 
 // The room a phone's thread keeps under its last message (DECISIONS 97). The
 // "Start of reply" and jump pills (ThreadNavigationPills) float 8 px (mb-2)
@@ -394,7 +386,7 @@ interface ThreadProps {
   hideVoiceMessage?: boolean;
   /** Hide the voice call (AudioLines) button in the composer. */
   hideVoiceCall?: boolean;
-  /** Hide the composer's model picker, account pool chip and context gauge (an Inbox entry, whose reply runs in the
+  /** Hide the composer's model picker, model notices, account pool chip and context gauge (an Inbox entry, whose reply runs in the
    *  entry's own reply session, has none to set). */
   hideModelControls?: boolean;
   /** No new-chat quick actions (Photo, Dictate) on an empty thread: an Inbox entry is not a new chat. */
@@ -517,6 +509,7 @@ function NowProvider({ children }: { children: ReactNode }) {
 function ThreadNavigationPills({
   viewportRef,
   contentRef,
+  glideRef,
   latestAssistantMessageId,
   historyKey,
   totalMessageCount,
@@ -526,6 +519,7 @@ function ThreadNavigationPills({
 }: {
   viewportRef: RefObject<HTMLDivElement>;
   contentRef: RefObject<HTMLDivElement>;
+  glideRef: RefObject<RowGlide | null>;
   latestAssistantMessageId: string | null;
   historyKey: string;
   totalMessageCount: number;
@@ -595,14 +589,17 @@ function ThreadNavigationPills({
       }
       const viewportRect = el.getBoundingClientRect();
       const replyRect = replyElement?.getBoundingClientRect();
+      // Rows may be drawn away from their places (row-glide.ts); the pills go by the places.
+      const glide = glideRef.current;
+      const offset = replyElement ? (glide?.offsetOf(replyElement) ?? 0) : 0;
       const next = deriveThreadNavigationVisibility(
         {
           scrollTop: el.scrollTop,
-          scrollHeight: el.scrollHeight,
+          scrollHeight: glide?.scrollHeight() ?? el.scrollHeight,
           viewportTop: viewportRect.top,
           viewportHeight: el.clientHeight,
-          replyTop: replyRect?.top ?? null,
-          replyBottom: replyRect?.bottom ?? null,
+          replyTop: replyRect ? replyRect.top - offset : null,
+          replyBottom: replyRect ? replyRect.bottom - offset : null,
           replyHeight: replyRect?.height ?? null,
         },
         SCROLL_LOCK_PX,
@@ -623,7 +620,7 @@ function ThreadNavigationPills({
       el.removeEventListener("scroll", update);
       ro.disconnect();
     };
-  }, [viewportRef, contentRef, latestAssistantMessageId]);
+  }, [viewportRef, contentRef, glideRef, latestAssistantMessageId]);
 
   const nextNewMessageCounter = updateThreadNewMessageCounter(newMessageCounter, {
     historyKey,
@@ -789,9 +786,11 @@ const Thread = ({
     chatDebug.log("state", "progress:reply", undefined,
       `current=${latestAssistantMessageId} tail=[${threadTailTrace}]`);
   }, [latestAssistantMessageId, threadTailTrace]);
-  const latestTodoCallKey = useAuiState((s) =>
-    findLatestTodoCallRenderKey(s.thread.messages),
+  const joinedTodoCallKeys = useAuiState((s) =>
+    joinTodoCallRenderKeys(findLatestTodoCallRenderKeys(s.thread.messages)),
   );
+  const latestTodoCallKeys = useMemo(() => splitTodoCallRenderKeys(joinedTodoCallKeys), [joinedTodoCallKeys]);
+  const waitingCard = useAuiState((s) => findWaitingCard(s.thread.messages));
   // threadRevealed comes from useThreadReveal below (after its inputs exist).
 
   const agentIsRemote = useChatAgentIsRemote();
@@ -834,21 +833,24 @@ const Thread = ({
   const navigationTargetMissing = entryNavigation.state === "found" && !navigationTarget;
   const navigationOwnsEmptyState = entryNavigation.state !== "idle";
 
-  // useChatSync is the history authority. Its message count closes a small
-  // handoff race where loading had completed but assistant-ui's store still
-  // reported an empty thread, which briefly painted "No messages yet" before
-  // the fetched messages appeared.
+  // useChatSync is the history authority. The count of messages handed to
+  // assistant-ui closes a small handoff race where loading had completed but
+  // its store still reported an empty thread, which briefly painted "No
+  // messages yet" before the fetched messages appeared. Never the count of
+  // rows loaded: rows can draw nothing, and the chat then loaded for ever.
   const {
     loading: isLoadingHistory,
     messageCount: loadedHistoryMessageCount,
+    drawnMessageCount: handedOverMessageCount,
     historyKey,
     seededFromRevisitCache,
     sessionNotFound = false,
+    damagedChat = null,
   } = useChatHistoryState();
   const historyPending =
     !!historyLoading ||
     isLoadingHistory ||
-    (messageCount === 0 && loadedHistoryMessageCount > 0);
+    (messageCount === 0 && handedOverMessageCount > 0);
   // A deep-link owns initial scroll only while its one fetch or exact-card
   // scroll is pending. Typed misses are terminal and release this immediately.
   const [completedNavigationKey, setCompletedNavigationKey] = useState("");
@@ -1009,7 +1011,10 @@ const Thread = ({
   // updated by a resize (no scroll event fires), so it still reflects the
   // pre-change state when the slider's ResizeObserver fires.
   const hasCooldownWait = useChatCooldownWait() !== null;
-  const hasAboveComposerSlot = !readOnly && (aboveComposer != null || hasCooldownWait);
+  // Kept once a wait has shown, so its line can close.
+  const [hadCooldownWait, setHadCooldownWait] = useState(hasCooldownWait);
+  if (hasCooldownWait && !hadCooldownWait) setHadCooldownWait(true);
+  const hasAboveComposerSlot = !readOnly && (aboveComposer != null || hasCooldownWait || hadCooldownWait);
   const aboveComposerRef = useRef<HTMLDivElement>(null);
   // The scroll lock: true while there are <= SCROLL_LOCK_PX of content hidden
   // below the visible viewport (i.e. the operator is within that many px of the
@@ -1068,12 +1073,16 @@ const Thread = ({
   // The next message removes the room. A last row that came back under an older id, as older entries of its reply
   // came in above, is not a next message: the room may be the one the prepend hold just made (makePrependRoom), and
   // this effect runs after that hold in the same commit. Nor is the running reply's placeholder taking a fresh id.
-  const newestSeenRef = useRef({ id: newestMessageId, end: newestEndKey });
+  // Nor is the running reply being written down.
+  const newestRole = useAuiState((s) => s.thread.messages[s.thread.messages.length - 1]?.role ?? null);
+  const newestSeenRef = useRef({ id: newestMessageId, end: newestEndKey, count: messageCount });
   useLayoutEffect(() => {
     const seen = newestSeenRef.current;
-    newestSeenRef.current = { id: newestMessageId, end: newestEndKey };
+    const now = { id: newestMessageId, end: newestEndKey, count: messageCount };
+    newestSeenRef.current = now;
+    if (isReplyWrittenDown(seen, { ...now, role: newestRole })) return;
     if (seen.id !== newestMessageId && seen.end !== newestEndKey) bottomSpacerRef.current?.collapse();
-  }, [newestMessageId, newestEndKey]);
+  }, [newestMessageId, newestEndKey, messageCount, newestRole]);
   // A thread that did not fill the view has no range to hold its rows by as older ones come in above them: the hold
   // asks for room under the last message first, and the room goes as the bottom spacer's always does.
   const makePrependRoom = useCallback((px: number) => bottomSpacerRef.current?.extend(px), []);
@@ -1119,6 +1128,55 @@ const Thread = ({
       if (ownScrollTopRef.current === top) ownScrollTopRef.current = null;
     });
   }, []);
+  const threadRevealedRef = useRef(threadRevealed);
+  threadRevealedRef.current = threadRevealed;
+  // A card that draws from its placeholder just after the chat shows is part of opening it, and is placed at once.
+  const landsUntilRef = useRef(0);
+  // The rows ease to where the follow has put them (row-glide.ts), and the follow waits while something in the thread
+  // is being pressed (pointer-hold.ts).
+  const glideRef = useRef<RowGlide | null>(null);
+  const pointerHoldRef = useRef<PointerHold | null>(null);
+  // What leaves the thread fades out here, over its old place (lib/leaving-ghost.ts).
+  const ghostLayerRef = useRef<HTMLDivElement>(null);
+  // The follow: the one place that puts the thread at its end. `press`: the person asked to go there.
+  const followEnd = useCallback((press = false) => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const glide = glideRef.current;
+    const opening = !threadRevealedRef.current || (landing.active && performance.now() < landsUntilRef.current);
+    const waits = !press && !opening && pointerHoldRef.current?.held === true;
+    glide?.lift();
+    if (!waits) el.scrollTop = el.scrollHeight;
+    if (opening) glide?.land();
+    else glide?.moved(!waits);
+  }, [landing]);
+  useEffect(() => {
+    const el = viewportRef.current;
+    const content = contentRef.current;
+    if (!el || !content) return;
+    const glide = createRowGlide(el, content, composerAreaRef.current?.parentElement ?? el);
+    const hold = createPointerHold(content, () => {
+      if (stickToBottomRef.current) followEnd();
+    });
+    glideRef.current = glide;
+    pointerHoldRef.current = hold;
+    const layer = ghostLayerRef.current;
+    const offLayer = layer ? registerGhostLayer(el, { element: layer, easing: () => glide.easing, left: moveLeft }) : undefined;
+    if (threadRevealedRef.current && stickToBottomRef.current) glide.land();
+    return () => {
+      offLayer?.();
+      glide.dispose();
+      hold.dispose();
+      glideRef.current = null;
+      pointerHoldRef.current = null;
+    };
+  }, [followEnd]);
+  // Shown at its end: the next move is counted from here.
+  useLayoutEffect(() => {
+    if (!threadRevealed) return;
+    landsUntilRef.current = performance.now() + OPENING_MS;
+    if (stickToBottomRef.current) glideRef.current?.land();
+  }, [threadRevealed]);
   // Older rows came in above, and the hold put the first message on screen back on the very position it had, in the
   // commit (prepend-anchor.tsx). Its scroll is the thread's own. The move was whole, so the range grew by as much as
   // the scroll: a chat at its end is still at its end, and a reader's anchor is where it was. What the commit brought
@@ -1166,7 +1224,8 @@ const Thread = ({
     if (!el) return;
     let lastTop = el.scrollTop;
     let lastHeight = el.scrollHeight;
-    const dist = () => el.scrollHeight - el.scrollTop - el.clientHeight;
+    const rangeNow = () => glideRef.current?.scrollHeight() ?? el.scrollHeight;
+    const dist = () => rangeNow() - el.scrollTop - el.clientHeight;
     const recompute = () => {
       stickToBottomRef.current = !lockReleasedRef.current && !topHoldRef.current && (landing.active || dist() <= SCROLL_LOCK_PX);
       if (stickToBottomRef.current) readerAnchorRef.current = null;
@@ -1187,6 +1246,7 @@ const Thread = ({
     const markInput = () => { lastInputAt = Date.now(); landing.end(); topHoldRef.current = false; };
     const userIntent = () => scrollbarDrag || Date.now() - lastInputAt < 1500;
     const releaseFollow = () => {
+      glideRef.current?.rest();
       lockReleasedRef.current = true;
       recompute();
       followReader(el);
@@ -1216,11 +1276,11 @@ const Thread = ({
       landing.end();
       if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) markInput();
     };
-    const onScroll = () => {
+    const readScroll = () => {
       // Room left under the last message by a tab switch goes as it leaves the view (reply-start-hold.ts).
       bottomSpacerRef.current?.trim(el);
       const top = el.scrollTop;
-      const height = el.scrollHeight;
+      const height = rangeNow();
       // Older rows came in for a reader away from the end, and the hold is still to settle (onPrependHeld): this
       // scroll is the hold's own, or the browser clamping it as rows above shrank. Neither re-arms the follow, and
       // the frame's resize callback puts the view back and takes the reader's anchor afresh (settlePrependHold), or
@@ -1253,9 +1313,18 @@ const Thread = ({
       lastTop = top;
       lastHeight = height;
       recompute();
+      // The follow has just let go: the reader's anchor is taken with every row in its place.
+      if (!stickToBottomRef.current) glideRef.current?.rest();
       const own = ownScrollTopRef.current;
       ownScrollTopRef.current = null;
       if (!stickToBottomRef.current && !(own !== null && Math.abs(top - own) <= 1)) followReader(el);
+    };
+    const onScroll = () => {
+      // A reader away from the end has no row drawn away from its place.
+      if (!stickToBottomRef.current) glideRef.current?.rest();
+      readScroll();
+      if (stickToBottomRef.current) glideRef.current?.scrolled();
+      else glideRef.current?.rest();
     };
     // Wheel up is the operator's intent even before the scroll lands, so release a
     // frame earlier and stop the band re-pinning them mid-gesture.
@@ -1312,8 +1381,8 @@ const Thread = ({
       const el = viewportRef.current;
       if (!el) return;
       if (lockReleasedRef.current) return; // operator scrolled up mid-hold
-      el.scrollTop = el.scrollHeight;
-      const h = el.scrollHeight;
+      followEnd(true);
+      const h = glideRef.current?.scrollHeight() ?? el.scrollHeight;
       if (h === lastH) stableFrames += 1;
       else { stableFrames = 0; lastH = h; }
       // 3 stable frames = settled (the band follow takes over from here). The
@@ -1323,7 +1392,7 @@ const Thread = ({
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
-  }, []);
+  }, [followEnd]);
 
   // A host-driven send lands like the operator's own: same latch re-arm, same
   // settle-and-hold, so the answer is not composed off-screen.
@@ -1343,6 +1412,7 @@ const Thread = ({
     if (!el || !latestAssistantMessageId) return;
     const reply = findThreadMessageElement(el, latestAssistantMessageId);
     if (!reply) return;
+    glideRef.current?.rest();
     const viewportRect = el.getBoundingClientRect();
     const replyRect = reply.getBoundingClientRect();
     lockReleasedRef.current = true;
@@ -1372,8 +1442,6 @@ const Thread = ({
   // the chat must still end at its newest message (B52).
   const turnStartIdRef = useRef(latestOperatorMessageId);
   turnStartIdRef.current = latestOperatorMessageId;
-  const threadRevealedRef = useRef(threadRevealed);
-  threadRevealedRef.current = threadRevealed;
   useEffect(() => {
     const el = viewportRef.current;
     const content = contentRef.current;
@@ -1381,7 +1449,11 @@ const Thread = ({
     const growth = createBlockGrowthTracker();
     let turnStart: HTMLElement | null = null;
     const ro = new ResizeObserver(() => {
-      contentSeenHeightRef.current = content.getBoundingClientRect().height;
+      const glide = glideRef.current;
+      glide?.lift();
+      const seenHeight = contentSeenHeightRef.current;
+      const height = content.getBoundingClientRect().height;
+      contentSeenHeightRef.current = height;
       const turnStartId = turnStartIdRef.current;
       if (!turnStartId) turnStart = null;
       else if (!turnStart?.isConnected || turnStart.dataset.messageId !== turnStartId) turnStart = findThreadMessageElement(el, turnStartId);
@@ -1391,9 +1463,21 @@ const Thread = ({
       // resize is that switch, and following it would undo the hold. So would a prepend hold still to settle, held
       // again a frame later against the rows' shape before the switch: it is done, and the anchor taken afresh.
       if (followSkip.take()) {
+        const settling = prependHoldRef.current !== null;
         prependHoldRef.current = null;
-        if (!stickToBottomRef.current) anchorReader(el);
-        return;
+        // A box that closes by its own height holds its place for many frames (ReplyRoom.tsx). What else grew in one of
+        // them is followed as in any other frame.
+        const grewBeside = hasSelfMoves(content) && seenHeight !== null && height - seenHeight - ownGrowth(content) > 1;
+        // Such a box that scrolled nothing has moved nobody: a reader further up is held as in any other frame. The room
+        // of a reply closes as the reply ends, and a list above the reader can leave in that very frame. A tab switch
+        // writes no such note, and stays whole: what stands beside its card may move with it.
+        const readerStays =
+          !settling && hasSelfMoves(content) && readerAnchorRef.current !== null && Math.abs(el.scrollTop - readerAnchorTopRef.current) <= 0.5;
+        if (stickToBottomRef.current ? !grewBeside : !readerStays) {
+          if (!stickToBottomRef.current) anchorReader(el);
+          else glide?.held();
+          return;
+        }
       }
       // Older rows came in this frame (onPrependHeld): put back how far the anchor moved since the commit, as rows
       // changed shape before the paint. The pin to the bottom would put it back only to the half pixel. Content
@@ -1405,16 +1489,18 @@ const Thread = ({
         const following = prependHold.following && stickToBottomRef.current;
         const top = settlePrependHold(el, prependHold.again, following, () => anchorReader(el));
         if (top !== null) markOwnScrollTop(top);
+        if (following) glide?.land();
         return;
       }
       if (stickToBottomRef.current) {
         if (grown && threadRevealedRef.current && !landing.active && holdsReplyStart(el, grown)) {
           lockReleasedRef.current = true;
           stickToBottomRef.current = false;
+          glide?.rest();
           anchorReader(el);
           return;
         }
-        el.scrollTop = el.scrollHeight;
+        followEnd();
         return;
       }
       const anchor = readerAnchorRef.current;
@@ -1425,7 +1511,10 @@ const Thread = ({
       const adjustment = getThreadReaderAnchorAdjustment(el, anchor);
       if (adjustment == null) {
         anchorReader(el);
-      } else if (Math.abs(adjustment) > 0.5) {
+        return;
+      }
+      readerAnchorRef.current = renewThreadReaderAnchor(el, anchor);
+      if (Math.abs(adjustment) > 0.5) {
         el.scrollTop += adjustment;
         // The anchor stays the reader's until they scroll: this scroll's own event must not replace it (see
         // ownScrollTopRef). It reads true at the scrollTop it was put back to.
@@ -1435,8 +1524,12 @@ const Thread = ({
     });
     ro.observe(content);
     return () => ro.disconnect();
-  }, [followSkip, landing, markOwnScrollTop, anchorReader]);
-  const prependHoldActive = useCallback(() => threadRevealedRef.current, []);
+  }, [followSkip, followEnd, landing, markOwnScrollTop, anchorReader]);
+  // Read just before the hold measures the rows, which must be in their places then (row-glide.ts).
+  const prependHoldActive = useCallback(() => {
+    glideRef.current?.lift();
+    return threadRevealedRef.current;
+  }, []);
   useEffect(() => {
     const slot = aboveComposerRef.current;
     if (!slot || !viewportRef.current) return;
@@ -1450,16 +1543,15 @@ const Thread = ({
       // pattern as the settle / on-user-send loops).
       const start = Date.now();
       const tick = () => {
-        const el = viewportRef.current;
-        if (!el) return;
-        el.scrollTop = el.scrollHeight;
+        if (!stickToBottomRef.current) return;
+        followEnd();
         if (Date.now() - start < 360) requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
     });
     ro.observe(slot);
     return () => ro.disconnect();
-  }, [hasAboveComposerSlot]);
+  }, [hasAboveComposerSlot, followEnd]);
 
   // The composer itself expands and collapses as the operator types -- multi-row
   // growth, the queued-draft chip, attachment thumbnails. Like the slider above,
@@ -1477,11 +1569,11 @@ const Thread = ({
       const h = el.clientHeight;
       if (h === lastH) return;
       lastH = h;
-      if (stickToBottomRef.current) el.scrollTop = el.scrollHeight;
+      if (stickToBottomRef.current) followEnd();
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [followEnd]);
 
   // Settle-then-reveal: once content first appears, keep the thread hidden
   // (opacity-0) and pinned to the bottom until its height stops changing, then
@@ -1661,9 +1753,18 @@ const Thread = ({
     <ComposerSheetContext.Provider value={composerSheet}>
     <HomeQuickActionsSlotContext.Provider value={homeQuickActionsSlot}>
     <HomeNoticesSlotContext.Provider value={noticeRoom >= MIN_HOME_NOTICE_ROOM_PX ? homeNoticesSlot : null}>
-    <LatestTodoCallContext.Provider value={latestTodoCallKey}>
+    <LatestTodoCallsContext.Provider value={latestTodoCallKeys}>
     <CurrentReplyContext.Provider value={latestAssistantMessageId}>
     <HiddenSystemNoticesContext.Provider value={hiddenSystemNotices ?? NO_HIDDEN_NOTICES}>
+    <CardActionSessionContext.Provider
+      value={cardActionSession({
+        sessionKey: runtimeSessionKey,
+        readOnly: !!readOnly,
+        hideModelControls: !!hideModelControls,
+        damaged: !!damagedChat,
+      })}
+    >
+    <WaitingCardContext.Provider value={waitingCard}>
     <NowProvider>
     <TeamChatRunsProvider sessionKey={runtimeSessionKey} agentId={composerAgentId || agentName}>
     <ThreadPrimitive.Root className="flex flex-col h-full">
@@ -1860,7 +1961,11 @@ const Thread = ({
               stays blank while its history is unconfirmed. Its overlay shows
               the Player One loader only after one second; the empty hint waits for
               useChatSync to confirm that the message count is zero. */}
-          {emptyNotice !== undefined ? (
+          {damagedChat ? (
+            <div className="mx-auto w-full max-w-[720px]">
+              <DamagedChatCard damagedChat={damagedChat} sessionKey={runtimeSessionKey} />
+            </div>
+          ) : emptyNotice !== undefined ? (
             emptyNotice
           ) : navigationOwnsEmptyState ? null : sessionNotFound && !centered ? (
             missingSessionHint
@@ -1897,6 +2002,8 @@ const Thread = ({
         <PrependAnchorKeeper viewportRef={viewportRef} topRoomRef={topRoomRef} active={prependHoldActive} makeRoom={makePrependRoom} onHeld={onPrependHeld} />
         <RemoteReplyWaitingLine />
         <StuckReplyLine />
+        {/* Under the rows of a chat that has some; an empty one draws it in its empty content, above. */}
+        {damagedChat && messageCount > 0 ? <DamagedChatCard damagedChat={damagedChat} sessionKey={runtimeSessionKey} /> : null}
         {/* The chat's cache: a countdown, then gone quiet or tidied up (A-1126-39). The page's own, never in the transcript. */}
         {!readOnly && runtimeSessionKey ? <CacheNoticeLine sessionKey={runtimeSessionKey} /> : null}
         {/* A share member's arrivals waiting for the person's choice (private-repo/1p/plans/shared-documents/ D27): here on a desktop, inside the observed content so the end stays pinned; in the composer on a phone. */}
@@ -1913,11 +2020,12 @@ const Thread = ({
             The live signal it used to read still exists and still matters -- it
             is what stands the agent's progress line down while a compaction
             runs -- it just no longer draws anything of its own. */}
-        {!compact && !sidebarHidden && <div className="shrink-0" style={{ height: voiceMode ? 90 : 16, transition: "height 400ms ease-in-out" }} />}
+        {!compact && !sidebarHidden && <div {...{ [GLIDE_IGNORE]: "" }} className="shrink-0" style={{ height: voiceMode ? 90 : 16, transition: "height 400ms ease-in-out" }} />}
         </div>
         {/* Room under the last message that a tab switch asked for; empty otherwise (reply-start-hold.ts). */}
         <div ref={spacerElRef} data-thread-spacer aria-hidden className="shrink-0" />
         </ThreadPrimitive.Viewport>
+        <div ref={ghostLayerRef} data-thread-ghosts aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden" />
         {/* The overlay scrollbar: always on show on the phone; elsewhere it
             fades in while scrolling and out after, a desktop's width so it
             can be grabbed (the sidebar's own does the same). A surface that
@@ -1941,6 +2049,7 @@ const Thread = ({
         <ThreadNavigationPills
           viewportRef={viewportRef}
           contentRef={contentRef}
+          glideRef={glideRef}
           latestAssistantMessageId={latestAssistantMessageId}
           historyKey={historyKey}
           totalMessageCount={loadedHistoryMessageCount}
@@ -2018,7 +2127,7 @@ const Thread = ({
                 <VoiceSetupCard need={voiceSetupNeed} onDone={() => setVoiceSetupNeed(null)} />
               </div>
             )}
-            <Composer extra={composerExtra} footnote={centered ? composerFootnote : undefined} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} hideModelControls={hideModelControls} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey && !hideQuickActions} keyboardOpen={keyboardOpen} />
+            <Composer extra={composerExtra} footnote={centered ? composerFootnote : undefined} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} hideModelControls={hideModelControls || damagedChat !== null} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey && !hideQuickActions} keyboardOpen={keyboardOpen} />
           </div>
         )}
         {/* The strip's place beside the input's right edge, laid over the composer's column (or the read-only note's,
@@ -2071,9 +2180,11 @@ const Thread = ({
     </ThreadPrimitive.Root>
     </TeamChatRunsProvider>
     </NowProvider>
+    </WaitingCardContext.Provider>
+    </CardActionSessionContext.Provider>
     </HiddenSystemNoticesContext.Provider>
     </CurrentReplyContext.Provider>
-    </LatestTodoCallContext.Provider>
+    </LatestTodoCallsContext.Provider>
     </HomeNoticesSlotContext.Provider>
     </HomeQuickActionsSlotContext.Provider>
     </ComposerSheetContext.Provider>

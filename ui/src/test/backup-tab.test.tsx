@@ -1027,11 +1027,11 @@ describe("the prepared download", () => {
     expect(screen.queryByRole("link", { name: /Download as one file/ })).not.toBeInTheDocument();
   });
 
-  it("says once that encrypted parts open with the passphrase, in Player One or with the free age tool", async () => {
+  it("says once that encrypted parts open with the passphrase, in Arc or with the free age tool", async () => {
     current = status({ parts: status().parts.map((part) => ({ ...part, filename: `${part.filename}.age` })) });
     renderPrepared();
     expect(
-      await screen.findByText("Encrypted with your passphrase (.age files). Player One opens them on restore; they also open with the free age tool."),
+      await screen.findByText("Encrypted with your passphrase (.age files). Arc opens them on restore; they also open with the free age tool."),
     ).toBeInTheDocument();
   });
 

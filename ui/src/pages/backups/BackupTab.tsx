@@ -48,12 +48,12 @@ const PATH_WORDS: Record<BackupPath, { title: string; card: string; area: string
   download: {
     title: "Download a backup",
     card: "Save the whole instance as files on this computer.",
-    area: "Player One prepares the backup as files to download to this computer, now or later. A broken download resumes where it stopped.",
+    area: "Arc prepares the backup as files to download to this computer, now or later. A broken download resumes where it stopped.",
   },
   move: {
     title: "Move to another Arc",
     card: "Copy everything straight to another Arc, using a move code.",
-    area: "Player One prepares the backup and gives you a one-time code. On the other Arc, open Backups, then Restore, and paste the code under Pull from another Arc. The backup goes straight across; nothing passes through this computer.",
+    area: "Arc prepares the backup and gives you a one-time code. On the other Arc, open Backups, then Restore, and paste the code under Pull from another Arc. The backup goes straight across; nothing passes through this computer.",
   },
 };
 
@@ -714,7 +714,7 @@ export function PreparedDownload({
       ) : null}
       {encrypted ? (
         <p className="text-xs text-muted-foreground">
-          Encrypted with your passphrase (.age files). Player One opens them on restore; they also open with the free age tool.
+          Encrypted with your passphrase (.age files). Arc opens them on restore; they also open with the free age tool.
         </p>
       ) : null}
       {building && !rolling && !canSaveToFolder() ? (

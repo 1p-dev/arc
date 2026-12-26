@@ -392,6 +392,47 @@ describe("the Files tab and the Files button (operator, 2026-10-13)", () => {
     expect(panels.saveView).toHaveBeenLastCalledWith("t1", { url: null });
   });
 
+  it("watches the file of the page on show in a hosted site's folder, on the content host too, and none without a folder", () => {
+    urlPaneProps.length = 0;
+    const url = "https://content.test/__files__/site/";
+    const site = (folder?: string): PanelTab => ({ id: "t1", kind: "url", title: "Site", source: { url, workspaceId: "ws1", folder }, openedBy: "agent", openedAt: 1 });
+    const panels = api({ tabs: [site("shop")], activeTabId: "t1", rev: 1 });
+    const view = render(<PanelHost panels={panels} />);
+    expect(urlPaneProps.at(-1)?.watchPage).toBe("shop/index.html");
+    const say = (location: string, origin: string) =>
+      act(() => {
+        const source = document.querySelector("iframe")?.contentWindow ?? null;
+        window.dispatchEvent(new MessageEvent("message", { data: { channel: HOSTED_PAGE_LOCATION_CHANNEL, location }, source, origin }));
+      });
+    say("/__files__/site/menu/", "https://elsewhere.test");
+    say("/__files__/site/..%2f..%2fprivate.html", "https://content.test");
+    expect(urlPaneProps.at(-1)?.watchPage).toBe("shop/index.html");
+    say("/__files__/site/menu/", "https://content.test");
+    expect(urlPaneProps.at(-1)?.watchPage).toBe("shop/menu/index.html");
+    // The other host's page is watched, not saved: its tab reopens at the address it was opened with.
+    expect(panels.saveView).not.toHaveBeenCalled();
+    view.unmount();
+    render(<PanelHost panels={api({ tabs: [site()], activeTabId: "t1", rev: 1 })} />);
+    expect(urlPaneProps.at(-1)?.watchPage).toBeNull();
+  });
+
+  it("follows a site opened without its last slash, and tells no move for the slash the server adds", () => {
+    urlPaneProps.length = 0;
+    const tab: PanelTab = { id: "t1", kind: "url", title: "Site", source: { url: "/__files__/site", workspaceId: "ws1", folder: "shop" }, openedBy: "agent", openedAt: 1 };
+    const panels = api({ tabs: [tab], activeTabId: "t1", rev: 1 });
+    render(<PanelHost panels={panels} />);
+    expect(urlPaneProps.at(-1)?.watchPage).toBe("shop/index.html");
+    const say = (location: string) =>
+      act(() => {
+        const source = document.querySelector("iframe")?.contentWindow ?? null;
+        window.dispatchEvent(new MessageEvent("message", { data: { channel: HOSTED_PAGE_LOCATION_CHANNEL, location }, source }));
+      });
+    say("/__files__/site/");
+    expect(panels.saveView).not.toHaveBeenCalled();
+    say("/__files__/site/menu.html");
+    expect(urlPaneProps.at(-1)?.watchPage).toBe("shop/menu.html");
+  });
+
   it("shows the new page when the agent points an open page tab at another address (panels update)", () => {
     urlPaneProps.length = 0;
     const page: PanelTab = { id: "t1", kind: "url", title: "test.com", source: { url: "https://test.com/" }, openedBy: "agent", openedAt: 1 };

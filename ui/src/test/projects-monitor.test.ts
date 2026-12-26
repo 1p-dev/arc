@@ -8,6 +8,7 @@ import {
   createProject,
   createProjectSetup,
   deleteProject,
+  getAgentChatProjectIds,
   getEntityProjectIds,
   getProject,
   linkEntity,
@@ -80,6 +81,7 @@ class MockGateway {
       };
     }
     if (method === "project.membership.get") return { ok: true, payload: { projectIds: [PROJECT.id] } };
+    if (method === "project.chatProjects.get") return { ok: true, payload: { projectIds: [PROJECT.id, "project-2"] } };
     return { ok: true, payload: { ok: true } };
   }
 
@@ -266,6 +268,7 @@ describe("project RPC helpers", () => {
       linkedEntityIds: ["agent-1", "agent-2"],
     });
     expect(await getEntityProjectIds(gateway as never, "agent", "agent-1")).toEqual([PROJECT.id]);
+    expect(await getAgentChatProjectIds(gateway as never, "agent-1")).toEqual([PROJECT.id, "project-2"]);
     await stampSessionProject(gateway as never, "agent:main:aa:one", PROJECT.id);
     await assignInitialSessionProject(gateway as never, "agent:main:aa:setup", PROJECT.id);
 
@@ -288,6 +291,7 @@ describe("project RPC helpers", () => {
       ["project.links.list", { projectId: PROJECT.id, entityType: "agent" }],
       ["project.members.list", { projectId: PROJECT.id, entityType: "agent" }],
       ["project.membership.get", { entityType: "agent", entityId: "agent-1" }],
+      ["project.chatProjects.get", { agentId: "agent-1" }],
       ["session_index.setProject", { sessionKey: "agent:main:aa:one", projectId: PROJECT.id }],
       ["session_index.assignInitial", {
         sessionKey: "agent:main:aa:setup",

@@ -11,9 +11,11 @@
  *
  * The harness is the one `a2a-composer-external-audience.test.tsx` uses: the
  * real Composer, its neighbours stubbed, and the queue hook as the send spy.
+ *
+ * A voice note whose send fails is kept too, and says why once.
  */
 
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -24,7 +26,24 @@ const state = vi.hoisted(() => ({
   isRunning: false,
   setText: (() => undefined) as (text: string) => void,
   reset: (() => undefined) as () => void,
+  toast: { error: vi.fn(), success: vi.fn() },
+  recorder: { phase: "idle", streaming: false, elapsedMs: 0, level: 0 },
+  recorderControls: {
+    start: vi.fn(),
+    stop: vi.fn(),
+    cancel: vi.fn(),
+    pause: vi.fn(),
+    resume: vi.fn(),
+    restore: vi.fn(),
+    setInputDevice: vi.fn(),
+    setSending: vi.fn(),
+    setWaiting: vi.fn(),
+    setIdle: vi.fn(),
+  },
+  audio: { sendAudio: vi.fn() },
 }));
+
+vi.mock("sonner", () => ({ toast: state.toast }));
 
 vi.mock("@/monitors/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/monitors/hooks")>()),
@@ -66,21 +85,11 @@ vi.mock("@assistant-ui/react", () => ({
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 
 vi.mock("@/hooks/useAudioRecorder", () => ({
-  useAudioRecorder: () => [
-    { phase: "idle", streaming: false, elapsedMs: 0, level: 0 },
-    {
-      start: vi.fn(),
-      stop: vi.fn(),
-      cancel: vi.fn(),
-      pause: vi.fn(),
-      resume: vi.fn(),
-      setInputDevice: vi.fn(),
-    },
-  ],
+  useAudioRecorder: () => [state.recorder, state.recorderControls],
 }));
 
 vi.mock("@/contexts/AudioRecordingContext", () => ({
-  useAudioRecording: () => ({ sendAudio: vi.fn() }),
+  useAudioRecording: () => state.audio,
 }));
 
 vi.mock("@/contexts/VoiceSettingsContext", () => ({
@@ -119,7 +128,10 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   useChatRemoteReplyWaiting: () => null,
 }));
 
-vi.mock("@/gateway/sessionIndexReadCache", () => ({ useSessionIndexEntry: () => undefined }));
+vi.mock("@/gateway/sessionIndexReadCache", () => ({
+  useSessionIndexEntry: () => undefined,
+  useSessionIndexRead: () => ({ answered: 1, failed: false, failedRequest: 0, start: null, readAgain: () => {} }),
+}));
 vi.mock("@/contexts/ChatModelContext", () => ({
   useChatModelOptional: () => undefined,
   useChatModel: () => ({ revertQueuedModel: vi.fn() }),
@@ -133,7 +145,11 @@ vi.mock("@/contexts/SidebarCollapseContext", async (importOriginal) => {
   };
 });
 
-vi.mock("@/components/chat/AudioRecorder", () => ({ AudioRecorder: () => null }));
+vi.mock("@/components/chat/AudioRecorder", () => ({
+  AudioRecorder: ({ onSend }: { onSend: () => void }) => (
+    <button type="button" onClick={onSend}>Send voice note</button>
+  ),
+}));
 vi.mock("@/components/chat/model-picker/ModelEffortPicker", () => ({ ModelEffortPicker: () => null }));
 vi.mock("@/components/chat/SlashCommandPalette", () => ({ SlashCommandPalette: () => null }));
 vi.mock("@/components/chat/ContextUsageIndicator", () => ({
@@ -166,6 +182,7 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
 }));
 
 import { Composer } from "@/components/assistant-ui/thread/composer";
+import { SendPreAcceptError } from "@/lib/server-composer-queue";
 
 type Pointers = { primary: "coarse" | "fine"; anyFine: boolean };
 
@@ -198,6 +215,9 @@ beforeEach(() => {
   state.reset = reset;
   state.isRunning = false;
   state.roster = [];
+  state.recorder.phase = "idle";
+  state.toast.error.mockClear();
+  state.recorderControls.restore.mockClear();
 });
 
 afterEach(() => {
@@ -309,5 +329,26 @@ describe("a typed draft and a blur (#756)", () => {
     const { input } = typeADraft();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a voice note whose send fails", () => {
+  it.each([
+    ["says nothing more when the server's reason is on screen already", new SendPreAcceptError("Pick another model."), []],
+    ["says why when nothing has yet", new Error("Workspace is full."), [["Workspace is full."]]],
+  ])("keeps the recording, and %s", async (_name, error, said) => {
+    pointers({ primary: "fine", anyFine: true });
+    const recording = { blob: new Blob(["voice"], { type: "audio/webm" }), durationMs: 1200 };
+    state.recorder.phase = "recording";
+    state.recorderControls.stop.mockResolvedValue(recording);
+    state.audio.sendAudio.mockRejectedValue(error);
+    render(<Composer started keyboardOpen={false} />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send voice note" }));
+    });
+
+    expect(state.recorderControls.restore.mock.calls).toEqual([[recording]]);
+    expect(state.toast.error.mock.calls).toEqual(said);
   });
 });

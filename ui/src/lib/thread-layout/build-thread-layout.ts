@@ -19,6 +19,8 @@
 import { classifyRow, hasNoticeAfter, hasNoticeBefore, turnNumbersOf, type RowClass } from "./classify-row";
 import { MODE_RULES } from "./mode-rules";
 import { isOperatorBubble, isOutsider } from "./names";
+import { withOvertakenStops } from "./repeated-stops";
+import { SHOW_PLAN } from "./show-plan";
 import { layOutRuns, runStandOf } from "./team-runs";
 import { drawTurn, slotOf, type DraftPiece } from "./turn-block";
 import { footerOwners, footerReminders, type FooterPiece } from "./turn-footer-owners";
@@ -27,9 +29,6 @@ import { sumTurnFooter } from "./turn-footer";
 import type { LayoutContext, LayoutRow, RowPlan, ThreadBlock, ThreadLayout } from "./types";
 
 const NO_PLANS: ReadonlyMap<string, RowPlan> = new Map();
-
-/** What a row draws: as it always did, unless the layout says otherwise. */
-export const SHOW_PLAN: RowPlan = { draw: "row", footer: "own" };
 
 /** Every row on its own, as the thread always drew it: each reply with its own footer, each message between agents a card. */
 function showBlock(row: LayoutRow, cls: RowClass): ThreadBlock {
@@ -168,7 +167,7 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
   close();
 
   if (rule.tally === "none") {
-    return { mode, blocks, runs: [], plans };
+    return { mode, blocks, runs: [], plans: withOvertakenStops(plans, rows, classes) };
   }
 
   // The messages between agents, by where they arrived, once every row's own plan is known.
@@ -176,7 +175,7 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
   const laid = layOutRuns(rows, classes, stands, ctx.ownAgentId, ctx.open);
   for (const [rowId, plan] of laid.cards) plans.set(rowId, plan);
   for (const [rowId, chip] of laid.chips) plans.set(rowId, { ...(plans.get(rowId) ?? SHOW_PLAN), chip });
-  return { mode, blocks, runs: laid.runs, plans };
+  return { mode, blocks, runs: laid.runs, plans: withOvertakenStops(plans, rows, classes) };
 }
 
 export function planOf(layout: ThreadLayout, rowId: string): RowPlan {

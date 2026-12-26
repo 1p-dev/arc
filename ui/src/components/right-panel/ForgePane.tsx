@@ -17,6 +17,7 @@
  */
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { QuietScroller } from "@/components/QuietScroller";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -446,7 +447,7 @@ function ForgeGallery({
   }
 
   return (
-    <div className="flex-1 overflow-y-auto">
+    <QuietScroller frameClassName="flex-1" className="overflow-y-auto">
       {/* Agent-applied structural narrowing surfaced in the bar, clearable. */}
       {hasStructural && (
         <div className="px-5 py-2 border-b border-border bg-primary/5 flex items-center gap-2 text-xs">
@@ -499,7 +500,7 @@ function ForgeGallery({
           />
         ))
       )}
-    </div>
+    </QuietScroller>
   );
 }
 
@@ -805,7 +806,7 @@ function ForgePreview({
  *  as real tiles so the layout doesn't jump when templates arrive. */
 function ForgeGallerySkeleton() {
   return (
-    <div className="flex-1 overflow-y-auto" aria-busy="true" aria-label="Loading templates">
+    <QuietScroller frameClassName="flex-1" className="overflow-y-auto" aria-busy="true" aria-label="Loading templates">
       {[0, 1, 2].map((row) => (
         <div key={row} className="py-3">
           <div className="px-5 pb-2 flex items-baseline gap-2">
@@ -831,7 +832,7 @@ function ForgeGallerySkeleton() {
           </div>
         </div>
       ))}
-    </div>
+    </QuietScroller>
   );
 }
 
@@ -843,7 +844,7 @@ function ForgePreviewSkeleton() {
 
   return (
     <div className="flex-1 flex flex-col min-h-0" aria-busy="true" aria-label="Loading template">
-      <div className="flex-1 overflow-y-auto">
+      <QuietScroller frameClassName="flex-1" className="overflow-y-auto">
         <div className="px-5 pt-5 pb-3 flex items-start gap-4">
           <div className="w-28 h-28 rounded-lg bg-muted animate-pulse shrink-0" />
           <div className="flex-1 min-w-0 space-y-2 pt-1">
@@ -868,7 +869,7 @@ function ForgePreviewSkeleton() {
             ))}
           </div>
         </div>
-      </div>
+      </QuietScroller>
     </div>
   );
 }

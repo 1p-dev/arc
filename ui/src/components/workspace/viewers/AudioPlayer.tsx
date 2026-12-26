@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import WaveSurfer from "wavesurfer.js";
 import { CircleGauge, Volume2, VolumeX } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
+import { AudioLoadFailed, AudioLoading } from "./AudioLoadState";
 
 // Lazy-loaded by FileViewer so wavesurfer.js (~40 kB) only downloads when an
 // audio file is actually opened, not as part of the workspace route chunk.
@@ -43,6 +44,11 @@ export default function AudioPlayer({
   const [muted, setMuted] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  /** How much of the file has arrived; null while the size is not known. */
+  const [percent, setPercent] = useState<number | null>(null);
+  /** Retry counts up, which builds the player again and so asks for the file again. */
+  const [attempt, setAttempt] = useState(0);
 
   // Flash overlay refs -- direct DOM, no React state.
   const flashCircleRef = useRef<HTMLDivElement | null>(null);
@@ -217,6 +223,10 @@ export default function AudioPlayer({
     };
 
     const unsubs = [
+      // Without a Content-Length the player divides by zero, so only a real percentage is shown.
+      ws.on("loading", (loaded) => setPercent(Number.isFinite(loaded) ? Math.min(100, Math.max(0, loaded)) : null)),
+      // The download, the decoding or the browser's own player failed. Unheard, the buttons stayed grey for good.
+      ws.on("error", () => setFailed(true)),
       ws.on("ready", () => {
         setDuration(ws.getDuration());
         setReady(true);
@@ -266,11 +276,13 @@ export default function AudioPlayer({
       }
       if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
       setReady(false);
+      setFailed(false);
+      setPercent(null);
       setPlaying(false);
       setCurrentTime(0);
       setDuration(0);
     };
-  }, [src, directUrl, triggerFlash]);
+  }, [src, directUrl, triggerFlash, attempt]);
 
   // Find the nearest [data-vu-host] ancestor (modal), or fall back to the player div.
   useEffect(() => {
@@ -312,7 +324,13 @@ export default function AudioPlayer({
     <div ref={playerDivRef} className="relative flex flex-col gap-6 w-full max-w-4xl px-12 py-10">
       {/* Waveform + ripple canvas + flash overlay */}
       <div ref={waveWrapRef} className="relative w-full" style={{ height: 288 }}>
-          <div ref={containerRef} className="w-full rounded-xl overflow-hidden" style={{ height: 288 }} />
+        {/* Out of sight once failed: a file can fail after its wave is drawn, and the message takes the wave's place. */}
+        <div ref={containerRef} className={`w-full rounded-xl overflow-hidden ${failed ? "invisible" : ""}`} style={{ height: 288 }} />
+        {failed ? (
+          <AudioLoadFailed onRetry={() => setAttempt((n) => n + 1)} />
+        ) : ready ? null : (
+          <AudioLoading percent={percent} />
+        )}
         {/* Flash overlay centred on the waveform */}
         <div className="plyr-flash-overlay pointer-events-none absolute inset-0 flex items-center justify-center">
           <div ref={flashCircleRef} className="plyr-flash-circle flex items-center justify-center rounded-full bg-black/60 text-white">

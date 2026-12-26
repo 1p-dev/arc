@@ -198,14 +198,14 @@ export function ChatSettingsDialog({
                   </p>
                   {/* What the open page applies to, this chat or every chat: the list holds both, so the page says. */}
                   <DialogDescription data-chat-settings-scope className="text-xs leading-4 text-muted-foreground">
-                    {active.area.description}
+                    {active.section.description ?? active.area.description}
                   </DialogDescription>
                 </div>
                 <CloseButton />
               </div>
             ) : (
               <DialogDescription data-chat-settings-scope className={PHONE_SCOPE}>
-                {active.area.description}
+                {active.section.description ?? active.area.description}
               </DialogDescription>
             )}
             {pageTabs}

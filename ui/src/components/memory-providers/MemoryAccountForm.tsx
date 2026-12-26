@@ -181,7 +181,7 @@ export function MemoryAccountForm({
           <p>{memoryKeptAt({ ...provider, providerName: provider.name })}</p>
           {leaves ? <p>{leaves}</p> : null}
           {memorySaves(provider) === "never" ? <p>Its projects are searched and read; agents do not save to them.</p> : null}
-          {memorySaves(provider) === "later" ? <p>Its spaces are searched and read; saving to them from Player One is still to come.</p> : null}
+          {memorySaves(provider) === "later" ? <p>Its spaces are searched and read; saving to them from Arc is still to come.</p> : null}
         </div>
       </aside>
     </div>

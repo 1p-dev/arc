@@ -695,6 +695,7 @@ function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: 
     return (
       <span
         role="status"
+        data-glide-placeholder
         className="not-prose my-2 inline-flex items-center gap-2 text-sm text-muted-foreground"
       >
         <span aria-hidden="true" className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full inline-block" />

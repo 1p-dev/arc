@@ -104,6 +104,17 @@ export function listEndKeyOf(messages: readonly PrependMessage[]): string | null
   return `${index >= 0 ? endKeyOf(messages[index]) : "start"}${live}`;
 }
 
+/**
+ * Whether the list's end changed only because the running reply was written down: its live row became a transcript
+ * row in the same place. That is no next message, so the room under the thread's end stays (Thread.tsx).
+ */
+export function isReplyWrittenDown(
+  before: { readonly end: string | null; readonly count: number },
+  after: { readonly end: string | null; readonly count: number; readonly role: string | null },
+): boolean {
+  return after.role === "assistant" && before.count === after.count && before.end?.endsWith("+live") === true && after.end?.endsWith("+live") === false;
+}
+
 /** The ends of the thread's message list, enough to tell rows inserted at its top from any other change. */
 export type ThreadRowSpan = {
   readonly firstId: string | null;

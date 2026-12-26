@@ -19,7 +19,8 @@ const METHODS = readFileSync(fileURLToPath(new URL("../../docs/technical/referen
 
 export type Call = { method: string; params: Record<string, unknown> };
 
-export function fakeInboxGateway(page: Page) {
+/** `more` answers a method first, for a spec that needs more of the app than the Inbox; undefined falls through. */
+export function fakeInboxGateway(page: Page, more?: (method: string, params: Record<string, unknown>) => unknown) {
   const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
   const dismissed = new Set<string>();
   const calls: Call[] = [];
@@ -52,6 +53,8 @@ export function fakeInboxGateway(page: Page) {
     };
   };
   const answer = (method: string, params: Record<string, unknown>): unknown => {
+    const own = more?.(method, params);
+    if (own !== undefined) return own;
     switch (method) {
       case "onboard.status":
         return { hasCredentials: true, providers: [], accountOrder: {} };

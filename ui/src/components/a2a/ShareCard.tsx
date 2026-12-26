@@ -116,7 +116,7 @@ export function ShareCard({
           // often a good link behind a slow network, so this says what happened
           // and the surface still offers whatever it was going to offer.
           <p className="mt-1 text-[11px] text-muted-foreground">
-            Player One could not read the details from that installation, so this is all it can show.
+            Arc could not read the details from that installation, so this is all it can show.
           </p>
         ) : null}
         {footnote ? <div className="mt-1 text-[11px] text-muted-foreground">{footnote}</div> : null}

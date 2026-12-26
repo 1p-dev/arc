@@ -29,7 +29,7 @@ const LINK_CLASS =
 function IndexLinks({ item }: { item: FoldRuntimeItem }) {
   const { memory_spaces, workspaces, sources } = item.associations;
   if (memory_spaces.length + workspaces.length + sources.length === 0) {
-    return <p className="text-xs text-muted-foreground">Nothing in Player One links to this index.</p>;
+    return <p className="text-xs text-muted-foreground">Nothing in Arc links to this index.</p>;
   }
   return (
     <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">

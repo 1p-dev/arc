@@ -27,7 +27,7 @@ export const ACCOUNT_KIND_LABELS: Readonly<Record<AccountKind, string>> = {
 export const ACCOUNT_KIND_MEANINGS: Readonly<Record<AccountKind, string>> = {
   api: "an API key, billed per token by the provider",
   subscription: "a plan or sign-in, not a pay-per-token key",
-  included: "provided with Player One, at no cost to you",
+  included: "provided with Player One",
 };
 
 export function accountKindTitle(kind: AccountKind): string {

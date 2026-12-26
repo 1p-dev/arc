@@ -318,12 +318,11 @@ function installServerQueueRuntime(gateway: GatewayClient, sessionKey: string): 
       }
       case "chat.abort": {
         running = false;
+        // Stop lets the waiting messages go next; only the panel's own Pause holds them.
         const next = bump({
-          paused: true,
-          pauseReason: "user",
           items: queue.items.map((item) =>
             item.kind === "message" && !item.agentRead
-              ? { ...item, state: "paused", editable: true, cancellable: true }
+              ? { ...item, state: queue.paused ? "paused" : "queued", editable: true, cancellable: true }
               : item,
           ),
         });

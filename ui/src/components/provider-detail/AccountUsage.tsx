@@ -10,6 +10,7 @@ import { useMinuteNow } from "@/hooks/useMinuteNow";
 import { formatTimeSince } from "@/lib/duration";
 import { cn } from "@/lib/utils";
 import { DETAIL_CARD, DetailSection } from "./DetailSection";
+import { usageReadingState } from "./usage-reading";
 
 /** A snapshot worth drawing: one with a quota window or a balance. Anything else is no usage at all. */
 function shown(snapshot: ProviderUsageSnapshot | undefined): ProviderUsageSnapshot | undefined {
@@ -56,15 +57,15 @@ export function WithAccountUsage({
  * how long ago it was updated.
  */
 function usageLine(snapshot: ProviderUsageSnapshot, refresh: UsageRefresh | undefined, now: number): string {
-  const error = refresh?.error;
-  if (snapshot.refreshIssue || error) {
-    const reason = (snapshot.refreshIssue?.message ?? error ?? "").trim().replace(/\.+$/, "");
+  const state = usageReadingState(snapshot, refresh);
+  if (state === "failed") {
+    const reason = (snapshot.refreshIssue?.message ?? refresh?.error ?? "").trim().replace(/\.+$/, "");
     return reason
       ? `Last known figures: the latest refresh did not get through (${reason}).`
       : "Last known figures: the latest refresh did not get through.";
   }
-  if (!snapshot.stale) return "How much of each allowance is used.";
-  if (snapshot.refreshing || refresh?.refreshing) return "Refreshing…";
+  if (state === "current") return "How much of each allowance is used.";
+  if (state === "refreshing") return "Refreshing…";
   const updatedAt = snapshot.lastSuccessAt ?? snapshot.observedAt;
   if (updatedAt !== undefined && Number.isFinite(updatedAt)) {
     const age = formatTimeSince(updatedAt, now);

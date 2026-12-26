@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Check, ChevronDown, Loader2, Search } from "lucide-react";
 
 import { ResponsivePopover } from "@/components/ui/responsive-popover";
@@ -10,6 +10,10 @@ import { cn } from "@/lib/utils";
 export interface PagedPickerItem {
   id: string;
   name: string;
+  /** Optional second line rendered under `name` (for example agent name and activity). */
+  subtitle?: string;
+  /** Optional leading avatar or icon rendered beside the label. */
+  avatar?: ReactNode;
 }
 
 /** One page from the server: the rows and the cursor for the next page (null at the end). */
@@ -17,6 +21,8 @@ export interface PagedPickerPage {
   items: PagedPickerItem[];
   nextCursor: string | null;
 }
+
+const MAX_AUTO_SKIP_PAGES = 5;
 
 /**
  * The site's picker for a collection too large to hold in the browser: the
@@ -39,6 +45,8 @@ export function PagedPicker({
   triggerClassName,
   trigger,
   clearOption,
+  excludeIds,
+  popoverAlign = "start",
 }: {
   value?: string;
   /** Name of the chosen row, which may not be in the loaded pages. */
@@ -55,6 +63,10 @@ export function PagedPicker({
   trigger?: ReactElement;
   /** A first row that clears the choice, e.g. "Bring it from the backup". */
   clearOption?: { value: string; label: string };
+  /** Row ids already chosen elsewhere, hidden from the list. */
+  excludeIds?: readonly string[];
+  /** Desktop popover horizontal alignment relative to the trigger. */
+  popoverAlign?: "start" | "end";
 }) {
   const [open, setOpen] = useState(false);
   const triggerLabel = valueLabel ?? (clearOption && value === clearOption.value ? clearOption.label : value) ?? placeholder;
@@ -81,22 +93,23 @@ export function PagedPicker({
       trigger={trigger ?? defaultTrigger}
       title={label}
       titleHidden
-      popover={{ align: "start", side: "bottom", arrow: true, collisionPadding: 8, className: "w-72 p-0" }}
+      popover={{ align: popoverAlign, side: "bottom", arrow: true, collisionPadding: 8, className: "w-72 p-0" }}
     >
-        {open ? (
-          <PagedPickerPanel
-            value={value}
-            onChange={(id) => {
-              onChange(id);
-              setOpen(false);
-            }}
-            loadPage={loadPage}
-            label={label}
-            searchPlaceholder={searchPlaceholder}
-            emptyText={emptyText}
-            clearOption={clearOption}
-          />
-        ) : null}
+      {open ? (
+        <PagedPickerPanel
+          value={value}
+          onChange={(id) => {
+            onChange(id);
+            setOpen(false);
+          }}
+          loadPage={loadPage}
+          label={label}
+          searchPlaceholder={searchPlaceholder}
+          emptyText={emptyText}
+          clearOption={clearOption}
+          excludeIds={excludeIds}
+        />
+      ) : null}
     </ResponsivePopover>
   );
 }
@@ -109,6 +122,7 @@ function PagedPickerPanel({
   searchPlaceholder,
   emptyText,
   clearOption,
+  excludeIds,
 }: {
   value?: string;
   onChange: (id: string) => void;
@@ -117,6 +131,7 @@ function PagedPickerPanel({
   searchPlaceholder: string;
   emptyText: string;
   clearOption?: { value: string; label: string };
+  excludeIds?: readonly string[];
 }) {
   const isMobile = useIsMobile();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -125,12 +140,23 @@ function PagedPickerPanel({
   const loadRef = useRef(loadPage);
   loadRef.current = loadPage;
   const epoch = useRef(0);
+  const autoSkippedRef = useRef(0);
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<PagedPickerItem[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const excludedSet = useMemo(() => new Set(excludeIds ?? []), [excludeIds]);
+  const visibleItems = useMemo(
+    () => (excludedSet.size === 0 ? items : items.filter((item) => !excludedSet.has(item.id))),
+    [items, excludedSet],
+  );
+  const hasRichRows = useMemo(
+    () => visibleItems.some((item) => item.avatar !== undefined || item.subtitle !== undefined),
+    [visibleItems],
+  );
 
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(search.trim()), 250);
@@ -145,6 +171,7 @@ function PagedPickerPanel({
 
   useEffect(() => {
     const mine = ++epoch.current;
+    autoSkippedRef.current = 0;
     setLoading(true);
     setError(null);
     loadRef.current(query, undefined).then(
@@ -182,9 +209,17 @@ function PagedPickerPanel({
     );
   }, [cursor, loading, query]);
 
+  // If every row on the loaded page was excluded, advance automatically up to a small cap.
+  useEffect(() => {
+    if (!loading && !error && visibleItems.length === 0 && cursor && autoSkippedRef.current < MAX_AUTO_SKIP_PAGES) {
+      autoSkippedRef.current += 1;
+      loadMore();
+    }
+  }, [loading, error, visibleItems.length, cursor, loadMore]);
+
   useInfiniteSentinel(sentinelRef, listRef, loadMore, Boolean(cursor) && !loading);
 
-  const row = (id: string, name: string) => {
+  const renderPlainRow = (id: string, name: string) => {
     const selected = id === value;
     return (
       <button
@@ -201,8 +236,32 @@ function PagedPickerPanel({
     );
   };
 
+  const renderItemRow = (item: PagedPickerItem) => {
+    if (!hasRichRows) {
+      return renderPlainRow(item.id, item.name);
+    }
+    const selected = item.id === value;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        role="option"
+        aria-selected={selected}
+        onClick={() => onChange(item.id)}
+        className="flex min-h-11 w-full items-center gap-2.5 rounded-[9px] px-2 py-1 text-left tracking-normal transition-colors hover:bg-accent"
+      >
+        {item.avatar ? <span className="shrink-0">{item.avatar}</span> : null}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-foreground">{item.name}</span>
+          {item.subtitle ? <span className="block truncate text-xs text-muted-foreground">{item.subtitle}</span> : null}
+        </span>
+        {selected ? <Check className="h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" /> : null}
+      </button>
+    );
+  };
+
   return (
-    <div className={isMobile ? "flex min-h-0 flex-1 flex-col bg-popover" : "w-72 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl bg-popover"}>
+    <div className={isMobile ? "flex min-h-0 flex-1 flex-col bg-popover" : "w-72 max-w-[calc(100vw-1rem)] overflow-hidden rounded-[14px] bg-popover"}>
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
         <input
@@ -215,14 +274,19 @@ function PagedPickerPanel({
           }}
           placeholder={searchPlaceholder}
           aria-label={`Search: ${label}`}
-          className="w-full bg-transparent py-2.5 pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground"
+          className="w-full bg-transparent py-2.5 pl-9 pr-3 text-sm tracking-normal text-foreground outline-none placeholder:text-muted-foreground"
         />
       </div>
-      <div ref={listRef} role="listbox" aria-label={label} className={cn("overflow-y-auto py-1", isMobile ? "min-h-0 flex-1" : "max-h-72")}>
-        {clearOption ? row(clearOption.value, clearOption.label) : null}
-        {items.map((item) => row(item.id, item.name))}
+      <div
+        ref={listRef}
+        role="listbox"
+        aria-label={label}
+        className={cn("overflow-y-auto", hasRichRows ? "p-1.5" : "py-1", isMobile ? "min-h-0 flex-1" : "max-h-72")}
+      >
+        {clearOption ? renderPlainRow(clearOption.value, clearOption.label) : null}
+        {visibleItems.map(renderItemRow)}
         {error ? <div role="alert" className="px-3 py-4 text-center text-xs text-destructive">{error}</div> : null}
-        {!loading && !error && items.length === 0 ? (
+        {!loading && !error && visibleItems.length === 0 ? (
           <div className="px-3 py-4 text-center text-xs text-muted-foreground">{emptyText}</div>
         ) : null}
         {cursor || loading ? (

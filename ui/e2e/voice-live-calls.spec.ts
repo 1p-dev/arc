@@ -1,9 +1,8 @@
 /**
- * The Voice pages say, before any call is tried, when a voice provider's connection takes no live call
- * (private-repo/1p/plans/one-provider-connection/, phase 7): a provider connected with an endpoint of
- * its own (a gateway or a proxy) speaks replies there, but the voice bot reaches the provider only at its public
+ * The Voice pages say, before any call is tried, when a voice provider's connection takes no live call: a provider
+ * connected with an endpoint of its own (a gateway or a proxy) speaks replies there, but the voice bot reaches the provider only at its public
  * address, so a call on it is refused. `voice.connections` answers `liveCalls: false` with the sentence the call would
- * be refused with, and the Voice Test page and the agent's Voice tab show it.
+ * be refused with, and the Voice Test page and the agent's pane on Admin > Voice show it.
  *
  * Gateway-agnostic: the page is the Voice gallery (ui/dev-cards/gallery-voice.tsx), whose stand-in answers the voice
  * RPCs in the runtime's shapes. From ui/:
@@ -43,26 +42,25 @@ test("the Voice Test page says nothing about live calls when every provider is o
   await expect(setup.locator("[data-voice-live-call-notice]")).toHaveCount(0);
 });
 
-test("the agent's Voice tab says its provider takes no live call, lists its voices, and keeps fast voice off", async ({ page }) => {
+test("the agent's pane says its provider takes no live call, lists its voices, and keeps fast calls off", async ({ page }) => {
   await open(page, { view: "agent", scenario: "own-endpoint" });
-  const section = page.getByTestId("agent-voice");
-  await expect(section.getByRole("heading", { name: "Voice", level: 2 })).toBeVisible({ timeout: 60_000 });
+  const pane = page.locator("[data-agent-voice-pane]");
+  await expect(pane.getByRole("heading", { name: "Front Desk", level: 2 })).toBeVisible({ timeout: 60_000 });
 
-  const notice = section.locator("[data-voice-live-call-notice]");
+  const notice = pane.locator("[data-voice-live-call-notice]");
   await expect(notice).toBeVisible();
   await expect(notice).toContainText(SENTENCE);
+  // A fast call is a live call on OpenAI's live model, so it cannot be chosen.
+  await expect(pane.getByRole("radio", { name: "Fast call" })).toBeDisabled();
+  await expect(pane).toContainText("This needs OpenAI connected at its own public address.");
   // Spoken replies run on that endpoint, so its voices are listed to choose from.
-  await expect(section.getByText("Marin")).toBeVisible();
-  // A realtime call is a live call on OpenAI Realtime, so the Call mode cannot be Realtime.
-  const realtime = page.getByRole("group", { name: "Call mode" }).getByRole("radio", { name: "Realtime" });
-  await expect(realtime).toBeDisabled();
-  await expect(section).toContainText("Realtime needs OpenAI connected without an endpoint of its own");
+  await pane.getByRole("button", { name: "Change Front Desk’s voice" }).click();
+  await expect(page.getByRole("dialog").getByRole("radio", { name: "Marin" })).toBeVisible();
 });
 
-test("the agent's Voice tab shows no live-call notice, and fast voice can be turned on, on the public address", async ({ page }) => {
+test("the agent's pane shows no live-call notice, and a fast call can be chosen, on the public address", async ({ page }) => {
   await open(page, { view: "agent", scenario: "public" });
-  const section = page.getByTestId("agent-voice");
-  await expect(section.getByText("Marin")).toBeVisible({ timeout: 60_000 });
-  await expect(section.locator("[data-voice-live-call-notice]")).toHaveCount(0);
-  await expect(page.getByRole("group", { name: "Call mode" }).getByRole("radio", { name: "Realtime" })).toBeEnabled();
+  const pane = page.locator("[data-agent-voice-pane]");
+  await expect(pane.getByRole("radio", { name: "Fast call" })).toBeEnabled({ timeout: 60_000 });
+  await expect(pane.locator("[data-voice-live-call-notice]")).toHaveCount(0);
 });

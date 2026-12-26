@@ -57,6 +57,7 @@ import {
 } from "@/gateway/permissionRequests";
 import { useGateway } from "@/gateway/hooks";
 import { GatewayRequestError } from "@/gateway/requestError";
+import { AGENT_TYPE_CHANGE_COPY, type ChangeableAgentType, isChangeableAgentType } from "@/lib/agentTypeChange";
 import { isPermissionMode, permissionTabPath, type PermissionMode } from "@/lib/permissionModes";
 import { providerDisplayName } from "@/lib/provider-display";
 import { cn } from "@/lib/utils";
@@ -67,6 +68,8 @@ import { ShareCopyBox } from "@/components/sharing/ShareCopyBox";
 import { ShareChangeDetail, ShareChangeIcon, ShareChangeWhat } from "@/components/sharing/share-permission-change";
 import { readShareChange, type ShareChange } from "@/components/sharing/share-permission-change-read";
 import { AccountPlaceTerms, readAccountPlaceChange, type AccountPlaceChange } from "./AccountPlaceTerms";
+import { asksForPlan, planOutcome, usesWithAnswer } from "./account-plan-change";
+import { AccountPlanTerms } from "./AccountPlanTerms";
 import {
   harnessPoolChangeBiller,
   harnessPoolChangeLogoId,
@@ -97,6 +100,8 @@ const names = (value: unknown): string[] =>
 type Change =
   | { kind: "mode"; mode: PermissionMode }
   | { kind: "tools"; group?: string; allow: string[]; deny: string[] }
+  /** The agent's type, changed whole: its tools, skills and record. */
+  | { kind: "agent-type"; to: ChangeableAgentType }
   | { kind: "workspaces"; share: string[]; unshare: string[] }
   | { kind: "sandbox-admin"; enabled: boolean }
   | {
@@ -146,6 +151,9 @@ function readChange(value: unknown): Change {
     case "mode":
       return isPermissionMode(raw.mode) ? { kind: "mode", mode: raw.mode } : { kind: "unknown" };
     case "tools":
+      if (raw.profile !== undefined) {
+        return isChangeableAgentType(raw.profile) ? { kind: "agent-type", to: raw.profile } : { kind: "unknown" };
+      }
       return {
         kind: "tools",
         ...(typeof raw.group === "string" && raw.group ? { group: raw.group } : {}),
@@ -324,7 +332,7 @@ function ChangeIcon({ change }: { change: Change }) {
       />;
   }
   const Icon: LucideIcon =
-    change.kind === "tools"
+    change.kind === "tools" || change.kind === "agent-type"
       ? Wrench
       : change.kind === "workspaces"
         ? FolderOpen
@@ -360,6 +368,19 @@ function NameChips({ items, sign, attribute }: { items: string[]; sign: "+" | "â
 function ChangeDetail({ change }: { change: Change }) {
   if (change.kind === "share") {
     return <ShareChangeDetail change={change.share} />;
+  }
+  if (change.kind === "agent-type") {
+    const copy = AGENT_TYPE_CHANGE_COPY[change.to];
+    return (
+      <div data-permission-request-agent-type={change.to} className="mt-1.5 space-y-1 text-[11px] text-muted-foreground">
+        <p>
+          <span className="font-medium text-foreground/80">{copy.difference.heading}:</span> {copy.difference.text}
+        </p>
+        <p>
+          <span className="font-medium text-foreground/80">It keeps:</span> {copy.keeps}
+        </p>
+      </div>
+    );
   }
   if (change.kind === "account-place") {
     return <AccountPlaceTerms change={change} biller={resolveProviderFamily(change.provider).label} />;
@@ -641,6 +662,8 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
   const targetName = text(data, "targetName") ?? targetId ?? "this agent";
   const requesterLabel = text(data, "requesterName") ?? text(data, "requesterId") ?? text(data, "targetName");
   const change = readChange(data?.change);
+  // What approving switches on besides the model stands under the question, in ordinary weight.
+  const alsoAt = question.indexOf(". This also switches the account on for ");
   const expiresAtMs = num(data, "expiresAtMs");
   const promptedBy = readPromptedBy(data);
   // The link an approved share `create` made, shown once under its answered line (D7).
@@ -651,6 +674,8 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
 
   const [answered, setAnswered] = useState<"approved" | "denied" | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  // The plan switch of a card that asks whether the account is on a plan: on until the operator moves it.
+  const [onPlan, setOnPlan] = useState(true);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   // Allow/Approve refused because what the card shows no longer holds (billing, uses, or pool changed since it was asked):
   // Approve/Allow goes, and the card says so where the buttons were (A-1201).
@@ -665,7 +690,8 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
     setBusy(true);
     setFailure(undefined);
     try {
-      await resolvePermissionRequest(gateway, requestId, decision);
+      const answer = decision === "approve" && asksForPlan(change) ? { accountPlan: onPlan } : undefined;
+      await resolvePermissionRequest(gateway, requestId, decision, answer);
       setAnswered(decision === "approve" ? "approved" : "denied");
     } catch (error) {
       if (error instanceof PermissionRequestStaleError) {
@@ -689,8 +715,15 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
   // lists every path in full, which the file list under it already does.
   const shareWhat = change.kind === "share" ? <ShareChangeWhat change={change.share} /> : null;
   const agentName = targetName === "this agent" ? "Your agent" : targetName;
+  // What was answered is on the settled entry; until it arrives, it is what this card just sent.
+  const savedPlan = typeof data?.accountPlan === "boolean" ? data.accountPlan : answered ? onPlan : undefined;
+  const planLine = asksForPlan(change) && savedPlan !== undefined ? planOutcome(change, savedPlan) : undefined;
   const answeredSentence = (state: "approved" | "denied" | "expired"): ReactNode =>
-    shareWhat === null ? undefined : state === "approved" ? (
+    planLine && state === "approved" ? (
+      <>
+        <span className="font-medium text-foreground/80">{planLine.label}:</span> {planLine.what}
+      </>
+    ) : shareWhat === null ? undefined : state === "approved" ? (
       <>
         You approved {agentName}&apos;s request to {shareWhat}.
       </>
@@ -728,6 +761,11 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
     change.kind === "account-place" || change.kind === "account-billing" || change.kind === "harness-pool";
   const deletes = change.kind === "trash-purge";
   const malformedPoolAssign = change.kind === "pool-assign-malformed";
+  // The uses Allow would switch on. With none of them going on, the button only saves the answer about the plan.
+  const goesOn =
+    change.kind !== "account-place" ? [] : asksForPlan(change) ? usesWithAnswer(change, onPlan) : change.kinds;
+  const endsTrial = change.kind === "account-place" && change.endsTrial === true && goesOn.includes("chat");
+  const savesOnly = asksForPlan(change) && goesOn.length === 0;
 
   return (
     <div
@@ -745,13 +783,14 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
             {malformedPoolAssign ? (
               "Arc can't read this request."
             ) : shareWhat === null ? (
-              question
+              alsoAt < 0 ? question : question.slice(0, alsoAt)
             ) : (
               <>
                 {agentName} wants to {shareWhat}.
               </>
             )}
           </p>
+          {alsoAt < 0 ? null : <p className="mt-0.5 text-foreground">{question.slice(alsoAt + 2)}.</p>}
           {malformedPoolAssign ? (
             <p
               data-permission-request-malformed="pool-assign"
@@ -762,7 +801,17 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
           ) : null}
           {promptedBy ? <PromptedByLine promptedBy={promptedBy} /> : null}
           {!malformedPoolAssign && reason ? <p className="mt-0.5 text-[11px] text-muted-foreground">{reason}</p> : null}
-          <ChangeDetail change={change} />
+          {asksForPlan(change) ? (
+            <AccountPlanTerms
+              change={change}
+              biller={resolveProviderFamily(change.provider).label}
+              onPlan={onPlan}
+              onChange={setOnPlan}
+              disabled={busy || stale !== undefined}
+            />
+          ) : (
+            <ChangeDetail change={change} />
+          )}
           {stale ? (
             <p
               role="alert"
@@ -771,17 +820,22 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
               className="mt-2 text-xs font-medium text-foreground"
             >
               {stale.what === "billing"
-                ? "Billing changed since this was asked. Ask again."
+                ? "Billing changed since this was asked. Tell the agent to ask again."
                 : stale.what === "pool-changed"
                   ? stale.message || "Nothing was changed: this pool changed since it was asked. Ask again."
                   : stale.message}
+            </p>
+          ) : null}
+          {endsTrial && !stale ? (
+            <p data-permission-request-ends-trial className="mt-2 text-[11px] font-medium text-foreground">
+              Allowing this ends your Player One free trial.
             </p>
           ) : null}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {stale || malformedPoolAssign ? null : (
             <DecisionButton
               icon={deletes ? Trash2 : Check}
-              label={deletes ? "Delete" : asksForYes ? "Allow" : "Approve"}
+              label={deletes ? "Delete" : savesOnly ? "Save" : asksForYes ? "Allow" : "Approve"}
               title={
                 deletes
                   ? "Delete these chats for good, now"
@@ -789,6 +843,8 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
                   ? "Write this text to the file now"
                   : change.kind === "model-pin"
                   ? "Let the agent use this model once"
+                  : savesOnly
+                    ? "Save the answer: Arc uses it only when you pick it"
                   : change.kind === "account-place"
                     ? "Use it automatically for these, on these terms"
                   : change.kind === "account-billing"

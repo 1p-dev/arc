@@ -1,4 +1,5 @@
-export { buildThreadLayout, planOf, SHOW_PLAN } from "./build-thread-layout";
+export { buildThreadLayout, planOf } from "./build-thread-layout";
+export { SHOW_PLAN } from "./show-plan";
 export { MODE_RULES, type ModeRule } from "./mode-rules";
 export { mergeAssistantUsage } from "./merge-usage";
 export type {

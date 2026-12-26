@@ -185,7 +185,7 @@ export function resolveVaultPrincipal(
       : actor.principalType === "main-agent"
         ? "Main agent"
         : actor.principalType === "operator"
-          ? "Player One operator"
+          ? "Operator"
           : actor.principalType === "harness"
             ? acpHarnessDisplayName(actor.principalId)
             : (actor.principalId ?? "Integration");

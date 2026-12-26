@@ -40,6 +40,7 @@ import { readPanelsCollapsed, readTabsSeen, writePanelsCollapsed, writeTabsSeen 
 import { setPanelsToggle } from "@/lib/panels-toggle-store";
 import { onPanelsReveal } from "@/lib/panels-reveal";
 import PanelHost from "@/components/panels/PanelHost";
+import { ChatPoolOnScreen } from "@/components/pools/ChatPoolOnScreen";
 import { CHAT_SPLIT, readPanelsSplit, savePanelsSplit } from "@/components/panels/panels-split";
 import { usePanelsSideValue } from "@/hooks/usePanelsSideValue";
 import { usePanels } from "@/components/panels/usePanels";
@@ -1645,6 +1646,7 @@ export default function ChatArtifactWorkspace({
 
   return (
     <ChatModelProvider agentId={agentName}>
+    <ChatPoolOnScreen sessionKey={effectiveSessionKey ?? null} />
     <RightPanelProvider>
       <ChatArtifactWorkspaceView
         agentName={agentName}

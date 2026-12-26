@@ -57,12 +57,10 @@ import {
   accountServiceLogoId,
   nextDefaultPoolName,
 } from "@/lib/accountPoolDisplay";
-import { formatExactInstant } from "@/lib/duration";
 import { availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
 import {
-  coolingChipText,
-  coolingLine,
+  coolingChip,
   harnessLabel,
   PROFILES_PATH,
   standingOf,
@@ -86,16 +84,18 @@ function ReadyAccountStatusBadge({
           Ready
         </span>
       );
-    case "cooling":
+    case "cooling": {
+      const chip = coolingChip(account, now);
       return (
         <span
-          title={`${coolingLine(account, now)} ${formatExactInstant(account.restingUntil ?? now)}`}
+          title={chip.title}
           className={cn(STATUS_CHIP, availabilityToneClasses("intent"))}
         >
           <Snowflake className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          {coolingChipText(account.restingUntil ?? now, now)}
+          {chip.text}
         </span>
       );
+    }
     case "not-used-in-arc":
       return (
         <span
@@ -147,6 +147,17 @@ function ReadyAccountStatusBadge({
         <span className={cn(STATUS_CHIP, availabilityToneClasses("automatic"))}>
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           Needs OK
+        </span>
+      );
+    case "only-when-picked":
+      return (
+        <span
+          className={cn(STATUS_CHIP, availabilityToneClasses("intent"))}
+          title="This harness doesn't use it by itself, because another account of this provider is on for chat."
+          data-only-when-picked={account.profileId}
+        >
+          <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Only when picked
         </span>
       );
     case "extension-not-installed":

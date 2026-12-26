@@ -61,6 +61,10 @@ export interface UseLiveDictationOptions {
   gatewayConnected: boolean;
   sessionKey?: string;
   agentId?: string;
+  /** The pool picked for a chat that has not started, so its dictation is paid as the chat will be. */
+  newChatPoolId?: string;
+  /** The project a chat that has not started will be filed under. */
+  newChatProjectId?: string;
   inputDeviceId: string;
   autoSubmitEnabled: boolean;
   autoSubmitSensitivity: AutoSubmitSensitivity;
@@ -512,6 +516,8 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
         agentId: optionsRef.current.agentId,
         sampleRate: 16_000,
         context: optionsRef.current.getContext?.(),
+        poolId: optionsRef.current.newChatPoolId,
+        projectId: optionsRef.current.newChatProjectId,
       });
 
       const micPromise = startDictationMic({

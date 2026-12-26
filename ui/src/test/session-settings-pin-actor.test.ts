@@ -8,7 +8,7 @@ import { sessionSettingsFromActivity } from "@/hooks/useChatSync";
 
 describe("sessionSettingsFromActivity: the pin's actor", () => {
   it("reads an agent's or Auto's pin", () => {
-    for (const actor of ["agent", "auto"] as const) {
+    for (const actor of ["agent", "auto", "rule"] as const) {
       expect(
         sessionSettingsFromActivity({ providerOverride: "openai", modelOverride: "gpt-5.5", modelInitiatedBy: actor })
           .modelInitiatedBy,

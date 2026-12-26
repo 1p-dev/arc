@@ -116,6 +116,16 @@ describe("Search chats by meaning", () => {
     await waitFor(() => expect(calls("chatMeaning.set")).toEqual([{ on: true }]));
   });
 
+  it("names the page that keeps the order as its menu tab does, and links there", async () => {
+    await renderPage(status());
+    const { OTHER_USES_TABS } = await import("@/components/settings/routing-tabs");
+    const page = OTHER_USES_TABS.find((tab) => tab.key === "embeddings")!;
+    expect(document.querySelector("[data-chat-meaning-bound]")?.textContent).toContain(
+      `the first model on ${page.label}.`,
+    );
+    expect(screen.getByRole("link", { name: `Open ${page.label}` }).getAttribute("href")).toBe(page.path);
+  });
+
   it("while embedding, shows the bar, the count and share, and the time left at the measured pace", async () => {
     await renderPage(on({ ratePerMinute: 64 }));
     expect(stateLine()?.getAttribute("data-chat-meaning-state")).toBe("embedding");
@@ -160,9 +170,103 @@ describe("Search chats by meaning", () => {
     expect(stateLine()?.getAttribute("data-chat-meaning-state")).toBe("paused");
     expect(within(progress()!).getByRole("status").textContent).toBe("Paused");
     expect(progress()?.textContent).toContain(reason);
-    expect(progress()?.textContent).toContain("Searches use words only until it can embed again.");
+    expect(progress()?.textContent).toContain("Chat searches use words only until it can embed again.");
     expect(within(progress()!).getByRole("link", { name: /Open Accounts/ }).getAttribute("href")).toBe("/admin/accounts");
     expect(stateLine()?.textContent).not.toMatch(/left/);
+  });
+
+  it("says which model is turned off, that searches use words, and the two ways on, with a way to the switch", async () => {
+    await renderPage(on({ serving: false, modelOff: "turned-off", reason: "x", account: undefined, first: OPENAI, rebuildTo: OPENAI }));
+    expect(progress()?.querySelector("[data-chat-meaning-paused]")?.getAttribute("data-chat-meaning-paused")).toBe("turned-off");
+    const text = progress()?.textContent ?? "";
+    expect(text).toContain("Gemini Embedding is turned off for Memory search, so searching by meaning is paused.");
+    expect(text).toContain(
+      'Chat searches use words only meanwhile. To resume, turn it back on, under "Turned off" on Memory search, or rebuild on Text Embedding 3 Small below. Everything already embedded is kept.',
+    );
+    expect(within(progress()!).getByRole("link", { name: /Open Memory search/ }).getAttribute("href")).toBe("/admin/routing/other/embeddings");
+    expect(within(progress()!).queryByRole("link", { name: /Open Accounts/ })).toBeNull();
+    const model = document.querySelector("[data-chat-meaning-model]")?.textContent ?? "";
+    expect(model).toContain("Turned off for Memory search, so it isn't used now.");
+    expect(model).not.toContain("It bills your");
+    expect(model).toContain("Searching by meaning stays paused until you turn Gemini Embedding back on or rebuild on Text Embedding 3 Small.");
+    fireEvent.click(screen.getByRole("button", { name: "Rebuild on Text Embedding 3 Small…" }));
+    await screen.findByRole("alertdialog");
+    fireEvent.click(screen.getByRole("button", { name: "Stay paused" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(calls("chatMeaning.rebuild")).toEqual([]);
+  });
+
+  it.each([
+    {
+      modelOff: "ignored" as const,
+      why: "Gemini Embedding is ignored, so searching by meaning is paused.",
+      until: "Chat searches use words only meanwhile. To resume, ask your main assistant to stop ignoring it",
+      built: "Ignored, so it isn't used now.",
+      stays: "Searching by meaning stays paused until you stop ignoring Gemini Embedding or rebuild on Text Embedding 3 Small.",
+      link: false,
+    },
+    {
+      modelOff: "turned-off-and-ignored" as const,
+      why: "Gemini Embedding is turned off for Memory search and ignored, so searching by meaning is paused.",
+      until:
+        'Chat searches use words only meanwhile. To resume, turn it back on, under "Turned off" on Memory search, and ask your main assistant to stop ignoring it',
+      built: "Turned off for Memory search and ignored, so it isn't used now.",
+      stays: "Searching by meaning stays paused until you undo both or rebuild on Text Embedding 3 Small.",
+      link: true,
+    },
+  ])("names what paused it and what undoes it: $modelOff", async ({ modelOff, why, until, built, stays, link }) => {
+    const paused = { serving: false, modelOff, reason: "x", account: undefined };
+    await renderPage(on({ ...paused, first: OPENAI, rebuildTo: OPENAI }));
+    expect(progress()?.textContent).toContain(why);
+    expect(progress()?.textContent).toContain(`${until}, or rebuild on Text Embedding 3 Small below. Everything already embedded is kept.`);
+    expect(within(progress()!).queryByRole("link", { name: /Open Memory search/ }) !== null).toBe(link);
+    const model = document.querySelector("[data-chat-meaning-model]")?.textContent ?? "";
+    expect(model).toContain(built);
+    expect(model).toContain(stays);
+    cleanup();
+    await renderPage(on({ ...paused, first: null }));
+    expect(progress()?.textContent).toContain(`${until}. Everything already embedded is kept.`);
+  });
+
+  it("says nothing is sent while it is paused, and what is sent when it runs", async () => {
+    const sent = () => document.querySelector("[data-chat-meaning-sent]")?.textContent ?? "";
+    await renderPage(on({ serving: false, modelOff: "ignored", reason: "x", account: undefined }));
+    expect(sent()).toContain("Nothing is sent while it is paused. When it runs, your chats stay on this instance, and only each chat's title");
+    cleanup();
+    await renderPage(on());
+    expect(sent()).toContain("Your chats stay on this instance. Only each chat's title and its summaries are sent to");
+    expect(sent()).not.toContain("Nothing is sent");
+    cleanup();
+    await renderPage(on({ serving: false, reason: "x", account: undefined }));
+    expect(sent()).not.toContain("Nothing is sent");
+  });
+
+  it("names a turned-off model written by hand by its own id, not by its connection", async () => {
+    const byHand = { provider: "ollama", model: "local-embed", key: "ollama/local-embed" };
+    const row = listRow({ provider: "ollama", key: byHand.key, id: byHand.model, name: "ollama", label: "ollama" });
+    const off = LISTS.off;
+    LISTS.off = [row];
+    try {
+      await renderPage(on({ bound: byHand, serving: false, modelOff: "turned-off", reason: "x", account: undefined, first: OPENAI, rebuildTo: OPENAI }));
+      expect(progress()?.textContent).toContain("local-embed is turned off for Memory search, so searching by meaning is paused.");
+      expect(document.querySelector("[data-chat-meaning-bound]")?.textContent).toBe("Built on local-embed (Ollama).");
+    } finally {
+      LISTS.off = off;
+    }
+  });
+
+  it("says nothing of a pause while the switch itself is off", async () => {
+    await renderPage(on({ on: false, serving: false, modelOff: "turned-off", reason: "x", account: undefined, first: OPENAI, rebuildTo: OPENAI }));
+    expect(progress()).toBeNull();
+    const model = document.querySelector("[data-chat-meaning-model]")?.textContent ?? "";
+    expect(model).toContain("Turned off for Memory search, so it isn't used now.");
+    expect(model).not.toContain("stays paused");
+  });
+
+  it("offers no rebuild in words when no other model can serve", async () => {
+    await renderPage(on({ serving: false, modelOff: "turned-off", reason: "x", account: undefined, first: null }));
+    expect(progress()?.textContent).toContain('To resume, turn it back on, under "Turned off" on Memory search. Everything already embedded is kept.');
+    expect(screen.queryByRole("button", { name: /^Rebuild on/ })).toBeNull();
   });
 
   it("says Paused with the failure when the last round failed, and that it tries again by itself", async () => {

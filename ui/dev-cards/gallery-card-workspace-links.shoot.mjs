@@ -19,6 +19,9 @@ mkdirSync(out, { recursive: true });
 
 const appDir = path.resolve(here, "../../runtime/assets/apps/arc-live");
 const shippedDir = path.resolve(here, "../../runtime/assets/apps");
+// Arc's scrollbar script, which the page names by its address in the web UI (`ui/public/`).
+const SCROLLBAR = "html-preview-scrollbar.js";
+const scrollbarFile = path.resolve(here, "../public", SCROLLBAR);
 const sampleFile = path.resolve(here, "arc-live-sample.js");
 const cspSource = readFileSync(path.resolve(here, "../../runtime/src/apps/app-csp.ts"), "utf8");
 const sandbox = /APP_DOCUMENT_SANDBOX = "([^"]+)"/.exec(cspSource)?.[1];
@@ -157,7 +160,7 @@ for (const vp of VIEWPORTS) {
     await page.route(`${ARC_ORIGIN}/**`, async (route) => {
       const name = new URL(route.request().url()).pathname.replace(/^\/+/, "") || "index.html";
       if (name === "favicon.ico" || name.startsWith("__avatars__/")) return route.fulfill({ status: 204, body: "" });
-      const file = name.startsWith("__ui/") ? path.join(shippedDir, path.basename(name)) : path.join(appDir, path.basename(name));
+      const file = name === SCROLLBAR ? scrollbarFile : name.startsWith("__ui/") ? path.join(shippedDir, path.basename(name)) : path.join(appDir, path.basename(name));
       try {
         await route.fulfill({
           status: 200,

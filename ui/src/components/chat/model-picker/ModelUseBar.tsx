@@ -31,6 +31,7 @@ const KIND_ICON: Record<Kind, LucideIcon> = { model: Cpu, routing: RouteIcon, au
 export function ModelUseBar({
   draft,
   segments = true,
+  unnamedLabel = "Your routing",
   offerAuto,
   autoUnavailable,
   description,
@@ -41,6 +42,8 @@ export function ModelUseBar({
 }: {
   draft: PickerChoice;
   segments?: boolean;
+  /** The segment for a chat that names no model. */
+  unnamedLabel?: string;
   /** A new chat whose decision model can answer. */
   offerAuto: boolean;
   /** Why Auto is shown but cannot be chosen now (no chat model is used automatically), in one short line. */
@@ -56,7 +59,7 @@ export function ModelUseBar({
   const describedBy = useId();
   const options: { value: Kind; label: string; disabled?: boolean }[] = [
     { value: "model", label: "This model" },
-    { value: "routing", label: "Your routing" },
+    { value: "routing", label: unnamedLabel },
     ...(offerAuto ? [{ value: "auto" as const, label: "Auto", disabled: autoUnavailable !== undefined }] : []),
   ];
   const Icon = KIND_ICON[draft.kind];

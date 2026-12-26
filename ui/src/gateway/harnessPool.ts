@@ -41,6 +41,7 @@ export type HarnessPoolEntryState =
   | "not-used-in-arc"
   | "signed-out"
   | "needs-ok"
+  | "only-when-picked"
   | "extension-not-installed";
 
 /** Read-only preview row for an account in an endpoint-routed harness's assigned pool. */
@@ -141,9 +142,23 @@ export type HarnessSettingsView = {
   connectors?: HarnessSettingView & { service: string; switches: string; doc: string };
 };
 
+/** What a reset of damaged settings keeps: everything but the damaged pool, or nothing. */
+export type HarnessResetKeeps = "rest" | "nothing";
+
+/**
+ * Whether the harness's saved settings can be read. `damaged`: reading again changes nothing, and the operator can
+ * reset them. `unavailable`: the store can't be read just now.
+ */
+export type HarnessStoredSettings =
+  | { state: "ok" }
+  | { state: "damaged"; resetKeeps: HarnessResetKeeps }
+  | { state: "unavailable" };
+
 export type HarnessPoolView = {
   harness: string;
   scope: string;
+  /** Absent from an older runtime. When it isn't `ok` the answer names no pool, and its other settings are defaults. */
+  storedSettings?: HarnessStoredSettings;
   /** Technical mode declared by the runtime (`endpoint-routed` or `machine-signed-in`). */
   transportMode?: HarnessTransportMode;
   /** Endpoint-routed: assigned Account Pool id (defaults to `"default"`). */
@@ -176,6 +191,27 @@ export type HarnessPoolView = {
   settings?: HarnessSettingsView;
   now: number;
 };
+
+export type HarnessSettingsFault = Exclude<HarnessStoredSettings, { state: "ok" }>;
+
+/**
+ * What is wrong with a harness's saved settings, or null when they read well or the runtime is too old to say. While
+ * there is a fault, never show a pool as chosen (the Default Pool included) or a setting from the saved ones as set.
+ */
+export function harnessSettingsFault(
+  view: Pick<HarnessPoolView, "storedSettings"> | null | undefined,
+): HarnessSettingsFault | null {
+  const stored = view?.storedSettings;
+  if (stored?.state === "damaged") {
+    return { state: "damaged", resetKeeps: stored.resetKeeps === "rest" ? "rest" : "nothing" };
+  }
+  return stored?.state === "unavailable" ? { state: "unavailable" } : null;
+}
+
+/** Changes when the harness's saved settings break, are repaired, or name another pool. Null until they are read. */
+export function harnessPoolStateKey(view: Pick<HarnessPoolView, "storedSettings" | "poolId"> | null): string | null {
+  return view ? `${view.storedSettings?.state ?? ""}:${view.poolId ?? ""}` : null;
+}
 
 /** A harness name as the runtime accepts it (`harnesses.pool.get`, the `harness:<name>` scope). */
 export const HARNESS_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -289,10 +325,14 @@ async function readPool(gw: GatewayClient, harness: string): Promise<HarnessPool
   };
 }
 
-export function useHarnessPool(harness: string): PoolRead & { reload: () => Promise<boolean> } {
+/** `enabled: false` asks the runtime nothing, for a caller that may not need this harness. */
+export function useHarnessPool(
+  harness: string,
+  { enabled = true }: { enabled?: boolean } = {},
+): PoolRead & { reload: () => Promise<boolean> } {
   const gw = useGateway();
   const { status } = useGatewayStatus();
-  const connected = status === "connected";
+  const connected = enabled && status === "connected";
   const fromCache = (name: string): Held => {
     const view = LAST_VIEW.get(name) ?? null;
     return { harness: name, view, error: null, skewMs: view ? view.now - Date.now() : 0 };

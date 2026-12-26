@@ -14,7 +14,7 @@ import {
   type AccountSpace,
   type MemoryAccess,
   type MemoryAccount,
-  type SpaceTwin,
+  type SpaceReachedHere,
 } from "@/gateway/memoryAccountsApi";
 import { billingCanCost } from "@/lib/billingPhrase";
 import { spaceSaveFacts } from "@/lib/memory-providers";
@@ -30,10 +30,11 @@ const FRESH: Pick = { ticked: false, everyProject: false, projects: [], access: 
 /**
  * What already reaches a space here, as a line: a memory connected from an account is said as that; any other
  * source is said in the words the runtime would refuse connecting the space with, which name the source and the
- * one step that removes it.
+ * one step that removes it. Undefined for a memory kept to be connected again, which this step can connect.
  */
-function reachedLine(twin: SpaceTwin & { refusal: string }): string {
-  return twin.account ? `Connected here as ${twin.name} (${twin.ref}), from ${twin.account.name}.` : twin.refusal;
+function reachedLine(twin: SpaceReachedHere | undefined): string | undefined {
+  if (twin?.account) return `Connected here as ${twin.name} (${twin.ref}), from ${twin.account.name}.`;
+  return twin && "refusal" in twin ? twin.refusal : undefined;
 }
 
 /**
@@ -41,7 +42,8 @@ function reachedLine(twin: SpaceTwin & { refusal: string }): string {
  * the UI"): the spaces the key reaches, listed from the answer `memory_accounts.add` already gave, so adding
  * an account and connecting its spaces are one visit. Each space has a tick, the projects it is used in
  * (or every project) and Use or Use and update; a space that is reached here already is shown as that and
- * cannot be ticked. Continue connects the ticked ones, one call each: a refusal shows on its row and the rest
+ * cannot be ticked. A memory kept here with its places is connected again with them, so it asks for no projects
+ * and no access. Continue connects the ticked ones, one call each: a refusal shows on its row and the rest
  * go on, and nothing moves on until every ticked space is connected or the operator skips. Skip connects
  * nothing.
  */
@@ -73,7 +75,7 @@ export function MemorySpacesStep({
   const pickOf = (id: string) => picks[id] ?? FRESH;
   const change = (id: string, next: Partial<Pick>) => setPicks((all) => ({ ...all, [id]: { ...(all[id] ?? FRESH), ...next } }));
   const waiting = spaces.filter((space) => pickOf(space.id).ticked && outcomes[space.id]?.state !== "connected");
-  const incomplete = waiting.filter((space) => !pickOf(space.id).everyProject && pickOf(space.id).projects.length === 0);
+  const incomplete = waiting.filter((space) => !space.keeps && !pickOf(space.id).everyProject && pickOf(space.id).projects.length === 0);
 
   const connect = async () => {
     setBusy(true);
@@ -82,16 +84,20 @@ export function MemorySpacesStep({
     for (const space of waiting) {
       const pick = pickOf(space.id);
       try {
-        await memoryAccountsApi.connect(gateway, {
-          account: account.id,
-          space: space.id,
-          title: space.title,
-          projects: pick.projects,
-          everyProject: pick.everyProject,
-          access: pick.access,
-          // Ticking use and update in every project is the operator's own yes to it.
-          ...(pick.everyProject && pick.access === "update" ? { confirmGlobalWrite: true } : {}),
-        });
+        if (space.keeps) {
+          await memoryAccountsApi.connectAgain(gateway, { account: account.id, space: space.id });
+        } else {
+          await memoryAccountsApi.connect(gateway, {
+            account: account.id,
+            space: space.id,
+            title: space.title,
+            projects: pick.projects,
+            everyProject: pick.everyProject,
+            access: pick.access,
+            // Ticking use and update in every project is the operator's own yes to it.
+            ...(pick.everyProject && pick.access === "update" ? { confirmGlobalWrite: true } : {}),
+          });
+        }
         setOutcomes((all) => ({ ...all, [space.id]: { state: "connected" } }));
       } catch (error) {
         refused += 1;
@@ -107,6 +113,11 @@ export function MemorySpacesStep({
     if (refused === 0) onNext();
   };
 
+  const keptFor = ({ everyProject, projectIds }: NonNullable<AccountSpace["keeps"]>) =>
+    [
+      ...(everyProject ? ["every project"] : []),
+      ...projectIds.map((id) => projects.find((project) => project.id === id)?.name ?? id),
+    ].join(", ");
   const retrying = Object.values(outcomes).some((outcome) => outcome.state === "refused");
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-memory-spaces-step={account.id}>
@@ -127,7 +138,7 @@ export function MemorySpacesStep({
         {spaces.map((space) => {
           const pick = pickOf(space.id);
           const outcome = outcomes[space.id];
-          const here = space.connectedHere?.[0];
+          const here = reachedLine(space.connectedHere?.[0]);
           const connected = outcome?.state === "connected";
           return (
             <div
@@ -145,7 +156,7 @@ export function MemorySpacesStep({
                   <div className="min-w-0 flex-1 space-y-1">
                     <SpaceDescription space={space} billable={billable} />
                     <p className="text-xs text-muted-foreground" data-space-reached>
-                      {reachedLine(here)}
+                      {here}
                     </p>
                   </div>
                 </div>
@@ -169,7 +180,11 @@ export function MemorySpacesStep({
                     />
                     <SpaceDescription space={space} billable={billable} />
                   </Label>
-                  {pick.ticked ? (
+                  {space.keeps ? (
+                    <p className="px-3 pb-3 pl-10 text-xs text-muted-foreground" data-space-keeps>
+                      Connecting it again keeps where it is used ({keptFor(space.keeps)}) and what agents may do there.
+                    </p>
+                  ) : pick.ticked ? (
                     <div className="space-y-4 border-t border-border/60 p-3 pl-10">
                       <fieldset className="space-y-2" disabled={busy}>
                         <legend className="text-sm font-medium text-foreground">Used in</legend>

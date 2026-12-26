@@ -21,9 +21,10 @@ export type ChatSettingsPageProps = {
 
 /**
  * What `appliesTo` is asked about: the facts a page is given, and whether the chat runs on a coding harness, as the
- * runtime says (`lib/harness-chat.ts`), for the pages a harness has no use for.
+ * runtime says (`lib/harness-chat.ts`), for the pages a harness has no use for. `choosesPool` is set for a chat on a
+ * harness that keeps the choice of its account pool all the same (`components/pools/harness-chat-pool.ts`).
  */
-export type ChatSettingsChat = ChatSettingsPageProps & { harnessChat?: boolean };
+export type ChatSettingsChat = ChatSettingsPageProps & { harnessChat?: boolean; choosesPool?: boolean };
 
 /** One page of the modal: what the pane shows when its tab, or its item in the side menu, is chosen. */
 export type ChatSettingsPage = {
@@ -63,6 +64,8 @@ export type ChatSettingsSection = {
   id: string;
   /** The section's item and title, a short noun that never uses the bare word "Pin" (which pins a chat to the sidebar). */
   label: string;
+  /** What its settings apply to, in place of the area's line, when they don't all reach as far as the area's do. */
+  description?: string;
   /** Its pages, in the order its tabs list them; the first that applies is the one the section opens on. */
   pages: readonly ChatSettingsPage[];
   /** Ids the section was addressed by before, so a link already sent still opens it (`?settings=pinned-items`). */

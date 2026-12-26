@@ -31,6 +31,7 @@ import {
   inheritTargetName,
   IN_FORCE_LABEL,
   poolCountWords,
+  poolHarnessRefusal,
   sourceLabel,
   type PoolRow,
 } from "./pool-chooser-model";
@@ -59,6 +60,8 @@ export type AccountPoolChooserProps = {
   unsetOption?: { label: string; detail: string; chip?: string };
   /** Custom trigger label when `danglingPoolId` is set and the pool no longer exists. */
   danglingLabel?: string;
+  /** What became of the pool `danglingPoolId` names, as the notice in the list says it. */
+  danglingFate?: string;
   /** What Inherit lands on now. */
   inheritTarget?: PoolFallback | null;
   /** The pool in force and why, where the setting is a chat's: drives the summary and the "In force" mark. */
@@ -81,6 +84,8 @@ export type AccountPoolChooserProps = {
   linkLabel?: string;
   /** Offer pools with Chat switched off as selectable choices (used when placing accounts into pools). */
   includeChatOff?: boolean;
+  /** The coding harness the chat runs on: a pool that doesn't allow it is not offered. None on Arc itself. */
+  harness?: string | null;
   /** `dropdown`: the field's id, for its label. */
   id?: string;
   /** `dropdown`: `data-*` marks for the field, for the page's own tests and specs. */
@@ -88,13 +93,29 @@ export type AccountPoolChooserProps = {
   className?: string;
 };
 
-function Chip({ tone, children, testId }: { tone: "neutral" | "ok" | "warn"; children: ReactNode; testId?: string }) {
+function Chip({
+  tone,
+  children,
+  testId,
+  shrinks = false,
+}: {
+  tone: "neutral" | "ok" | "warn";
+  children: ReactNode;
+  testId?: string;
+  /** Give way and cut the words when the row is too narrow, in place of running out of it. */
+  shrinks?: boolean;
+}) {
   return (
     <span
       data-pool-chip={testId}
-      className={cn(CHIP_BASE, tone === "ok" ? CHIP_AGENTIC : tone === "warn" ? CHIP_WARN : CHIP_NEUTRAL)}
+      className={cn(
+        CHIP_BASE,
+        tone === "ok" ? CHIP_AGENTIC : tone === "warn" ? CHIP_WARN : CHIP_NEUTRAL,
+        shrinks && "min-w-0 shrink",
+      )}
     >
-      {children}
+      {/* A line as tall as the text's descenders: the chip's own `leading-none` would clip them once it cuts. */}
+      {shrinks ? <span className="truncate leading-4">{children}</span> : children}
     </span>
   );
 }
@@ -253,7 +274,7 @@ function PoolList({
   onChange,
   onCreatePool,
   onlyDefault,
-  inheritChatOff,
+  inheritRefusal,
   includeChatOff,
   label,
 }: {
@@ -267,8 +288,8 @@ function PoolList({
   onCreatePool?: () => void;
   /** The Default Pool is the only one on offer. */
   onlyDefault: boolean;
-  /** What Inherit lands on has Chat switched off. */
-  inheritChatOff: boolean;
+  /** Why the chat could not run on what Inherit lands on; null when it can. */
+  inheritRefusal: string | null;
   /** Allow selecting pools whose Chat capability is off. */
   includeChatOff: boolean;
   label: string;
@@ -283,7 +304,7 @@ function PoolList({
           <OptionRow
             selected={value === null}
             disabled={disabled}
-            dim={!unsetOption && inheritChatOff && value !== null}
+            dim={!unsetOption && inheritRefusal !== null && value !== null}
             tabbable={tabStop === "__inherit__"}
             testId="inherit"
             onPick={() => onChange(null)}
@@ -299,11 +320,11 @@ function PoolList({
                 name="Inherit"
                 chips={<Chip tone="neutral">{inheritTargetName(inheritTarget)}</Chip>}
                 detail={
-                  inheritChatOff
-                    ? `${inheritTargetName(inheritTarget)} · Chat is off in it`
+                  inheritRefusal
+                    ? `${inheritTargetName(inheritTarget)} · ${inheritRefusal}`
                     : `Set no pool here · ${inheritTargetName(inheritTarget)}`
                 }
-                detailWarn={inheritChatOff}
+                detailWarn={inheritRefusal !== null}
               />
             )}
           </OptionRow>
@@ -313,7 +334,7 @@ function PoolList({
             key={row.id}
             selected={value === row.id}
             disabled={disabled}
-            dim={row.chatOff && !includeChatOff}
+            dim={(row.chatOff && !includeChatOff) || row.harnessRefusal !== null}
             tabbable={tabStop === row.id}
             testId={row.id}
             onPick={() => onChange(row.id)}
@@ -323,7 +344,7 @@ function PoolList({
               // The row's own line says "Outside project"; the amber badge is the summary's, for the pool in force.
               chips={row.inForce ? <Chip tone="ok" testId="in-force">{IN_FORCE_LABEL}</Chip> : null}
               detail={row.detail}
-              detailWarn={(row.chatOff && !includeChatOff) || row.empty}
+              detailWarn={(row.chatOff && !includeChatOff) || row.harnessRefusal !== null || row.empty}
             />
           </OptionRow>
         ))}
@@ -355,12 +376,12 @@ function PoolList({
   );
 }
 
-function DanglingNotice({ poolId }: { poolId: string }) {
+function DanglingNotice({ poolId, fate = "was deleted" }: { poolId: string; fate?: string }) {
   return (
     <Notice role="alert" tone="warning" accent compact data-pool-dangling className="mx-3 my-2">
       <TriangleAlert aria-hidden />
       <NoticeText>
-        The pool set here ({poolId}) was deleted, so nothing runs on it. Choose another pool
+        The pool set here ({poolId}) {fate}, so nothing runs on it. Choose another pool
         {" "}to carry on.
       </NoticeText>
     </Notice>
@@ -419,6 +440,7 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
     allowInherit = false,
     unsetOption,
     danglingLabel,
+    danglingFate,
     inheritTarget,
     active,
     policy,
@@ -431,6 +453,7 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
     linkTo,
     linkLabel,
     includeChatOff = false,
+    harness,
     id,
     triggerData,
     className,
@@ -443,18 +466,27 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
     policy,
     keepIds: [value, unreadable ? null : active?.id, danglingPoolId],
     includeChatOff,
+    harness,
   });
   // Nothing but the Default Pool to choose: say so, so a short list is not mistaken for a broken one.
-  const onlyDefault = !unreadable && rows.length === 1 && rows[0].isDefault;
+  // Not where a pool is left out for the chat's harness: the words are about Chat being off.
+  const onlyDefault =
+    !unreadable &&
+    rows.length === 1 &&
+    rows[0].isDefault &&
+    !pools.some((pool) => poolHarnessRefusal(pool, harness) !== null);
   // Inherit lands on a pool that cannot run chat: it is not offered either (it still names the pool, for a setting on it).
-  const inheritChatOff = inheritTarget
-    ? pools.find((pool) => pool.id === inheritTarget.id)?.disabledKinds?.chat === true
-    : false;
+  const inheritPool = inheritTarget ? pools.find((pool) => pool.id === inheritTarget.id) : undefined;
+  // Where the words name two pools, the one with Chat off is named: "it" would mean both.
+  const inheritChatOff = inheritPool?.disabledKinds?.chat === true;
+  const inheritRefusal = inheritChatOff
+    ? `Chat is off in ${inheritPool.name === inheritTarget?.name ? "it" : inheritPool.name}`
+    : poolHarnessRefusal(inheritPool, harness);
   const activePool = active ? pools.find((pool) => pool.id === active.id) : undefined;
   const activeOutside = active ? (rows.find((row) => row.id === active.id)?.outsideProject ?? false) : false;
   const dangling = unreadable ? null : (danglingPoolId ?? (active && !active.exists ? active.id : null));
   const statusNotice =
-    unreadable && active ? <UnreadableNotice active={active} /> : dangling ? <DanglingNotice poolId={dangling} /> : null;
+    unreadable && active ? <UnreadableNotice active={active} /> : dangling ? <DanglingNotice poolId={dangling} fate={danglingFate} /> : null;
 
   if (variant === "readonly-link") {
     const pool = pools.find((entry) => entry.id === value);
@@ -489,7 +521,7 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
       onChange={onChange}
       onCreatePool={onCreatePool}
       onlyDefault={onlyDefault}
-      inheritChatOff={inheritChatOff}
+      inheritRefusal={inheritRefusal}
       includeChatOff={includeChatOff}
       label={label}
     />
@@ -531,12 +563,12 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
                 : undefined
             }
             onlyDefault={onlyDefault}
-            inheritChatOff={inheritChatOff}
+            inheritRefusal={inheritRefusal}
             includeChatOff={includeChatOff}
             label={label}
           />
         )}
-        dangleNotice={dangling ? <DanglingNotice poolId={dangling} /> : null}
+        dangleNotice={dangling ? <DanglingNotice poolId={dangling} fate={danglingFate} /> : null}
         footer={footer}
       />
     );
@@ -641,6 +673,8 @@ function DropdownChooser({
             ? `${row.readyCount} ready`
             : null
         : null;
+  // "Inherit" says little without where it lands, and that name can be long: the name gives way, "Inherit" stays whole.
+  const namesInheritTarget = value === null && allowInherit && !unsetOption;
   return (
     <ResponsivePopover
       open={open}
@@ -662,6 +696,7 @@ function DropdownChooser({
           type="button"
           disabled={disabled}
           aria-label={`${label}: ${shownName}`}
+          title={chip ? `${shownName} · ${chip}` : shownName}
           aria-haspopup="listbox"
           data-pool-dropdown
           {...triggerData}
@@ -672,8 +707,18 @@ function DropdownChooser({
           )}
         >
           <Layers className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-          <span className={cn("min-w-0 truncate", dangling && WARN_TEXT)}>{shownName}</span>
-          {chip ? <Chip tone="neutral">{chip}</Chip> : null}
+          <span className={cn(namesInheritTarget ? "shrink-0" : "min-w-0 truncate", dangling && WARN_TEXT)}>
+            {shownName}
+          </span>
+          {chip ? (
+            <Chip
+              tone="neutral"
+              shrinks={namesInheritTarget}
+              testId={namesInheritTarget ? "inherit-target" : undefined}
+            >
+              {chip}
+            </Chip>
+          ) : null}
           <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
         </button>
       }

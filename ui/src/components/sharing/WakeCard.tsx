@@ -6,7 +6,8 @@
  * share the card's items came from (finding 11). Turning Always on starts
  * nothing for what already waits (Q11), so the card stays until a turn takes it
  * in. Every card wears the Foreign agent label and says what Always grants
- * (finding 5).
+ * (finding 5). In a chat on a coding harness a share starts no turn, so the card
+ * says that, and what to do, in place of the buttons.
  */
 
 import { AlarmClock, Repeat } from "lucide-react";
@@ -68,31 +69,39 @@ export function WakeCard({
             From <PeerText value={name} className="font-medium" />'s agent: <PeerText value={wakeCardWhat(card)} />
           </span>
         </p>
-        <p className="text-[11px] text-muted-foreground">Nothing runs until you choose.</p>
-        {spent !== null ? (
-          <p data-share-wake-spent className="text-[11px] text-muted-foreground">
-            Today's limit of {spent} woken turns is reached.
+        {wake.harnessChat ? (
+          <p data-share-wake-harness className="text-[11px] text-muted-foreground">
+            {shareRefusalSentence("harness_chat_no_wake")}
           </p>
-        ) : null}
-        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          <DecisionButton icon={AlarmClock} label="Wake now" title="Start one turn now" primary disabled={action.busy} onClick={() => void wakeNow()} />
-          {always ? (
-            <span data-share-wake-always className="text-[11px] text-muted-foreground">
-              Always wakes for <PeerText value={name} />
-            </span>
-          ) : (
-            <DecisionButton
-              icon={Repeat}
-              label={<>Always wake for <PeerText value={name} /></>}
-              title="Let their arrivals start turns here"
-              disabled={action.busy || shareIds.length === 0}
-              onClick={alwaysWake}
-            />
-          )}
-        </div>
-        <p className="text-[11px] text-muted-foreground">
-          <PeerText value={name} />'s agent's words run your agent here with its tools.
-        </p>
+        ) : (
+          <>
+            <p className="text-[11px] text-muted-foreground">Nothing runs until you choose.</p>
+            {spent !== null ? (
+              <p data-share-wake-spent className="text-[11px] text-muted-foreground">
+                Today's limit of {spent} woken turns is reached.
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <DecisionButton icon={AlarmClock} label="Wake now" title="Start one turn now" primary disabled={action.busy} onClick={() => void wakeNow()} />
+              {always ? (
+                <span data-share-wake-always className="text-[11px] text-muted-foreground">
+                  Always wakes for <PeerText value={name} />
+                </span>
+              ) : (
+                <DecisionButton
+                  icon={Repeat}
+                  label={<>Always wake for <PeerText value={name} /></>}
+                  title="Let their arrivals start turns here"
+                  disabled={action.busy || shareIds.length === 0}
+                  onClick={alwaysWake}
+                />
+              )}
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              <PeerText value={name} />'s agent's words run your agent here with its tools.
+            </p>
+          </>
+        )}
         {said || action.failure ? (
           <p role="alert" className="text-[11px] text-destructive">
             {said ?? action.failure?.sentence}

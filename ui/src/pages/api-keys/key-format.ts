@@ -91,6 +91,12 @@ export function sortKeys<T extends ApiKeyRecord>(keys: readonly T[], nowMs = Dat
   return [...keys].sort((a, b) => order[keyStatus(a, nowMs)] - order[keyStatus(b, nowMs)] || b.createdAt - a.createdAt);
 }
 
+/** The keys apart: those not revoked, which the list opens with, and the revoked ones it keeps behind Show revoked. */
+export function splitRevoked<T extends ApiKeyRecord>(keys: readonly T[]): { current: T[]; revoked: T[] } {
+  const isRevoked = (k: T) => keyStatus(k) === "revoked";
+  return { current: keys.filter((k) => !isRevoked(k)), revoked: keys.filter(isRevoked) };
+}
+
 /** A past moment, short: "just now", "12m ago", "3d ago", then the date. */
 export function relTime(ms: number, nowMs = Date.now()): string {
   const diff = nowMs - ms;

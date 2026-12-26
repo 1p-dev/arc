@@ -8,6 +8,7 @@
  * rows never crash the setup flow.
  */
 import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
+import { parsePlanWords, type PlanWords } from "@/lib/planQuestion";
 import { parseProviderLinks, safeExternalUrl, type ProviderPageLinks } from "@/lib/provider-links";
 import {
   isRoutingKind,
@@ -31,6 +32,8 @@ export interface ProviderAccountNotes {
    * `accountPlan`, since the card asks the same question.
    */
   planUnlessDeclined?: boolean;
+  /** The provider's own words for that question; without them the card uses its own. */
+  planWords?: PlanWords;
 }
 
 /** A regional endpoint the card offers when the provider's keys are bound to a region. */
@@ -162,11 +165,13 @@ export function parseAccountNotes(value: unknown): ProviderAccountNotes | undefi
   const planUnlessDeclined = value.planUnlessDeclined === true && value.plan === "always";
   const accountPlan = value.accountPlan === true || planUnlessDeclined;
   if (!termsNote && !billingNote && !accountPlan) return undefined;
+  const planWords = accountPlan ? parsePlanWords(value.planWords) : undefined;
   return {
     ...(termsNote ? { termsNote } : {}),
     ...(billingNote ? { billingNote } : {}),
     ...(accountPlan ? { accountPlan } : {}),
     ...(planUnlessDeclined ? { planUnlessDeclined } : {}),
+    ...(planWords ? { planWords } : {}),
   };
 }
 

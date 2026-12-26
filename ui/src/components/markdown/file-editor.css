@@ -15,3 +15,9 @@
 .md-file-editor > .slate-p:not(:has(> ul, > ol)):last-child {
   margin-bottom: 0;
 }
+
+/* Plate sets each item's ul/ol to no margin or padding, which leaves its marker outside the text, in the page's
+   margin. The indent is prose-base's own for a list, so markers have room and items line up with the read view. */
+.md-file-editor > .slate-p:has(> ul, > ol) {
+  padding-inline-start: 1.625em;
+}

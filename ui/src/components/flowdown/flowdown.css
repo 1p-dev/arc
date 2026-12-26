@@ -511,14 +511,20 @@
   transform: translateX(-50%);
   z-index: 20;
   max-height: calc(100% - 80px);
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: hsl(var(--card) / 0.97);
   border: 1px solid hsl(var(--border));
   border-radius: 10px;
-  padding: 14px 16px 12px;
   width: 320px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
   backdrop-filter: blur(8px);
+}
+.fd-flow-info-scroll {
+  position: relative;
+  overflow-y: auto;
+  padding: 14px 16px 12px;
 }
 /* About is the long-form tab (description + descriptionLong markdown);
    triggers/lint/requires fit cleanly in the standard width. */
@@ -906,6 +912,7 @@
   overflow: hidden;
 }
 .fd-questions-head {
+  flex-shrink: 0;
   display: flex; align-items: center; gap: 6px;
   padding: 8px 12px;
   border-bottom: 1px solid hsl(var(--border));
@@ -927,7 +934,7 @@
 }
 .fd-questions-toggle:hover { background: hsl(var(--muted)); }
 .fd-questions-list {
-  flex: 1; overflow-y: auto;
+  overflow-y: auto;
   padding: 8px 12px;
   display: flex; flex-direction: column; gap: 10px;
 }
@@ -991,7 +998,6 @@
 .fd-detail-btn:first-of-type { margin-left: auto; }
 
 .fd-detail-body {
-  flex: 1;
   overflow-y: auto;
   padding: 16px 18px;
 }

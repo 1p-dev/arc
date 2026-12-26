@@ -17,7 +17,7 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { ChatMeaningModelSection } from "./chat-meaning/ChatMeaningModelSection";
 import { ChatMeaningProgressBlock } from "./chat-meaning/ChatMeaningProgressBlock";
 import { chatMeaningModelName } from "./chat-meaning/chat-meaning-model";
-import { chatMeaningProgress } from "./chat-meaning/chat-meaning-progress";
+import { chatMeaningProgress, nothingIsSent } from "./chat-meaning/chat-meaning-progress";
 
 /**
  * Admin › Memory › Search chats by meaning (`/admin/chat-meaning`), its own page since 2026-11-15 (it was a card on
@@ -44,7 +44,7 @@ const CHAT_MEANING_ASSIST_DEF = defineAssist({
       "the rebuild onto another model are the operator's to press on this page.",
   },
   summary:
-    "Admin → Memory → Search chats by meaning: one switch for the instance, off by default. On, Player One embeds " +
+    "Admin → Memory → Search chats by meaning: one switch for the instance, off by default. On, Arc embeds " +
     "each chat's title and compaction summaries in the background, newest first, so agents' context search finds " +
     "chats by meaning as well as by words. While on, a progress bar shows how many are embedded of how many, with " +
     "Embedding and the time left, Up to date and when the last chat was embedded, or Paused with why. Below are the " +
@@ -159,7 +159,7 @@ export default function AdminChatMeaning() {
                 Search chats by meaning
               </h2>
               <p id={lineId} className="text-sm text-muted-foreground">
-                Player One embeds each chat's title and summaries in the background, newest first, so agents find
+                Arc embeds each chat's title and summaries in the background, newest first, so agents find
                 chats by meaning as well as by their words. One switch for the whole instance.
               </p>
             </div>
@@ -176,6 +176,7 @@ export default function AdminChatMeaning() {
             <div className="border-t border-border px-4 py-4 sm:px-5">
               <ChatMeaningProgressBlock
                 progress={progress}
+                model={status.bound ? chatMeaningModelName(status.bound, lists).name : null}
                 provider={status.bound ? chatMeaningModelName(status.bound, lists).provider : null}
                 rebuildName={rebuildName}
               />
@@ -198,7 +199,10 @@ export default function AdminChatMeaning() {
           <SectionHeader headingId="chat-meaning-sent-heading" title="What is sent where" testId="chat-meaning-sent-header" />
           <div className="max-w-2xl space-y-2 text-sm text-muted-foreground">
             <p>
-              Your chats stay on this instance. Only each chat's title and its summaries are sent to{" "}
+              {nothingIsSent(progress)
+                ? "Nothing is sent while it is paused. When it runs, your chats stay on this instance, and only"
+                : "Your chats stay on this instance. Only"}{" "}
+              each chat's title and its summaries are sent to{" "}
               {used ? used.provider : "the embedding provider"} to be embedded: never the messages themselves, and never
               a public agent's visitor chats.
             </p>

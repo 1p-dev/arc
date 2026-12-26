@@ -1190,6 +1190,64 @@ describe("Shared per-pool save queue", () => {
     expect(msg).toContain("Gateway restarting.");
   });
 
+  it("asks before the tab closes only while a change still waits, also after the page is left", async () => {
+    const flights: Array<Deferred<ResponseFrame>> = [];
+    const { container, unmount, updateCalls } = mountPools({
+      pools: [
+        makePool({ id: "default", name: "Default Pool", isDefault: true, revision: "rev-d1" }),
+        makePool({ id: "studio", name: "Studio", revision: "rev-1" }),
+      ],
+      onUpdate: () => {
+        const d = deferred<ResponseFrame>();
+        flights.push(d);
+        return d.promise;
+      },
+    });
+    const asksBeforeClosing = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    await openPoolAdvanced(container, "studio");
+    expect(asksBeforeClosing()).toBe(false);
+
+    // One save in flight is already with the server: nothing waits.
+    fireEvent.click(kindSwitch(container, "web-search"));
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    expect(asksBeforeClosing()).toBe(false);
+
+    fireEvent.click(kindSwitch(container, "image-generation"));
+    expect(asksBeforeClosing()).toBe(true);
+    unmount();
+    expect(asksBeforeClosing()).toBe(true);
+
+    await act(async () => {
+      flights[0].resolve(
+        okFrame({
+          pool: makePool({ id: "studio", name: "Studio", revision: "rev-2", disabledKinds: { "web-search": true } }),
+        }),
+      );
+    });
+    await waitFor(() => expect(updateCalls).toHaveLength(2));
+    expect(asksBeforeClosing()).toBe(false);
+
+    await act(async () => {
+      flights[1].resolve(
+        okFrame({
+          pool: makePool({
+            id: "studio",
+            name: "Studio",
+            revision: "rev-3",
+            disabledKinds: { "web-search": true, "image-generation": true },
+          }),
+        }),
+      );
+    });
+    await waitFor(() => expect(state.toast.success).toHaveBeenCalledTimes(1));
+    expect(asksBeforeClosing()).toBe(false);
+  });
+
   it("isolates queues per pool when switching tabs mid-queue", async () => {
     const flightsByPool: Record<string, Array<Deferred<ResponseFrame>>> = { studio: [], sandbox: [] };
     const { container, updateCalls } = mountPools({
@@ -1693,6 +1751,117 @@ describe("Shared per-pool save queue", () => {
       );
     });
     await waitFor(() => expect(container.querySelector('[data-pool-conflict-banner="studio"]')).toBeNull());
+  });
+
+  it("lists only the other person's change after a Redo saves one of the unsaved changes and fails on the next", async () => {
+    const flights: Array<Deferred<ResponseFrame>> = [];
+    const { container, updateCalls } = mountPools({
+      pools: [
+        makePool({ id: "default", name: "Default Pool", isDefault: true, revision: "rev-d1" }),
+        makePool({ id: "studio", name: "Studio", revision: "rev-1" }),
+      ],
+      onUpdate: () => {
+        const d = deferred<ResponseFrame>();
+        flights.push(d);
+        return d.promise;
+      },
+    });
+    await openPoolAdvanced(container, "studio");
+    const changes = () => container.querySelector("[data-pool-conflict-changes]")?.textContent ?? "";
+
+    // Someone else turned off transcription; web search and making images wait unsaved.
+    fireEvent.click(kindSwitch(container, "web-search"));
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    fireEvent.click(kindSwitch(container, "image-generation"));
+    const theirs = makePool({
+      id: "studio",
+      name: "Studio",
+      revision: "rev-theirs",
+      disabledKinds: { transcription: true },
+    });
+    await act(async () => {
+      flights[0].resolve(conflictFrame(theirs));
+    });
+    await waitFor(() => expect(changes()).toMatch(/^Turned off [^.]+\.$/));
+    const theirChange = changes();
+
+    // The Redo saves web search, then making images fails.
+    fireEvent.click(container.querySelector("[data-pool-conflict-redo]")!);
+    await waitFor(() => expect(updateCalls).toHaveLength(2));
+    await act(async () => {
+      flights[1].resolve(
+        okFrame({
+          pool: { ...theirs, revision: "rev-redo-1", disabledKinds: { transcription: true, "web-search": true } },
+        }),
+      );
+    });
+    await waitFor(() => expect(updateCalls).toHaveLength(3));
+    await act(async () => {
+      flights[2].resolve(errorFrame("internal_error", "Transient disk error."));
+    });
+
+    await waitFor(() =>
+      expect(container.querySelector("[data-pool-conflict-attempt]")?.textContent).toBe(
+        "Your change: Turn off Making images.",
+      ),
+    );
+    expect(changes()).toBe(theirChange);
+  });
+
+  it("lists what someone else changed at both refusals, and not the person's own save between them", async () => {
+    const flights: Array<Deferred<ResponseFrame>> = [];
+    const { container, updateCalls } = mountPools({
+      pools: [
+        makePool({ id: "default", name: "Default Pool", isDefault: true, revision: "rev-d1" }),
+        makePool({ id: "studio", name: "Studio", revision: "rev-1" }),
+      ],
+      onUpdate: () => {
+        const d = deferred<ResponseFrame>();
+        flights.push(d);
+        return d.promise;
+      },
+    });
+    await openPoolAdvanced(container, "studio");
+
+    // First refusal: someone else renamed the pool.
+    fireEvent.click(kindSwitch(container, "web-search"));
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    const renamed = makePool({ id: "studio", name: "Studio North", revision: "rev-2" });
+    await act(async () => {
+      flights[0].resolve(conflictFrame(renamed));
+    });
+    await waitFor(() => expect(container.querySelector('[data-pool-conflict-banner="studio"]')).not.toBeNull());
+
+    // The person's own save goes through while the banner is open.
+    fireEvent.click(kindSwitch(container, "transcription"));
+    await waitFor(() => expect(updateCalls).toHaveLength(2));
+    const own = { ...renamed, revision: "rev-3", disabledKinds: { transcription: true as const } };
+    await act(async () => {
+      flights[1].resolve(okFrame({ pool: own }));
+    });
+    await waitFor(() => expect(state.toast.success).toHaveBeenCalledTimes(1));
+
+    // Second refusal: someone else added an account.
+    fireEvent.click(kindSwitch(container, "image-generation"));
+    await waitFor(() => expect(updateCalls).toHaveLength(3));
+    await act(async () => {
+      flights[2].resolve(
+        conflictFrame({
+          ...own,
+          revision: "rev-4",
+          accountOrder: [ACCOUNT_ALPHA.id, ACCOUNT_BETA.id],
+          accountCount: 2,
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      const lines = [...container.querySelectorAll("[data-pool-conflict-changes] li")].map((li) => li.textContent);
+      expect(lines).toEqual(['Name is now "Studio North" (was "Studio").', "Added Beta Account."]);
+    });
+    const unsaved = container.querySelector("[data-pool-conflict-attempt]")?.textContent;
+    expect(unsaved).toContain("Turn off Web search");
+    expect(unsaved).toContain("Turn off Making images");
   });
 
   it("shows a toast naming the pool and unsaved changes when a refusal happens on a pool whose tab is not open", async () => {

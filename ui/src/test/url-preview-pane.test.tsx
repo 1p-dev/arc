@@ -7,7 +7,10 @@ import { PanelControlsSlotProvider } from "@/components/panels/panel-controls-sl
 
 const mocks = vi.hoisted(() => ({
   eventHandler: undefined as ((event: Record<string, unknown>) => void) | undefined,
+  api: { downloadNamedWorkspaceFile: vi.fn() },
 }));
+
+vi.mock("@/gateway/jobsApi", () => ({ useJobsApi: () => mocks.api }));
 
 vi.mock("@/gateway/useOrchestrationEvents", () => ({
   useOrchestrationEvents: (handler: (event: Record<string, unknown>) => void) => {
@@ -69,19 +72,43 @@ describe("UrlPreviewPane", () => {
     expect(screen.getByTitle("URL Preview")).toBe(originalFrame);
   });
 
-  it("reloads a hosted site when any watched workspace file changes", () => {
-    const originalFrame = renderSite();
-
+  const change = (path: string) =>
     act(() => {
       mocks.eventHandler?.({
         type: "workspace.files.updated",
         workspaceId: "ws-site",
-        payload: { action: "fs_change", origin: "watcher", path: "assets/site.css" },
+        payload: { action: "fs_change", origin: "watcher", path },
       });
       vi.advanceTimersByTime(301);
     });
 
-    expect(screen.getByTitle("URL Preview")).not.toBe(originalFrame);
+  it("reloads a hosted page when it or a file it loads changes, and for nothing else in its workspace or folder", async () => {
+    // The last two lie outside the site, which serves only its own folder.
+    const page =
+      '<html><head><link rel="stylesheet" href="css/site.css"></head><body><img src="img/logo.png"><img src="../shared/logo.png"><script src="/root.js"></script></body></html>';
+    mocks.api.downloadNamedWorkspaceFile.mockResolvedValue({ contentBase64: btoa(page), mimeType: "text/html" });
+    render(<UrlPreviewPane url="https://content.example/__files__/site/" watchWorkspaceId="ws-site" watchPage="shop/index.html" watchFolder="shop" />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mocks.api.downloadNamedWorkspaceFile).toHaveBeenCalledWith("ws-site", "shop/index.html");
+    const frame = () => screen.getByTitle("URL Preview");
+
+    const first = frame();
+    for (const path of ["notes/today.md", "shop/orders.json", "shared/logo.png", "root.js", "shop/root.js"]) change(path);
+    expect(frame()).toBe(first);
+
+    for (const path of ["shop/index.html", "shop/css/site.css", "shop/img/logo.png"]) {
+      const before = frame();
+      change(path);
+      expect(frame(), path).not.toBe(before);
+    }
+  });
+
+  it("leaves a page alone whose file isn't known, whatever changes", () => {
+    const originalFrame = renderSite();
+    change("assets/site.css");
+    expect(screen.getByTitle("URL Preview")).toBe(originalFrame);
   });
 
   it("remounts immediately when the same URL is explicitly reopened", () => {

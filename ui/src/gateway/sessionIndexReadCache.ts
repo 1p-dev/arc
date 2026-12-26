@@ -43,14 +43,25 @@ export type SessionIndexRow = {
   teamChatDisplay?: string | null;
   /** A coding harness's own chat (one it started through MCP, or its `mcp` chat with an agent): every message shows. */
   harnessChat?: boolean;
-  /** Set by the runtime on a chat that runs on a coding harness over ACP (`persistent` or `oneshot`), else null. */
-  harnessMode?: string | null;
+  /** The coding harness the chat runs on, from its own record; absent on a chat on Arc and where none is recorded. */
+  harness?: string;
 };
+
+/** A chat's start in this page: the place sent with its first message, and how many reads of its row went before. */
+export type ChatStart = { runOn: string | null; readsBefore: number };
 
 type SessionIndexEntryRecord = {
   value: SessionIndexRow | null;
   hasValue: boolean;
   fetchedAt: number;
+  /** Requests sent, the newest of them that was answered, and whether the last one failed. */
+  asked: number;
+  answered: number;
+  failed: boolean;
+  /** The newest request that failed; 0 before the first. A new try leaves it as it is. */
+  failedRequest: number;
+  /** Set once the chat has started in this page. Kept here so it outlives the message box. */
+  start: ChatStart | null;
   inflight: Promise<SessionIndexRow | null> | null;
   listeners: Set<() => void>;
 };
@@ -75,6 +86,11 @@ function recordFor(gateway: GatewayClient, sessionKey: string): SessionIndexEntr
       value: null,
       hasValue: false,
       fetchedAt: 0,
+      asked: 0,
+      answered: 0,
+      failed: false,
+      failedRequest: 0,
+      start: null,
       inflight: null,
       listeners: new Set(),
     };
@@ -127,6 +143,8 @@ export async function loadSessionIndexEntry(
     return record.value;
   }
 
+  record.asked += 1;
+  const request = record.asked;
   const pending = gateway.request("session_index.get", { sessionKey }).then(
     (response) => {
       record.inflight = null;
@@ -136,13 +154,21 @@ export async function loadSessionIndexEntry(
         ).session ?? null;
         record.hasValue = true;
         record.fetchedAt = Date.now();
-        notify(record);
+        record.answered = request;
+        record.failed = false;
+      } else {
+        record.failed = true;
+        record.failedRequest = request;
       }
+      notify(record);
 
       return record.value;
     },
     (error) => {
       record.inflight = null;
+      record.failed = true;
+      record.failedRequest = request;
+      notify(record);
       throw error;
     },
   );
@@ -182,6 +208,54 @@ function subscribe(
   const record = recordFor(gateway, sessionKey);
   record.listeners.add(listener);
   return () => record.listeners.delete(listener);
+}
+
+/** Reads the row with a request sent from now on: one already on its way may be from before what is asked about. */
+function readSessionIndexEntryAgain(gateway: GatewayClient, sessionKey: string): void {
+  const record = recordFor(gateway, sessionKey);
+  // An earlier failure says nothing about this read.
+  record.failed = false;
+  notify(record);
+  const read = () => loadSessionIndexEntry(gateway, sessionKey, { force: true });
+  void (record.inflight?.then(read, read) ?? read()).catch(() => {});
+}
+
+/**
+ * The runtime accepted a new chat's first message, sent with `runOn` as its place (null for none picked). It has
+ * recorded the chat's harness by then, so the row is read again; answers to earlier requests say nothing about it.
+ */
+export function noteChatStarted(gateway: GatewayClient, sessionKey: string, runOn: string | null): void {
+  if (!isIndexableSessionKey(sessionKey)) return;
+  const record = recordFor(gateway, sessionKey);
+  record.start = { runOn, readsBefore: record.asked };
+  readSessionIndexEntryAgain(gateway, sessionKey);
+}
+
+/**
+ * How far a chat's row has been read, beside the row itself (`useSessionIndexEntry`, which does the reading and answers
+ * null both for no row and for one not read yet). A key that has no row to read counts as answered.
+ */
+export function useSessionIndexRead(sessionKey: string | null | undefined): {
+  /** The number of the newest request that was answered; 0 before the first. */
+  answered: number;
+  failed: boolean;
+  /** The number of the newest request that failed; 0 before the first. Unlike `failed`, a new try doesn't clear it. */
+  failedRequest: number;
+  /** Null for a chat that didn't start in this page. */
+  start: ChatStart | null;
+  readAgain: () => void;
+} {
+  const gateway = useGateway();
+  const key = isIndexableSessionKey(sessionKey) ? sessionKey : null;
+  const subscribeToRead = useCallback((listener: () => void) => subscribe(gateway, key, listener), [gateway, key]);
+  const answered = useSyncExternalStore(subscribeToRead, () => (key ? recordFor(gateway, key).answered : 1));
+  const failed = useSyncExternalStore(subscribeToRead, () => (key ? recordFor(gateway, key).failed : false));
+  const failedRequest = useSyncExternalStore(subscribeToRead, () => (key ? recordFor(gateway, key).failedRequest : 0));
+  const start = useSyncExternalStore(subscribeToRead, () => (key ? recordFor(gateway, key).start : null));
+  const readAgain = useCallback(() => {
+    if (key) readSessionIndexEntryAgain(gateway, key);
+  }, [gateway, key]);
+  return { answered, failed, failedRequest, start, readAgain };
 }
 
 export function useSessionIndexEntry(

@@ -83,7 +83,7 @@ const PLAN: Row = {
   accountKind: "included",
 };
 const CONFIRM_TEXT =
-  "Player One AI is your only AI; removing it leaves no AI until you connect one, or choose Use this plan on the Player One Provider card.";
+  "Player One AI is your only AI account. Once it is removed, only a local model or this computer's own cloud login, which bills per use, can still answer, if you have one. To bring it back, choose Use this plan on the Player One Provider card.";
 const PLAN_CONFIRM = { ok: false, error: { code: "player_one_plan_remove_confirm", message: CONFIRM_TEXT } };
 
 const calls = (method: string) => state.request.mock.calls.filter(([name]) => name === method);

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { AlertTriangle, ChevronDown, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -70,6 +70,7 @@ export function PoolAdvancedSection({
   boundKeyCount,
   busy = false,
   defaultOpen = false,
+  sharedProjectsLine,
   onSavePatch,
   onPrepareDeletePool,
   onDeletePool,
@@ -83,6 +84,8 @@ export function PoolAdvancedSection({
   boundKeyCount?: number;
   busy?: boolean;
   defaultOpen?: boolean;
+  /** Names the projects sharing the pool, above the settings: they save on a click. */
+  sharedProjectsLine?: ReactNode;
   onSavePatch: (patch: PoolAdvancedPatch) => Promise<void> | void;
   onPrepareDeletePool?: (poolId: string) => Promise<boolean> | boolean;
   onDeletePool?: (poolId: string) => Promise<PoolDeleteRefusal | void> | PoolDeleteRefusal | void;
@@ -188,6 +191,7 @@ export function PoolAdvancedSection({
     }
   };
 
+  const nameToSave = nameDraft.trim().length > 0 && nameDraft.trim() !== pool.name;
   const commitName = () => {
     const trimmed = nameDraft.trim();
     if (!trimmed || trimmed === pool.name || pool.isDefault || busy) {
@@ -256,6 +260,7 @@ export function PoolAdvancedSection({
           </CollapsibleTrigger>
 
           <CollapsibleContent className="pt-2">
+            {sharedProjectsLine}
             <div className="divide-y divide-border/60">
               {/* Pool name */}
               {!pool.isDefault ? (
@@ -263,7 +268,9 @@ export function PoolAdvancedSection({
                   <Label htmlFor={`pool-name-${pool.id}`} className="block text-xs font-medium">
                     Pool name
                   </Label>
-                  <div className="flex flex-wrap items-center gap-2">
+                  {/* One line, with the button's place always kept: leaving the field saves the name, and if the row
+                      changed height then, a press on a control below would be released on something else. */}
+                  <div className="flex items-center gap-2">
                     <Input
                       id={`pool-name-${pool.id}`}
                       value={nameDraft}
@@ -276,22 +283,23 @@ export function PoolAdvancedSection({
                           commitName();
                         }
                       }}
-                      className="h-9 max-w-xs text-sm [@media(pointer:coarse)]:min-h-11"
+                      className="h-9 min-w-0 max-w-xs text-sm [@media(pointer:coarse)]:min-h-11"
                       data-pool-advanced-name
                     />
-                    {nameDraft.trim() !== pool.name && nameDraft.trim().length > 0 ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={busy}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={commitName}
-                        data-pool-advanced-name-save
-                        className="h-9 text-xs [@media(pointer:coarse)]:min-h-11"
-                      >
-                        Save name
-                      </Button>
-                    ) : null}
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={busy || !nameToSave}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={commitName}
+                      data-pool-advanced-name-save
+                      className={cn(
+                        "h-9 shrink-0 text-xs [@media(pointer:coarse)]:min-h-11",
+                        !nameToSave && "invisible",
+                      )}
+                    >
+                      Save name
+                    </Button>
                   </div>
                 </div>
               ) : null}

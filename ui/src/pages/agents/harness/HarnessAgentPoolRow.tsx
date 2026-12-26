@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
+import { WARN_TEXT } from "@/components/chat/model-picker/pickerStyles";
 import { AccountPoolChooser } from "@/components/pools/AccountPoolChooser";
 import { CrossPayerPoolDialog, type CrossPayerRequest } from "@/components/pools/CrossPayerPoolDialog";
 import {
@@ -8,7 +9,7 @@ import {
   ProjectPoolPolicyUnreadableError,
   projectsOutsidePool,
 } from "@/components/pools/agent-pool-projects";
-import { projectEffectivePoolId } from "@/components/pools/pool-chooser-model";
+import { harnessInheritName, projectEffectivePoolId } from "@/components/pools/pool-chooser-model";
 import { useProjectOptional } from "@/contexts/ProjectContext";
 import {
   assignAgentAccountPool,
@@ -16,12 +17,19 @@ import {
   DEFAULT_POOL_NAME,
   useAccountPools,
 } from "@/gateway/accountPools";
-import { useHarnessPool } from "@/gateway/harnessPool";
+import { harnessSettingsFault, useHarnessPool } from "@/gateway/harnessPool";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useProviderAccounts } from "@/gateway/jobsApi";
 import type { PoolFallback } from "@/gateway/poolContext";
 import type { ProviderAccountsMap } from "@/gateway/providerAccounts";
 import type { AgentHarness } from "@/lib/harness-agents";
+import { cn } from "@/lib/utils";
+import {
+  settingsFaultAction,
+  settingsFaultLabel,
+  settingsFaultStops,
+  settingsFaultTitle,
+} from "@/pages/admin/harnesses/harness-settings-fault-words";
 import { harnessPath } from "@/pages/admin/harnesses/model";
 
 /** One setting: its label above its control on a phone, beside it from `sm` up (as the Model section's rows). */
@@ -61,7 +69,8 @@ function formatAccountLabel(profileId: string, accounts: ProviderAccountsMap | n
  * pick leaves a project's allowed pools), plus the account that served this
  * agent's last turn. Chats follow: session pool -> this agent's pool (if the
  * project allows it or has no pool settings) -> the project's pool (default,
- * else first saved allowed pool) -> the harness's bound pool (Admin > Harnesses).
+ * else first saved allowed pool) -> the harness's bound pool (Admin > Harnesses) on a coding harness, the Default Pool
+ * on Arc.
  * A harness with its own sign-in (Antigravity CLI) has no pool and is hidden.
  */
 export function HarnessAgentPoolRow({ agentId, harness }: { agentId: string; harness: AgentHarness }) {
@@ -103,10 +112,15 @@ export function HarnessAgentPoolRow({ agentId, harness }: { agentId: string; har
   if (harness.ownSignIn || (!supported && !loading)) return null;
 
   const own = agentPools[agentId] ?? null;
-  const harnessPoolId = view?.poolId?.trim() || DEFAULT_POOL_ID;
-  const harnessPool = pools.find((entry) => entry.id === harnessPoolId);
-  const harnessPoolName =
-    harnessPool?.name ?? view?.poolName ?? (harnessPoolId === DEFAULT_POOL_ID ? DEFAULT_POOL_NAME : harnessPoolId);
+  const fault = harnessSettingsFault(view);
+  // Known only from settings that were read: until then, and while they are damaged, no pool stands in for it.
+  const harnessPoolId = view && !fault ? view.poolId?.trim() || DEFAULT_POOL_ID : null;
+  const harnessPoolName = harnessPoolId
+    ? (pools.find((entry) => entry.id === harnessPoolId)?.name ??
+      view?.poolName ??
+      (harnessPoolId === DEFAULT_POOL_ID ? DEFAULT_POOL_NAME : harnessPoolId))
+    : null;
+  const harnessPoolWords = `${harness.displayName}'s pool`;
 
   const projectPoolId = projectEffectivePoolId(project);
   const inheritTarget: PoolFallback = projectPoolId
@@ -115,7 +129,11 @@ export function HarnessAgentPoolRow({ agentId, harness }: { agentId: string; har
         name: pools.find((entry) => entry.id === projectPoolId)?.name ?? projectPoolId,
         source: "project",
       }
-    : { id: harnessPoolId, name: harnessPoolName, source: "default" };
+    : {
+        id: harnessPoolId ?? "",
+        name: fault ? settingsFaultLabel(fault, true) : harnessInheritName(harness.displayName, harnessPoolId),
+        source: "default",
+      };
   const effectivePoolId = own ?? inheritTarget.id;
 
   const save = async (poolId: string | null): Promise<void> => {
@@ -125,7 +143,7 @@ export function HarnessAgentPoolRow({ agentId, harness }: { agentId: string; har
       await reload();
       toast.success(
         poolId === null
-          ? `This agent now follows its project or ${harness.displayName}'s pool.`
+          ? "This agent no longer has a pool of its own."
           : "Agent account pool updated.",
       );
     } catch (error) {
@@ -181,7 +199,8 @@ export function HarnessAgentPoolRow({ agentId, harness }: { agentId: string; har
             variant="dropdown"
             label={`${harness.displayName} account pool`}
             triggerData={{ "data-harness-agent-pool-select": true }}
-            className="w-64"
+            // The words for a fault, or for two pools, are longer than a pool's name.
+            className={fault || (!projectPoolId && harnessPoolId !== DEFAULT_POOL_ID) ? "w-full" : "w-64"}
             pools={pools}
             value={own}
             allowInherit
@@ -203,12 +222,20 @@ export function HarnessAgentPoolRow({ agentId, harness }: { agentId: string; har
         </div>
         <p className="text-sm text-muted-foreground">
           Used when a chat has no pool of its own, in projects that allow this pool or have no pool settings. Otherwise
-          chats follow the project&apos;s pool, or{" "}
+          chats follow the project&apos;s pool. If the project has none, chats on a coding harness use{" "}
           <Link to={harnessPath(harness.id)} className="underline underline-offset-4 hover:text-foreground">
-            {harness.displayName}&apos;s pool ({harnessPoolName})
-          </Link>{" "}
-          if the project has none.
+            {harnessPoolName ? `${harnessPoolWords} (${harnessPoolName})` : harnessPoolWords}
+          </Link>
+          , and chats on Arc use {DEFAULT_POOL_NAME}.
         </p>
+        {fault ? (
+          <p className={cn("text-sm", WARN_TEXT)} data-harness-agent-pool-fault={fault.state}>
+            {`${settingsFaultTitle(harness.displayName, fault, true)}. ${settingsFaultStops(harness.displayName, fault, true)} `}
+            <Link to={harnessPath(harness.id)} className="underline underline-offset-4">
+              {settingsFaultAction(fault, true)}
+            </Link>
+          </p>
+        ) : null}
       </div>
       <CrossPayerPoolDialog
         request={pending?.request ?? null}

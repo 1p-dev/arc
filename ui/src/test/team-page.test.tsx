@@ -747,7 +747,7 @@ describe("members outside the selected project", () => {
     expect(within(rowOf("lead")).queryByText(/Not in/)).not.toBeInTheDocument();
     const notice = document.querySelector<HTMLElement>("[data-team-project-notice]")!;
     expect(notice).toHaveTextContent(
-      "Helper Agent is not in Alpha Project, so Player One won't pick it for work handed off there. Adding an agent brings its main Memory Space and its own Workspace.",
+      "Helper Agent is not in Alpha Project, so Arc won't pick it for work handed off there. Adding an agent brings its main Memory Space and its own Workspace.",
     );
     expect(within(notice).getByRole("button", { name: "Add Helper Agent to Alpha Project" })).toBeInTheDocument();
   });
@@ -756,7 +756,7 @@ describe("members outside the selected project", () => {
     state.team = { ...makeTeam(), members: [...makeTeam().members, member("beta", { position: 3, inProject: false })] };
     renderAt();
     const notice = await waitFor(() => projectNotice());
-    expect(notice).toHaveTextContent("Helper Agent and Beta Agent are not in Alpha Project, so Player One won't pick them for work handed off there.");
+    expect(notice).toHaveTextContent("Helper Agent and Beta Agent are not in Alpha Project, so Arc won't pick them for work handed off there.");
     fireEvent.click(within(notice).getByRole("button", { name: "Add both to Alpha Project" }));
     await waitFor(() => expect(state.bulkUpdate).toHaveBeenCalledTimes(1));
     // Exactly what the Project page's Agents panel sends: the gateway refuses any `bulk_update`
@@ -772,7 +772,7 @@ describe("members outside the selected project", () => {
     };
     renderAt();
     const notice = await waitFor(() => projectNotice());
-    expect(notice).toHaveTextContent("5 members are not in Alpha Project, so Player One won't pick them for work handed off there.");
+    expect(notice).toHaveTextContent("5 members are not in Alpha Project, so Arc won't pick them for work handed off there.");
     expect(within(notice).getByRole("button", { name: "Add 5 agents to Alpha Project" })).toBeInTheDocument();
   });
 

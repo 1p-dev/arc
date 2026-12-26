@@ -1,5 +1,7 @@
 import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
 import { accountServiceLabel, accountServiceLogoId } from "@/lib/accountPoolDisplay";
+import { HARNESS_POOL_ACCOUNT_FORMS, type HarnessPoolAccountForm } from "@/lib/harness-pool-copy";
+import { GOOGLE_ANTIGRAVITY_PROVIDER } from "@/lib/machineSignIn";
 
 /**
  * A `harness-pool` permission request's change, as the card reads it off the wire: the `harness_pools` tool's add of an
@@ -17,6 +19,8 @@ export interface HarnessPoolChange {
   /** The account's name as Accounts shows it. */
   label: string;
   phrase: BillingPhrase;
+  /** What the account is; absent on a card raised before the runtime said it. */
+  accountForm?: HarnessPoolAccountForm;
   /** Where it goes in the list, from 0; absent: the end. */
   position?: number;
   /** Upstream service type behind a router ("claude", "codex", ...), when router-derived. */
@@ -37,6 +41,7 @@ export function readHarnessPoolChange(raw: Record<string, unknown>): HarnessPool
   const phrase = billingPhraseFromWire(raw.phrase);
   if (!harness || !harnessLabel || !profileId || !provider || !label || !phrase) return undefined;
   const position = typeof raw.position === "number" && Number.isInteger(raw.position) && raw.position >= 0 ? raw.position : undefined;
+  const accountForm = HARNESS_POOL_ACCOUNT_FORMS.find((form) => form === raw.accountForm);
   const routerType = line(raw.routerType) || undefined;
   const routerLabel = line(raw.routerLabel) || undefined;
   return {
@@ -47,6 +52,7 @@ export function readHarnessPoolChange(raw: Record<string, unknown>): HarnessPool
     provider,
     label,
     phrase,
+    ...(accountForm ? { accountForm } : {}),
     ...(position !== undefined ? { position } : {}),
     ...(routerType ? { routerType } : {}),
     ...(routerLabel ? { routerLabel } : {}),
@@ -90,6 +96,11 @@ export function harnessPoolChangeBiller(
     return `${service} via ${change.routerLabel}`;
   }
   return service;
+}
+
+/** Whether the harness is the one that runs on this sign-in, held on a computer; for one the page doesn't know, no. */
+export function harnessRunsOnSignIn(change: Pick<HarnessPoolChange, "harness" | "provider">): boolean {
+  return change.harness === "antigravity" && change.provider === GOOGLE_ANTIGRAVITY_PROVIDER;
 }
 
 /** Where the account goes, as the card says it: the end of the list, or a place in it (from 1, as a person counts). */

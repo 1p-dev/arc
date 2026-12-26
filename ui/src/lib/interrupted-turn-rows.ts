@@ -19,7 +19,9 @@ type PartFacts = { readonly type: string; readonly text?: string; readonly resul
  * cause -- and tells them apart in the entry's data, so the type is the family.
  * The "Response interrupted" badge the next run writes for a restart is the
  * same event told from the abort side, so it belongs too; one for any other
- * reason (the operator's own stop, a timeout) does not.
+ * reason (the operator's own stop, a timeout) does not. Several of the
+ * operator's stops in a row are joined by the thread's layout, which knows
+ * what is folded between them (thread-layout/repeated-stops.ts).
  */
 export function isInterruptionNotice(message: RawChatMessage): boolean {
   const system = message.system;

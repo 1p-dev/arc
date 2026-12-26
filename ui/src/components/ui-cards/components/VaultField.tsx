@@ -7,7 +7,7 @@ import { vaultFieldTakesLongText } from "../host/canon";
 import { SuccessTick } from "./Button";
 import { FieldShell } from "./field";
 import { useFieldIds } from "./field-ids";
-import { AnsweredSecretsContext, SecretsRefusedContext, useFormField } from "./form-context-b";
+import { AnsweredSecretsContext, SecretsRefusedContext, useFormField, VaultAgainContext } from "./form-context-b";
 import { ChromeIcon } from "./icons";
 import { useReduce } from "./motion";
 import type { ComponentProps } from "./props-b";
@@ -86,8 +86,13 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
   const [hasValue, setHasValue] = useState(false);
   const [tick, setTick] = useState(Boolean(persist?.default));
   const [stored, setStored] = useState(false);
-  const [refused, setRefused] = useState(false);
+  const again = useContext(VaultAgainContext);
+  // The card's round and revision at which the vault did not take the secret.
+  const [refusedAt, setRefusedAt] = useState<string | null>(null);
+  const refused = refusedAt === again.at;
   const captured = Boolean(props.value) || stored;
+  // A secret that was entered here and did not get through is needed again, whatever the card says of the field.
+  const needed = Boolean(required) || refused || (typeof vaultName === "string" && again.names.includes(vaultName));
   // The long shape when the card asks for it, or when the field's kind is a key, a certificate or a credential file.
   const block = vaultFieldTakesLongText(props);
   // The long shape's way to its value, bound by the block while it is drawn.
@@ -112,12 +117,12 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
     if (!value) return;
     setHasValue(false);
     setStored(true);
-    setRefused(false);
+    setRefusedAt(null);
     const result = props.captureSecret?.({ name: vaultName, value, ...(persist && tick ? { persist } : {}) });
     if (result && typeof (result as Promise<unknown>).catch === "function") {
       (result as Promise<unknown>).catch(() => {
         setStored(false);
-        setRefused(true);
+        setRefusedAt(again.at);
       });
     }
   };
@@ -126,7 +131,7 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
   const secrets = useContext(AnsweredSecretsContext); // secret-scan-ok: vault field names, never values
   const { inForm, locked: formLocked, answered, held, changed, ref: fieldRef } = useFormField(id, {
     flush,
-    blocking: () => Boolean(required) && !captured && !hasValue,
+    blocking: () => needed && !captured && !hasValue,
   });
   // The vault's own line says what the field is for, so the shell carries no help line and no checks: only "Required" when held.
   const ids = useFieldIds(undefined, [], held);
@@ -136,7 +141,7 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
   const answer = answered ? (captured || required || secrets?.includes(vaultName ?? "") ? <SecretAnswer /> : "") : undefined;
 
   return (
-    <FieldShell view="VaultField" ids={ids} label={label} required={required} failing={null} held={held} answer={answer} density={density} as="label" fieldRef={fieldRef}>
+    <FieldShell view="VaultField" ids={ids} label={label} required={needed} failing={null} held={held} answer={answer} density={density} as="label" fieldRef={fieldRef}>
       <div className="uc-vault">
         <div className="uc-vault-head">
           <span className="uc-vault-badge">
@@ -166,7 +171,7 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
                     disabled={locked}
                     placeholder={placeholder}
                     describedBy={held ? `${id}-desc ${ids.checks}` : `${id}-desc`}
-                    required={required}
+                    required={needed}
                     invalid={held}
                     onHeld={(next) => {
                       setHasValue(next);
@@ -189,7 +194,7 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
                   placeholder={placeholder ?? "••••••••••••"}
                   disabled={locked}
                   aria-describedby={held ? `${id}-desc ${ids.checks}` : `${id}-desc`}
-                  aria-required={required ? "true" : undefined}
+                  aria-required={needed ? "true" : undefined}
                   aria-invalid={held ? "true" : undefined}
                   onInput={(e) => {
                     setHasValue(Boolean((e.target as HTMLInputElement).value));

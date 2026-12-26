@@ -47,7 +47,7 @@ function detailOf(change: Created): string {
 
 function helpOf(change: Created): string {
   if (change.shareKind === "files") {
-    return "Send this link to the people you want to share with. Their Player One asks to join, and you approve each request.";
+    return "Send this link to the people you want to share with. Their Arc asks to join, and you approve each request.";
   }
   if (change.shareKind === "chat") return "Send this link to the person you are inviting.";
   if (change.shareKind === "readonly") {

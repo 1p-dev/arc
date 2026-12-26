@@ -374,7 +374,7 @@ function ExistingKey({
   return (
     <div className="space-y-3 rounded-xl bg-[color-mix(in_srgb,hsl(var(--muted))_60%,hsl(var(--card)))] p-4" data-harness-key-existing={record.id}>
       <p className="text-xs text-muted-foreground">
-        {keySummary(record)}. Player One keeps only a fingerprint of a key, so it cannot show this one again: paste the key
+        {keySummary(record)}. Arc keeps only a fingerprint of a key, so it cannot show this one again: paste the key
         you saved, or reissue it.
       </p>
       <PasteKeyField record={record} onPasted={onPasted} />

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { AppWindow, ChevronDown, ChevronRight } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
 
 // Module-level stable reference -- inline `[remarkGfm]` literals defeat
 // ReactMarkdown's memoisation and rebuild the DOM on every parent render.
@@ -55,7 +56,7 @@ export function WebPageReplyCard({ mountId, text, dataJson }: WebPageReplyCardPr
                        prose-headings:text-foreground prose-strong:text-foreground
                        prose-p:my-1 prose-ul:my-1 prose-ol:my-1"
           >
-            <ReactMarkdown remarkPlugins={REACT_MARKDOWN_PLUGINS}>{text}</ReactMarkdown>
+            <ReactMarkdown remarkPlugins={REACT_MARKDOWN_PLUGINS} components={OUTSIDE_LINK_COMPONENTS}>{text}</ReactMarkdown>
           </div>
         )}
         {dataJson && (

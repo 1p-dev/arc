@@ -15,12 +15,22 @@ import {
 } from "@/lib/chatModelNotices";
 import { toast } from "sonner";
 import { useAgentList } from "@/monitors/hooks";
+import { onAntigravitySignIn } from "@/lib/harness-agents";
 import { useGateway } from "@/gateway/hooks";
+import {
+  chatPoolChanges,
+  chatPoolWrites,
+  noteChatPoolMayHaveChanged,
+  noteChatPoolWritten,
+  subscribeChatPoolChanges,
+  useChatPoolWrites,
+} from "@/gateway/chatPoolChanges";
 import { markModelCatalogChanged, subscribeModelCatalogRevision } from "@/gateway/modelCatalogRevision";
 import { NO_POOL_CONTEXT, parsePoolContext, type PoolContext } from "@/gateway/poolContext";
 import { readRoutingTest } from "@/gateway/routingTestShared";
 import { useProjectOptional } from "@/contexts/ProjectContext";
 import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
+import { newerPicks, settledPicks, startOnlyPickMessage, type StartOnlyPick } from "@/lib/newer-picks";
 
 /**
  * Provides model + effort selection for the chat composer.
@@ -40,7 +50,10 @@ import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
  */
 
 type SendFn = (text: string, displayText?: string) => void;
-type QueueSessionSettingsFn = (patch: SessionOverridesDraft) => boolean;
+/** False: not queued, the caller writes the change itself. A promise says whether the server took it. */
+type QueueSessionSettingsFn = (patch: Record<string, unknown>, sessionKey?: string) => boolean | Promise<boolean>;
+/** What a settings change made now has to wait behind: a queued change, or the chat's first message. */
+type SettingsWaitFn = () => "settings" | "first-message" | null;
 
 export interface AppliedSessionSettingsSnapshot {
   modelOverride?: string | null;
@@ -67,6 +80,8 @@ export interface SessionOverridesDraft {
   thinkingLevel?: string;
   /** Fast-mode toggle (model-specific; ignored by models that don't use it). */
   fastMode?: boolean;
+  /** Sent with `fastMode: true` alone: this page shows what fast mode costs, and the server counts "on" only with it. */
+  fastModeCostShown?: true;
   /** Start on Auto: the decision model picks the model and effort before the
    *  first turn. Never beside `model`; start-time only, so never patched. */
   autoModel?: true;
@@ -99,6 +114,8 @@ interface SessionsPatchEntry {
 }
 
 interface ApplyPatchOptions {
+  /** Told when the change was not stored, or its model was refused, also once the chat on screen is another one. */
+  onRefused?: () => void;
   keyOverride?: string;
   isSuperseded?: () => boolean;
   preserveErrorOnSuccess?: boolean;
@@ -115,6 +132,14 @@ function sameSessionOverrides(
     leftKeys.length === rightKeys.length &&
     leftKeys.every((key) => Object.is(left[key], right[key]))
   );
+}
+
+/**
+ * Antigravity takes levels of its own and its start refuses any other, so a level picked for Arc is not sent there. An
+ * agent whose usual place it is picks from its levels, which stay.
+ */
+function dropLevelForSignIn(draft: SessionOverridesDraft, agentId: string | undefined): void {
+  if (onAntigravitySignIn(agentId, draft.runOn)) delete draft.thinkingLevel;
 }
 
 /** One chain entry's resolved level from `routing.test`, with the tier of
@@ -145,7 +170,7 @@ export interface AccountBillingRow {
 
 const NO_ACCOUNT_BILLING_ROWS: readonly AccountBillingRow[] = [];
 
-interface ChatModelContextValue {
+export interface ChatModelContextValue {
   /** The model currently active for this session, or null (use default). */
   activeModel: string | null;
   /** The pin the gateway has confirmed for this session (a restore or a
@@ -175,6 +200,10 @@ interface ChatModelContextValue {
   poolId?: string | null;
   /** What `routing.test` says about this chat's pool: the one in force and why, its own pool, and its project's policy. */
   poolContext: PoolContext;
+  /** The chat's pool was written, or may have been, and no route asked for since has answered: it may name the old one. */
+  poolContextOutdated?: boolean;
+  /** The newest read of the chat's route failed, so `poolContext` is an older answer or none. */
+  poolRouteFailed?: boolean;
   /** A pool picked on a chat that has not started, until the chat's own route answers with it. */
   poolDraft: PoolDraft | null;
   /**
@@ -257,8 +286,9 @@ interface ChatModelContextValue {
    *  `effort` makes it one change with the level (B53): a level to send with
    *  the switch, or null for "the new model takes its own level", which drops
    *  a level this tab drafted or queued and has not sent, since the request
-   *  must match what the picker shows. Left out, a waiting level is kept. */
-  selectModel: (modelId: string | null, effort?: string | null) => void;
+   *  must match what the picker shows. Left out, a waiting level is kept. `fast` turns Fast on or off in the same
+   *  change, so a refused model leaves it out. */
+  selectModel: (modelId: string | null, effort?: string | null, fast?: boolean) => void;
   /** A new chat set to Auto: its first message asks the decision model for
    *  the model and effort. False once the chat has started. */
   autoModel: boolean;
@@ -269,6 +299,8 @@ interface ChatModelContextValue {
   runOn: string | null;
   /** Choose which harness runs a new chat (null or "auto" clears back to Auto). No-op once started. */
   selectRunOn: (harness: string | null) => void;
+  /** The route's part of this value with another place under Run on: one highlighted in the picker, not applied yet. */
+  routeAt?: (runOn: string) => ChatRouteFields;
   /** Whether the chat has a live session yet, read when the picker opens. */
   isChatStarted: () => boolean;
   /** Set the effort level. Patches live; defers on a new chat. */
@@ -277,6 +309,10 @@ interface ChatModelContextValue {
   selectFast: (on: boolean) => void;
   /** Wait until live settings patches settle before sending. */
   awaitPendingSessionSettings: () => Promise<boolean>;
+  /** Keep this chat's messages back until `settled`; one that waits is not sent when it answers false. */
+  holdSendUntil: (settled: Promise<boolean>) => void;
+  /** The pick a message sent now has to wait for, started chat or not: whether it was saved. Null when there is none. */
+  heldPick: () => Promise<boolean> | null;
   /** Apply a typed settings control once the chat queue reaches its turn boundary. */
   applyQueuedSessionSettings: (
     sessionKey: string,
@@ -330,8 +366,17 @@ interface ChatModelContextValue {
    *  without draining them, so a refused start can retry with the same picks. */
   peekPendingSessionSettings: () => SessionOverridesDraft;
   /** Runtime-only: read and clear the overrides deferred for a new chat's first
-   *  turn. Returns an empty object when nothing was deferred. */
-  consumePendingSessionSettings: () => SessionOverridesDraft;
+   *  turn. Returns an empty object when nothing was deferred. With `sent`, the
+   *  picks the accepted first message carried, whatever was picked after it left
+   *  is queued behind it instead of being cleared (lib/newer-picks.ts). So is one
+   *  the server left out of `applied`, the picks it says it stored. */
+  consumePendingSessionSettings: (
+    sent?: SessionOverridesDraft,
+    startedKey?: string,
+    applied?: readonly string[],
+  ) => SessionOverridesDraft;
+  /** Runtime-only: the queued settings change went into the chat, so its pool and its Fast mode are read from the chat again. */
+  confirmQueuedSettings: () => void;
   /** Apply a new chat's deferred settings to a session created by voice before
    *  its first model turn, repeating if the picker changes mid-request. Returns
    *  the stable applied snapshot, or null when rejected. */
@@ -365,6 +410,12 @@ const SessionSettingsQueueRefCtx = createContext<
   React.MutableRefObject<QueueSessionSettingsFn | null>
 >({ current: null });
 
+/**
+ * Internal bridge from the chat queue: whether a settings change made now would be overwritten by, or reach, something
+ * that still waits there (a queued settings change, or the chat's own first message). It then goes into the queue too.
+ */
+const SettingsWaitRefCtx = createContext<React.MutableRefObject<SettingsWaitFn | null>>({ current: null });
+
 const SessionSettingsAppliedRefCtx = createContext<
   React.MutableRefObject<NotifySessionSettingsAppliedFn | null>
 >({ current: null });
@@ -395,6 +446,8 @@ interface RoutingTestPayload {
   /** Per chain entry, primary first: the level the ladder resolves for it
    *  and the tier that set it. */
   effort?: Array<{ model?: string; level?: string | null; source?: string | null }>;
+  /** For a chat not started, where a model of its route is set to a coding app: the same with Arc picked for it. */
+  onArc?: RoutingTestPayload;
 }
 
 function routePrimary(payload: unknown): string | null {
@@ -416,6 +469,7 @@ function routeHasNoRoutableModel(payload: unknown): boolean {
     (row) =>
       row?.reason === "account_not_routable" ||
       row?.reason === "model_not_routable" ||
+      row?.reason === "router_name" ||
       row?.reason === "not_used_in_arc",
   );
 }
@@ -468,6 +522,54 @@ export function routeEntryEfforts(payload: unknown): Record<string, RouteEntryEf
   return Object.keys(out).length > 0 ? out : null;
 }
 
+/** What the chat's route says of the model that answers, for one place it can run. */
+interface RouteAnswer {
+  model: string | null;
+  noRoutable: boolean;
+  autoPick: boolean;
+  chosenBy: ModelChosenBy | null;
+  effort: string | null;
+  entryEfforts: Record<string, RouteEntryEffort> | null;
+  decision: RouteDecisionInfo | null;
+}
+
+function readRouteAnswer(payload: unknown): RouteAnswer {
+  const body = payload as { chosenBy?: unknown; routeDecision?: unknown } | undefined;
+  return {
+    model: routePrimary(payload),
+    noRoutable: routeHasNoRoutableModel(payload),
+    autoPick: routeIsAutoPick(payload),
+    chosenBy: readModelChosenBy(body?.chosenBy),
+    effort: routePrimaryEffort(payload),
+    entryEfforts: routeEntryEfforts(payload),
+    decision: readRouteDecision(body?.routeDecision),
+  };
+}
+
+/** What the chat shows of its route, by where it runs. */
+export type ChatRouteFields = Pick<
+  ChatModelContextValue,
+  | "effectiveModel"
+  | "routingModel"
+  | "routedModel"
+  | "routeIsAutoPick"
+  | "needsModelSelection"
+  | "routedEffort"
+  | "routedEntryEfforts"
+  | "routeDecision"
+  | "routedChosenBy"
+>;
+
+/** Fast mode as a change names it. The server counts "on" only with word that its cost was shown. */
+function fastFields(on: boolean): Pick<SessionOverridesDraft, "fastMode" | "fastModeCostShown"> {
+  return on ? { fastMode: true, fastModeCostShown: true } : { fastMode: false };
+}
+
+function draftFast(draft: SessionOverridesDraft, on: boolean): void {
+  delete draft.fastModeCostShown;
+  Object.assign(draft, fastFields(on));
+}
+
 export function ChatModelProvider({ agentId, children }: { agentId?: string; children: ReactNode }) {
   const [activeModel, setActiveModel] = useState<string | null>(null);
   // Mirror of confirmedSettingsRef.current.model for render: see
@@ -491,6 +593,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // its override flag, so a model switch then dropped it. Their reply, a
   // retraction, or the first message carrying the draft settles them.
   const unansweredPickRef = useRef({ effort: false, fast: false });
+  // The model change of this tab the gateway has not answered for yet, and whether it was refused.
+  const modelPickRef = useRef<{ refused: boolean } | null>(null);
   const [activeFast, setActiveFast] = useState<boolean | null>(null);
   const [autoModel, setAutoModel] = useState(false);
   const [runOn, setRunOn] = useState<string | null>(null);
@@ -533,7 +637,6 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const [modelFallback, setModelFallback] = useState<ModelFallbackNotice | null>(null);
   const [sessionRouteDecision, setSessionRouteDecision] = useState<RouteDecisionInfo | null>(null);
   const [defaultRouteDecision, setDefaultRouteDecision] = useState<RouteDecisionInfo | null>(null);
-  const [routedRouteDecision, setRoutedRouteDecision] = useState<RouteDecisionInfo | null>(null);
   const [temporaryFallback, setTemporaryFallback] = useState<TemporaryFallbackNotice | null>(null);
   const [rawRepinNotice, setRawRepinNotice] = useState<RepinNotice | null>(null);
   const [dismissedRepinAt, setDismissedRepinAt] = useState<number | null>(null);
@@ -548,6 +651,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const [accountBilling, setAccountBilling] = useState<readonly AccountBillingRow[]>(NO_ACCOUNT_BILLING_ROWS);
   const sendRef = useRef<SendFn | null>(null);
   const sessionSettingsQueueRef = useRef<QueueSessionSettingsFn | null>(null);
+  const settingsWaitRef = useRef<SettingsWaitFn | null>(null);
   const sessionSettingsAppliedRef = useRef<NotifySessionSettingsAppliedFn | null>(null);
   /** Set by the runtime layer, like the queue ref above: retracts a settings
    *  change that is still waiting for the turn boundary. */
@@ -591,27 +695,80 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // Runtime WebSocket handlers run concurrently. Serialise live picker patches
   // and expose the tail as a send barrier so a turn cannot overtake its model.
   const liveSettingsPatchTailRef = useRef<Promise<boolean>>(Promise.resolve(true));
+  // A pick still being checked and saved for one chat. Gone once it settles, so only a message that waited can stop.
+  const sendHoldRef = useRef<{ key: string; settled: Promise<boolean> } | null>(null);
+  const holdSendUntil = useCallback((settled: Promise<boolean>) => {
+    const key = sessionKeyRef.current;
+    // A chat with no key yet writes nothing: its pick rides the first message.
+    if (!key) return;
+    const hold = { key, settled: settled.catch(() => false) };
+    hold.settled = hold.settled.finally(() => {
+      if (sendHoldRef.current === hold) sendHoldRef.current = null;
+    });
+    sendHoldRef.current = hold;
+  }, []);
+  const heldPick = useCallback((): Promise<boolean> | null => {
+    const current = () => (sendHoldRef.current?.key === sessionKeyRef.current ? sendHoldRef.current : null);
+    if (!current()) return null;
+    return (async () => {
+      let saved = true;
+      for (let hold = current(); hold; hold = current()) {
+        if (!(await hold.settled)) saved = false;
+      }
+      return saved;
+    })();
+  }, []);
   const agents = useAgentList();
   const gw = useGateway();
   const [defaultModel, setDefaultModel] = useState<string | null>(null);
-  const [routedModel, setRoutedModel] = useState<string | null>(null);
+  // The agent's own route: as the chat will start with no place picked, and with Arc picked where that differs.
+  const [routed, setRouted] = useState<{ asIs: RouteAnswer; onArc: RouteAnswer | null } | null>(null);
+  // Where the chat runs was open at the last answer, or the first one isn't here yet. Only an answer closes it.
+  const placeOpenRef = useRef(false);
+  const [routeReads, setRouteReads] = useState(0);
+  /**
+   * Ask the chat's route again while its place is open: as its first run starts and ends, and once its first message is
+   * accepted. The page reports a run before the message has reached the runtime, and a command's chat can get its row
+   * after it was accepted, so no single one of them is sure to come after the place is settled.
+   */
+  const readRouteWhileOpen = useCallback(() => {
+    if (placeOpenRef.current) setRouteReads((reads) => reads + 1);
+  }, []);
+  // The chat that was started on Arc from here, until its route answers for a started chat.
+  const [startedOnArc, setStartedOnArc] = useState<string | null>(null);
   const [defaultPoolId, setDefaultPoolId] = useState<string | null>(null);
   const [routedPoolId, setRoutedPoolId] = useState<string | null>(null);
   // What the chat's own route says about its pool, with the chat it was asked for (null: no chat yet), so a read
   // that was asked before the chat existed is never taken for the chat's own answer.
-  const [routedPoolContext, setRoutedPoolContext] = useState<{ forKey: string | null; ctx: PoolContext; seq: number }>({
-    forKey: null,
-    ctx: NO_POOL_CONTEXT,
-    seq: 0,
-  });
+  const [routedPoolContext, setRoutedPoolContext] = useState<{
+    forKey: string | null;
+    ctx: PoolContext;
+    seq: number;
+    /** The chat's pool writes when this was asked for (`gateway/chatPoolChanges.ts`). */
+    writes: number;
+    /** And the changes made elsewhere it was asked after. */
+    changes: number;
+  }>({ forKey: null, ctx: NO_POOL_CONTEXT, seq: 0, writes: 0, changes: 0 });
+  // The newest change elsewhere after which the chat's route was asked for and the read failed.
+  const [failedAfterChange, setFailedAfterChange] = useState<{ forKey: string | null; changes: number } | null>(null);
+  // The newest route read, when it failed, with what it was asked for: it says nothing about another chat, nor about a
+  // new chat's other project.
+  const [failedRoute, setFailedRoute] = useState<{ agentId: string; forKey: string | null; projectId?: string } | null>(null);
+  const poolWrites = useChatPoolWrites(chatSessionKey);
   // Counts the route answers, so "the route answered after the first send" is a comparison and not a guess.
   const poolRouteSeqRef = useRef(0);
   const [poolDraft, setPoolDraft] = useState<PoolDraft | null>(null);
-  // Set when the chat's first run has started with a sent draft: the next route answer for the chat's key, newer than
-  // this count, is the truth about whether the pool was stored.
+  const poolDraftRef = useRef(poolDraft);
+  poolDraftRef.current = poolDraft;
+  // Set once the server has accepted the message a draft went out with, and again when the first run starts: the next
+  // route answer for the chat's key, newer than this count, is the truth about the chat's pool.
   const [poolVerifyAfterSeq, setPoolVerifyAfterSeq] = useState<number | null>(null);
   // The draft's pool went out with the first message (a ref: notifyRunState reads it without re-rendering).
   const poolSentRef = useRef(false);
+  // A pool change that waits in the chat's queue, with the draft to go back to if it never goes in.
+  const queuedPoolRef = useRef<{ before: PoolDraft | null } | null>(null);
+  // Run on or Auto changed after the first message had left: the next send says so and stops.
+  const lateStartPickRef = useRef<StartOnlyPick | null>(null);
   // A chat that has not started is filed under the project the composer is scoped to, which the runtime cannot know
   // yet. The rule is the one that files it (`stampNewChatProject` in AgentRuntimeProvider): a concrete project other
   // than the Default Project, with Projects on and not in All projects; otherwise it has none, and the runtime reads
@@ -627,13 +784,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       : undefined;
   const [defaultAutoPick, setDefaultAutoPick] = useState(false);
   const [defaultNoRoutable, setDefaultNoRoutable] = useState(false);
-  const [routedNoRoutable, setRoutedNoRoutable] = useState(false);
-  const [routedAutoPick, setRoutedAutoPick] = useState<boolean | null>(null);
-  const [routedChosenBy, setRoutedChosenBy] = useState<ModelChosenBy | null>(null);
   const [defaultEffort, setDefaultEffort] = useState<string | null>(null);
-  const [routedAgentEffort, setRoutedAgentEffort] = useState<string | null>(null);
   const [defaultEntryEfforts, setDefaultEntryEfforts] = useState<Record<string, RouteEntryEffort> | null>(null);
-  const [agentEntryEfforts, setAgentEntryEfforts] = useState<Record<string, RouteEntryEffort> | null>(null);
   // Whether each routing.test has responded at least once. Used to gate the
   // picker's trigger label (see `modelReady`). One-way latches: once a route
   // has answered we never flip back to "loading", so a later refetch (config
@@ -687,49 +839,56 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
           ...(chatSessionKey ? { chatSessionKey } : {}),
           ...(blankChatProjectId ? { projectId: blankChatProjectId } : {}),
         };
+        const writes = chatPoolWrites(chatSessionKey);
+        const changes = chatPoolChanges(chatSessionKey);
+        const failed = () => {
+          setFailedAfterChange({ forKey: chatSessionKey, changes });
+          setFailedRoute({ agentId, forKey: chatSessionKey, projectId: blankChatProjectId });
+        };
+        if (!chatStartedRef.current) placeOpenRef.current = true;
         gw.request("routing.test", { context }).then((res) => {
           if (myAgentSeq !== agentSeq) return;
           if (res.ok) {
-            setRoutedChosenBy(readModelChosenBy((res.payload as { chosenBy?: unknown } | undefined)?.chosenBy));
-            setRoutedModel(routePrimary(res.payload));
+            setFailedRoute(null);
+            const onArc = (res.payload as RoutingTestPayload | undefined)?.onArc;
+            setRouted({ asIs: readRouteAnswer(res.payload), onArc: onArc ? readRouteAnswer(onArc) : null });
+            placeOpenRef.current = onArc !== undefined;
             setRoutedPoolId(routePoolId(res.payload));
             poolRouteSeqRef.current += 1;
             setRoutedPoolContext({
               forKey: chatSessionKey,
               ctx: parsePoolContext(res.payload),
               seq: poolRouteSeqRef.current,
+              writes,
+              changes,
             });
-            setRoutedNoRoutable(routeHasNoRoutableModel(res.payload));
-            setRoutedAutoPick(routeIsAutoPick(res.payload));
-            setRoutedAgentEffort(routePrimaryEffort(res.payload));
-            setAgentEntryEfforts(routeEntryEfforts(res.payload));
-            setRoutedRouteDecision(
-              readRouteDecision((res.payload as RoutingTestPayload | undefined)?.routeDecision),
-            );
+          } else {
+            failed();
           }
           setRoutedFetched(true);
+        }, () => {
+          if (myAgentSeq === agentSeq) failed();
         });
       } else {
-        setRoutedModel(null);
+        setRouted(null);
+        placeOpenRef.current = false;
         setRoutedPoolId(null);
+        setFailedRoute(null);
         poolRouteSeqRef.current += 1;
-        setRoutedPoolContext({ forKey: null, ctx: NO_POOL_CONTEXT, seq: poolRouteSeqRef.current });
-        setRoutedChosenBy(null);
-        setRoutedNoRoutable(false);
-        setRoutedAutoPick(null);
-        setRoutedAgentEffort(null);
-        setAgentEntryEfforts(null);
-        setRoutedRouteDecision(null);
+        setRoutedPoolContext({ forKey: null, ctx: NO_POOL_CONTEXT, seq: poolRouteSeqRef.current, writes: 0, changes: 0 });
       }
     };
     fetchDefault();
     const unsubRevision = subscribeModelCatalogRevision(fetchDefault);
+    // The default's read is shared per revision, so this asks for the chat's own route alone.
+    const unsubChanges = chatSessionKey ? subscribeChatPoolChanges(chatSessionKey, fetchDefault) : undefined;
     return () => {
       defaultSeq += 1;
       agentSeq += 1;
       unsubRevision();
+      unsubChanges?.();
     };
-  }, [gw, agentId, chatSessionKey, blankChatProjectId]);
+  }, [gw, agentId, chatSessionKey, blankChatProjectId, routeReads]);
 
   // Fallback for older payloads: the agents monitor used to carry a per-agent
   // model from config; routing.test supersedes it.
@@ -739,22 +898,14 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     return agent?.model ?? null;
   }, [agentId, agents]);
 
-  // Resolution chain: session override > routed (agent rules) > legacy agent
-  // field > global default.
-  const routingModel = routedModel ?? agentModel ?? defaultModel;
-  // The same precedence: the agent's own route when it answered, else the default's.
-  const routeIsAutoPickNow = routedModel !== null ? routedAutoPick === true : defaultAutoPick;
-  const effectiveModel = activeModel ?? routingModel;
-  // The same order for the level the route lands on, agent route first.
-  const routedEffort = (agentId ? routedAgentEffort : null) ?? defaultEffort;
-  const routedEntryEfforts = (agentId ? agentEntryEfforts : null) ?? defaultEntryEfforts;
   const routedChatPoolId = (agentId ? routedPoolId : null) ?? defaultPoolId;
   // A pool picked before the first message counts at once (the model picker re-scopes to it) and stays until the chat's
   // own route can say what was stored. A blank chat has its key from the start, and its route answers for that key
-  // before any pick, so an answer for the key proves nothing by itself. Once the first message has gone out and its
-  // run has started, the next answer for the key is the truth, whatever it says: with the pool, the draft has landed;
-  // without it (the connection may not set one, the pool was deleted meanwhile), the draft never took, and the chip and
-  // the model picker fall back to what the chat really runs on. Settled at render time, so no frame shows the old pool.
+  // before any pick, so an answer for the key proves nothing by itself. Once the server has accepted the first message,
+  // also one that still waits in the queue, the next answer for the key is the truth, whatever it says: with the pool,
+  // the draft has landed; with another, that one was set since (in Chat settings, in another tab) and pays for the
+  // waiting message; without any, the draft never took. The chip and the model picker then go by what the chat really
+  // runs on. Settled at render time, so no frame shows the old pool.
   if (
     poolDraft?.sent &&
     poolVerifyAfterSeq !== null &&
@@ -773,8 +924,31 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // agent's own route, since the agent route outranks the default and lands a
   // beat later -- that lag is exactly the haiku-then-real flash.
   const modelReady = activeModel != null || (defaultFetched && (!agentId || routedFetched));
-  const needsModelSelection =
-    modelReady && activeModel == null && routingModel === null && (routedNoRoutable || defaultNoRoutable);
+
+  // On Arc the route leaves out the models set to a coding app, so there it can name another model, payer and level.
+  const routeFieldsAt = (onArc: boolean): ChatRouteFields => {
+    const own = (onArc ? routed?.onArc : null) ?? routed?.asIs ?? null;
+    const routedModel = own?.model ?? null;
+    // Resolution chain: session override > routed (agent rules) > legacy agent
+    // field > global default.
+    const routingModel = routedModel ?? agentModel ?? defaultModel;
+    return {
+      routedModel,
+      routingModel,
+      effectiveModel: activeModel ?? routingModel,
+      // The same precedence: the agent's own route when it answered, else the default's.
+      routeIsAutoPick: routedModel !== null ? own?.autoPick === true : defaultAutoPick,
+      needsModelSelection:
+        modelReady && activeModel == null && routingModel === null && (own?.noRoutable === true || defaultNoRoutable),
+      // The same order for the level the route lands on, agent route first.
+      routedEffort: (agentId ? own?.effort : null) ?? defaultEffort,
+      routedEntryEfforts: (agentId ? own?.entryEfforts : null) ?? defaultEntryEfforts,
+      routeDecision: sessionRouteDecision ?? (agentId ? own?.decision : null) ?? defaultRouteDecision,
+      routedChosenBy: own?.chosenBy ?? null,
+    };
+  };
+  const routeFields = routeFieldsAt(runOn === "arc" || (startedOnArc !== null && startedOnArc === chatSessionKey));
+  const routeIsAutoPickNow = routeFields.routeIsAutoPick;
 
   // Apply a settings patch to the live session. The response entry carries the
   // runtime's truth (levels clamped to the model's catalogue effort spec, fit
@@ -816,6 +990,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         ? (patch.fastMode as boolean | null | undefined) ?? null
         : snapshot.fast;
       const rejectPatch = (message: string): boolean => {
+        options.onRefused?.();
         settlePicks();
         const stale = options.isSuperseded?.() ?? false;
         if (!stale) setApplyError(message);
@@ -855,6 +1030,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         );
       }
       settlePicks();
+      if ((res.payload as { modelRefused?: unknown } | undefined)?.modelRefused) options.onRefused?.();
       if (stale) return true;
       const payload = res.payload as
         | {
@@ -918,7 +1094,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
             setActiveEffortSource(entry.thinkingLevel != null ? "session" : null);
           }
         }
-        if (entry.fastMode !== undefined) {
+        // A change that named Fast is answered by an entry without it too: the server left it out with a refused model.
+        if (entry.fastMode !== undefined || "fastMode" in patch) {
           confirmedSettingsRef.current.fast = entry.fastMode ?? null;
           appliedSnapshot.fastMode = entry.fastMode ?? null;
           if (fastRevisionRef.current === fastRevision) {
@@ -969,18 +1146,35 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     (patch: Record<string, unknown>) => {
       const sessionKey = sessionKeyRef.current;
       if (!sessionKey) return;
+      const setsModel = "model" in patch;
+      const modelPick = setsModel ? { refused: false } : modelPickRef.current;
+      if (setsModel) modelPickRef.current = modelPick;
+      const fastRevision = fastRevisionRef.current;
       const pending = liveSettingsPatchTailRef.current
         .catch(() => false)
         .then(async (previousApplied) => {
+          let change = patch;
+          // Fast turned on while a model change was unanswered was turned on for that model, at that model's cost.
+          if (!setsModel && modelPick?.refused && patch.fastMode === true) {
+            const { fastMode: _fastMode, fastModeCostShown: _costShown, ...rest } = patch;
+            if (sessionKeyRef.current === sessionKey && fastRevisionRef.current === fastRevision) {
+              unansweredPickRef.current.fast = false;
+              setActiveFast(confirmedSettingsRef.current.fast);
+            }
+            if (Object.keys(rest).length === 0) return previousApplied;
+            change = rest;
+          }
           const applied = await applyPatch(
-            patch,
+            change,
             {
               keyOverride: sessionKey,
               isSuperseded: () => sessionKeyRef.current !== sessionKey,
               preserveErrorOnSuccess: !previousApplied,
               treatSupersededFailureAsApplied: true,
+              ...(setsModel && modelPick ? { onRefused: () => { modelPick.refused = true; } } : {}),
             },
           );
+          if (setsModel && modelPickRef.current === modelPick) modelPickRef.current = null;
           return previousApplied && applied;
         });
       liveSettingsPatchTailRef.current = pending;
@@ -989,13 +1183,46 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     [applyPatch],
   );
 
+  /**
+   * Put a settings change into the chat's queue. The next send waits until the server has it, and stops if the server
+   * refused it: the picker then goes back to what the chat has, so a change that still waits there is taken out too.
+   * Null when there is no queue to put it in.
+   */
+  const queueSettings = useCallback((patch: Record<string, unknown>, sessionKey?: string): Promise<boolean> | null => {
+    const queued = sessionSettingsQueueRef.current?.(patch, sessionKey);
+    if (!queued) return null;
+    const taken = Promise.resolve(queued).then((ok) => {
+      if (!ok) {
+        sessionSettingsCancelRef.current?.();
+        revertQueuedModelRef.current();
+      }
+      return ok;
+    });
+    const before = liveSettingsPatchTailRef.current.catch(() => false);
+    liveSettingsPatchTailRef.current = Promise.all([before, taken]).then(([earlier, ok]) => earlier && ok);
+    return taken;
+  }, []);
+
   const awaitPendingSessionSettings = useCallback(async (): Promise<boolean> => {
+    if (lateStartPickRef.current) {
+      toast.error(startOnlyPickMessage(lateStartPickRef.current));
+      lateStartPickRef.current = null;
+      return false;
+    }
+    let saved = true;
     for (;;) {
       const pending = liveSettingsPatchTailRef.current;
+      const hold = sendHoldRef.current;
+      if (hold?.key === sessionKeyRef.current) {
+        // A pick refused in the chat's queue is in the tail too: read both, so it stops this message and not the next.
+        if (!(await hold.settled)) saved = false;
+        continue;
+      }
       const applied = await pending.catch(() => false);
       if (pending !== liveSettingsPatchTailRef.current) continue;
+      if (sendHoldRef.current?.key === sessionKeyRef.current) continue;
       liveSettingsPatchTailRef.current = Promise.resolve(true);
-      return applied;
+      return saved && applied;
     }
   }, []);
 
@@ -1014,7 +1241,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       // Queue into the turn-boundary control ONLY while a run is actively
       // streaming/running. On an idle started session, apply via sessions.patch
       // immediately so Use persists right away instead of sitting in pendingApply.
-      if (runActiveRef.current && sessionSettingsQueueRef.current?.(patch)) {
+      // Also while something in the chat's queue would overwrite the change or run on it too early.
+      if ((runActiveRef.current || settingsWaitRef.current?.()) && queueSettings(patch)) {
         setPendingApply(true);
         return;
       }
@@ -1023,7 +1251,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       );
       if (Object.keys(direct).length > 0) queueLivePatch(direct);
     },
-    [queueLivePatch],
+    [queueLivePatch, queueSettings],
   );
 
   /** Put the effort the picker shows back to the server's, dropping a pick
@@ -1038,7 +1266,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   }, []);
 
   const selectModel = useCallback(
-    (modelId: string | null, effort?: string | null) => {
+    (modelId: string | null, effort?: string | null, fast?: boolean) => {
       modelRevisionRef.current += 1;
       setApplyError(null);
       setModelRefusal(null);
@@ -1077,12 +1305,20 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       } else if (effort === null) {
         revertUnansweredEffort();
       }
+      // Fast goes in the same change too: a refused model then leaves it out, and the chat's old model never runs fast
+      // at a cost that was shown for another one.
+      if (fast !== undefined) {
+        fastRevisionRef.current += 1;
+        unansweredPickRef.current.fast = true;
+        setActiveFast(fast);
+      }
       if (live) {
         // Every live-chat change gets the same visible turn-boundary control.
         // Repeated selections update that one row before the next message.
         queueOrApplyLivePatch({
           model: modelId ?? null,
           ...(effort === undefined ? {} : { thinkingLevel: effort ?? undefined }),
+          ...(fast === undefined ? {} : fastFields(fast)),
         });
         return;
       }
@@ -1095,6 +1331,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       else delete pendingRef.current.model;
       if (typeof effort === "string") pendingRef.current.thinkingLevel = effort;
       else if (effort === null) delete pendingRef.current.thinkingLevel;
+      if (fast !== undefined) draftFast(pendingRef.current, fast);
     },
     [queueOrApplyLivePatch, revertUnansweredEffort],
   );
@@ -1147,9 +1384,9 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       unansweredPickRef.current.fast = true;
       setActiveFast(on);
       if (chatStartedRef.current && sessionKeyRef.current) {
-        queueOrApplyLivePatch({ fastMode: on });
+        queueOrApplyLivePatch(fastFields(on));
       } else {
-        pendingRef.current.fastMode = on;
+        draftFast(pendingRef.current, on);
       }
     },
     [queueOrApplyLivePatch],
@@ -1158,6 +1395,19 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const selectPool = useCallback(
     async (poolId: string | null, opts?: { coversChildren?: boolean }): Promise<boolean> => {
       const key = sessionKeyRef.current;
+      if (chatStartedRef.current && key && settingsWaitRef.current?.()) {
+        const queued = queueSettings({
+          poolId,
+          ...(opts?.coversChildren !== undefined ? { poolCoversChildren: opts.coversChildren } : {}),
+        });
+        if (queued) {
+          queuedPoolRef.current ??= { before: poolDraftRef.current };
+          poolSentRef.current = false;
+          setPoolVerifyAfterSeq(null);
+          setPoolDraft(poolId === null ? null : { poolId, coversChildren: opts?.coversChildren ?? true, sent: false });
+          return await queued;
+        }
+      }
       if (chatStartedRef.current && key) {
         // A live chat: written now, as the operator's pick, and every reader of the route asks again.
         try {
@@ -1172,8 +1422,12 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
           }
         } catch (error) {
           toast.error(error instanceof Error ? error.message : "Could not change this chat's account pool.");
+          // No answer came, so it may have been stored all the same.
+          noteChatPoolWritten(key);
+          markModelCatalogChanged();
           return false;
         }
+        noteChatPoolWritten(key);
         // A live write is the truth now: any draft from before the chat started is superseded.
         poolSentRef.current = false;
         setPoolDraft(null);
@@ -1196,39 +1450,152 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       setPoolDraft({ poolId, coversChildren, sent: false });
       return true;
     },
-    [gw],
+    [gw, queueSettings],
   );
+
+  /** The draft as a new chat may send it. Auto, picked or picked for by the route, chooses a model whose cost was never
+   *  shown, so Fast mode stays behind. Left out, not sent as off: a saved "off" would also overrule a model configured
+   *  as fast. */
+  const withoutFastForAuto = useCallback((draft: SessionOverridesDraft): SessionOverridesDraft => {
+    if (!draft.autoModel && (draft.model || !routeIsAutoPickNow)) return draft;
+    const { fastMode: _fastMode, fastModeCostShown: _costShown, ...rest } = draft;
+    return rest;
+  }, [routeIsAutoPickNow]);
 
   const peekPendingSessionSettings = useCallback((): SessionOverridesDraft => {
     const snapshot: SessionOverridesDraft = { ...pendingRef.current };
     if (pendingRunOnAgentRef.current !== (agentId ?? "")) {
       delete snapshot.runOn;
     }
-    return snapshot;
-  }, [agentId]);
+    dropLevelForSignIn(snapshot, agentId);
+    return withoutFastForAuto(snapshot);
+  }, [agentId, withoutFastForAuto]);
 
-  const consumePendingSessionSettings = useCallback((): SessionOverridesDraft => {
-    const drained: SessionOverridesDraft = { ...pendingRef.current };
+  /**
+   * Show the Fast the chat has stored, after a message or a queued change that carried it: its model may have been
+   * refused, and Fast is then left out with it. A newer pick stays on screen.
+   */
+  const readFastAgain = useCallback(async (sessionKey: string) => {
+    const revision = fastRevisionRef.current;
+    let stored: boolean | null;
+    try {
+      const res = await gw.request("chat.activity", { sessionKey });
+      const answer = res.ok ? (res.payload as { fastMode?: unknown } | undefined)?.fastMode : undefined;
+      // null is an answer: the chat has no Fast setting, which is not the same as a saved "off".
+      if (typeof answer === "boolean") stored = answer;
+      else if (answer === null) stored = null;
+      else return;
+    } catch {
+      return;
+    }
+    if (sessionKeyRef.current !== sessionKey || fastRevisionRef.current !== revision) return;
+    confirmedSettingsRef.current.fast = stored;
+    setActiveFast(stored);
+    // The chat hook too: it tells a later reset of Fast from a chat that never had it.
+    sessionSettingsAppliedRef.current?.({ fastMode: stored });
+  }, [gw]);
+
+  const consumePendingSessionSettings = useCallback((
+    sent?: SessionOverridesDraft,
+    startedKey?: string,
+    applied?: readonly string[],
+  ): SessionOverridesDraft => {
+    const drafted: SessionOverridesDraft = { ...pendingRef.current };
+    // The message left Fast out for Auto. Taken out here too, or it would count as picked since and be written to the chat.
+    const drained = withoutFastForAuto(drafted);
     if (pendingRunOnAgentRef.current !== (agentId ?? "")) {
       delete drained.runOn;
     }
+    // Where the chat really started decides, not a Run on picked too late to count.
+    if (onAntigravitySignIn(agentId, (sent ?? drained).runOn)) delete drained.thinkingLevel;
     pendingRef.current = {};
-    // A pool in the bag goes out with this message: from here the chat's own route is what says whether it landed.
-    if (typeof drained.poolId === "string") {
+    const { carried, wanted } = settledPicks(sent ?? drained, drained, applied) as {
+      carried: SessionOverridesDraft;
+      wanted: SessionOverridesDraft;
+    };
+    const { patch, startOnly } = newerPicks(carried, wanted);
+    // The server refused the model: the chat runs on its usual one.
+    if (drained.model !== undefined && wanted.model === undefined) setActiveModel(null);
+    if ("poolId" in patch) {
+      // The pool on screen is the newer one, which is not the one that went out.
+      queuedPoolRef.current = {
+        before:
+          typeof carried.poolId === "string"
+            ? { poolId: carried.poolId, coversChildren: carried.poolCoversChildren !== false, sent: true }
+            : null,
+      };
+    } else if (typeof drained.poolId === "string") {
+      // The server stored the pool as it accepted this message, so from here the chat's own route says which one pays,
+      // also while the message waits: another pool can be set for the chat meanwhile. Asked now, and once more as the
+      // first run starts.
       poolSentRef.current = true;
       setPoolDraft((current) => (current ? { ...current, sent: true } : current));
+      const acceptedKey = startedKey ?? sessionKeyRef.current;
+      if (acceptedKey) {
+        setPoolVerifyAfterSeq(poolRouteSeqRef.current);
+        noteChatPoolMayHaveChanged(acceptedKey);
+      }
     }
     // The draft rides the first message, which has no patch reply: the
     // picks in it are sent, and the session's read-back is their answer. A
     // sticky fallback promotion during that first run must then land on the
     // picker (lib/sessionPinSync.ts), and the read-back's level must show.
-    preQueuedModelRef.current = undefined;
-    unansweredPickRef.current = { effort: false, fast: false };
+    // A newer pick is not settled by that answer: it waits, and what the message carried is what it falls back to.
+    preQueuedModelRef.current = "model" in patch ? (carried.model ?? null) : undefined;
+    unansweredPickRef.current = { effort: "thinkingLevel" in patch, fast: "fastMode" in patch };
+    if ("thinkingLevel" in patch) {
+      const level = carried.thinkingLevel ?? null;
+      Object.assign(confirmedSettingsRef.current, {
+        effort: level,
+        effortIsOverride: level !== null,
+        effortSource: level !== null ? "session" : null,
+      });
+    }
+    if ("fastMode" in patch) confirmedSettingsRef.current.fast = carried.fastMode ?? null;
+    if ((sent ?? drained).runOn === "arc") setStartedOnArc(startedKey ?? sessionKeyRef.current);
+    readRouteWhileOpen();
     // The first message carries Auto and Run on; clear their new-chat drafts on drain.
     setAutoModel(false);
     setRunOn(null);
+    // Left out for Auto: the chat was started without it, or it is taken off again behind the message.
+    if (
+      drafted.fastMode !== undefined &&
+      drained.fastMode === undefined &&
+      (carried.fastMode === undefined || patch.fastMode === null)
+    ) {
+      setActiveFast(null);
+    }
+    // Left out with a refused model, as far as the page can tell; the chat's own row says it for certain.
+    if (drained.fastMode === true && wanted.fastMode !== true) setActiveFast(wanted.fastMode ?? null);
+    const left = sent ?? drained;
+    const chatKey = startedKey ?? sessionKeyRef.current;
+    if (left.model && left.fastMode === true && !("fastMode" in patch) && chatKey) void readFastAgain(chatKey);
+    lateStartPickRef.current = startOnly;
+    if (startOnly && drained.autoModel === true && carried.autoModel !== true) setActiveModel(carried.model ?? null);
+    if (Object.keys(patch).length > 0) {
+      if (queueSettings(patch, startedKey)) setPendingApply(true);
+      else queueLivePatch(patch);
+    }
     return drained;
-  }, [agentId]);
+  }, [agentId, queueLivePatch, queueSettings, readFastAgain, readRouteWhileOpen, withoutFastForAuto]);
+
+  /** Read the chat's own pool again; the draft on screen stays until that answer. */
+  const readPoolAgain = useCallback(() => {
+    setPoolDraft((current) => (current ? { ...current, sent: true } : current));
+    setPoolVerifyAfterSeq(poolRouteSeqRef.current);
+    markModelCatalogChanged();
+  }, []);
+
+  const confirmQueuedSettings = useCallback(() => {
+    const fastWaited = unansweredPickRef.current.fast;
+    preQueuedModelRef.current = undefined;
+    unansweredPickRef.current = { effort: false, fast: false };
+    setPendingApply(false);
+    if (fastWaited && sessionKeyRef.current) void readFastAgain(sessionKeyRef.current);
+    if (!queuedPoolRef.current) return;
+    queuedPoolRef.current = null;
+    readPoolAgain();
+  }, [readFastAgain, readPoolAgain]);
 
   const applyPendingSessionSettings = useCallback(
     async (
@@ -1239,17 +1606,21 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       for (;;) {
         const pending = { ...pendingRef.current };
         if (previous && sameSessionOverrides(previous, pending)) return pending;
-        const patch: Record<string, unknown> = { ...pending };
+        const patch: Record<string, unknown> = { ...withoutFastForAuto(pending) };
         // Auto and Run on are start-time only and never sessions.patch keys: a voice
         // call runs on its own route, so neither is patched here.
         delete patch.autoModel;
         delete patch.runOn;
-        // The only removable pre-session setting today is the model. If the
+        // The model can be taken back out of the draft. If the
         // user returns to the routed default while an earlier patch is in
         // flight, explicitly clear the model already written to the prepared
         // session instead of treating the now-empty draft as a no-op.
         if (previous?.model !== undefined && pending.model === undefined) {
           patch.model = null;
+        }
+        // The same for Fast mode an earlier patch turned on, when the chat now starts on Auto.
+        if (previous && withoutFastForAuto(previous).fastMode !== undefined && patch.fastMode === undefined) {
+          patch.fastMode = null;
         }
         if (Object.keys(patch).length > 0) {
           const applied = await applyPatch(
@@ -1263,7 +1634,14 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
             // A superseded choice may fail after the user has already picked
             // something else. Keep moving towards the latest draft; only a
             // failure of the still-current snapshot should stop voice startup.
-            if (sameSessionOverrides(pending, pendingRef.current)) return null;
+            if (sameSessionOverrides(pending, pendingRef.current)) {
+              // The picker shows Fast off again, so the draft lets go of it: another model must not bring it back.
+              if (patch.fastMode === true) {
+                delete pendingRef.current.fastMode;
+                delete pendingRef.current.fastModeCostShown;
+              }
+              return null;
+            }
             continue;
           }
         }
@@ -1271,14 +1649,16 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         previous = pending;
       }
     },
-    [applyPatch],
+    [applyPatch, withoutFastForAuto],
   );
 
   const confirmPendingSessionSettings = useCallback((applied: SessionOverridesDraft) => {
     for (const [key, value] of Object.entries(applied)) {
       if (pendingRef.current[key] === value) delete pendingRef.current[key];
     }
-  }, []);
+    // Left out for Auto: the chat was started without it, so the page shows it off.
+    if (applied.fastMode !== undefined && withoutFastForAuto(applied).fastMode === undefined) setActiveFast(null);
+  }, [withoutFastForAuto]);
 
   /**
    * Put the picker back after a queued change is retracted.
@@ -1302,6 +1682,13 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   }, []);
 
   const revertQueuedModel = useCallback(() => {
+    const queuedPool = queuedPoolRef.current;
+    if (queuedPool) {
+      queuedPoolRef.current = null;
+      setPoolDraft(queuedPool.before);
+      // The chat's record holds the pool its first message carried, also while that one waits, or one set since.
+      readPoolAgain();
+    }
     // The chat keeps one settings control, so retracting it retracts every
     // pick that rode in it: the model, and an effort or fast pick (before,
     // an effort-only change left its level and the hourglass on screen).
@@ -1319,7 +1706,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       setActiveFast(confirmedSettingsRef.current.fast);
     }
     setPendingApply(false);
-  }, [revertUnansweredEffort]);
+  }, [readPoolAgain, revertUnansweredEffort]);
   revertQueuedModelRef.current = revertQueuedModel;
 
   const restoreModel = useCallback((modelId: string | null) => {
@@ -1388,8 +1775,6 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     setRawRepinNotice((cur) => (sameRepinNotice(cur, notice) ? cur : notice));
   }, []);
 
-  const routeDecision = sessionRouteDecision ?? (agentId ? routedRouteDecision : null) ?? defaultRouteDecision;
-
   const restoreAccountBilling = useCallback((rows: readonly AccountBillingRow[]) => {
     setAccountBilling(rows);
   }, []);
@@ -1397,6 +1782,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const notifyRunState = useCallback((running: boolean) => {
     const wasRunning = runActiveRef.current;
     runActiveRef.current = running;
+    if (running !== wasRunning) readRouteWhileOpen();
     // A new run picked up the patched session entry — the change is live.
     if (running && !wasRunning) {
       // The first run of a chat whose draft pool went out: the pool is stored (or refused) by now, so ask the chat's own
@@ -1406,44 +1792,52 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         setPoolVerifyAfterSeq(poolRouteSeqRef.current);
         markModelCatalogChanged();
       }
+      // A change picked during the first send still waits behind this run.
+      if (settingsWaitRef.current?.() === "settings") return;
       setPendingApply(false);
       // The queued change has gone into a turn; there is no longer a prior
       // state to revert to, and keeping one would let a later retraction undo
       // a change that already took effect.
       preQueuedModelRef.current = undefined;
     }
-  }, []);
+  }, [readRouteWhileOpen]);
 
   return (
     <ChatStartedRefCtx.Provider value={chatStartedRef}>
       <SessionKeyRefCtx.Provider value={sessionKeyRef}>
         <SessionSettingsCancelRefCtx.Provider value={sessionSettingsCancelRef}>
         <SessionSettingsQueueRefCtx.Provider value={sessionSettingsQueueRef}>
+        <SettingsWaitRefCtx.Provider value={settingsWaitRef}>
         <SessionSettingsAppliedRefCtx.Provider value={sessionSettingsAppliedRef}>
           <SendRefCtx.Provider value={sendRef}>
             <ChatModelCtx.Provider
               value={{
                 activeModel,
                 confirmedModel,
-                effectiveModel,
-                routingModel,
+                ...routeFields,
+                routeAt: (place) => routeFieldsAt(place === "arc"),
                 defaultModel,
-                routedModel,
                 agentId,
                 blankChatProjectId,
                 poolId: chatPoolId,
                 poolContext: routedPoolContext.ctx,
+                poolContextOutdated:
+                  routedPoolContext.forKey === chatSessionKey &&
+                  (routedPoolContext.writes !== poolWrites ||
+                    (failedAfterChange?.forKey === chatSessionKey &&
+                      failedAfterChange.changes > routedPoolContext.changes)),
+                poolRouteFailed:
+                  failedRoute !== null &&
+                  failedRoute.agentId === agentId &&
+                  failedRoute.forKey === chatSessionKey &&
+                  failedRoute.projectId === blankChatProjectId,
                 poolDraft,
                 selectPool,
-                routeIsAutoPick: routeIsAutoPickNow,
                 modelReady,
-                needsModelSelection,
                 activeEffort,
                 activeEffortIsOverride,
                 activeEffortSource,
                 routeThinking,
-                routedEffort,
-                routedEntryEfforts,
                 activeFast,
                 pendingApply,
                 revertQueuedModel,
@@ -1451,7 +1845,6 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 applyError,
                 modelRefusal,
                 dismissModelRefusal,
-                routeDecision,
                 temporaryFallback,
                 repinNotice,
                 dismissRepinNotice,
@@ -1466,6 +1859,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 selectEffort,
                 selectFast,
                 awaitPendingSessionSettings,
+                holdSendUntil,
+                heldPick,
                 applyQueuedSessionSettings,
                 restoreModel,
                 restorePinActor,
@@ -1473,7 +1868,6 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 restoreChatChoice,
                 sessionChosenBy:
                   chatChoice?.chosenBy ? { pin: chatChoice.pin, chosenBy: chatChoice.chosenBy } : null,
-                routedChosenBy,
                 isModelPickPending,
                 restoreSettings,
                 restoreFallback,
@@ -1484,6 +1878,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 notifyRunState,
                 peekPendingSessionSettings,
                 consumePendingSessionSettings,
+                confirmQueuedSettings,
                 applyPendingSessionSettings,
                 confirmPendingSessionSettings,
               }}
@@ -1492,6 +1887,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
             </ChatModelCtx.Provider>
           </SendRefCtx.Provider>
         </SessionSettingsAppliedRefCtx.Provider>
+        </SettingsWaitRefCtx.Provider>
         </SessionSettingsQueueRefCtx.Provider>
         </SessionSettingsCancelRefCtx.Provider>
       </SessionKeyRefCtx.Provider>
@@ -1526,6 +1922,11 @@ export function useChatModelSessionSettingsQueueRef(): React.MutableRefObject<
   QueueSessionSettingsFn | null
 > {
   return useContext(SessionSettingsQueueRefCtx);
+}
+
+/** Used by the runtime layer to say whether a settings change must go into the chat's queue. */
+export function useChatModelSettingsWaitRef(): React.MutableRefObject<SettingsWaitFn | null> {
+  return useContext(SettingsWaitRefCtx);
 }
 
 /** Used by the runtime layer to advance newest-applied-wins generation when a

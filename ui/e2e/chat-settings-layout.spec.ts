@@ -214,6 +214,7 @@ test.describe("on a desktop", () => {
     // The arrow keys move through the items, and the pane follows, opening an item on its first page.
     await page.keyboard.press("ArrowDown");
     await expect(rail.getByRole("tab", { name: "Account pool" })).toBeFocused();
+    await expect(titleLocator).toHaveText("Account pool");
     await page.keyboard.press("ArrowDown");
     await expect(rail.getByRole("tab", { name: "Pinned items" })).toBeFocused();
     await expect(titleLocator).toHaveText("Pinned items");
@@ -387,7 +388,7 @@ test.describe("on a phone", () => {
 
     // A row per area, This chat's five items and All chats' four, each whole inside the sheet, with the All chats line
     // between them; no row label column and no sub-lists. A row wraps when its items are wider than the sheet: This
-    // chat's four are (Organisation, 25 Nov 2026), and its fourth went on under the first rather than off the edge.
+    // chat's five are, and what doesn't fit goes on under the first line rather than off the edge.
     const rows = dialog.locator("[data-chat-settings-area-items]");
     await expect(rows).toHaveCount(2);
     expect((await box(rows.first())).y).toBeGreaterThanOrEqual(title.y + title.height);

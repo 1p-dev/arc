@@ -97,6 +97,8 @@ export type CronJobState = {
   lastDeliveryStatus?: CronDeliveryStatus;
   lastDeliveryError?: string;
   lastDelivered?: boolean;
+  /** A one-time task stopped after a failed run that may already have done part of its work. */
+  stoppedAfterActing?: true;
 };
 
 export type CronJob = {
@@ -142,6 +144,8 @@ export type CronRunLogEntry = {
     cache_read_tokens?: number;
     cache_write_tokens?: number;
   };
+  /** Why a model of the job's list was passed over. */
+  modelNotice?: string;
   jobName?: string;
 };
 

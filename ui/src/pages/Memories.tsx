@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "r
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, Brain, Check, ChevronLeft, Copy, Eye, FileText, FolderOpen, Loader2, Lock, MessageCircle, Pause, Pencil, Plus, RefreshCw, Trash2, Upload, X, Archive, Search as SearchIcon } from "lucide-react";
 import ReactMarkdown from "react-markdown";
+import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
@@ -536,7 +537,7 @@ export default function Memories() {
           }
           titleAction={
             <AssistExplainButton
-              prompt="Explain what Memory Spaces are in Player One: what they store, how internal and public memories differ, and when I should make a new one."
+              prompt="Explain what Memory Spaces are in Arc: what they store, how internal and public memories differ, and when I should make a new one."
               title="Help with memories"
             />
           }
@@ -1308,7 +1309,7 @@ function MemorySemanticSearch({ detail }: { detail: MemorySystemDetail }) {
           )}
 
           <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-pre:bg-muted prose-pre:text-foreground prose-code:before:content-none prose-code:after:content-none">
-            <ReactMarkdown>{result}</ReactMarkdown>
+            <ReactMarkdown components={OUTSIDE_LINK_COMPONENTS}>{result}</ReactMarkdown>
           </div>
         </div>
       )}
@@ -2732,7 +2733,7 @@ function MarkdownCard({
         />
       ) : (
         <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-pre:bg-muted prose-pre:text-foreground prose-code:before:content-none prose-code:after:content-none">
-          <ReactMarkdown>{current}</ReactMarkdown>
+          <ReactMarkdown components={OUTSIDE_LINK_COMPONENTS}>{current}</ReactMarkdown>
         </div>
       )}
     </Card>

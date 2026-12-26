@@ -1,8 +1,12 @@
-import { ExternalLink, Infinity as InfinityIcon, Play, ShieldCheck, X } from "lucide-react";
+import { ExternalLink, Infinity as InfinityIcon, Play, Power, RotateCcw, ShieldCheck, X } from "lucide-react";
 import { toast } from "sonner";
 import { ProgramIcon } from "@/components/permissions/PermissionModeBadge";
 import { CommandSeenGate } from "@/components/chat/useCommandSeen";
 import { TAKE_ON_TEXT_CLASS, withMutedEscapes } from "@/components/chat/takeOnText";
+import { readLimitResetAsk } from "@/components/limit-resets/limit-reset-ask";
+import { LimitResetAskBody, LimitResetAskLogo } from "@/components/limit-resets/LimitResetAskCard";
+import { readTurnOnAsk } from "@/components/provider-turn-on/turn-on-ask";
+import { TurnOnAskBody, TurnOnAskLogo } from "@/components/provider-turn-on/TurnOnAskCard";
 import {
   approvalProgramsOf,
   describeAlwaysAllow,
@@ -11,16 +15,20 @@ import {
   type PendingExecApproval,
 } from "@/gateway/execApprovals";
 import { describeAlwaysChoice } from "@/lib/execApprovalQuestion";
+import { useMinuteNow } from "@/hooks/useMinuteNow";
 import { cn } from "@/lib/utils";
 import { approvalTitle } from "./inbox-items";
 
 export type ApprovalDecision = "allow-once" | "allow-always" | "deny";
 
 /** The bell's words for a failed answer: when the runtime says the id expired, say so and name the time. */
-function resolveFailureText(result: ExecApprovalResolveResult): string {
-  return result.expiredAtMs !== undefined
-    ? expiredApprovalMessage(result.expiredAtMs)
-    : "This command approval could not be saved.";
+const TURN_ON_EXPIRED = "Nobody answered in time, so nothing was turned on.";
+
+function resolveFailureText(result: ExecApprovalResolveResult, turnOn: boolean): string {
+  if (result.expiredAtMs === undefined) {
+    return turnOn ? "This answer could not be saved." : "This command approval could not be saved.";
+  }
+  return turnOn ? TURN_ON_EXPIRED : expiredApprovalMessage(result.expiredAtMs);
 }
 
 /**
@@ -48,7 +56,11 @@ export function ApprovalDetail({
   const command = request.commandPreview?.trim() || request.command.trim();
   const sessionKey = request.sessionKey?.trim();
   const programs = approvalProgramsOf(request);
-  const alwaysAllow = describeAlwaysAllow(request);
+  const now = useMinuteNow();
+  const resetAsk = readLimitResetAsk(request.limitReset);
+  const turnOnAsk = readTurnOnAsk(request.turnOn);
+  // Using a reset, or turning something back on, is asked about every time.
+  const alwaysAllow = resetAsk || turnOnAsk ? { offered: false } : describeAlwaysAllow(request);
   const alwaysChoice = describeAlwaysChoice({
     recursiveForceDelete: request.recursiveForceDelete,
     programs,
@@ -56,7 +68,7 @@ export function ApprovalDetail({
   });
   const answer = (decision: ApprovalDecision) => {
     void resolve(approval.id, decision).then((result) => {
-      if (!result.ok) toast.error(resolveFailureText(result));
+      if (!result.ok) toast.error(resolveFailureText(result, turnOnAsk !== undefined));
     });
   };
   const openChat = sessionKey ? (
@@ -73,7 +85,11 @@ export function ApprovalDetail({
   return (
     <div className="mx-auto w-full max-w-[795px] px-4 py-4" data-inbox-approval={approval.id}>
       <div className="flex items-start gap-2">
-        {request.openCommand ? (
+        {resetAsk ? (
+          <LimitResetAskLogo ask={resetAsk} />
+        ) : turnOnAsk ? (
+          <TurnOnAskLogo ask={turnOnAsk} />
+        ) : request.openCommand ? (
           <ShieldCheck aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
         ) : (
           <ProgramIcon program={programs[0] ?? ""} className="mt-0.5 h-4 w-4 text-muted-foreground" />
@@ -94,7 +110,9 @@ export function ApprovalDetail({
             {request.openCommand ? withMutedEscapes(command) : command}
           </p>
           <p className="mt-2 text-xs text-muted-foreground">
-            {expiredApprovalMessage(approval.expiredAtMs ?? approval.expiresAtMs)}
+            {turnOnAsk
+              ? TURN_ON_EXPIRED
+              : expiredApprovalMessage(approval.expiredAtMs ?? approval.expiresAtMs)}
           </p>
           {openChat ? <div className="mt-3">{openChat}</div> : null}
         </>
@@ -102,27 +120,62 @@ export function ApprovalDetail({
         <CommandSeenGate gated={request.openCommand === true}>
           {(seen) => (
             <>
-              <p
-                ref={seen.boxRef}
-                onScroll={seen.onScroll}
-                data-exec-approval-command={approval.id}
-                className={cn(
-                  "mt-2 max-h-48 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded-lg bg-muted/60 px-3 py-2",
-                  request.openCommand ? TAKE_ON_TEXT_CLASS : "font-mono text-xs text-foreground/80",
-                )}
-              >
-                {request.openCommand ? withMutedEscapes(command) : command}
-              </p>
+              {resetAsk ? (
+                <div
+                  ref={seen.boxRef}
+                  onScroll={seen.onScroll}
+                  className="max-h-[60dvh] touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain"
+                >
+                  <LimitResetAskBody ask={resetAsk} now={now} />
+                </div>
+              ) : turnOnAsk ? (
+                <div
+                  ref={seen.boxRef}
+                  onScroll={seen.onScroll}
+                  className={cn(
+                    "mt-2 max-h-48 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain break-words rounded-lg bg-muted/60 px-3 py-2",
+                    TAKE_ON_TEXT_CLASS,
+                  )}
+                >
+                  <TurnOnAskBody ask={turnOnAsk} />
+                </div>
+              ) : (
+                <p
+                  ref={seen.boxRef}
+                  onScroll={seen.onScroll}
+                  data-exec-approval-command={approval.id}
+                  className={cn(
+                    "mt-2 max-h-48 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded-lg bg-muted/60 px-3 py-2",
+                    request.openCommand ? TAKE_ON_TEXT_CLASS : "font-mono text-xs text-foreground/80",
+                  )}
+                >
+                  {request.openCommand ? withMutedEscapes(command) : command}
+                </p>
+              )}
               <div className="mt-3 flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   disabled={resolving || !seen.seen}
-                  title={seen.seen ? "Run it this time only" : "Read the whole text first"}
+                  title={
+                    !seen.seen
+                      ? "Read the whole text first"
+                      : resetAsk
+                        ? "Use this one reset now"
+                        : turnOnAsk
+                          ? "Turn it back on until you turn it off"
+                          : "Run it this time only"
+                  }
                   onClick={() => answer("allow-once")}
                   className="inline-flex items-center gap-1 rounded-xl bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
                 >
-                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                  Once
+                  {resetAsk ? (
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : turnOnAsk ? (
+                    <Power className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  {resetAsk ? "Use reset" : turnOnAsk ? "Turn back on" : "Once"}
                 </button>
                 {alwaysAllow.offered ? (
                   <button
@@ -139,12 +192,12 @@ export function ApprovalDetail({
                 <button
                   type="button"
                   disabled={resolving}
-                  title="Not this time"
+                  title={turnOnAsk ? "Leave it off" : "Not this time"}
                   onClick={() => answer("deny")}
                   className="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  No
+                  {resetAsk ? "Not now" : turnOnAsk ? "Keep off" : "No"}
                 </button>
                 {openChat}
               </div>

@@ -6,15 +6,20 @@ import {
   listAccountPools,
   type AccountPool,
 } from "./accountPools";
+import { chatPoolWrites, subscribeChatPoolChanges, useChatPoolWrites } from "./chatPoolChanges";
 import type { GatewayClient } from "./client";
+import { harnessesWithoutReason, withSettingsFaults } from "./coderSettingsFaults";
 import {
   HARNESS_POOL_METHOD,
   HARNESS_POOL_POLL_MS,
+  harnessSettingsFault,
   type HarnessPoolSession,
   type HarnessPoolView,
+  type HarnessSettingsFault,
   type HarnessTransportMode,
 } from "./harnessPool";
 import { useGateway, useGatewayStatus } from "./hooks";
+import { subscribeModelCatalogRevision } from "./modelCatalogRevision";
 import { useVisiblePolling } from "./useVisiblePolling";
 
 /**
@@ -115,7 +120,7 @@ export type CoderProjectRef = {
   name: string;
   defaultPoolId: string | null;
   defaultPoolName?: string | null;
-  /** Enriched from already-loaded projects when the overview payload omits allowed pools. */
+  /** The project's saved list, from the overview; from already-loaded projects when the overview has none. */
   allowedPools?: string[];
 };
 
@@ -128,6 +133,8 @@ export type CoderEffectivePool = {
   unreadable: boolean;
   sourceProjectId?: string;
   sourceProjectName?: string;
+  /** What is wrong with the harness's saved settings when they are why it is unreadable. The page adds it. */
+  settingsFault?: HarnessSettingsFault;
 };
 
 export type EffectiveHarnessPoolResponse = {
@@ -144,6 +151,10 @@ export type CoderRunningSessionRef = {
   sessionKey: string;
   label?: string;
   projectId?: string;
+  /** Which project the chat is in could not be read, so neither can the pool that pays for it. */
+  projectUnreadable?: boolean;
+  /** With `projectUnreadable`: the chat's own pool, where it pays whatever the project allows. */
+  heldPoolId?: string;
   lastActivityAt: number;
 };
 
@@ -190,6 +201,8 @@ export type HarnessesOverviewResponse = {
   now: number;
   coders: HarnessCoderOverviewRow[];
   projects: CoderProjectRef[];
+  /** The projects, or which coders they hold, could not be read: a coder's empty `projects` does not mean it has none. */
+  projectsUnreadable?: boolean;
   availableMachines: AvailableMachineOption[];
 };
 
@@ -474,6 +487,8 @@ export type CodersViewData = {
   overviewSupported: boolean;
   coders: HarnessCoderOverviewRow[];
   projects: CoderProjectRef[];
+  /** As in `HarnessesOverviewResponse`. */
+  projectsUnreadable?: boolean;
   pools: AccountPool[];
   poolsSupported: boolean;
   availableMachines: AvailableMachineOption[];
@@ -535,6 +550,7 @@ export function buildFallbackCodersData(params: {
     matchingSessions.sort((a, b) => b.lastActivityAt - a.lastActivityAt);
 
     const agentPoolId = agentPools[agentId] ?? null;
+    const settingsFault = harnessSettingsFault(view);
     let effectivePool: CoderEffectivePool | undefined;
     if (transportMode === "endpoint-routed") {
       if (agentPoolId) {
@@ -544,11 +560,13 @@ export function buildFallbackCodersData(params: {
           source: "agent",
           unreadable: false,
         };
-      } else {
-        const harnessPoolId = view?.poolId?.trim() || DEFAULT_POOL_ID;
+      } else if (settingsFault) {
+        effectivePool = { poolId: null, poolName: null, source: "harness", unreadable: true, settingsFault };
+      } else if (view) {
+        const harnessPoolId = view.poolId?.trim() || DEFAULT_POOL_ID;
         const harnessPoolName =
           poolNameById.get(harnessPoolId) ??
-          view?.poolName ??
+          view.poolName ??
           (harnessPoolId === DEFAULT_POOL_ID ? DEFAULT_POOL_NAME : harnessPoolId);
         effectivePool = {
           poolId: harnessPoolId,
@@ -556,6 +574,8 @@ export function buildFallbackCodersData(params: {
           source: "harness",
           unreadable: false,
         };
+      } else {
+        effectivePool = { poolId: null, poolName: null, source: "harness", unreadable: true };
       }
     }
 
@@ -633,6 +653,30 @@ export function useCodersOverview(): {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
+  // Kept between polls, so a row doesn't lose its reason each time the list is read again.
+  const faults = useRef(new Map<string, HarnessSettingsFault>());
+  const readingFault = useRef(new Set<string>());
+
+  /** Adds the reasons when they arrive. A slow read outlives a poll, so it isn't tied to the poll that started it. */
+  const readFaults = useCallback(
+    (harnesses: readonly string[]) => {
+      for (const harness of harnesses) {
+        if (readingFault.current.has(harness)) continue;
+        readingFault.current.add(harness);
+        void readSingleHarnessPool(gw, harness).then((view) => {
+          readingFault.current.delete(harness);
+          if (!view) return;
+          const fault = harnessSettingsFault(view);
+          if (fault) faults.current.set(harness, fault);
+          else faults.current.delete(harness);
+          setData((shown) =>
+            shown?.overviewSupported ? { ...shown, coders: withSettingsFaults(shown.coders, faults.current) } : shown,
+          );
+        });
+      }
+    },
+    [gw],
+  );
 
   const reload = useCallback(async () => {
     if (!connected) return;
@@ -646,17 +690,24 @@ export function useCodersOverview(): {
 
       if (overviewRes.supported) {
         const ov = overviewRes.data;
+        const coders = Array.isArray(ov.coders) ? ov.coders : [];
+        const unexplained = harnessesWithoutReason(coders);
+        for (const harness of faults.current.keys()) {
+          if (!unexplained.includes(harness)) faults.current.delete(harness);
+        }
         setData({
           now: ov.now ?? Date.now(),
           overviewSupported: true,
-          coders: Array.isArray(ov.coders) ? ov.coders : [],
+          coders: withSettingsFaults(coders, faults.current),
           projects: Array.isArray(ov.projects) ? ov.projects : [],
+          projectsUnreadable: ov.projectsUnreadable === true,
           pools: poolsRes.pools,
           poolsSupported: poolsRes.supported,
           availableMachines: Array.isArray(ov.availableMachines) ? ov.availableMachines : [],
         });
         setError(null);
         setLoading(false);
+        readFaults(unexplained);
         return;
       }
 
@@ -722,7 +773,7 @@ export function useCodersOverview(): {
     } finally {
       if (id === seq.current) setLoading(false);
     }
-  }, [connected, gw, source]);
+  }, [connected, gw, readFaults, source]);
 
   useEffect(() => {
     void reload();
@@ -738,6 +789,8 @@ export function useCodersOverview(): {
 
 export function useHarnessesSummary(harnessIds: readonly string[]): {
   views: Record<string, HarnessPoolView>;
+  /** The harnesses whose last read failed while others answered. One in neither list hasn't been read yet. */
+  failedIds: readonly string[];
   loading: boolean;
   error: string | null;
   now: number;
@@ -748,6 +801,7 @@ export function useHarnessesSummary(harnessIds: readonly string[]): {
   const connected = status === "connected";
   const idsKey = harnessIds.join(",");
   const [views, setViews] = useState<Record<string, HarnessPoolView>>({});
+  const [failedIds, setFailedIds] = useState<readonly string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -776,6 +830,7 @@ export function useHarnessesSummary(harnessIds: readonly string[]): {
         setError("Harnesses could not be loaded.");
       } else {
         setViews(next);
+        setFailedIds(ids.filter((harness) => !next[harness]));
         setNow(latestNow);
         setError(null);
       }
@@ -794,7 +849,7 @@ export function useHarnessesSummary(harnessIds: readonly string[]): {
   useEffect(() => gw.on("cooldowns.changed", () => void reload()), [gw, reload]);
   useVisiblePolling(() => void reload(), connected, HARNESS_POOL_POLL_MS);
 
-  return { views, loading, error, now, reload };
+  return { views, failedIds, loading, error, now, reload };
 }
 
 // ── Machines tab hook (machines.list + signIns + quota + coder names) ───────
@@ -944,13 +999,16 @@ export function useMachinesOverview(): {
 // ── Effective harness pool hook (O(1) harnesses.pool.effective for composer) ──
 
 const MAX_EFFECTIVE_POOL_CACHE = 100;
-const effectivePoolCache = new Map<string, EffectiveHarnessPoolResponse>();
+/** An answer, and what the paying harness's settings read as when it was asked for (`harnessPoolStateKey`). */
+type HeldEffectivePool = { answer: EffectiveHarnessPoolResponse; settingsKey: string | null };
+const effectivePoolCache = new Map<string, HeldEffectivePool>();
 
+/** The writes are part of it, so an answer from before the chat's pool was changed is never shown again. */
 function effectivePoolCacheKey(sessionKey: string, harness: string): string {
-  return `${sessionKey}\0${harness}`;
+  return `${sessionKey}\0${harness}\0${chatPoolWrites(sessionKey)}`;
 }
 
-function setEffectivePoolCache(key: string, value: EffectiveHarnessPoolResponse): void {
+function setEffectivePoolCache(key: string, value: HeldEffectivePool): void {
   if (effectivePoolCache.size >= MAX_EFFECTIVE_POOL_CACHE && !effectivePoolCache.has(key)) {
     const oldest = effectivePoolCache.keys().next().value;
     if (oldest !== undefined) effectivePoolCache.delete(oldest);
@@ -963,89 +1021,87 @@ export function clearEffectiveHarnessPoolCache(): void {
   effectivePoolCache.clear();
 }
 
+/**
+ * The pool a chat on a harness is charged to. `settingsKey` is the paying harness's `harnessPoolStateKey`: neither a
+ * reset nor a pool change sends an event, so a change in it is what asks again. Until that answers, `outdated` marks an
+ * answer that rested on the harness's old settings: its tier still holds, its pool may not.
+ */
 export function useEffectiveHarnessPool(
   harness: string,
   sessionKey?: string | null,
+  settingsKey: string | null = null,
 ): {
   effective: EffectiveHarnessPoolResponse | null;
   supported: boolean;
   loading: boolean;
+  outdated: boolean;
 } {
   const gw = useGateway();
   const source = useHarnessManagerSource();
   const { status } = useGatewayStatus();
   const connected = status === "connected";
   const trimmedSession = sessionKey?.trim() ?? "";
+  useChatPoolWrites(trimmedSession);
   const trimmedHarness = harness.trim().toLowerCase();
   const cacheKey = trimmedSession && trimmedHarness ? effectivePoolCacheKey(trimmedSession, trimmedHarness) : "";
   const cached = cacheKey ? (effectivePoolCache.get(cacheKey) ?? null) : null;
 
-  const [state, setState] = useState<{
-    key: string;
-    effective: EffectiveHarnessPoolResponse | null;
-    supported: boolean;
-    loading: boolean;
-  }>(() => ({
+  const [state, setState] = useState<{ key: string; held: HeldEffectivePool | null; loading: boolean }>(() => ({
     key: cacheKey,
-    effective: cached,
-    supported: cached !== null,
+    held: cached,
     loading: Boolean(cacheKey && connected && !cached),
   }));
   const seq = useRef(0);
 
   const reload = useCallback(async () => {
     if (!connected || !trimmedSession || !trimmedHarness) {
-      setState({ key: cacheKey, effective: null, supported: false, loading: false });
+      setState({ key: cacheKey, held: null, loading: false });
       return;
     }
     const id = ++seq.current;
     try {
       const res = await source.getEffectivePool({ sessionKey: trimmedSession, harness: trimmedHarness });
       if (id !== seq.current) return;
-      if (res.supported) {
-        setEffectivePoolCache(cacheKey, res.data);
-        setState({ key: cacheKey, effective: res.data, supported: true, loading: false });
-      } else {
-        setState({ key: cacheKey, effective: null, supported: false, loading: false });
-      }
+      const held = res.supported ? { answer: res.data, settingsKey } : null;
+      if (held) setEffectivePoolCache(cacheKey, held);
+      setState({ key: cacheKey, held, loading: false });
     } catch {
       if (id !== seq.current) return;
-      const fallbackCached = effectivePoolCache.get(cacheKey) ?? null;
-      setState({
-        key: cacheKey,
-        effective: fallbackCached,
-        supported: fallbackCached !== null,
-        loading: false,
-      });
+      setState({ key: cacheKey, held: effectivePoolCache.get(cacheKey) ?? null, loading: false });
     }
-  }, [cacheKey, connected, source, trimmedHarness, trimmedSession]);
+  }, [cacheKey, connected, settingsKey, source, trimmedHarness, trimmedSession]);
 
   useEffect(() => {
     if (!cacheKey || !connected) {
-      setState({ key: cacheKey, effective: null, supported: false, loading: false });
+      setState({ key: cacheKey, held: null, loading: false });
       return;
     }
     const nextCached = effectivePoolCache.get(cacheKey) ?? null;
-    setState({
-      key: cacheKey,
-      effective: nextCached,
-      supported: nextCached !== null,
-      loading: nextCached === null,
-    });
+    setState({ key: cacheKey, held: nextCached, loading: nextCached === null });
     void reload();
   }, [cacheKey, connected, reload]);
 
   useEffect(() => {
     if (!cacheKey || !connected) return;
-    return gw.on("cooldowns.changed", () => void reload());
-  }, [cacheKey, connected, gw, reload]);
-
-  if (state.key !== cacheKey) {
-    return {
-      effective: cached,
-      supported: cached !== null,
-      loading: Boolean(cacheKey && connected && !cached),
+    const unsubCooldowns = gw.on("cooldowns.changed", () => void reload());
+    // Every pool write bumps this revision: the chat's from this page, its agent's, its project's.
+    const unsubRevision = subscribeModelCatalogRevision(() => void reload());
+    const unsubChanges = subscribeChatPoolChanges(trimmedSession, () => void reload());
+    return () => {
+      unsubCooldowns();
+      unsubRevision();
+      unsubChanges();
     };
-  }
-  return { effective: state.effective, supported: state.supported, loading: state.loading };
+  }, [cacheKey, connected, gw, reload, trimmedSession]);
+
+  const current = state.key === cacheKey;
+  const held = current ? state.held : cached;
+  const onHarnessPool = held?.answer.source === "harness" || held?.answer.source === "legacy";
+  return {
+    effective: held?.answer ?? null,
+    supported: held !== null,
+    loading: current ? state.loading : Boolean(cacheKey && connected && !cached),
+    outdated:
+      onHarnessPool && settingsKey !== null && held.settingsKey !== null && held.settingsKey !== settingsKey,
+  };
 }

@@ -22,7 +22,7 @@ function custom(row: LayoutRow): Record<string, unknown> {
   return row.metadata?.custom ?? {};
 }
 
-function textOf(part: unknown): string {
+export function textOf(part: unknown): string {
   const p = part as { type?: unknown; text?: unknown };
   return p?.type === "text" && typeof p.text === "string" ? p.text : "";
 }
@@ -57,7 +57,9 @@ export function classifyRow(row: LayoutRow, ownAgentId: string | null | undefine
   const team = classifyTeamChatRow(row);
   if (team.kind === "card") {
     const record = custom(row).teamChat as { direction?: unknown } | undefined;
-    return { kind: "team", agentIds: team.agentIds, names: team.names ?? [], outgoing: record?.direction === "outgoing" };
+    // A row with no record of both its ends (a harness's report, a helper's finished task) speaks to the chat's own agent.
+    const agentIds = record || !ownAgentId ? team.agentIds : [...team.agentIds, ownAgentId];
+    return { kind: "team", agentIds, names: team.names ?? [], outgoing: record?.direction === "outgoing" };
   }
   if (team.kind === "quiet") return { kind: "quiet" };
   if (row.role === "user") return { kind: "user" };

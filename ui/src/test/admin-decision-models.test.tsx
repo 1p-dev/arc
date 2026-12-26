@@ -150,6 +150,74 @@ describe("Admin > Decision Models", () => {
     expect(calls("routing.model.setSwitch")).toEqual([]);
   });
 
+  describe("a model that bills on the account that is on, while the row shows another account's plan", () => {
+    const COVERED = [{ id: "fixture-media:one", label: "Studio router", setAt: "2026-12-01T00:00:00.000Z" }];
+    const HELD = listRow({ ...SECOND, key: "fixture-media/judge-h", id: "judge-h", name: "Judge H", billing: "in_your_plan", decidedBy: "account", allowAccounts: COVERED });
+    const written = [{ kind: "judgement", modelKey: HELD.key, switch: "always", accounts: [{ id: COVERED[0].id, setAt: COVERED[0].setAt }] }];
+    const answer = async (button: string) => {
+      const dialog = await screen.findByRole("alertdialog");
+      expect(calls("routing.model.setSwitch").filter((call) => call.switch === "always")).toEqual([]);
+      expect(within(dialog).getByText("Pay per use")).toBeTruthy();
+      expect(within(dialog).getByText("This covers one account: Studio router · fixture-media:one.")).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole("button", { name: button }));
+      await waitFor(() => expect(calls("routing.model.setSwitch").filter((call) => call.switch === "always")).toEqual(written));
+    };
+
+    it("moved up, asks as Pay per use and sends the accounts it asked about", async () => {
+      setLists(kindLists([LEAD], [HELD]));
+      renderPage();
+      await waitFor(() => routable());
+      moveUp(HELD.key, HELD.name);
+      await answer("Use it automatically");
+    });
+
+    it("Allow on a held row does too", async () => {
+      setLists(kindLists([LEAD], [{ ...HELD, switch: "always", needsOk: true, needsOkAccount: COVERED[0].id }]));
+      renderPage();
+      await waitFor(() => routable());
+      fireEvent.click(within(rowOf(HELD.key)).getByRole("button", { name: "Allow" }));
+      await answer("Use for decisions");
+      expect(calls("providers.setAccountPlace")).toEqual([]);
+    });
+
+    it("sends the accounts as they were when it asked, though the row has another by the time of the answer", async () => {
+      const held = { ...HELD, switch: "always" as const, needsOk: true as const, needsOkAccount: COVERED[0].id };
+      setLists(kindLists([LEAD], [held]));
+      const page = renderPage();
+      await waitFor(() => routable());
+      fireEvent.click(within(rowOf(HELD.key)).getByRole("button", { name: "Allow" }));
+      await screen.findByRole("alertdialog");
+      const later = { id: "fixture-media:two", label: "Travel router", setAt: "2026-12-02T00:00:00.000Z" };
+      setLists(kindLists([LEAD], [{ ...held, allowAccounts: [...COVERED, later] }]));
+      page.rerender(
+        <MemoryRouter>
+          <DecisionModelsSection />
+        </MemoryRouter>,
+      );
+      await answer("Use for decisions");
+    });
+
+    it("Turn back on does too", async () => {
+      setLists(kindLists([LEAD], [LIMITED], true, [{ ...HELD, switch: "off", offFrom: "always" }]));
+      renderPage();
+      await waitFor(() => routable());
+      fireEvent.click(within(openTurnedOff("decisions")).getByRole("button", { name: "Turn back on: Judge H" }));
+      await answer("Use it automatically");
+    });
+
+    it("Undo does too", async () => {
+      const allowed = { ...HELD, decidedBy: "allowed" as const, switch: "always" as const };
+      setLists(kindLists([LEAD, allowed], [LIMITED]));
+      renderPage();
+      await waitFor(() => routable());
+      turnOff(HELD.key, HELD.name, "decisions");
+      await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+      const [, options] = toast.mock.calls[0] as [string, { action: { onClick: () => void } }];
+      options.action.onClick();
+      await answer("Use it automatically");
+    });
+  });
+
   it("reopens the Allow question with the current phrase and asking-again line when the runtime refuses for billing_changed", async () => {
     const HELD = listRow({
       ...SECOND,
@@ -425,7 +493,7 @@ describe("Admin > Decision Models", () => {
     renderPage();
     await waitFor(() => routable());
     const row = rowOf(LEAD.key);
-    expect(within(row).getByText(/^You've ignored Judge A\./)).toBeTruthy();
+    expect(within(row).getByText("You've ignored Judge A. Ask your main assistant to stop ignoring it.")).toBeTruthy();
     expect(within(row).queryByRole("link", { name: "Open Accounts" })).toBeNull();
   });
 

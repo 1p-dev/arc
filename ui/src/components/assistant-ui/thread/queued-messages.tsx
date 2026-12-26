@@ -8,7 +8,6 @@ import {
   Pencil,
   RefreshCw,
   Settings2,
-  Square,
   Trash2,
   TriangleAlert,
   X,
@@ -28,10 +27,13 @@ import { useAui, useAuiState } from "@assistant-ui/store";
 import { cn } from "@/lib/utils";
 import { useChatComposer, useChatIsCompacting } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useChatModel } from "@/contexts/ChatModelContext";
+import type { QueuedChatMessagePreview } from "@/hooks/useChatSync";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import { hasVirtualKeyboard } from "@/lib/virtual-keyboard";
-import { WAITING_ITS_TURN } from "@/lib/queue-wait-words";
+import { GOES_AFTER_REPLY, JOINS_AFTER_COMPACTION, JOINS_AT_NEXT_STEP } from "@/lib/queue-wait-words";
 import { formatQueueDeliveryIssue } from "@/lib/queue-delivery-issue";
+import { useAccountPools } from "@/gateway/accountPools";
+import { useEasedHeight } from "./queue-panel-motion";
 
 /**
  * After a send, put the on-screen keyboard away -- and only then. With a real
@@ -73,7 +75,7 @@ function countQueuedPreviewAttachments(message: RawChatMessage): number {
   ).length;
 }
 
-function describeSessionSettingsPatch(patch: Record<string, unknown>): string {
+function describeSessionSettingsPatch(patch: Record<string, unknown>, poolName: string | null): string {
   const changes: string[] = [];
   if (Object.hasOwn(patch, "model")) {
     const model = typeof patch.model === "string" && patch.model.trim()
@@ -87,7 +89,17 @@ function describeSessionSettingsPatch(patch: Record<string, unknown>): string {
   if (typeof patch.fastMode === "boolean") {
     changes.push(`Fast mode: ${patch.fastMode ? "on" : "off"}`);
   }
+  if (Object.hasOwn(patch, "poolId")) {
+    changes.push(poolName ? `Account pool: ${poolName}` : "Account pool");
+  }
   return changes.length > 0 ? changes.join(" · ") : "Update chat settings";
+}
+
+/** A waiting change that names an account pool. Its own component, so the pool list is read only while one waits. */
+function PoolChangeSummary({ patch, poolId }: { patch: Record<string, unknown>; poolId: string }) {
+  const { pools, loading } = useAccountPools();
+  const name = pools.find((pool) => pool.id === poolId)?.name ?? (loading ? null : poolId);
+  return <>{describeSessionSettingsPatch(patch, name)}</>;
 }
 
 export function useQueueComposerDraft() {
@@ -115,22 +127,75 @@ export function useQueueComposerDraft() {
 }
 
 /**
- * Why the queue waits while a reply runs: the chat tidying its memory (compacting) first, or the reply itself. Its own
- * component, so the compaction flag is read only while the queue shows a waiting state.
+ * When a waiting message goes in: at the running reply's next step, once a compaction is done, or after the reply when it
+ * can't join one. With neither running it shows `idle`. Its own component, so the compaction flag is read only while the
+ * queue holds a waiting message.
  */
-function QueueWaitReason() {
+function WhenItGoesIn({
+  afterReply,
+  isRunning,
+  files,
+  idle,
+}: {
+  afterReply: boolean;
+  isRunning: boolean;
+  files: string;
+  idle: string;
+}) {
   const isCompacting = useChatIsCompacting();
-  return <>{isCompacting ? "Tidying memory first" : "Waiting for this reply"}</>;
+  if (!isRunning && !isCompacting) return <>{idle}</>;
+  // A compaction between two replies has no reply to go after.
+  const { label, note } =
+    afterReply && isRunning ? GOES_AFTER_REPLY : isCompacting ? JOINS_AFTER_COMPACTION : JOINS_AT_NEXT_STEP;
+  return (
+    <span title={note}>
+      {files ? <span>{files} · </span> : null}
+      <span aria-hidden="true">{label}</span>
+      <span className="sr-only">{note}</span>
+    </span>
+  );
 }
 
+/**
+ * A row the running reply can't take: a settings change, a message that needs a turn of its own, or one the server says it
+ * may not take. One that has been read is in the chat already, and the queue goes on past one that failed, so neither
+ * holds the others back.
+ */
+function staysOutOfReply(queued: QueuedChatMessagePreview): boolean {
+  if (queued.kind === "session-settings") return true;
+  if (queued.agentRead === true || queued.state === "read" || queued.state === "failed") return false;
+  return queued.ownTurn === true || queued.state === "next_turn";
+}
+
+/** The queue above the text box. It opens and closes by its own height, and shows its last rows while it closes. */
 export const QueuedMessagesPanel = ({
   insideComposerFrame = false,
 }: {
   compact?: boolean;
   insideComposerFrame?: boolean;
 }) => {
+  const { queuedMessages } = useChatComposer();
+  const empty = queuedMessages.length === 0;
+  const lastRows = useRef(queuedMessages);
+  if (!empty) lastRows.current = queuedMessages;
+  const { box, inner, closed } = useEasedHeight(queuedMessages, empty);
+  return (
+    <div ref={box} {...(empty ? { inert: "" } : {})} className="overflow-hidden">
+      <div ref={inner} className="flow-root">
+        {closed ? null : <QueuedMessagesRows queuedMessages={lastRows.current} insideComposerFrame={insideComposerFrame} />}
+      </div>
+    </div>
+  );
+};
+
+const QueuedMessagesRows = ({
+  queuedMessages,
+  insideComposerFrame,
+}: {
+  queuedMessages: QueuedChatMessagePreview[];
+  insideComposerFrame: boolean;
+}) => {
   const {
-    queuedMessages,
     removeQueuedMessage,
     moveQueuedMessage,
     clearQueuedMessages,
@@ -154,6 +219,11 @@ export const QueuedMessagesPanel = ({
   } | null>(null);
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [pendingEditId, setPendingEditId] = useState<string | null>(null);
+  // Messages go in order, so whatever stands behind a row the reply can't take waits for the reply's end too.
+  const firstOutside = queuedMessages.findIndex(staysOutOfReply);
+  // The chat counts as running while a voice note is prepared, also with no reply there: what waits behind it can't say
+  // that it joins one.
+  const firstAudio = queuedMessages.findIndex((q) => q.kind === "message" && q.processingKind === "audio");
   const hasClearableMessages = queuedMessages.some((queued) => {
     if (queued.kind !== "message") return false;
     const agentRead = queued.agentRead === true;
@@ -170,7 +240,7 @@ export const QueuedMessagesPanel = ({
   const hasFailedAttachment =
     isErrorHeld &&
     queuedMessages.some(
-      (q) => q.kind === "message" && Boolean(q.deliveryIssue) && countQueuedPreviewAttachments(q.preview) > 0,
+      (q) => q.kind === "message" && Boolean(q.deliveryIssue) && q.attachmentAtFault === true,
     );
 
   const doEdit = useCallback((id: string) => {
@@ -193,8 +263,6 @@ export const QueuedMessagesPanel = ({
   const handleClearQueue = () => {
     clearQueuedMessages();
   };
-
-  if (queuedMessages.length === 0) return null;
 
   return (
     <>
@@ -305,12 +373,6 @@ export const QueuedMessagesPanel = ({
                 Reconnecting
               </span>
             )}
-            {!reconnecting && isRunning && (
-              <span className="inline-flex items-center gap-0.5 text-[10px] whitespace-nowrap">
-                <Square className="h-2 w-2 fill-current" />
-                <QueueWaitReason />
-              </span>
-            )}
           </div>
           {/* Said once, here: the queue lives on the server, so leaving the page loses nothing. */}
           <div className="min-w-0 text-right">
@@ -365,18 +427,17 @@ export const QueuedMessagesPanel = ({
           ? countQueuedPreviewAttachments(queued.preview)
           : 0;
         const summary = isSettingsChange
-          ? describeSessionSettingsPatch(queued.patch)
+          ? typeof queued.patch.poolId === "string"
+            ? <PoolChangeSummary patch={queued.patch} poolId={queued.patch.poolId} />
+            : describeSessionSettingsPatch(queued.patch, "Inherit")
           : text
             ? text.split(/\r?\n/, 1)[0]?.trim() || text
             : "Attachment-only message";
-        const deliveryIssue = queued.kind === "message" ? queued.deliveryIssue : undefined;
+        const deliveryIssue = queued.deliveryIssue;
+        const attachmentAtFault = queued.kind === "message" && queued.attachmentAtFault === true;
         const formattedDeliveryIssue = deliveryIssue
-          ? formatQueueDeliveryIssue(deliveryIssue, attachments > 0)
+          ? formatQueueDeliveryIssue(deliveryIssue, attachmentAtFault)
           : undefined;
-        // Waiting for the next turn is the normal path, not a problem: the row
-        // looks like any other queued row, never the amber warning a real
-        // delivery issue gets.
-        const waitNote = queued.kind === "message" && !deliveryIssue ? queued.waitNote : undefined;
         const itemState = queued.kind === "message" ? queued.state : undefined;
         const isEditable = queued.kind === "message"
           ? (queued.editable !== undefined ? queued.editable : queued.status !== "delivering")
@@ -387,20 +448,21 @@ export const QueuedMessagesPanel = ({
         const agentRead = queued.kind === "message" && (queued.agentRead === true || itemState === "read");
         const isProcessingAudio =
           queued.kind === "message" && queued.processingKind === "audio";
-        const isNextTurn = itemState === "next_turn";
         // Shown the moment it is sent, before the server lists it: nothing to edit, move or remove yet.
         const isPending = queued.kind === "message" && queued.pending === true;
-        // Handed to the running reply, which takes it in at its next pause
-        // between steps: a normal wait, which can last a whole long answer.
-        const joinsAtPause = itemState === "steered" && !agentRead && !deliveryIssue;
-        const pauseNote = joinsAtPause
-          ? "Queued safely. It joins this reply at its next pause. To have it sooner, press Stop, then Run now."
-          : undefined;
-        // Handed on while the chat is busy, but not in yet: its own turn waits for the running one, or it is held
-        // to join the turn once a compaction is done. "Delivering…" stays for the moment of handing to an idle chat.
-        const waitingItsTurn =
-          itemState === "delivering" && isRunning && !agentRead && !deliveryIssue && !isProcessingAudio;
-        const turnNote = waitingItsTurn ? "Queued safely. It goes in as soon as the agent can take it." : undefined;
+        // A waiting message says when it goes in. A paused queue's rows say nothing, unless the reply already has them.
+        const waits =
+          queued.kind === "message" &&
+          !isPending &&
+          !agentRead &&
+          !deliveryIssue &&
+          !isProcessingAudio &&
+          (firstAudio < 0 || index < firstAudio) &&
+          (queued.status === "delivering" || (!isQueuePaused && itemState !== "paused" && itemState !== "failed"));
+        // One message couldn't be sent and the queue goes on without it, so the way to retry stands on its own row. A
+        // queue that stands still has it in the header.
+        const heldAlone = Boolean(deliveryIssue) && itemState === "failed" && !isQueuePaused;
+        const fileCount = attachments > 0 ? `${attachments} file${attachments === 1 ? "" : "s"}` : "";
         const isDragging = dragState?.id === queued.id;
 
         // Compute visual offset for non-dragged items that need to shift
@@ -502,18 +564,13 @@ export const QueuedMessagesPanel = ({
                   {formattedDeliveryIssue}
                 </p>
               )}
-              {/* Said once: the grey "Next turn" label shows it, so the note is
-                  for screen readers and the label's tooltip only. */}
-              {waitNote && <span className="sr-only">{waitNote}</span>}
-              {pauseNote && <span className="sr-only">{pauseNote}</span>}
-              {turnNote && <span className="sr-only">{turnNote}</span>}
             </div>
             <div
               className={cn(
-                "text-right text-[10px] text-muted-foreground",
+                "text-right text-[10px] text-muted-foreground max-sm:max-w-[8rem]",
                 deliveryIssue && "font-medium text-amber-700 dark:text-amber-300",
               )}
-              title={formattedDeliveryIssue ?? waitNote ?? pauseNote ?? turnNote}
+              title={formattedDeliveryIssue}
               role={isProcessingAudio ? "status" : undefined}
               aria-live={isProcessingAudio ? "polite" : undefined}
             >
@@ -521,25 +578,34 @@ export const QueuedMessagesPanel = ({
                 ? "Read"
                 : isProcessingAudio
                   ? "Processing audio…"
-                  : isNextTurn
-                    ? "Next turn"
-                    : deliveryIssue
-                      ? queued.status === "delivering" ? "Next turn" : "Held"
-                      : joinsAtPause
-                        ? "Joins at next pause"
-                      : waitingItsTurn
-                        ? WAITING_ITS_TURN
-                      : queued.status === "delivering"
-                        ? "Delivering…"
-                        : queued.status === "applying"
-                          ? "Applying…"
-                          : isSettingsChange && isRunning
-                            ? "After this turn"
-                            : isSettingsChange
-                              ? "Next turn"
-                              : attachments > 0
-                                ? `${attachments} file${attachments === 1 ? "" : "s"}`
-                                : ""}
+                  : deliveryIssue
+                    ? queued.status === "delivering"
+                      ? "Delivering…"
+                      : heldAlone
+                        ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={resumeQueue}
+                            disabled={reconnecting}
+                            className="h-11 px-3 text-xs text-foreground sm:h-6 sm:px-2 sm:text-[11px]"
+                          >
+                            Try again
+                          </Button>
+                        )
+                        : "Held"
+                    : waits
+                      ? <WhenItGoesIn
+                          afterReply={firstOutside >= 0 && index >= firstOutside && itemState !== "steered"}
+                          isRunning={isRunning}
+                          files={fileCount}
+                          idle={queued.status === "delivering" ? "Delivering…" : fileCount}
+                        />
+                      : queued.status === "applying"
+                        ? "Applying…"
+                        : isSettingsChange
+                          ? isRunning ? "After this turn" : "Next turn"
+                          : fileCount}
             </div>
             {isSettingsChange ? (
               <>
@@ -593,7 +659,7 @@ export const QueuedMessagesPanel = ({
                     ? "Sending…"
                     : !isEditable
                     ? deliveryIssue
-                      ? attachments > 0
+                      ? attachmentAtFault
                         ? "Discard to send again with a different file"
                         : "Couldn’t be edited while held"
                       : "Already delivering into the current run"
@@ -618,13 +684,11 @@ export const QueuedMessagesPanel = ({
                     : queued.status === "delivering"
                     ? agentRead
                       ? "The agent has already read this"
-                      : deliveryIssue
-                        ? "Remove from the next turn"
-                        : isProcessingAudio && cancellable
-                          ? "Cancel attachment processing"
-                          : "Remove before the agent reads it"
-                    : isNextTurn
-                      ? "Remove from the next turn"
+                      : isProcessingAudio && cancellable
+                        ? "Cancel attachment processing"
+                        : "Remove before the agent reads it"
+                    : heldAlone
+                      ? "Discard"
                       : "Remove"}
                 >
                   <X className="h-3 w-3" />

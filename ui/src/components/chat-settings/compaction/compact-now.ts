@@ -128,6 +128,8 @@ const REFUSAL_TEXT: Readonly<Record<string, string>> = {
     "Nothing can compact this chat yet: no compaction model is connected. Connect one, then try again.",
   "no API key for the compaction model":
     "Nothing can compact this chat yet: the compaction model has no API key connected. Connect one, then try again.",
+  account_pools_unreadable:
+    "This chat could not be compacted: its account pools can't be read. If only one project's chats stop, open that project, choose its pools again under Account pools and save.",
 };
 
 export function compactFailedText(reason: string | null): string {

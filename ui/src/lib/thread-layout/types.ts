@@ -139,6 +139,11 @@ export type RowPlan = {
   showName?: false;
   /** A message between agents drawn because its turn is open: it fades in as it is added, so the change can be followed. */
   reveal?: true;
+  /**
+   * Notices on this row (the folded entries' ids, or the row's own) that a later one says again with nothing drawn
+   * between: they draw nothing (`repeated-stops.ts`).
+   */
+  overtakenNotices?: readonly string[];
 };
 
 export type ThreadLayout = {

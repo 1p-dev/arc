@@ -130,9 +130,11 @@ export type ManifestProject = {
   isDefault: boolean;
   /** The parent project's id in the source instance; absent or null for a top-level project. */
   parentSourceId?: string | null;
-  /** Optional account pool IDs allowed for this project; absent inherits Default Pool. */
+  /** Optional account pool IDs allowed for this project; absent allows only `defaultPoolId`, or Default Pool without one. */
   allowedPools?: string[];
-  /** Optional default account pool ID for this project; absent inherits Default Pool. */
+  /** The project's allowed pools could not be read when it was backed up; one created from it starts the same. */
+  allowedPoolsUnreadable?: true;
+  /** Optional default account pool ID for this project; absent uses the first of `allowedPools`, or Default Pool with no list. */
   defaultPoolId?: string;
 };
 
@@ -167,7 +169,20 @@ export type ImportWarning = {
     | "duplicate_target"
     | "fold_source_missing"
     | "fold_source_ambiguous"
-    | "project_home_unlinked";
+    | "project_home_unlinked"
+    | "contact_list_other_id"
+    | "flow_provider_other_id"
+    | "flow_provider_new_id"
+    | "agent_files_replaced"
+    | "agent_joins_folder"
+    | "agent_joins_replaced"
+    | "flow_replaces_other"
+    | "agent_memory_taken"
+    | "workspace_beside"
+    | "agent_shares_folder"
+    | "workspace_is_memory"
+    | "agent_in_memory"
+    | "agent_stays";
   entityKey?: string;
   dependencyKey?: string;
   sourceProjectId?: string;
@@ -177,6 +192,13 @@ export type ImportWarning = {
   sourceName?: string;
   candidateSourceIds?: string[];
   candidateProjects?: Array<{ id: string; name: string }>;
+  /** No flow the warning is about was ever built. */
+  neverBuilt?: true;
+  /** Different flows here whose folder the backup's flow is written to. */
+  replacedFlows?: string[];
+  /** The agent and the Memory Space here that the warning is about. */
+  agentName?: string;
+  memoryName?: string;
   blocking: boolean;
 };
 
@@ -356,7 +378,8 @@ export type FinishChecklistKind =
   | "installedTools"
   | "restartForPlugins"
   | "reindexing"
-  | "customDomain";
+  | "customDomain"
+  | "chooseAccountPools";
 
 export interface FinishChecklistItem {
   kind: FinishChecklistKind;
@@ -716,6 +739,18 @@ export interface ImportPartStatus {
   state: "waiting" | "receiving" | "received" | "verified" | "consumed" | "failed";
 }
 
+/** A project that was already here when chosen items were imported into it. Its account pools were left as they are. */
+export interface ImportExistingProject {
+  /** The project's id here. */
+  projectId: string;
+  /** Its name here. */
+  name: string;
+  /** Its default Workspace: its own (`kept`), one this import set because it had none it could use (`set`), or still none. */
+  defaultWorkspace: "kept" | "set" | "none";
+  /** With `set`: that Workspace's name here. It came with the backup or was already here. */
+  defaultWorkspaceName?: string;
+}
+
 export interface ImportStatusResponse {
   importId: string;
   status: ImportStatusV7;
@@ -733,7 +768,19 @@ export interface ImportStatusResponse {
   unlockedBefore?: boolean;
   /** For a pull: the old instance's host from the pasted code's origin, which the code proves. Absent for an upload. */
   sourceHost?: string;
+  /** Once chosen items are imported: the projects already here that they went into. Absent for a full restore and when there are none. */
+  existingProjects?: ImportExistingProject[];
+  /** Set only while both are certain: this full restore began and stopped, and the fresh check refuses another one here. */
+  stoppedRestoreLeft?: StoppedRestoreLeft;
+  /** Set when an agent started this full restore, it stopped, and `stoppedRestoreLeft` is absent: that chat can try again, while the page's stricter fresh check counts the chat itself. */
+  tryAgainInChat?: true;
 }
+
+/**
+ * What it left: `items` when nothing but the items came across, `most` when only some of the steps after the restart
+ * failed, `unknown` when it was cut short, could not be undone whole, or its outcome was not recorded.
+ */
+export type StoppedRestoreLeft = "items" | "most" | "unknown";
 
 export type ImportStatusErrorCode = "passphrase_required";
 
@@ -781,6 +828,46 @@ export interface ImportPlanRequest {
   resolution: ImportResolutionV7;
 }
 
+/** The pools a project that chosen items create will be set to, by their names here. */
+export interface ImportCreatedProjectPools {
+  /** The project's id in the backup. */
+  sourceProjectId: string;
+  /** The name it will have here. */
+  name: string;
+  /** This Arc's pool its chats use unless their agent or they themselves have another; null when that pool is not on this Arc. */
+  mainPool: string | null;
+  /** The other pools it allows that are on this Arc. */
+  alsoAllows: string[];
+  /** True when it also allows a pool that is not on this Arc. */
+  alsoAllowsMissing: boolean;
+}
+
+/** Chats that go to Default Project because their project will not exist here. */
+export interface ImportDefaultProjectChats {
+  /** Their project's id in the backup; null for those whose project the backup does not name. */
+  sourceProjectId: string | null;
+  /** Its name in the backup. */
+  name: string | null;
+  /** How many chats. */
+  chats: number;
+}
+
+/** What importing chosen items does to who pays, said before it runs. */
+export interface ImportAccountPools {
+  /** False while this Arc's pools cannot be read; `createdProjects` is then empty. */
+  poolsReadable: boolean;
+  /** Created projects with something to say about their pools. */
+  createdProjects: ImportCreatedProjectPools[];
+  /** Created projects, by the name they will have here, whose allowed pools could not be read when they were backed up: until somebody chooses again, only a pool a person picked for a single chat pays. */
+  unreadableProjects: string[];
+  /** Chats that go to Default Project. */
+  defaultProjectChats: ImportDefaultProjectChats[];
+  /** True when this Arc has a project besides Default Project to match those chats' projects to. */
+  canMatchProjects: boolean;
+  /** True when at least one chat is added: an account or pool of its own may not come with it. */
+  addsChats: boolean;
+}
+
 export interface ImportPlanResponse {
   planDigest: string;
   counts: {
@@ -793,7 +880,11 @@ export interface ImportPlanResponse {
   };
   warnings: ImportWarning[];
   createdProjects: string[];
+  /** What it does to who pays; absent when it changes nothing about that, and for a full restore. */
+  accountPools?: ImportAccountPools;
   excludedChatKinds?: Partial<Record<ImportChatKind, number>>;
+  /** Present for a backup in the oldest format, which is imported whole and without a plan, so `counts` counts nothing. */
+  wholeBackup?: true;
 }
 
 export interface ImportApplyRequest {

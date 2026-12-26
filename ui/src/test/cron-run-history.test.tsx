@@ -61,6 +61,14 @@ describe("CronRunHistory on a job's page", () => {
     );
   });
 
+  it("says why a model of the job's list was refused, on a run that ended well", async () => {
+    const notice = "Arc didn't run claude-cli/opus. Pick a model on one of the pool's accounts.";
+    const loadRuns = vi.fn(async () => ({ entries: [entry(NOW - 60_000, { modelNotice: notice })], total: 1, hasMore: false }));
+    render(<CronRunHistory jobId="job-one" loadRuns={loadRuns} now={NOW} />, { wrapper: MemoryRouter });
+    fireEvent.click(await screen.findByRole("button", { name: "Done" }));
+    expect(screen.getByText(notice, { selector: ".notice-text" })).toBeInTheDocument();
+  });
+
   it("loads older pages until the deep-linked run appears, then opens and marks it", async () => {
     const target = NOW - 5 * 60_000;
     const loadRuns = vi.fn(async ({ offset = 0 }: { offset?: number }) => (

@@ -19,7 +19,7 @@ import { useGateway } from "@/gateway/hooks";
 import { useInboxApi } from "@/gateway/inboxApi";
 import { explainRequest } from "@/lib/operator-explain";
 import { isInfoEntry, normalizePriority, normalizeUrgency, senderOf, type InboxRequest } from "@/lib/inbox/inbox-model";
-import { entryCardOf, entryOfferOf, entryRowOf, entryThreadRows, entryTimeLabel, isEntrySettled } from "@/lib/inbox/inbox-entry-thread";
+import { answeredRunIds, closedEntryNotice, entryCardOf, entryOfferOf, entryRowOf, entryThreadRows, entryTimeLabel, isEntrySettled } from "@/lib/inbox/inbox-entry-thread";
 import { useAgentList } from "@/monitors/hooks";
 import { useInboxEntry } from "@/lib/inbox/useInboxEntry";
 import { runnableAction, useOperatorActionRunner } from "@/hooks/useOperatorActionRunner";
@@ -99,7 +99,7 @@ function isRowAheadOfThread(rowReq: InboxRequest | null, threadReq: InboxRequest
 export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, onChanged, onTitle, onSettled }: InboxEntryViewProps) {
   const gateway = useGateway();
   const api = useInboxApi();
-  const entry = useInboxEntry({ entryId, allProjects });
+  const entry = useInboxEntry({ entryId, allProjects, onRead: onChanged });
   const thread = entry.thread;
   const threadRequest = (thread?.request ?? null) as InboxRequest | null;
   const rowRequest = (row?.raw ?? null) as InboxRequest | null;
@@ -165,6 +165,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   const readOnly = from === "others" || !offer.canReply;
   const [conversationOpen, setConversationOpen] = useState(false);
   const allMessages = useMemo(() => entryThreadRows(thread), [thread]);
+  const answeredRuns = useMemo(() => answeredRunIds(thread), [thread]);
   // A settled entry's conversation is folded behind its count until opened.
   const folded = offer.settled && allMessages.length > 0 && !conversationOpen;
   const messages = useMemo(() => (folded ? [] : allMessages), [allMessages, folded]);
@@ -183,7 +184,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
       }),
     [optionDetails, optionFromCard],
   );
-  const { noteReplyRun, refresh } = entry;
+  const { keepUnread, noteReplyRun, refresh } = entry;
   // If the list row already carries a newer revision than the open entry's thread read (e.g. an update arrived while
   // the entry's own event was dropped or still debouncing), refresh the thread once so it catches up.
   const refreshedRowVersion = useRef("");
@@ -200,6 +201,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
     () => ({
       requestId: readOnly ? "" : entryId,
       messages,
+      answeredRuns,
       loading: entry.loading,
       working,
       onReplied: (result: { runId: string; sessionKey?: string }) => {
@@ -215,7 +217,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
             },
           }),
     }),
-    [entry.loading, entryId, messages, noteReplyRun, onChanged, readOnly, working],
+    [answeredRuns, entry.loading, entryId, messages, noteReplyRun, onChanged, readOnly, working],
   );
 
   const answer = useCallback(
@@ -272,13 +274,16 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   }, [api, busy, entryId, onBack, onChanged, onSettled, replyAgentName]);
 
   const markUnread = useCallback(async () => {
+    // Before the server is asked, so a reply that lands meanwhile does not read it again.
+    keepUnread(true);
     const res = await api.markUnread(entryId);
     if (!res.ok) {
+      keepUnread(false);
       toast.error(res.message || "Could not mark this entry unread.");
       return;
     }
     onChanged();
-  }, [api, entryId, onChanged]);
+  }, [api, entryId, keepUnread, onChanged]);
 
   const explain = useMemo(
     () =>
@@ -407,7 +412,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
                   <UnsentWords notice="This entry was closed while you were writing." words={unsent} />
                 ) : offer.settled ? (
                   // An information entry already says "Information · Nothing to answer" in its outcome row: no extra footer line.
-                  offer.isInfo ? null : "This entry is settled."
+                  offer.isInfo ? null : closedEntryNotice(history?.outcomeKind)
                 ) : from === "others" ? (
                   "Waiting on someone else. Nothing to answer here."
                 ) : decides ? (

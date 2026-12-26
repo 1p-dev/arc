@@ -17,6 +17,7 @@ import {
   type ProviderUsageRefreshIssue,
   type ProviderUsageSummary,
 } from "./providerUsage";
+import { USAGE_POLL_INTERVAL_MS } from "./useVisiblePolling";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -204,6 +205,52 @@ describe("provider usage cache", () => {
       refreshing: false,
       error: "Provider usage refresh timed out",
     });
+  });
+});
+
+describe("the read after a provider's own retry time", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  /** A mounted store whose one account says when it may be read again, and how often it has been asked for. */
+  async function mounted(retryInMs: number) {
+    vi.useFakeTimers();
+    const summary: ProviderUsageSummary = {
+      updatedAt: Date.now(),
+      providers: [
+        {
+          provider: "sample-provider",
+          displayName: "Sample Provider",
+          windows: [],
+          stale: true,
+          nextRefreshAt: Date.now() + retryInMs,
+        },
+      ],
+    };
+    const request = vi.fn(async () => ({ ok: true, payload: summary }));
+    const gw = { status: "connected", request, onStatus: vi.fn(() => () => {}) } as unknown as GatewayClient;
+    const unsubscribe = getProviderUsageStore(gw).subscribe(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenCalledTimes(1);
+    return { request, unsubscribe };
+  }
+
+  it("waits quietly for a time 31 days off", async () => {
+    const { request, unsubscribe } = await mounted(31 * DAY);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(request).toHaveBeenCalledTimes(1);
+    // Any read in between, here the two-minute poll, sets the wait again: one read, and quiet after it.
+    await vi.advanceTimersByTimeAsync(USAGE_POLL_INTERVAL_MS);
+    expect(request).toHaveBeenCalledTimes(2);
+    unsubscribe();
+  });
+
+  it("asks once when a near time comes", async () => {
+    const { request, unsubscribe } = await mounted(5_000);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(request).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(request).toHaveBeenCalledTimes(2);
+    unsubscribe();
   });
 });
 

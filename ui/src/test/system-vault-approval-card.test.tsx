@@ -125,6 +125,20 @@ describe("SystemNoticeCard vault approval", () => {
     expect(subline()).toBe("The agent was resumed.");
   });
 
+  it("links Review in Vault to the app's own path, and to nothing else", () => {
+    const { unmount } = renderCard(legacyPending({ requestId: "req-review" }));
+    expect(screen.getByRole("link", { name: "Review in Vault" })).toHaveAttribute("href", "/manage/vault?request=req-9");
+    unmount();
+
+    for (const reviewPath of ["//elsewhere.example/vault", "https://elsewhere.example/vault", "/\\elsewhere.example"]) {
+      const card = renderCard(legacyPending({ requestId: "req-review-away", reviewPath }));
+      expect(screen.queryByRole("link", { name: "Review in Vault" }), reviewPath).not.toBeInTheDocument();
+      // The rest of the card is as it was: the request can still be answered here.
+      expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+      card.unmount();
+    }
+  });
+
   it("falls back to the item when a request carries no reason", () => {
     renderCard(legacyPending({ requestId: "req-noreason", reason: undefined }));
     expect(headline()).toBe("worker-a needs approval to use Billing API key");

@@ -9,6 +9,7 @@ import {
 import { MarkdownEditor } from "@/components/MarkdownEditor";
 import { useNotes, type NoteEntry } from "@/contexts/useNotes";
 import { cn } from "@/lib/utils";
+import "./note-editor.css";
 
 /**
  * The mobile notes drawer's editor. It carries the rich editor, so it loads as
@@ -88,7 +89,8 @@ export function NotesDrawerEditor({ note, onBack, onDelete, onTogglePin, pinned 
 
   return (
     <div className="flex flex-col h-full">
-      <div className="flex items-center gap-2 px-3 py-3 border-b border-border shrink-0">
+      {/* Its right end is left to the sheet's cross (NotesDrawer). */}
+      <div className="flex items-center gap-2 pl-3 pr-12 py-3 border-b border-border shrink-0">
         <button
           onClick={onBack}
           className="flex items-center justify-center w-7 h-7 rounded-xl hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
@@ -119,7 +121,7 @@ export function NotesDrawerEditor({ note, onBack, onDelete, onTogglePin, pinned 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
-              className="p-1.5 rounded hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
+              className="-my-2 grid h-11 w-11 place-items-center rounded hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
               title="More"
             >
               <MoreHorizontal className="w-4 h-4" />
@@ -142,7 +144,7 @@ export function NotesDrawerEditor({ note, onBack, onDelete, onTogglePin, pinned 
           readOnly={false}
           onChange={handleChange}
           placeholder="Type your note..."
-          className="prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-full text-sm"
+          className="note-editor prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-full text-sm"
         />
       </div>
     </div>

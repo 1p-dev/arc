@@ -15,12 +15,15 @@
  * when the card is last in a thread at its bottom the range shrinks under it,
  * which would drag everything above it down. Each written height is followed
  * in the same frame by the correction, so nothing above the body moves.
+ * `"both ways"` keeps it while the body opens too: a thread at its end follows
+ * what grows, and would lift everything above a notice that is opened there.
  */
 import { useLayoutEffect, useRef, useState } from "react";
 import { keepInPlace } from "@/lib/keep-in-place";
+import { writeOwnHeight } from "@/lib/self-moving-height";
 import { tween, useReduce } from "./motion";
 
-export function useHeightReveal(open: boolean, visualDuration: number, hold = false) {
+export function useHeightReveal(open: boolean, visualDuration: number, hold: boolean | "both ways" = false) {
   const reduce = useReduce();
   const [collapsed, setCollapsed] = useState(!open);
   const box = useRef<HTMLDivElement>(null);
@@ -43,12 +46,12 @@ export function useHeightReveal(open: boolean, visualDuration: number, hold = fa
     const to = open ? content.offsetHeight : 0;
     const from = el.style.height === "auto" ? el.offsetHeight : parseFloat(el.style.height) || 0;
     const write = (height: string) => {
-      if (open || !holding.current) {
-        el.style.height = height;
+      if (!holding.current || (open && holding.current !== "both ways")) {
+        writeOwnHeight(el, height);
         return;
       }
       const before = el.getBoundingClientRect().top;
-      el.style.height = height;
+      writeOwnHeight(el, height, true);
       keepInPlace(el, before);
     };
     if (open) setCollapsed(false);
@@ -57,15 +60,21 @@ export function useHeightReveal(open: boolean, visualDuration: number, hold = fa
       if (!open) setCollapsed(true);
       return;
     }
+    let at = from;
     const controls = tween(from, to, {
       type: "spring",
       visualDuration,
       bounce: 0,
       onUpdate: (value) => {
-        write(`${Math.round(value)}px`);
+        // A frame that changes nothing writes nothing: a hold would make the thread skip that frame's follow.
+        const next = Math.round(value);
+        if (next === at) return;
+        at = next;
+        write(`${next}px`);
       },
       onComplete: () => {
-        if (open) el.style.height = "auto";
+        // Written like a frame: `auto` can differ by a fraction, and an unheld one would be followed.
+        if (open) write("auto");
         else setCollapsed(true);
       },
     });

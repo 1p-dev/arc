@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from "react";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/gateway/useOrchestrationEvents", () => ({
@@ -12,7 +12,9 @@ import { GatewayContext } from "@/gateway/store";
 import {
   clearSessionIndexReadCache,
   loadSessionIndexEntry,
+  noteChatStarted,
   useSessionIndexEntry,
+  useSessionIndexRead,
 } from "@/gateway/sessionIndexReadCache";
 
 class MockGatewayClient {
@@ -177,5 +179,64 @@ describe("session index read cache", () => {
     expect(emptyScope.result.current).toBeNull();
     expect(entryScope.result.current).toBeNull();
     expect(gateway.request).not.toHaveBeenCalled();
+  });
+});
+
+describe("how far a row has been read", () => {
+  it("tells no row from not read yet, and a failed read from both", async () => {
+    const gateway = new MockGatewayClient();
+    const key = "agent:main:aa:read-state";
+    gateway.request.mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: true, payload: { session: null } });
+    const { result } = renderHook(() => useSessionIndexRead(key), { wrapper: wrapperFor(gateway) });
+    expect(result.current).toMatchObject({ answered: 0, failed: false });
+    await act(async () => void (await loadSessionIndexEntry(gateway as never, key)));
+    expect(result.current).toMatchObject({ answered: 0, failed: true });
+    await act(async () => void (await loadSessionIndexEntry(gateway as never, key)));
+    expect(result.current).toMatchObject({ answered: 2, failed: false });
+  });
+
+  it("keeps which request failed when it is tried again", async () => {
+    const gateway = new MockGatewayClient();
+    const key = "agent:main:aa:read-retry";
+    gateway.request.mockResolvedValueOnce({ ok: false }).mockImplementationOnce(() => new Promise(() => {}));
+    const { result } = renderHook(() => useSessionIndexRead(key), { wrapper: wrapperFor(gateway) });
+    await act(async () => void (await loadSessionIndexEntry(gateway as never, key)));
+    expect(result.current).toMatchObject({ failed: true, failedRequest: 1 });
+    act(() => result.current.readAgain());
+    expect(result.current).toMatchObject({ answered: 0, failed: false, failedRequest: 1 });
+  });
+
+  it("reads again with a request of its own when one is already on its way", async () => {
+    const gateway = new MockGatewayClient();
+    const key = "agent:main:aa:read-again";
+    let answer: (value: unknown) => void = () => {};
+    gateway.request
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValueOnce({ ok: true, payload: { session: row(key) } });
+    const { result } = renderHook(() => useSessionIndexRead(key), { wrapper: wrapperFor(gateway) });
+    void loadSessionIndexEntry(gateway as never, key);
+    act(() => result.current.readAgain());
+    expect(gateway.request).toHaveBeenCalledTimes(1);
+    await act(async () => answer({ ok: true, payload: { session: null } }));
+    await waitFor(() => expect(result.current.answered).toBe(2));
+    expect(gateway.request).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads the row again at a chat's start, and still knows of the start when the message box comes back", async () => {
+    const gateway = new MockGatewayClient();
+    const key = "agent:main:aa:started-here";
+    gateway.request.mockResolvedValue({ ok: true, payload: { session: null } });
+    const first = renderHook(() => useSessionIndexRead(key), { wrapper: wrapperFor(gateway) });
+    await act(async () => void (await loadSessionIndexEntry(gateway as never, key)));
+    expect(first.result.current).toMatchObject({ answered: 1, start: null });
+
+    await act(async () => noteChatStarted(gateway as never, key, "claude"));
+    const start = { runOn: "claude", readsBefore: 1 };
+    await waitFor(() => expect(first.result.current).toMatchObject({ answered: 2, start }));
+    expect(gateway.request).toHaveBeenCalledTimes(2);
+
+    first.unmount();
+    const second = renderHook(() => useSessionIndexRead(key), { wrapper: wrapperFor(gateway) });
+    expect(second.result.current).toMatchObject({ answered: 2, start });
   });
 });

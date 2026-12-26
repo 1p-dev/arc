@@ -135,7 +135,7 @@ describe("the move view", () => {
       ).text,
     ).toBe("Sending part 2 of 3");
     expect(moveHeadline(moveStatus({ state: "done", partsConfirmed: 3 })).text).toMatch(
-      /^Moved: all 3 parts confirmed\./,
+      /^Moved: all 3 parts confirmed\. If the backup has a passphrase or unlock code, make sure you have it outside this Arc\. Then stop this Arc, before you restore on the new one\.$/,
     );
     expect(moveHeadline(moveStatus({ state: "expired" })).tone).toBe("error");
     expect(
@@ -374,7 +374,7 @@ describe("Pull from another Arc", () => {
     fireEvent.click(screen.getByRole("button", { name: /Pull/ }));
 
     expect(
-      await screen.findByText(/From old\.example\.test · Player One 0\.3\.300 · 4\.00 GB once restored · the whole instance/),
+      await screen.findByText(/From old\.example\.test · Arc 0\.3\.300 · 4\.00 GB once restored · the whole instance/),
     ).toBeTruthy();
     // The summary's own label is only what the old instance calls itself: the code's host is shown instead.
     expect(screen.queryByText(/Old office/)).toBeNull();
@@ -568,7 +568,7 @@ describe("Pull from another Arc", () => {
     // Never the paste field, and never "pulling" with nothing to press.
     expect(screen.queryByLabelText("Move code")).toBeNull();
     expect(
-      await screen.findByText(/From old\.example\.test · Player One 0\.3\.300 · 4\.00 GB once restored · the whole instance/),
+      await screen.findByText(/From old\.example\.test · Arc 0\.3\.300 · 4\.00 GB once restored · the whole instance/),
     ).toBeTruthy();
     expect(screen.queryByText(/carries on by itself/)).toBeNull();
     expect(state.gateway.request).toHaveBeenCalledWith("backup.pull.status", { importId: "imp1" });

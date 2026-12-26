@@ -54,6 +54,8 @@ export interface ProjectContextValue {
   setAllProjects: (allProjects: boolean) => void;
   selectedProject: Project | null;
   projects: Project[];
+  /** The last read of the project list failed: `projects` is empty, or what an earlier read gave. */
+  projectsReadFailed: boolean;
   pinnedProjectIds: Set<string>;
   /** How many levels the project tree may have; 1 on a runtime without project parents. */
   maxProjectDepth: number;
@@ -155,6 +157,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       enabled && projectsSnapshotReady ? (snapshot.data?.projects ?? []) : [],
     [enabled, projectsSnapshotReady, snapshot.data?.projects],
   );
+  const projectsReadFailed = enabled && Boolean(snapshot.error);
   const projectIds = useMemo(
     () => new Set(projects.map((project) => project.id)),
     [projects],
@@ -343,6 +346,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       setAllProjects,
       selectedProject,
       projects,
+      projectsReadFailed,
       pinnedProjectIds,
       maxProjectDepth,
       canPinProjects,
@@ -380,6 +384,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     maxProjectDepth,
     pinnedProjectIds,
     projects,
+    projectsReadFailed,
     projectsSnapshotReady,
     ready,
     requireProjectId,

@@ -18,6 +18,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 interface ListPayload {
   paired?: unknown[];
   pending?: unknown[];
+  phoneControl?: {
+    armed: true;
+    group?: "camera" | "screen" | "writes" | "all";
+    armedAtMs: number;
+    expiresAtMs: number | null;
+    armedCommands: string[];
+  };
 }
 
 const state = vi.hoisted(() => {
@@ -398,5 +405,138 @@ describe("Devices page", () => {
     await renderPage();
 
     expect(screen.getAllByText("push not set up on this installation")).toHaveLength(1);
+  });
+
+  it("shows unlocked phone controls in plain words with a button to lock them", async () => {
+    state.list = {
+      paired: [pairedDevice()],
+      pending: [],
+      phoneControl: {
+        armed: true,
+        group: "writes",
+        armedAtMs: Date.now() - 60_000,
+        expiresAtMs: Date.now() + 9 * 60_000,
+        armedCommands: ["calendar.add", "contacts.add", "reminders.add", "sms.send"],
+      },
+    };
+    await renderPage();
+
+    expect(screen.getByText("Phone controls are unlocked")).toBeInTheDocument();
+    expect(
+      screen.getByText(/add calendar entries, contacts and reminders, and send texts/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/sms\.send/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Lock phone controls" }));
+    await waitFor(() => expect(callParams("device.phoneControl.lock")).toEqual({}));
+  });
+
+  it("lists linked chats and wider command permissions in plain words with undo actions", async () => {
+    state.list = { paired: [pairedDevice()], pending: [] };
+    const baseImpl = state.request.getMockImplementation();
+    state.request.mockImplementation(async (method: string, params?: unknown) => {
+      if (method === "sessions.bindings.list") {
+        return {
+          ok: true,
+          payload: {
+            bindings: [
+              {
+                channel: "telegram",
+                accountId: "default",
+                conversationId: "1001:topic:42",
+                targetSessionKey: "agent:main:main",
+                targetKind: "subagent",
+                boundBy: "999999",
+                boundAt: Date.now() - 3_600_000,
+                isOwnerBound: false,
+                isKnownNonOwner: true,
+                targetsMain: true,
+                indefinite: true,
+              },
+              {
+                channel: "telegram",
+                accountId: "default",
+                conversationId: "1001:topic:43",
+                targetSessionKey: "agent:main:main",
+                targetKind: "subagent",
+                boundAt: Date.now() - 3_600_000,
+                isOwnerBound: false,
+                isKnownNonOwner: false,
+                targetsMain: true,
+                indefinite: false,
+              },
+            ],
+          },
+        };
+      }
+      if (method === "sessions.execOverrides.list") {
+        return {
+          ok: true,
+          payload: {
+            overrides: [
+              {
+                agentId: "main",
+                sessionKey: "agent:main:telegram:direct:999",
+                execHost: "gateway",
+                execSecurity: "full",
+                execAsk: "off",
+                loosened: true,
+              },
+            ],
+          },
+        };
+      }
+      if (method === "agents.list") {
+        return {
+          ok: true,
+          payload: {
+            agents: [{ id: "main", name: "Assistant" }],
+          },
+        };
+      }
+      if (method === "sessions.list") {
+        return {
+          ok: true,
+          payload: {
+            sessions: [
+              { key: "agent:main:telegram:direct:999", title: "Telegram chat with Alex" },
+            ],
+          },
+        };
+      }
+      return baseImpl?.(method, params);
+    });
+    await renderPage();
+
+    expect(screen.getByText("Linked chats and command permissions")).toBeInTheDocument();
+    expect(screen.getByText("Telegram topic #42")).toBeInTheDocument();
+    expect(screen.getByText("Telegram topic #43")).toBeInTheDocument();
+    // Only the tie with a named channel owner and a different recorded setter shows the badge.
+    expect(screen.getAllByText("Set by another person")).toHaveLength(1);
+    expect(screen.getAllByText(/Tied to Assistant main chat/)).toHaveLength(2);
+    expect(screen.getByText("Telegram chat with Alex")).toBeInTheDocument();
+    expect(screen.getByText("Can run commands without asking on this computer")).toBeInTheDocument();
+    expect(screen.queryByText(/agent:main:/)).toBeNull();
+    expect(screen.queryByText(/host=gateway/)).toBeNull();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Unlink" })[0]!);
+    await waitFor(() =>
+      expect(callParams("sessions.bindings.unbind")).toEqual({
+        channel: "telegram",
+        accountId: "default",
+        conversationId: "1001:topic:42",
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset permissions" }));
+    await waitFor(() =>
+      expect(callParams("sessions.patch")).toEqual({
+        key: "agent:main:telegram:direct:999",
+        execHost: null,
+        execSecurity: null,
+        execAsk: null,
+        execNode: null,
+      }),
+    );
   });
 });

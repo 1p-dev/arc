@@ -6,6 +6,7 @@ import {
   type ProjectPoolPolicy,
 } from "@/gateway/poolContext";
 import { GatewayContext } from "@/gateway/store";
+import { askedAccountsParam, type CoveredAccount } from "@/lib/coveredAccounts";
 import { findAgentRule } from "./routingDisplay";
 export {
   catalogueRouteLabel,
@@ -84,6 +85,7 @@ export type RouteDroppedModel = {
     | "account_not_routable"
     | "model_not_routable"
     | "account_removed"
+    | "router_name"
     | "not_used_in_arc";
 };
 
@@ -350,11 +352,21 @@ export function useRoutingApi() {
    * A model's one switch for a kind (the routing experience, section 05):
    * "always" lets Player One use it by itself although its account is kept
    * out, "never" keeps it for when it is picked, and null takes the switch
-   * away so it follows its account again. Touches no chain and no order.
+   * away so it follows its account again. Touches no chain and no order. `asked`: the accounts the question was about.
    */
   const setModelSwitch = useCallback(
-    async (modelKey: string, modelSwitch: ModelSwitch | null, kind: string = "chat"): Promise<void> => {
-      const res = await gw.request("routing.model.setSwitch", { kind, modelKey, switch: modelSwitch });
+    async (
+      modelKey: string,
+      modelSwitch: ModelSwitch | null,
+      kind: string = "chat",
+      asked?: readonly CoveredAccount[],
+    ): Promise<void> => {
+      const res = await gw.request("routing.model.setSwitch", {
+        kind,
+        modelKey,
+        switch: modelSwitch,
+        ...askedAccountsParam(asked),
+      });
       if (!res.ok) {
         throw new Error(errMessage(res.error, "routing.model.setSwitch failed"));
       }

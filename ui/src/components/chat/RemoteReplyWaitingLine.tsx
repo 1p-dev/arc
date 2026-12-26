@@ -8,13 +8,17 @@
 // the agent's name while it holds and null otherwise.
 import { useChatRemoteReplyWaiting } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { remoteReplyWaitingWords } from "@/lib/a2a-connections";
+import { EasedChange } from "./EasedChange";
 
 export function RemoteReplyWaitingLine() {
   const agentDisplayName = useChatRemoteReplyWaiting();
-  if (!agentDisplayName) return null;
   return (
-    <p role="status" className="font-mono text-sm text-muted-foreground" data-remote-reply-waiting="true">
-      {remoteReplyWaitingWords(agentDisplayName)}
-    </p>
+    <EasedChange on={agentDisplayName ?? ""}>
+      {agentDisplayName ? (
+        <p role="status" className="font-mono text-sm text-muted-foreground" data-remote-reply-waiting="true">
+          {remoteReplyWaitingWords(agentDisplayName)}
+        </p>
+      ) : null}
+    </EasedChange>
   );
 }

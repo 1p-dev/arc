@@ -2,7 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogDescription } from "@/components/ui/dialog";
 import { ProviderLogo } from "@/components/ProviderLogo";
-import { accountServiceLogoId, stripInternalViaIds } from "@/lib/accountPoolDisplay";
+import {
+  accountPlan,
+  accountServiceLogoId,
+  formatPoolPlanLabel,
+  planWithoutCreditBalance,
+  stripInternalViaIds,
+} from "@/lib/accountPoolDisplay";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { AccountTestControl } from "@/components/account-test/AccountTestControl";
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
@@ -12,6 +18,7 @@ import type { ProviderAccount } from "@/gateway/jobsApi";
 import type { ProviderUsageSnapshot } from "@/gateway/providerUsage";
 import type { UsedForRow } from "@/gateway/accountUsedFor";
 import type { ProviderAccountNotes } from "@/lib/providerConnectCards";
+import { planAnswerValue, planWordsFor } from "@/lib/planQuestion";
 import { getCachedProviderAccounts } from "@/gateway/providerAccounts";
 import { PROVIDER_PANEL_LINKS, safeExternalUrl, type ProviderPageLinks } from "@/lib/provider-links";
 import { cn } from "@/lib/utils";
@@ -28,11 +35,15 @@ import {
   planBadge,
   type AccountFacts,
   type AddressFact,
+  type Fact,
 } from "@/components/provider-detail/account-facts";
 import { AccountActionBar, type AccountDetailActions } from "@/components/provider-detail/AccountActionBar";
 import { AccountCapabilitiesSection } from "@/components/provider-detail/AccountCapabilitiesSection";
 import { AccountTrainingSection } from "@/components/provider-detail/AccountTrainingSection";
 import { AccountUsageSection, WithAccountUsage, type UsageRefresh } from "@/components/provider-detail/AccountUsage";
+import { LimitResetNotice } from "@/components/limit-resets/LimitResetNotice";
+import { LimitResetsSection } from "@/components/limit-resets/LimitResetsSection";
+import { serviceAndPlan } from "@/components/limit-resets/limit-reset-words";
 import { BillingSection } from "@/components/provider-detail/BillingSection";
 import { CapabilitiesSection } from "@/components/provider-detail/CapabilitiesSection";
 import { billingLines } from "@/components/provider-detail/billing-lines";
@@ -119,9 +130,10 @@ function accountWindowFacts(
   address: AddressFact | undefined,
   viaLabel: string | undefined,
   managementHeldUntil?: number,
+  credits?: string,
 ): AccountFacts {
   if (viaLabel) {
-    const built = account ? buildAccountFacts(account) : { billing: [], groups: [] };
+    const built = account ? buildAccountFacts(account, credits) : { billing: [], groups: [] };
     return {
       ...built,
       groups: [
@@ -140,7 +152,7 @@ function accountWindowFacts(
     };
   }
   if (!account) return { billing: [], groups: buildCredentialFacts(credential, address) };
-  const built = buildAccountFacts(account);
+  const built = buildAccountFacts(account, credits);
   if (!address) return built;
   return {
     ...built,
@@ -199,6 +211,7 @@ export function ProviderDetailModal({
   catalogueAccount,
   catalogueLinks,
   onPlan,
+  planUnanswered,
   accountKind,
   uses,
   onlyHarness,
@@ -259,9 +272,11 @@ export function ProviderDetailModal({
   /** The catalogue's links to this provider's own pages; without them the
    *  panel reads the shared provider-accounts cache for the status page. */
   catalogueLinks?: ProviderPageLinks;
-  /** Whether the operator marked this account as on a plan; left out where the
-   *  account is not a saved connection. */
+  /** Whether the operator marked this account as on a plan, for when `usedFor` brings no answer; left out where the
+   *  account is not a saved connection, or nobody is known to have said so. */
   onPlan?: boolean;
+  /** The operator has still to say whether it is on a plan, so nothing here says how it bills. */
+  planUnanswered?: boolean;
   /** This account's kind ("API", "Subscription" or "Included"), shown under the title. */
   accountKind?: AccountKind;
   /** The account's Used for answer (`providers.usedFor`): how each use bills, drawn as the billing chips. */
@@ -316,6 +331,8 @@ export function ProviderDetailModal({
   focusSection?: "used-for";
 }) {
   const [editingName, setEditingName] = useState(false);
+  /** The account whose saved plan answer is open to be corrected, so a window moved to another account shows its own. */
+  const [changingPlanOf, setChangingPlanOf] = useState<string | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const resolvedCustomName = customName ?? account?.customName;
   const resolvedViaLabel = viaLabel?.trim() || account?.via?.label?.trim() || undefined;
@@ -335,7 +352,7 @@ export function ProviderDetailModal({
     ? undefined
     : usedFor
       ? extensionNotInstalled
-        ? { ...usedFor, onSwitch: undefined }
+        ? { ...usedFor, onSwitch: undefined, onConfirmPlan: undefined }
         : usedFor
       : undefined;
   const effectiveOnSetAgentUse = extensionNotInstalled
@@ -380,16 +397,39 @@ export function ProviderDetailModal({
     const href = safeExternalUrl(catalogueLinks?.[key]);
     return href ? [{ key, label, href }] : [];
   });
-  const planAnswer =
-    !extensionRetired && !managedByPlayerOne && accountKind !== "included" && catalogueAccount?.accountPlan && onPlan !== undefined
-      ? onPlan
+  const displayName = stripInternalViaIds(resolvedCustomName ?? effectiveDefaultName) ?? effectiveTitle;
+  const asksPlan = planUnanswered === true || effectiveUsedFor?.answer.planQuestion !== undefined;
+  const planAnswer = managedByPlayerOne ? undefined : effectiveUsedFor?.answer.planAnswer;
+  const changingPlan = planAnswer !== undefined && changingPlanOf !== null && changingPlanOf === profileId;
+  // The uses are where the answer is corrected, so there is no Change where they aren't shown or can't be saved.
+  const canChangePlan = Boolean(planAnswer && effectiveUsedFor?.onConfirmPlan && effectiveUsedFor.answer.rows.length > 0 && !notUsedInArc);
+  const planWords = planWordsFor(planAnswer?.words ?? catalogueAccount?.planWords, effectiveTitle);
+  const planFact: Fact | undefined = planAnswer
+    ? {
+        label: planWords.fact,
+        value: planAnswerValue(planAnswer),
+        ...(canChangePlan && !changingPlan
+          ? {
+              action: {
+                label: "Change",
+                ariaLabel: `Change “${planWords.fact}” for ${displayName}`,
+                onClick: () => setChangingPlanOf(profileId ?? null),
+              },
+            }
+          : {}),
+      }
+    : !extensionRetired && !managedByPlayerOne && accountKind !== "included" && catalogueAccount?.accountPlan && onPlan !== undefined
+      ? { label: planWords.fact, value: onPlan ? "Yes" : "No" }
       : undefined;
+  const planMeaning = planAnswer?.onPlan ? planAnswer.words?.on : undefined;
+  // How it bills follows from the answer, so nothing here says so while the question is open.
   const hasBilling =
     !extensionRetired &&
+    !asksPlan &&
     (managedByPlayerOne ||
       lines.length > 0 ||
       Boolean(catalogueAccount?.billingNote) ||
-      planAnswer !== undefined ||
+      planFact !== undefined ||
       facts.billing.length > 0);
   const hasInteractiveUsedFor = Boolean(
     effectiveUsedFor && (effectiveUsedFor.answer.rows.length > 0 || Boolean(effectiveUsedFor.machineContent)),
@@ -416,7 +456,6 @@ export function ProviderDetailModal({
     : titleIsEmail
       ? undefined
       : effectiveCredential?.keyPreview || undefined;
-  const displayName = stripInternalViaIds(resolvedCustomName ?? effectiveDefaultName) ?? effectiveTitle;
   const hasAbout = !extensionRetired && (Boolean(statusUrl) || pageLinks.length > 0 || Boolean(catalogueAccount?.termsNote));
   const nothingToSay = facts.groups.length === 0 && !hasAbout;
   const subtitle = [
@@ -426,13 +465,14 @@ export function ProviderDetailModal({
   ].filter((part): part is string => Boolean(part));
 
   const body = (usage: ProviderUsageSnapshot | undefined, refresh?: UsageRefresh): ReactNode => {
-    const freshUsagePlan =
-      usage && !usage.stale && !usage.error && usage.plan && usage.plan.trim().toLowerCase() !== effectiveTitle.toLowerCase()
-        ? usage.plan.trim()
-        : undefined;
-    const usagePlan = freshUsagePlan
-      ? freshUsagePlan.replace(/^(claude|chatgpt)\s+/i, "").trim() || freshUsagePlan
-      : undefined;
+    const readPlan =
+      usage && !usage.stale && !usage.error ? formatPoolPlanLabel({ provider: providerId }, usage.plan) : undefined;
+    const freshUsagePlan = readPlan?.toLowerCase() === effectiveTitle.toLowerCase() ? undefined : readPlan;
+    // The badge keeps the form it was opened with: the full name ("ChatGPT Pro") or the tier alone ("Pro").
+    const serviceWord = /^(claude|chatgpt)\s+/i;
+    const usagePlan = serviceWord.test(planTier ?? "")
+      ? freshUsagePlan
+      : freshUsagePlan?.replace(serviceWord, "").trim() || freshUsagePlan;
     const usageObservedAt = usage && !usage.stale && !usage.error ? (usage.planObservedAt ?? 0) : 0;
     const baselineObservedAt = Math.max(account?.fetchedAt ?? 0, planObservedAt ?? 0);
     const preferLiveUsagePlan = Boolean(usagePlan) && (!planTier || usageObservedAt > baselineObservedAt);
@@ -441,12 +481,21 @@ export function ProviderDetailModal({
       account && preferLiveUsagePlan && freshUsagePlan
         ? { ...account, planLabel: freshUsagePlan, fetchedAt: Math.max(account.fetchedAt || 0, usageObservedAt) }
         : account;
+    // The credit balance ChatGPT sends with the plan is the account's: a row of its own, from the newer of the two.
+    const credits =
+      account &&
+      accountPlan(
+        { provider: providerId, account },
+        usage && !usage.stale && !usage.error
+          ? { usagePlan: usage.plan, usagePlanObservedAt: usage.planObservedAt }
+          : {},
+      ).creditBalance;
     const liveFacts =
-      effectiveAccountForFacts === account
+      effectiveAccountForFacts === account && !credits
         ? facts
         : managedByPlayerOne
           ? withManagedConnection(accountWindowFacts(effectiveAccountForFacts, undefined, undefined, resolvedViaLabel))
-          : accountWindowFacts(effectiveAccountForFacts, effectiveCredential, effectiveAddress, resolvedViaLabel, routerManagementHeldUntil);
+          : accountWindowFacts(effectiveAccountForFacts, effectiveCredential, effectiveAddress, resolvedViaLabel, routerManagementHeldUntil, credits);
     const liveSynced =
       effectiveAccountForFacts && usageObservedAt > (syncedAt ?? 0)
         ? fmtDateTime(usageObservedAt)
@@ -454,7 +503,11 @@ export function ProviderDetailModal({
     const livePlanLastRead = !effectiveAccountForFacts
       ? fmtDateTime(planObservedAt ?? usage?.planObservedAt)
       : undefined;
-    const badge = planBadge(effectiveAccountForFacts, resolvedPlanTier);
+    // A router account's stored plan can hold a credit balance too.
+    const badge = planWithoutCreditBalance(
+      { provider: providerId },
+      planBadge(effectiveAccountForFacts, resolvedPlanTier),
+    );
     const hasLeftColumn =
       !extensionRetired &&
       (hasUseInArcSection ||
@@ -481,8 +534,8 @@ export function ProviderDetailModal({
       <BillingSection
         lines={lines}
         note={managedByPlayerOne ? MANAGED_BILLING_MEANING : catalogueAccount?.billingNote}
-        {...(managedByPlayerOne ? { meaning: MANAGED_BILLING_MEANING } : {})}
-        onPlan={planAnswer}
+        meaning={managedByPlayerOne ? MANAGED_BILLING_MEANING : planMeaning}
+        planFact={planFact}
         facts={liveFacts.billing}
       />
     ) : null;
@@ -494,6 +547,15 @@ export function ProviderDetailModal({
       routerPanelEligible ? (
         <div className={COLUMN} data-provider-detail-column="facts">
           {usageNode}
+          {profileId && !extensionRetired && !notUsedInArc ? (
+            <LimitResetsSection
+              profileId={profileId}
+              providerName={effectiveTitle}
+              accountName={displayName}
+              plan={badge ? serviceAndPlan(effectiveTitle, badge) : undefined}
+              behindRouter={isVia}
+            />
+          ) : null}
           {hasInteractiveUsedFor ? billingNode : null}
           {liveFacts.groups.map((group) => (
             <FactSection key={group.title} title={group.title} description={group.description} facts={group.facts} />
@@ -562,7 +624,7 @@ export function ProviderDetailModal({
                   <span className="min-w-0 truncate">{part}</span>
                 </span>
               ))}
-              <AccountKindLabel kind={effectiveAccountKind} />
+              <AccountKindLabel kind={asksPlan ? undefined : effectiveAccountKind} />
               <PlanTag plan={badge} />
               {statusBadge}
               {subtitle.length === 0 && !effectiveAccountKind && !badge && !statusBadge ? (
@@ -583,6 +645,7 @@ export function ProviderDetailModal({
         </div>
 
         {actions ? <AccountActionBar actions={actions} /> : null}
+        {profileId && !extensionRetired && !notUsedInArc ? <LimitResetNotice profileId={profileId} providerName={effectiveTitle} /> : null}
 
         <div ref={bodyRef} className={BODY}>
           <div className={cn(COLUMNS, actions && "pt-4")}>
@@ -609,6 +672,8 @@ export function ProviderDetailModal({
                       <UsedForSection
                         {...effectiveUsedFor}
                         highlighted={focusSection === "used-for"}
+                        changingPlan={changingPlan}
+                        onPlanClosed={() => setChangingPlanOf(null)}
                       />
                     ) : null}
                     {effectiveAgentUse && profileId ? (
@@ -690,7 +755,10 @@ export function ProviderDetailModal({
       open={open}
       onOpenChange={(next) => {
         // A rename left open when the dialog closes is dropped, not shown again on the next open.
-        if (!next) setEditingName(false);
+        if (!next) {
+          setEditingName(false);
+          setChangingPlanOf(null);
+        }
         onOpenChange(next);
       }}
     >

@@ -118,6 +118,25 @@ describe("account facts", () => {
     ]);
   });
 
+  it("puts the account's credit balance on a row of its own, under Plan", () => {
+    const rows = (credits?: string) =>
+      buildAccountFacts(account({ planLabel: "ChatGPT Pro ($4.20)" }), credits)
+        .groups.find((g) => g.title === "Account")
+        ?.facts.map((f) => [f.label, f.value]);
+    expect(rows("$4.20")).toEqual([["Plan", "ChatGPT Pro"], ["Credits", "$4.20"], ["Sign-in", "OAuth"]]);
+    expect(rows()).toEqual([["Plan", "ChatGPT Pro"], ["Sign-in", "OAuth"]]);
+  });
+
+  it("names the plan without the credit balance a stored label carries", () => {
+    const plan = (over: Partial<ProviderAccount>) =>
+      buildAccountFacts(account(over)).groups.flatMap((g) => g.facts).find((f) => f.label === "Plan")?.value;
+    expect(plan({ planLabel: "ChatGPT Pro ($4.20)" })).toBe("ChatGPT Pro");
+    expect(plan({ planLabel: "pro ($4.20)" })).toBe("ChatGPT Pro");
+    expect(plan({ planLabel: "$4.20" })).toBeUndefined();
+    expect(plan({ provider: "anthropic", planLabel: "max_5x" })).toBe("Claude Max 5x");
+    expect(plan({ provider: "xai", planLabel: "SuperGrok" })).toBe("SuperGrok");
+  });
+
   it("uses Arc rather than Player One in credential connection copy", () => {
     const groups = buildCredentialFacts({ authType: "No key" });
     expect(groups[0]?.description).toBe("How Arc connects to it.");

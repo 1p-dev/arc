@@ -17,7 +17,7 @@ export function McpWatchTab() {
         <ul className="space-y-1.5 text-xs text-muted-foreground">
           <li>Optional: a harness you only call on yourself needs none of it.</li>
           <li>
-            Player One never starts a harness or pushes to one. Start it yourself and paste the line; it then reads its
+            Arc never starts a harness or pushes to one. Start it yourself and paste the line; it then reads its
             inbox, takes up what arrives and answers in the same chat.
           </li>
           <li>What it says back shows in the chat under its own name, never as yours.</li>

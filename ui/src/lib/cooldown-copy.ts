@@ -6,7 +6,11 @@ import { providerDisplayName } from "@/lib/provider-display";
  * "rate-limit-burst") are never shown as they come.
  */
 
-const PLAYER_ONE_PLAN_PROFILE_PREFIXES = ["player-one-provider:plan-", "player-one-trial:plan-"] as const;
+const PLAYER_ONE_TRIAL_PLAN_PREFIX = "player-one-trial:plan-";
+const PLAYER_ONE_PLAN_PROFILE_PREFIXES = ["player-one-provider:plan-", PLAYER_ONE_TRIAL_PLAN_PREFIX] as const;
+
+/** What a used-up one-off allowance says, in place of a time it is back. */
+export const ONE_OFF_ALLOWANCE_USED_UP = "Allowance used up";
 
 /** A reason code in plain words, lower case: "weekly usage limit reached". */
 export function describeCooldownReason(reason: string): string {
@@ -19,6 +23,7 @@ export function describeCooldownReason(reason: string): string {
 }
 
 export interface ModelScopedCooldownShape {
+  profileId?: string;
   reason?: string;
   until: number;
   scope?: "account" | "model";
@@ -38,6 +43,18 @@ export function isModelScopedCooldown(
     | undefined,
 ): boolean {
   return Boolean(cooldown && (cooldown.scope === "model" || (cooldown.models?.length ?? 0) > 0));
+}
+
+/**
+ * True when the pause is a trial plan's used-up allowance ("plan-limit", what the provider's own refusal is stored as).
+ * The allowance is given once, so the pause's end is only when Arc asks the provider again: no surface shows it as a
+ * time the account is back. A limit read off a usage window ("day-limit") has a reset of its own and keeps its time.
+ */
+export function isOneOffAllowanceUsedUp(
+  cooldown: Pick<ModelScopedCooldownShape, "profileId" | "reason" | "scope" | "models"> | null | undefined,
+): boolean {
+  if (!cooldown?.profileId?.startsWith(PLAYER_ONE_TRIAL_PLAN_PREFIX) || isModelScopedCooldown(cooldown)) return false;
+  return cooldown.reason === "plan-limit";
 }
 
 /** Short pill label for a model-scoped cooldown (e.g. "1 model cooling", "2 models cooling"). */
@@ -72,6 +89,7 @@ export function accountCooldownDescription(cooldown: ModelScopedCooldownShape, n
   if (isModelScopedCooldown(cooldown)) {
     return modelScopedCooldownSentence(cooldown, now);
   }
+  if (isOneOffAllowanceUsedUp(cooldown)) return `${ONE_OFF_ALLOWANCE_USED_UP}.`;
   return cooldownSentence(cooldown.reason, cooldown.until, now);
 }
 

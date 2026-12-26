@@ -1,11 +1,13 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDialog";
 import { UsedForList, UsedForRowLine } from "@/components/settings/used-for/UsedForRows";
-import { listSentence, usedForNote } from "@/components/settings/used-for/usedForWords";
+import { CHAT_ON_ENDS_TRIAL, HARNESSES_FOLLOW_CHAT, listSentence, midSentence, usedForNote } from "@/components/settings/used-for/usedForWords";
 import {
+  phraseInUse,
   readUsedFor,
+  usedByItself,
   usedForBillingRefusedMessage,
   type AccountPlace,
   type UsedForAnswer,
@@ -17,6 +19,7 @@ import type { BillingPhrase } from "@/lib/billingPhrase";
 import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 import { cn } from "@/lib/utils";
 import { DETAIL_CARD, DetailSection } from "./DetailSection";
+import { PlanUsesPanel, type ConfirmPlan } from "./PlanUsesPanel";
 import {
   enqueueUsedForWrites,
   isFreshOverrideActive,
@@ -25,13 +28,12 @@ import {
   useUsedForSaveQueue,
 } from "./usedForSaveQueue";
 
-function midSentenceKindLabel(label: string): string {
-  return label ? label.charAt(0).toLowerCase() + label.slice(1) : label;
+function billingCheckFailedBeforeSendMessage(kindLabel: string, accountName: string): string {
+  return `Couldn't check whether ${midSentence(kindLabel)} on ${accountName} can add to a bill, so this wasn't switched on. Try again.`;
 }
 
-function billingCheckFailedBeforeSendMessage(kindLabel: string, accountName: string): string {
-  return `Couldn't check whether ${midSentenceKindLabel(kindLabel)} on ${accountName} can add to a bill, so this wasn't switched on. Try again.`;
-}
+const USED_BY_ITSELF = "Arc picks this account by itself for the uses switched on.";
+const NOT_USED_YET = "Arc doesn't use this account by itself yet. Choose what it may be used for.";
 
 export interface UsedForSectionProps {
   answer: UsedForAnswer;
@@ -47,6 +49,11 @@ export interface UsedForSectionProps {
   machineContent?: ReactNode;
   /** Subtle focus ring when opened via "Show" or ?account=. */
   highlighted?: boolean;
+  /** Saves the answer to the plan question with every use's place; omitted in read-only views. */
+  onConfirmPlan?: ConfirmPlan;
+  /** "Change" was pressed: the saved answer is open to be corrected, until `onPlanClosed`. */
+  changingPlan?: boolean;
+  onPlanClosed?: () => void;
 }
 
 /**
@@ -56,6 +63,10 @@ export interface UsedForSectionProps {
  * writes run in order through a per-account save queue so rapid clicks and
  * closing the window never lose a choice, while unconfirmed billable clicks
  * never enter the queue.
+ *
+ * While the operator has still to say whether the account is on a plan, or is
+ * correcting that, `PlanUsesPanel` stands in place of the switches: nothing is
+ * saved there before a button is pressed.
  */
 export function UsedForSection({
   answer,
@@ -67,14 +78,20 @@ export function UsedForSection({
   disabled,
   machineContent,
   highlighted,
+  onConfirmPlan,
+  changingPlan,
+  onPlanClosed,
 }: UsedForSectionProps) {
   const gw = useGateway();
-  const { desiredByKind, allowingPaidExtra, freshOverride } = useUsedForSaveQueue(answer.profileId);
+  const { desiredByKind, allowingPaidExtra, freshOverride, busy } = useUsedForSaveQueue(answer.profileId);
   const [asking, setAsking] = useState<{
     profileId: string;
     row: UsedForRow;
     phrase: Extract<BillingPhrase, "pay_per_use" | "plan_can_cost_extra">;
   } | null>(null);
+  // A plan's own key: the plan is switched on either way, and only the key's per-use models are the question.
+  const [askingPerUse, setAskingPerUse] = useState<{ profileId: string; row: UsedForRow; plan: string } | null>(null);
+  const perUseAllowedRef = useRef(false);
   const [askingPaidExtra, setAskingPaidExtra] = useState<{
     profileId: string;
     kinds: RoutingKind[];
@@ -95,6 +112,7 @@ export function UsedForSection({
   }
 
   const activeAsking = asking && asking.profileId === answer.profileId ? asking : null;
+  const activeAskingPerUse = askingPerUse && askingPerUse.profileId === answer.profileId ? askingPerUse : null;
   const activeAskingPaidExtra =
     askingPaidExtra && askingPaidExtra.profileId === answer.profileId ? askingPaidExtra : null;
   const activeAskingPaidExtraKinds = activeAskingPaidExtra?.kinds ?? null;
@@ -103,7 +121,13 @@ export function UsedForSection({
     (row) => row.phrase === "plan_can_cost_extra" && row.canBill && !row.routable,
   );
 
-  const enqueueSingle = (row: UsedForRow, place: AccountPlace, confirmedPhrase?: BillingPhrase) => {
+  const enqueueSingle = (
+    row: UsedForRow,
+    place: AccountPlace,
+    confirmedPhrase?: BillingPhrase,
+    /** The answer to the question about a plan key's per-use models: allowed, or the plan's models only. */
+    perUse?: "allowed" | "plan_only",
+  ) => {
     if (!onSwitch) return;
     const needsBillingRecheck = place === "routable" && !confirmedPhrase;
     const shown: UsedForShownBilling | undefined =
@@ -115,7 +139,9 @@ export function UsedForSection({
         place,
         shown,
         onSwitch,
-        serverRoutable: row.routable,
+        // Already on as asked: for an answer about the key's models, only when the runtime holds that same answer.
+        serverRoutable: row.routable && (!perUse || (perUse === "plan_only") === Boolean(row.perUseAsk)),
+        ...(perUse ? { saysWhichModels: true as const } : {}),
         baseAnswer: answer,
         verifyBeforeSend: needsBillingRecheck
           ? async () => {
@@ -197,6 +223,11 @@ export function UsedForSection({
       setAsking({ profileId: answer.profileId, row, phrase: dialogPhrase });
       return;
     }
+    if (on && row.perUseAsk) {
+      perUseAllowedRef.current = false;
+      setAskingPerUse({ profileId: answer.profileId, row, plan: row.perUseAsk.plan });
+      return;
+    }
     if (!on) {
       setAskingPaidExtra((prev) => {
         if (!prev || prev.profileId !== answer.profileId || prev.switchedOff.includes(row.kind)) {
@@ -207,6 +238,43 @@ export function UsedForSection({
     }
     enqueueSingle(row, on ? "routable" : "not_routable");
   };
+
+  /** Writes the answer about a plan key's per-use models, against the row as it stands now, not as it was asked. */
+  const answerPerUse = (asked: UsedForRow, perUse: "allowed" | "plan_only") => {
+    const row = rows.find((entry) => entry.kind === asked.kind) ?? asked;
+    enqueueSingle(row, "routable", perUse === "allowed" ? "pay_per_use" : undefined, perUse);
+  };
+
+  const asksPlan = currentAnswer.planQuestion !== undefined;
+  if (rows.length > 0 && (asksPlan || (changingPlan && currentAnswer.planAnswer))) {
+    return (
+      <div data-provider-detail-used-for data-used-for={answer.profileId}>
+        <DetailSection title="Used automatically for" description={asksPlan ? NOT_USED_YET : USED_BY_ITSELF}>
+          <div className={cn(DETAIL_CARD, "px-4 py-1")}>
+            <PlanUsesPanel
+              key={`${answer.profileId}:${asksPlan ? "asked" : "correcting"}`}
+              answer={currentAnswer}
+              // By `routable`, not `usedByItself`: a key on only for its plan's models would be sent as on, which is a
+              // new yes for its models that bill per use.
+              onNow={rows.filter((row) => desiredByKind.get(row.kind) ?? row.routable).map((row) => row.kind)}
+              accountName={accountName}
+              providerName={biller}
+              nameOf={(id) => (id === answer.profileId ? undefined : nameOf(id))}
+              // A switch still being saved would land after the answer and undo part of it.
+              disabled={disabled || busy}
+              onConfirm={onConfirmPlan}
+              onClose={onPlanClosed}
+            />
+          </div>
+        </DetailSection>
+      </div>
+    );
+  }
+
+  const switchStandsOn = (row: UsedForRow) => desiredByKind.get(row.kind) ?? usedByItself(row);
+  // By the switch on the page, not by the row: a key on for its plan's models only shows Chat on.
+  const chatRow = rows.find((row) => row.kind === "chat");
+  const chatOnEndsTrial = Boolean(onSwitch && currentAnswer.chatEndsTrial && chatRow && !switchStandsOn(chatRow));
 
   const askingLabel = activeAsking ? ROUTING_KIND_LABELS[activeAsking.row.kind] : "";
   const askingPaidExtraNames = activeAskingPaidExtraKinds
@@ -220,7 +288,7 @@ export function UsedForSection({
         description={
           machineContent && rows.length === 0
             ? "Where this sign-in can run."
-            : "Arc picks this account by itself for these. You can still pick it for anything."
+            : USED_BY_ITSELF
         }
       >
         <div
@@ -259,16 +327,19 @@ export function UsedForSection({
               </button>
             </div>
           ) : null}
+          {chatOnEndsTrial ? (
+            <p data-chat-ends-trial className="py-2.5 text-xs font-medium text-foreground">
+              {CHAT_ON_ENDS_TRIAL}
+            </p>
+          ) : null}
           {rows.length > 0 ? (
             <UsedForList label={`What ${accountName} is used for`}>
               {rows.map((row) => {
-                const effectiveOn = desiredByKind.has(row.kind)
-                  ? (desiredByKind.get(row.kind) as boolean)
-                  : row.routable;
+                const effectiveOn = switchStandsOn(row);
                 return (
                   <UsedForRowLine
                     key={row.kind}
-                    row={row}
+                    row={{ kind: row.kind, phrase: phraseInUse(row) }}
                     on={effectiveOn}
                     note={usedForNote(
                       row,
@@ -277,6 +348,11 @@ export function UsedForSection({
                       false,
                       routerName,
                     )}
+                    more={
+                      row.kind === "chat" && row.canBill && currentAnswer.planAnswer?.onPlan === false
+                        ? HARNESSES_FOLLOW_CHAT
+                        : undefined
+                    }
                     accountName={accountName}
                     disabled={disabled}
                     onChange={onSwitch ? (on) => change(row, on) : undefined}
@@ -309,6 +385,34 @@ export function UsedForSection({
         />
       ) : null}
 
+      {activeAskingPerUse ? (
+        <BillingConfirmDialog
+          open
+          onOpenChange={(next) => {
+            if (next) return;
+            setAskingPerUse(null);
+            // The confirm button closes the dialog too: only a No, or a close, leaves it at the plan's models.
+            if (!perUseAllowedRef.current) answerPerUse(activeAskingPerUse.row, "plan_only");
+          }}
+          biller={biller}
+          phrase="pay_per_use"
+          uses={[{ label: `${ROUTING_KIND_LABELS[activeAskingPerUse.row.kind]}, on ${accountName}` }]}
+          confirmLabel="Allow per-use models"
+          copy={{
+            title: "Also allow this key's per-use models?",
+            intro: `Models outside ${activeAskingPerUse.plan} bill per use on this key. Once allowed, Player One may use them without asking, and each use is charged to you.`,
+            outro: "Your plan's models are switched on either way.",
+            cancelLabel: "Plan models only",
+          }}
+          onConfirm={() => {
+            perUseAllowedRef.current = true;
+            const { row } = activeAskingPerUse;
+            setAskingPerUse(null);
+            answerPerUse(row, "allowed");
+          }}
+        />
+      ) : null}
+
       {activeAskingPaidExtra ? (
         <BillingConfirmDialog
           open
@@ -321,7 +425,7 @@ export function UsedForSection({
           confirmLabel="Allow"
           copy={{
             title: "Allow paid extra usage automatically?",
-            intro: `${biller} can charge extra beyond your plan when included limits run out. Once allowed, Player One may use ${accountName} automatically.`,
+            intro: `${biller} can charge extra beyond your plan when included limits run out. Once allowed, Arc may use ${accountName} automatically.`,
             outro: "Switch any use off here at any time. What is already charged stays charged.",
           }}
           onConfirm={() => {

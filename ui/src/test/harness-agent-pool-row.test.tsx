@@ -43,6 +43,7 @@ vi.mock("@/contexts/ProjectContext", () => ({
       : null,
 }));
 
+import { forgetHarnessPools } from "@/gateway/harnessPool";
 import type { AgentHarness } from "@/lib/harness-agents";
 import { HarnessAgentPoolRow } from "@/pages/agents/harness/HarnessAgentPoolRow";
 
@@ -103,9 +104,12 @@ type ProjectPolicyMock = {
 
 let world: {
   agentPools: Record<string, string>;
+  /** Every project the agent's chats are in or can be filed in; `memberOf`: those it is a member of (all, unless said). */
   projectIds: string[];
+  memberOf?: string[];
   policies: Record<string, ProjectPolicyMock>;
   lastTurnProfileId: string | null;
+  harnessView: Record<string, unknown>;
 };
 
 function calls(method: string) {
@@ -114,6 +118,7 @@ function calls(method: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  forgetHarnessPools();
   state.selectedProject = null;
   state.projects = [];
   world = {
@@ -123,13 +128,14 @@ beforeEach(() => {
       "local-one": { projectName: "Example Org", allowedPools: ["g1"], effectiveAllowedPools: ["g1"] },
     },
     lastTurnProfileId: "anthropic:via:cliproxy:a2",
+    harnessView: { harness: "claude", poolId: "default", poolName: "Default Pool", accounts: [] },
   };
   state.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
     if (method === "pools.list") {
       return { ok: true, payload: { defaultPoolId: "default", pools: POOLS, agentPools: world.agentPools } };
     }
     if (method === "harnesses.pool.get") {
-      return { ok: true, payload: { harness: "claude", poolId: "default", poolName: "Default Pool", accounts: [] } };
+      return { ok: true, payload: world.harnessView };
     }
     if (method === "sessions.list") {
       return {
@@ -142,6 +148,9 @@ beforeEach(() => {
       };
     }
     if (method === "project.membership.get") {
+      return { ok: true, payload: { projectIds: world.memberOf ?? world.projectIds } };
+    }
+    if (method === "project.chatProjects.get") {
       return { ok: true, payload: { projectIds: world.projectIds } };
     }
     if (method === "routing.test") {
@@ -253,6 +262,25 @@ describe("HarnessAgentPoolRow (editable per-agent pool + last-turn account)", ()
     );
   });
 
+  it("asks about a project the agent's chats are filed in though it isn't a member of it", async () => {
+    world.memberOf = ["local-one"];
+    world.projectIds = ["local-one", "p2"];
+    world.policies.p2 = { projectName: "Studio", allowedPools: ["default"], effectiveAllowedPools: ["default"] };
+    const { container } = render(
+      <MemoryRouter>
+        <HarnessAgentPoolRow agentId="claude-g1" harness={CLAUDE_HARNESS} />
+      </MemoryRouter>,
+    );
+
+    await pickPool(container, "g1");
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain(
+      "Studio doesn't allow this pool, so this agent's chats there use the project's pool.",
+    );
+    expect(dialog.textContent).not.toContain("Example Org");
+    expect(calls("pools.assignAgent")).toEqual([]);
+  });
+
   it("explains projects with settings and projects without settings together in the harness dialog", async () => {
     world.projectIds = ["p1", "p2"];
     world.policies = {
@@ -329,8 +357,10 @@ describe("HarnessAgentPoolRow (editable per-agent pool + last-turn account)", ()
     );
 
     await waitFor(() => expect(container.querySelector("[data-harness-agent-pool-select]")?.textContent).toContain("G1"));
+    // The harness's pool is named once its settings are read.
+    await screen.findByRole("link", { name: "Claude Code's pool (Default Pool)" });
     expect(container.textContent).toContain(
-      "Used when a chat has no pool of its own, in projects that allow this pool or have no pool settings. Otherwise chats follow the project's pool, or Claude Code's pool (Default Pool) if the project has none.",
+      "Used when a chat has no pool of its own, in projects that allow this pool or have no pool settings. Otherwise chats follow the project's pool. If the project has none, chats on a coding harness use Claude Code's pool (Default Pool), and chats on Arc use Default Pool.",
     );
     expect(screen.getByRole("link", { name: "Claude Code's pool (Default Pool)" }).getAttribute("href")).toBe(
       "/admin/harnesses/claude",
@@ -367,6 +397,72 @@ describe("HarnessAgentPoolRow (editable per-agent pool + last-turn account)", ()
     );
     await waitFor(() =>
       expect(container.querySelector("[data-harness-agent-pool-select]")?.textContent).toContain("Default Pool"),
+    );
+  });
+
+  it.each([
+    ["damaged", { state: "damaged", resetKeeps: "nothing" }, "Saved settings are damaged", "Claude Code's saved settings are damaged.", "Choose a pool and reset"],
+    ["only its pool damaged", { state: "damaged", resetKeeps: "rest" }, "Saved pool is damaged", "Claude Code's saved pool is damaged.", "Choose a pool and reset"],
+    ["unreadable", { state: "unavailable" }, "Settings couldn't be read", "Couldn't read Claude Code's settings.", "Open its settings to try again"],
+  ])("names no pool for the harness while its saved settings are %s, and says what to do", async (_name, storedSettings, label, title, action) => {
+    world.harnessView = { harness: "claude", transportMode: "endpoint-routed", storedSettings };
+    const { container } = render(
+      <MemoryRouter>
+        <HarnessAgentPoolRow agentId="shop-coder" harness={CLAUDE_HARNESS} />
+      </MemoryRouter>,
+    );
+    const line = await waitFor(() => {
+      const found = container.querySelector<HTMLElement>("[data-harness-agent-pool-fault]");
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(line.textContent).toContain(title);
+    expect(line.textContent).toMatch(/chats of agents set up on Claude Code won't run on a coding harness/i);
+    expect(screen.getByRole("link", { name: action })).toHaveAttribute("href", "/admin/harnesses/claude");
+    expect(container.querySelector("[data-harness-agent-pool-select]")?.textContent).toContain(label);
+    // Only for chats on Arc: the harness's own pool isn't guessed.
+    expect(container.textContent).toContain("and chats on Arc use Default Pool.");
+    expect(container.textContent?.match(/Default Pool/g)).toHaveLength(1);
+  });
+
+  it("names no pool for the harness until its settings are read", async () => {
+    world.lastTurnProfileId = null;
+    const answer = state.request.getMockImplementation()!;
+    state.request.mockImplementation((method: string, params?: Record<string, unknown>) =>
+      method === "harnesses.pool.get" ? new Promise(() => {}) : answer(method, params),
+    );
+    const { container } = render(
+      <MemoryRouter>
+        <HarnessAgentPoolRow agentId="shop-coder" harness={CLAUDE_HARNESS} />
+      </MemoryRouter>,
+    );
+    await screen.findByText("Last turn: none yet");
+    expect(screen.getByRole("link", { name: "Claude Code's pool" })).toBeInTheDocument();
+    // What pays on Arc is known all the same.
+    expect(container.querySelector("[data-harness-agent-pool-select]")?.textContent).toContain(
+      "Claude Code's pool, or Default Pool on Arc",
+    );
+    expect(container.textContent).not.toContain("Claude Code's pool (Default Pool)");
+  });
+
+  it("names both payers where the harness has a pool of its own, and says so once the agent's pool is cleared", async () => {
+    world.harnessView = { harness: "claude", poolId: "claude-code", poolName: "Claude Code", accounts: [] };
+    world.agentPools = { "claude-g1": "g1" };
+    const { container } = render(
+      <MemoryRouter>
+        <HarnessAgentPoolRow agentId="claude-g1" harness={CLAUDE_HARNESS} />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("link", { name: "Claude Code's pool (Claude Code)" });
+    expect(container.textContent).toContain(
+      "If the project has none, chats on a coding harness use Claude Code's pool (Claude Code), and chats on Arc use Default Pool.",
+    );
+    fireEvent.click(container.querySelector("[data-harness-agent-pool-select]")!);
+    const inherit = await screen.findByRole("option", { name: /Inherit/ });
+    expect(inherit.textContent).toContain("Claude Code's pool, or Default Pool on Arc");
+    fireEvent.click(inherit);
+    await waitFor(() =>
+      expect(state.toast.success).toHaveBeenCalledWith("This agent no longer has a pool of its own."),
     );
   });
 

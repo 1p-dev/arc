@@ -12,6 +12,9 @@
  * Pure: no React, no fetch, no side effects. Easy to unit-test and reuse.
  */
 
+// Relative paths: a runtime test loads this module, where the page's "@/" means nothing.
+import { parseNoAnswer } from "./no-answer/parse";
+import type { NoAnswer } from "./no-answer/types";
 import { safeAppPath } from "./safe-app-path";
 
 export type LLMErrorCategory =
@@ -58,7 +61,13 @@ export type TerminalModelFailurePresentation = {
    *  Only the Player One AI used-up card sends them ("Buy a plan"); mirrors
    *  runtime/src/agents/model-fallback-failure.ts. */
   links?: Array<{ label: string; href: string }>;
+  /** Where a sandboxed agent's failure shows accounts by an id in place of their
+   *  names: in `message`, or only in the attempts' errors. Mirrors
+   *  runtime/src/agents/model-fallback-failure.ts. */
+  accountIdsShown?: "message" | "details";
   attempts: ModelFailureAttempt[];
+  /** Which accounts couldn't answer, why, and the next step. Absent from an older runtime and on older rows. */
+  noAnswer?: NoAnswer;
   availableProviders: Array<{ provider: string; label: string }>;
   /** Canon-composed explanation of the whole turn, rendered verbatim in the
    *  collapsed "Why am I seeing this?" panel. Absent on rows written before
@@ -101,12 +110,31 @@ function parseFailureLinks(value: unknown[]): Array<{ label: string; href: strin
   );
 }
 
+const FAILURE_ACTION_PATHS: ReadonlySet<unknown> = new Set<TerminalModelFailurePresentation["action"]["path"]>([
+  "/admin/accounts",
+  "/admin/models",
+  "/",
+]);
+
+function isFailureActionPath(path: unknown): path is TerminalModelFailurePresentation["action"]["path"] {
+  return FAILURE_ACTION_PATHS.has(path);
+}
+
+/**
+ * Whether another account, provider or model could help. The runtime points a failure at the chat ("/") when none can:
+ * a conversation the provider can't read, an instance that is restarting or misconfigured. Held to the runtime by
+ * runtime/src/agents/model-fallback-failure.ui-parity.test.ts.
+ */
+export function isFixedAtTheProviders(failure: TerminalModelFailurePresentation): boolean {
+  return failure.action.path !== "/";
+}
+
 export function parseTerminalModelFailure(value: unknown): TerminalModelFailurePresentation | null {
   if (!isRecord(value) || !isRecord(value.action) || !Array.isArray(value.attempts)) {
     return null;
   }
   const path = value.action.path;
-  if (path !== "/admin/accounts" && path !== "/admin/models") {
+  if (!isFailureActionPath(path)) {
     return null;
   }
   if (
@@ -146,6 +174,7 @@ export function parseTerminalModelFailure(value: unknown): TerminalModelFailureP
           : [],
       )
     : [];
+  const noAnswer = parseNoAnswer(value.noAnswer);
   return {
     reason: value.reason,
     ...(typeof value.provider === "string" && { provider: value.provider }),
@@ -161,6 +190,10 @@ export function parseTerminalModelFailure(value: unknown): TerminalModelFailureP
     }),
     ...(typeof value.remedy === "string" && { remedy: value.remedy }),
     ...(Array.isArray(value.links) && { links: parseFailureLinks(value.links) }),
+    ...(noAnswer && { noAnswer }),
+    ...((value.accountIdsShown === "message" || value.accountIdsShown === "details") && {
+      accountIdsShown: value.accountIdsShown,
+    }),
     title: value.title,
     message: value.message,
     action: {

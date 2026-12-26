@@ -39,7 +39,7 @@ export function MembersProjectNotice({
     <Notice tone="warning" accent className="w-full" data-team-project-notice>
       <AlertTriangle aria-hidden />
       <NoticeText>
-        {whoIsOutside(outside, project)}, so Player One won't pick {outside.length === 1 ? "it" : "them"} for work handed off there. Adding an
+        {whoIsOutside(outside, project)}, so Arc won't pick {outside.length === 1 ? "it" : "them"} for work handed off there. Adding an
         agent brings its main Memory Space and its own Workspace.
       </NoticeText>
       <NoticeEnd>

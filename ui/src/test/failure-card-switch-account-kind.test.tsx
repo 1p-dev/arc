@@ -24,7 +24,7 @@ const state = vi.hoisted(() => ({
   providers: [] as unknown[],
 }));
 
-vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
+vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway, useFeatures: () => null }));
 vi.mock("@/monitors/hooks", () => ({
   useAgentList: () => [],
   useConnectedModels: () => ({ models: state.models, providers: state.providers, loading: false }),
@@ -129,7 +129,7 @@ describe("the failure card's Switch model chips", () => {
     expect(screen.queryByText(/Switch model:/)).toBeNull();
   });
 
-  it("never contradicts a 'No model provider is connected' card with Switch model chips and keeps Open Accounts (T-1212)", () => {
+  it("never contradicts a 'No model provider is connected' card with Switch model chips and keeps the way to Accounts (T-1212)", () => {
     const noProviderFailure = {
       reason: "auth",
       title: "No model provider is connected",
@@ -156,12 +156,12 @@ describe("the failure card's Switch model chips", () => {
         </ChatModelProvider>
       </MemoryRouter>,
     );
-    expect(screen.getByText("No model provider is connected")).toBeInTheDocument();
+    expect(screen.getByText("No AI account is connected")).toBeInTheDocument();
     expect(screen.queryByText(/Switch model:/)).toBeNull();
     expect(screen.queryByText(/Adjust/)).toBeNull();
-    expect(screen.getByRole("link", { name: "Open Accounts" })).toHaveAttribute("href", "/admin/accounts");
+    expect(screen.getByRole("link", { name: "Connect an account" })).toHaveAttribute("href", "/admin/accounts");
 
-    // Case 2: Real "no provider" failure later in normal use (zero connected models) still shows Open Accounts.
+    // Case 2: Real "no provider" failure later in normal use (zero connected models) still shows the way to Accounts.
     cleanup();
     state.models = [];
     state.providers = [];
@@ -179,8 +179,33 @@ describe("the failure card's Switch model chips", () => {
         </ChatModelProvider>
       </MemoryRouter>,
     );
-    expect(screen.getByText("No model provider is connected")).toBeInTheDocument();
+    expect(screen.getByText("No AI account is connected")).toBeInTheDocument();
     expect(screen.queryByText(/Switch model:/)).toBeNull();
-    expect(screen.getByRole("link", { name: "Open Accounts" })).toHaveAttribute("href", "/admin/accounts");
+    expect(screen.getByRole("link", { name: "Connect an account" })).toHaveAttribute("href", "/admin/accounts");
+  });
+
+  it.each([
+    ["an approval that is missing", "Approval for this computer is missing. Nothing was started."],
+    ["words a provider's error uses", "The models this chat can use are temporarily unavailable. Nothing was started."],
+  ])("shows a refused chat start's reason only, for %s, and offers as before without the mark", (_name, reason) => {
+    state.models = [METERED, ALWAYS];
+    state.providers = [row(METERED.provider), row(ALWAYS.provider)];
+    const card = (data: Record<string, unknown>) => (
+      <MemoryRouter>
+        <ChatModelProvider agentId="main">
+          <SystemNoticeCard system={{ type: "api-error", severity: "error", data }} text={reason} />
+        </ChatModelProvider>
+      </MemoryRouter>
+    );
+
+    const { container } = render(card({ rawError: reason, runId: "run-1", startRefused: true }));
+    expect(container.textContent).toBe(reason);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+
+    cleanup();
+    render(card({ rawError: reason, runId: "run-1" }));
+    expect(screen.getByText(/Switch model:/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "model routing" })).toBeInTheDocument();
   });
 });

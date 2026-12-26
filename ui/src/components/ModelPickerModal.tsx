@@ -6,6 +6,7 @@ import { X, Search, Check, Brain, Shield, Globe, Key, AlertTriangle, Info, Chevr
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import { groupModelsByFamily, isCataloguedModel, splitUnclassified, UNCLASSIFIED_MODELS, resolveModelFamily, resolveProviderFamily, displayModelName, compareOllamaModels, compareModelsByRelease, isSubscriptionServed, collapseProviderRows, providerRow, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
 import { useOperatorProviderOrder } from "@/hooks/useOperatorProviderOrder";
+import { useRerenderAt } from "@/hooks/useRerenderAt";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { accountKindFor, sharedAccountKind } from "@/lib/providerAccountKind";
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
@@ -258,16 +259,7 @@ export function ModelPickerModal({
   // Account-level truth for the group headers. Same source the main header
   // dropdown reads, so the two surfaces cannot disagree about "off".
   const { data: providerAccounts } = useProviderAccounts();
-  const [, setAvailabilityTick] = useState(0);
-  useEffect(() => {
-    const deadline = nearestModelAvailabilityDeadline(models, Date.now());
-    if (deadline === null) return;
-    const timer = window.setTimeout(
-      () => setAvailabilityTick((t) => t + 1),
-      Math.max(250, deadline - Date.now() + 50),
-    );
-    return () => window.clearTimeout(timer);
-  });
+  useRerenderAt(nearestModelAvailabilityDeadline(models, Date.now()));
   // Capability filter switches. Each active key requires the model to carry
   // that EXPLICIT grade (agentic/coding/vision/tools native). Uncurated rows
   // (no grades) only match when no capability filter is active -- filters
@@ -463,7 +455,8 @@ export function ModelPickerModal({
       "radial-gradient(1200px 600px at 100% 0%, hsl(var(--brand-icon) / 0.10), transparent 60%), radial-gradient(900px 700px at 0% 100%, hsl(var(--brand-icon) / 0.06), transparent 55%)",
   } as const;
   return createPortal(
-    <div className="fixed inset-0 z-[200] flex flex-col bg-background animate-in fade-in duration-150" style={backdropStyle}>
+    // pointer-events-auto: over a sheet or dialog the body is pointer-events none, which this would inherit.
+    <div className="pointer-events-auto fixed inset-0 z-[200] flex flex-col bg-background animate-in fade-in duration-150" style={backdropStyle}>
       {/* Header with search */}
       <div className="shrink-0 h-16 border-b border-border bg-card/80 backdrop-blur-md flex items-center gap-2 sm:gap-3 px-3 sm:px-6">
         <div className="flex items-center gap-2 shrink-0">
@@ -983,7 +976,7 @@ export function ModelPickerModal({
                             banner's bug in another shape. */}
                         {familyOperatorOff && (
                           <span
-                            title="You turned every account of this provider off. Turn them back on in Admin → Accounts."
+                            title="You turned every account of this provider off. Turn them back on in Admin → Accounts & Pools."
                             className={`shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-md ${availabilityToneClasses("intent")}`}
                           >
                             Off
@@ -992,7 +985,7 @@ export function ModelPickerModal({
                         {familyOffInArc && (
                           <span
                             data-group-off-in-arc
-                            title="The placed account for this group is switched off in Arc. Turn it back on in Admin → Accounts."
+                            title="The placed account for this group is switched off in Arc. Turn it back on in Admin → Accounts & Pools."
                             className={`shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-md ${availabilityToneClasses("intent")}`}
                           >
                             Off in Arc

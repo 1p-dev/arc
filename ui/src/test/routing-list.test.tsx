@@ -375,6 +375,21 @@ describe("empty states, rows and the words", () => {
     });
   });
 
+  it("cuts a long account short, except where the page lets it wrap", () => {
+    render(
+      <Page
+        start={[
+          row("a", "routable", { account: "A long account name", accountKind: "subscription" }),
+          row("b", "routable", { account: "Another long account name", accountKind: "subscription", accountWraps: true }),
+        ]}
+      />,
+    );
+    expect(screen.getByText("A long account name")).toHaveClass("truncate");
+    const wrapping = screen.getByText("Another long account name");
+    expect(wrapping.closest(".truncate")).toBeNull();
+    expect(within(wrapping).getByText("Subscription")).toBeInTheDocument();
+  });
+
   it("a row says how it bills, a greyed row says why and keeps its grip, and a page's control sits in the row", () => {
     render(
       <Page

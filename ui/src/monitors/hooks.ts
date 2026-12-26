@@ -18,6 +18,7 @@ import {
 } from "../gateway/modelCatalogRevision";
 import type { AccountKind } from "../lib/accountKind";
 import type { AccountUsesView } from "../lib/accountUse";
+import type { CoveredAccount } from "../lib/coveredAccounts";
 import type { ModelAvailabilityInfo, ModelAvailabilityVerdict } from "../lib/modelAvailability";
 import type { ModelServedByInfo, ModelServingRefusalInfo } from "../lib/modelServedBy";
 import type { ModelNotRoutable } from "../lib/notRoutable";
@@ -341,11 +342,15 @@ export interface ResolvedToolConfig {
 export interface AgentToolsState {
   agentId: string;
   agentProfile?: string;
+  /** Why its type cannot be changed ("it is sandboxed, ..."); absent when it can. */
+  typeFixedBecause?: string;
   stored: boolean;
   policySource: "operator-override" | "role-default" | "agent-config";
   group: string | null;
   alsoAllow: string[];
   deny: string[];
+  /** The names in `deny` the operator denied although the agent's type denies them too. */
+  operatorDeny?: string[];
   resolved: ResolvedToolConfig;
   current: ResolvedToolConfig;
 }
@@ -383,8 +388,21 @@ export interface ToolProfileInfo {
   tools: string[];
 }
 
+/** An agent type the picker offers beside the groups, with the lists it puts on an agent. */
+export interface AgentTypeInfo {
+  id: string;
+  label: string;
+  /** "a coding agent", as a sentence names it. */
+  noun: string;
+  description: string;
+  group: string;
+  alsoAllow: string[];
+  deny: string[];
+}
+
 export interface ToolCatalogue {
   groups: ToolGroupInfo[];
+  types?: AgentTypeInfo[];
   profiles?: ToolProfileInfo[];
   tools: ToolInfo[];
 }
@@ -412,15 +430,21 @@ export async function setAgentTools(
   gw: GatewayClient,
   agentId: string,
   opts: {
-    group: string;
+    /** The tool group, or `profile` for a change of the agent's type. */
+    group?: string;
+    profile?: string;
     alsoAllow?: string[];
     deny?: string[];
+    /** Which of `deny` are the operator's own, sent on a type change or when editing/leaving a coding agent. */
+    operatorDeny?: string[];
     replaceAgentPolicy?: boolean;
   },
 ): Promise<AgentToolsState> {
   const res = await gw.request("agent.tools.set", { agentId, ...opts });
   if (!res.ok || !res.payload) {
-    throw new Error(res.error?.message ?? "agent.tools.set failed");
+    // A refusal's sentence is in the payload; the frame's error is the dispatcher's.
+    const message = (res.payload as { message?: unknown } | undefined)?.message;
+    throw new Error(typeof message === "string" ? message : (res.error?.message ?? "agent.tools.set failed"));
   }
   await agentsMonitor.refresh();
   return res.payload as AgentToolsState;
@@ -674,6 +698,8 @@ export interface ModelChoice {
   /** From models.list: how this model bills on its active account, as the
    * runtime's billing phrase (read via `billingPhraseFromWire`). */
   billing?: unknown;
+  /** From models.list: for a model that bills and waits for its own yes, the accounts allowing it covers. */
+  allowAccounts?: CoveredAccount[];
   /** From models.list: a router row's canonical `<provider>/<modelId>` in the catalogue, when it maps to one. */
   canonicalRef?: string;
   /** From models.list: display-only canonical maker provider id for an unmapped router row (from `/v1/models` `owned_by`). */
@@ -1255,7 +1281,7 @@ export interface SessionContextUsageResult {
   effective: number;
   pct: number | null;
   bucket: "ok" | "filling" | "near-compact" | "very-full" | "unknown";
-  source: "last-turn" | "cumulative-capped" | "cumulative" | "none";
+  source: "last-turn" | "cumulative-capped" | "cumulative" | "harness" | "none";
   warningBoundaryTokens?: number;
   compactionTriggerTokens?: number;
   suppression?: "openai_server";
@@ -1544,6 +1570,8 @@ export type TaggedSessionRow = SessionRow & {
   projectId?: string;
   /** `team` for a chat two or more other instances are in (the runtime's derived marker). */
   room?: "shared" | "team" | null;
+  /** The coding harness the chat runs on, from its own record; absent for a chat on Arc and where the record names none. */
+  harness?: string;
 };
 
 // ---------------------------------------------------------------------------

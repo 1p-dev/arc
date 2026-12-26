@@ -6,12 +6,12 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 /**
- * End-to-end check of "Service for voice notes and dictation" on Admin > Voice > Transcription (T-1207, Frank 7 Dec:
- * "why isnt there an option to easily select that in the voice settings?").
+ * End-to-end check of "Service for voice notes and dictation" on Admin > Voice > Services, under What turns speech into
+ * text.
  *
  * One real full-boot Player One runtime and the real UI, driven only by the operator's clicks: add an ElevenLabs
  * account and an OpenAI account with API keys on the Accounts page (the keys are fake and no provider is dialled to
- * connect them), then pick the service on the Transcription tab and read both lists back from the page. Nothing is
+ * connect them), then pick the service on the Services tab and read both lists back from the page. Nothing is
  * faked in the runtime; the harness is the account-pools one.
  * Opt-in, because it boots a runtime and a browser:
  *
@@ -151,9 +151,9 @@ async function addKeyAccount(page: Page, providerCard: string, fakeKey: string):
   await expect(dialog).toBeHidden({ timeout: 30_000 });
 }
 
-/** The row keys in one list of the Transcription tab, first first. */
+/** The row keys used automatically in one of the two lists, first first. */
 async function keys(page: Page, kind: "transcription" | "call-listening"): Promise<string[]> {
-  const list = page.locator(`[data-kind-lists="${kind}"]`).getByRole("list", { name: "Used automatically" });
+  const list = page.locator(`[data-kind-lists="${kind}"]`).getByRole("list", { name: "Order" });
   return list.locator("[data-routing-row]").evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-routing-row") ?? ""));
 }
 
@@ -182,7 +182,9 @@ test.describe("Service for voice notes and dictation", () => {
     await addKeyAccount(page, "elevenlabs", "xi-fake-key-for-the-picker-check");
     await addKeyAccount(page, "openai-api", "sk-fake-key-for-the-picker-check"); // secret-scan-ok: a made-up key, no provider is dialled
 
+    // The lists' old address, which opens the part of Services that holds them now.
     await page.goto("/admin/voice/transcription", { waitUntil: "domcontentloaded" });
+    await expect(page).toHaveURL(/\/admin\/voice\/services\?open=text$/, { timeout: 60_000 });
     const picker = page.locator("[data-voice-service]");
     await expect(picker).toBeVisible({ timeout: 60_000 });
     console.log(`PICKER ${(await picker.innerText()).replace(/\s+/g, " ")}`);

@@ -241,6 +241,29 @@ describe("AccountStatusDetail badge row stability", () => {
     expect(container.querySelector("[data-account-tags]")?.className).toContain("min-h-[18px]");
   });
 
+  it.each([
+    ["openai-codex", "ChatGPT", "pro ($4.20)", "Pro"],
+    ["openai-codex", "ChatGPT", "pro_lite", "Pro Lite"],
+    ["openai-codex", "ChatGPT", "$4.20", undefined],
+    ["anthropic", "Claude", "max_20x", "Max 20x"],
+  ])("tags an account with no stored plan by the plan's name (%s, %s: %s)", (provider, family, plan, tag) => {
+    const [tab] = buildHeaderStatusTabs([
+      {
+        key: `${provider}:work`,
+        family,
+        providerId: provider,
+        profileId: `${provider}:work`,
+        provider: { provider, displayName: family, plan, windows: [{ label: "Week", usedPercent: 40 }] },
+        percents: [40, 0],
+        max: 40,
+        tokenUsage: null,
+        account: null,
+      },
+    ]);
+    const { container } = renderDetail(tab!, undefined);
+    expect(container.querySelector("[data-plan-tag]")?.textContent).toBe(tag);
+  });
+
   it("omits the reserved badge row for a keyless provider with no account or profileId", () => {
     const [tab] = buildHeaderStatusTabs([
       {

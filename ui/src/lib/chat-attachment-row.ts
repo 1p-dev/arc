@@ -1,4 +1,4 @@
-import { extractAttachmentManifest } from "@/lib/chat-attachment-store";
+import { extractAttachmentManifest, type ChatAttachmentRef } from "@/lib/chat-attachment-store";
 import type { ChatContentBlock } from "@/lib/message-converter";
 
 /** Blocks the manifest replaces: the row's media arrives as signed workspace files instead. */
@@ -77,4 +77,48 @@ export async function hydrateMediaPathBlocks(
     }
   }
   return next;
+}
+
+/** One sent file as the block the chat draws it from: a picture, a player or a file card, at its signed address. */
+export function buildAttachmentContentBlock(
+  ref: ChatAttachmentRef,
+  url: string,
+): ChatContentBlock {
+  if (ref.mimeType.startsWith("image/")) {
+    return {
+      type: "image",
+      source: { type: "url", url },
+      url,
+      fileName: ref.fileName,
+      mimeType: ref.mimeType,
+      size: ref.size,
+      workspaceId: ref.workspaceId,
+      path: ref.path,
+    } as ChatContentBlock;
+  }
+
+  if (ref.mimeType.startsWith("audio/")) {
+    return {
+      type: "audio",
+      source: { type: "url", url },
+      url,
+      fileName: ref.fileName,
+      mimeType: ref.mimeType,
+      size: ref.size,
+      workspaceId: ref.workspaceId,
+      path: ref.path,
+      origin: ref.origin,
+    } as ChatContentBlock;
+  }
+
+  return {
+    type: "file",
+    source: { type: "url", url },
+    url,
+    fileName: ref.fileName,
+    mimeType: ref.mimeType,
+    size: ref.size,
+    workspaceId: ref.workspaceId,
+    path: ref.path,
+  } as ChatContentBlock;
 }

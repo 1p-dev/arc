@@ -47,13 +47,13 @@ function drawsBubble(message: ThreadMessage): boolean {
 }
 
 export type LayoutRowOptions = {
-  /** The one todo list the thread draws (`LatestTodoCallContext`). */
-  latestTodoCallKey: string | null;
+  /** The todo calls the thread draws, one for each list (`LatestTodoCallsContext`). */
+  latestTodoCallKeys: ReadonlySet<string> | null;
   /** Whether this message is the reply being produced now. */
   isRunning: boolean;
 };
 
-export function layoutRowOf(message: ThreadMessage, { latestTodoCallKey, isRunning }: LayoutRowOptions): LayoutRow {
+export function layoutRowOf(message: ThreadMessage, { latestTodoCallKeys, isRunning }: LayoutRowOptions): LayoutRow {
   const row: LayoutRow = {
     id: message.id,
     role: message.role,
@@ -68,7 +68,7 @@ export function layoutRowOf(message: ThreadMessage, { latestTodoCallKey, isRunni
   const facts = factsOf(message);
   return {
     ...row,
-    hasBody: visibleReplySegments(facts.segments, latestTodoCallKey, null).length > 0,
+    hasBody: visibleReplySegments(facts.segments, latestTodoCallKeys).length > 0,
     stepCount: facts.log.length,
     isRunning,
   };

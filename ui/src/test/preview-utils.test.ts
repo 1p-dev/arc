@@ -3,8 +3,8 @@ import {
   buildPreviewRefreshUrl,
   normaliseWorkspacePreviewPath,
   shouldReloadFilePreview,
+  shouldReloadHostedPage,
   shouldReloadHtmlFilePreview,
-  shouldReloadWorkspacePreview,
   workspacePreviewPathsMatch,
 } from "@/components/right-panel/preview-utils";
 
@@ -57,9 +57,21 @@ describe("preview-utils", () => {
     expect(shouldReloadHtmlFilePreview({ path: "index.html" }, "index.html", assets)).toBe(true);
   });
 
-  it("ignores pathless watcher noise for whole-workspace URL previews", () => {
-    expect(shouldReloadWorkspacePreview({ action: "fs_change", origin: "watcher" })).toBe(false);
-    expect(shouldReloadWorkspacePreview({ path: "site/index.html", origin: "watcher" })).toBe(true);
-    expect(shouldReloadWorkspacePreview({ action: "sync_all", origin: "sync" })).toBe(true);
+  it("reloads a hosted page for itself, a file it loads and a full sync, and for nothing beside it", () => {
+    const loads = new Set(["site/style.css"]);
+    const reloads = (payload: Parameters<typeof shouldReloadHostedPage>[0]) => shouldReloadHostedPage(payload, "site/index.html", loads);
+    expect(reloads({ path: "site/index.html" })).toBe(true);
+    expect(reloads({ paths: ["notes/a.md", "site/style.css"] })).toBe(true);
+    expect(reloads({ action: "sync_all", origin: "sync" })).toBe(true);
+    expect(reloads({ path: "site/notes.md" })).toBe(false);
+    expect(reloads({ path: "other/style.css" })).toBe(false);
+    expect(reloads({ action: "fs_change", origin: "watcher" })).toBe(false);
+  });
+
+  it("reloads a page whose file isn't known on a full sync alone", () => {
+    const reloads = (payload: Parameters<typeof shouldReloadHostedPage>[0]) => shouldReloadHostedPage(payload, null, new Set());
+    expect(reloads({ action: "sync_all", origin: "sync" })).toBe(true);
+    expect(reloads({ path: "site/index.html" })).toBe(false);
+    expect(reloads({ paths: ["a.md"], pathsTruncated: true })).toBe(false);
   });
 });

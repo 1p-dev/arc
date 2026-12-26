@@ -1,5 +1,6 @@
 import { formatDurationSpan } from "@/lib/duration";
 import type { GatewayClient } from "./client";
+import type { LimitResets } from "./limitResets";
 import { USAGE_POLL_INTERVAL_MS } from "./useVisiblePolling";
 
 export type ProviderUsageWindowDimension = {
@@ -149,6 +150,8 @@ export type ProviderUsageSnapshot = {
   extraUsage?: ProviderUsageExtraUsage;
   /** True when the account has hit its provider-reported usage limits. */
   limitsReached?: boolean;
+  /** One-off resets of this account's limits. Absent when it has none or the provider doesn't say; read it with `readLimitResets`. */
+  limitResets?: LimitResets;
   /** External provider or router cooldown on this account. */
   externalCooldown?: ProviderUsageExternalCooldown;
   /** Optional adapter/router transport display label (e.g. "CLIProxyAPI"), shown inside detail popups only. */
@@ -328,6 +331,8 @@ const USAGE_TIMEOUT_MS = 10_000;
 // Runtime returns { providers: [] } on the first call while Jiti plugins warm up.
 // Retry faster than the normal cache TTL so the bars appear once warm-up completes.
 const USAGE_WARMUP_RETRY_MS = 3_000;
+/** The longest delay a browser's timer holds, about 24.8 days; it fires at once when given more. */
+const LONGEST_TIMER_MS = 2_147_483_647;
 
 const dbg = (..._args: unknown[]) => {};
 
@@ -419,6 +424,15 @@ class ProviderUsageStore implements ProviderUsageExternalStore {
       void this.request(false, true);
     }
   };
+
+  adopt(snapshot: ProviderUsageSnapshot): void {
+    const data = this.snapshot.data;
+    if (!data?.providers.some((provider) => provider.profileId === snapshot.profileId)) return;
+    const providers = data.providers.map((provider) =>
+      provider.profileId === snapshot.profileId ? snapshot : provider,
+    );
+    this.publish({ data: { ...data, providers } });
+  }
 
   private start(): void {
     this.statusUnsubscribe =
@@ -555,7 +569,7 @@ class ProviderUsageStore implements ProviderUsageExternalStore {
       this.followUpTimer = null;
       // Follow-ups are ordinary reads. A manual force never recursively forces.
       void this.request(false, true);
-    }, delay);
+    }, Math.min(delay, LONGEST_TIMER_MS));
   }
 
   private request(
@@ -679,6 +693,13 @@ export function invalidateProviderUsage(): void {
   for (const store of allProviderUsageStores) store.invalidate();
   invalidateProviderHealthCache();
   for (const fn of refreshListeners) fn();
+}
+
+/** Show one account's newer reading at once, where an action's answer carried it. Follow it with `invalidateProviderUsage`,
+ * so an older read still in flight can't put the old figures back. */
+export function adoptProviderUsageSnapshot(snapshot: ProviderUsageSnapshot): void {
+  if (!snapshot.profileId) return;
+  for (const store of allProviderUsageStores) store.adopt(snapshot);
 }
 
 export function getCachedProviderUsage(): ProviderUsageSummary | null {

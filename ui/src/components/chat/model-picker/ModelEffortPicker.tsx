@@ -1,4 +1,4 @@
-import { forwardRef, memo, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactElement } from "react";
+import { forwardRef, memo, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactElement } from "react";
 import { AlertTriangle, ChevronDown, Cpu, Hourglass, Zap } from "lucide-react";
 import { chosenByChipWords, chosenBySentence } from "@/lib/modelChosenByWords";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
@@ -40,15 +40,18 @@ import { NARROW_ROOM_HIDDEN, NARROW_ROOM_SR_ONLY, TOUCH_REACH, WARN_TEXT } from 
  * picker offers the models it may use and marks the one its session runs,
  * with the effort levels the chosen model takes there (none where its harness
  * takes no effort) and no routing or Auto choice; `onOpen` re-reads the list
- * as it opens.
+ * as it opens. A new chat that runs in another place (Run on) is offered an
+ * ordinary chat's models, and gets the harness's back with its usual place.
  */
 function ModelEffortPickerImpl({
   currentSessionTokens,
   onCompactRequest,
-  harness,
+  harness: usualHarness,
   onOpen,
   disableRunOn = false,
   runOnLabel: runOnLabelOverride,
+  harnessChatKey,
+  onNewChat,
 }: {
   currentSessionTokens?: number;
   onCompactRequest?: () => void;
@@ -56,10 +59,15 @@ function ModelEffortPickerImpl({
   onOpen?: () => void;
   /** True when the chat cannot use start-time Run on (remote agent, hosted chat, or read-only). */
   disableRunOn?: boolean;
-  /** Optional explicit Run on label override; by default derived from the new chat's picked harness. */
+  /** Names the harness of a started chat that runs elsewhere than its agent usually does; a new chat's comes from its pick. */
   runOnLabel?: string | null;
+  /** The key of a chat known to run on a harness, for the panel's line on where a started chat runs. */
+  harnessChatKey?: string | null;
+  /** Starts a new chat with this chat's agent. */
+  onNewChat?: () => void;
 }) {
-  const state = useModelEffortState(harness);
+  const state = useModelEffortState(usualHarness);
+  const harness = state?.place === "usual" ? usualHarness : null;
   const harnessName = harness ? acpHarnessDisplayName(harness.harness) : null;
   const runOnLabel =
     runOnLabelOverride !== undefined
@@ -106,6 +114,8 @@ function ModelEffortPickerImpl({
             : harness?.efforts
               ? `Choose which model ${harnessName} runs this chat on, and its effort.`
               : `Choose which model ${harnessName} runs this chat on.`
+          : state.modelUnnamed
+          ? "The model is chosen when the chat starts."
           : state.fallback
           ? `${state.fallback.selectedLabel} isn't answering: runs are on ${state.fallback.activeLabel}${state.fallback.reason ? ` (${state.fallback.reason})` : ""}.`
           : state.temporaryFallback?.active
@@ -127,15 +137,16 @@ function ModelEffortPickerImpl({
     </ComposerActionTooltip>
   );
   const panel = (
-    <ModelPickerPanel
+    <StagedPlacePanel
       layout={stacked ? "stacked" : "columns"}
-      state={state}
-      harness={harness ?? undefined}
+      harness={usualHarness ?? undefined}
       currentSessionTokens={currentSessionTokens}
       onCompactRequest={onCompactRequest}
       onClose={() => setOpen(false)}
       onMoreDetails={(model, accountKind) => setInfo({ model, accountKind })}
       disableRunOn={disableRunOn}
+      harnessChatKey={harnessChatKey}
+      onNewChat={onNewChat}
       searchRef={searchRef}
       providersRef={providersRef}
       modelsRef={modelsRef}
@@ -213,6 +224,13 @@ function ModelEffortPickerImpl({
 }
 
 export const ModelEffortPicker = memo(ModelEffortPickerImpl);
+
+/** The panel, with the chat's model and effort read for the place highlighted under Run on, applied or not. */
+function StagedPlacePanel(props: Omit<ComponentProps<typeof ModelPickerPanel>, "state" | "onStageRunOn">) {
+  const [stagedRunOn, setStagedRunOn] = useState<string>();
+  const state = useModelEffortState(props.harness, stagedRunOn);
+  return state ? <ModelPickerPanel {...props} state={state} onStageRunOn={setStagedRunOn} /> : null;
+}
 
 /**
  * The one trigger (mock `.trigger`): the model name, a dot and the effort in
@@ -300,16 +318,20 @@ const PickerTrigger = forwardRef<
   // that is SERVING, in the warn tone with the alert glyph; the panel's notice
   // and the tooltip say which model was selected.
   const temporaryFallback = state.temporaryFallback?.active ? state.temporaryFallback : null;
-  const modelText = state.needsSelection
+  const modelText = state.modelUnnamed
+    ? "Its choice"
+    : state.needsSelection
     ? "Select a model"
     : state.fallback
       ? state.fallback.activeLabel
       : ready
         ? state.label
         : handoffModelLabel ?? state.label;
+  // A started chat moved to another harness, before its first answer: nothing says which model runs it.
+  const harnessAlone = Boolean(runOnLabel) && ready && !state.isNewChat && !state.effectiveModel;
   const effortText = ready ? state.effortText : handoffEffortLabel ?? state.effortText;
   const decisionLabel =
-    !state.needsSelection && !state.fallback && !state.autoModel
+    !state.modelUnnamed && !state.needsSelection && !state.fallback && !state.autoModel
       ? state.routeDecision &&
         state.routeDecision.source !== "auto" &&
         (state.activeModel === null || state.routeDecision.source === "session_pin")
@@ -469,20 +491,24 @@ const PickerTrigger = forwardRef<
           );
           return runOnLabel ? (
             <>
-              <span data-composer-model-lead className="min-w-0 truncate data-[part-clipped=true]:sr-only">
-                {leadingContent}
-              </span>
+              {harnessAlone ? null : (
+                <span data-composer-model-lead className="min-w-0 truncate data-[part-clipped=true]:sr-only">
+                  {leadingContent}
+                </span>
+              )}
               {/* Picked Run on harness, shown only once a harness is explicitly chosen (never on Auto).
                   Stays shrink-0 whitespace-nowrap so the harness name is never truncated on a phone. */}
               <span
                 data-composer-run-on-part
                 className="group/run-on inline-flex shrink-0 items-center whitespace-nowrap"
               >
-                <span
-                  aria-hidden
-                  className="mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round] group-data-[lead-clipped=true]/run-on:hidden"
-                />
-                <span className="sr-only">, running on </span>
+                {harnessAlone ? null : (
+                  <span
+                    aria-hidden
+                    className="mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round] group-data-[lead-clipped=true]/run-on:hidden"
+                  />
+                )}
+                <span className="sr-only">{harnessAlone ? "running on " : ", running on "}</span>
                 <span
                   data-composer-run-on-label
                   className="font-normal text-muted-foreground"

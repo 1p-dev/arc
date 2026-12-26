@@ -1,8 +1,10 @@
 import { Squiggle } from "./CompactionDivider";
-import { providerAccountTypeLabel } from "@/components/modelProviders";
+import { displayModelName, providerAccountTypeLabel } from "@/components/modelProviders";
 import { getCachedProviderAccounts } from "@/gateway/providerAccounts";
 import type { AccountKind } from "@/lib/accountKind";
 import { MODEL_SWITCH_ACTOR_WORDS, type ModelInitiatedBy } from "@/lib/modelInitiatedBy";
+import { sharedAccountKind } from "@/lib/providerAccountKind";
+import { useSingleModel } from "@/monitors/hooks";
 
 interface ModelSwitchDividerProps {
   provider?: string;
@@ -22,12 +24,30 @@ interface ModelSwitchDividerProps {
 }
 
 /**
+ * Whether the divider must leave out how the switch's account bills, and name the provider alone, going by the accounts
+ * the page has read. It can't see an own key that took over from a used-up plan and was removed since: the transcript
+ * records the kind only when the model changes.
+ * - a switch recorded as included, while the provider also has another kind of account: when the plan is used up the
+ *   chat moves on to that one, and the same model draws no second divider;
+ * - a switch recorded without a kind, while every account now is included: an own key may have been removed since, so
+ *   neither "Included" nor "API" is known.
+ */
+function billingUnknown(provider: string, recorded: AccountKind | undefined): boolean {
+  const kindsNow = Object.values(getCachedProviderAccounts()?.profiles ?? {})
+    .filter((account) => account.provider.toLowerCase() === provider.toLowerCase())
+    .map((account) => account.accountKind);
+  if (recorded === "included") return kindsNow.some((kind) => kind !== "included");
+  return !recorded && sharedAccountKind(kindsNow) === "included";
+}
+
+/**
  * Wavy divider drawn where the session's model changed mid-conversation. The
  * runtime surfaces transcript `model_change` records (after conversation has
  * begun) as `__playerOne.kind:"model_change"` markers; this renders them as
  * `~~~ Switched to <model> · <effort> ~~~` in line with the timeline, so model
  * switches (picker, sessions.patch, sticky fallback promotion) are visible in
- * the replay.
+ * the replay. The model goes by its catalogue name, as in the model picker, and by its id where the catalogue has no
+ * such model; the full ref is in the hover title.
  *
  * A switch the AGENT made for itself adds `· by the agent`. That case is
  * otherwise indistinguishable from the operator's own picker change, and the
@@ -35,15 +55,16 @@ interface ModelSwitchDividerProps {
  * an operator finds out (#331).
  */
 export function ModelSwitchDivider({ provider, modelId, credentialType, accountKind, initiatedBy, thinkingLevel, animateEntrance = false }: ModelSwitchDividerProps) {
+  const model = useSingleModel(provider ?? null, modelId ?? null);
   const label = modelId ?? provider;
   if (!label) return null;
+  const name = model ? displayModelName(model) : label;
   // How the provider's accounts are billed comes from its catalogue account
   // block, which the header's account read (onboard.status, loaded on every
   // page) already holds: no request of its own.
   const accountType = provider
     ? providerAccountTypeLabel(provider, {
-        type: credentialType,
-        ...(accountKind ? { accountKind } : {}),
+        ...(billingUnknown(provider, accountKind) ? {} : { type: credentialType, ...(accountKind ? { accountKind } : {}) }),
         catalogueAccount: getCachedProviderAccounts()?.catalogueAccounts?.[provider.toLowerCase()],
       })
     : undefined;
@@ -56,7 +77,7 @@ export function ModelSwitchDivider({ provider, modelId, credentialType, accountK
     >
       <Squiggle animate={animateEntrance} />
       <span className="shrink-0 text-[11px] text-muted-foreground">
-        Switched to <span className="font-medium text-foreground/70">{label}</span>
+        Switched to <span className="font-medium text-foreground/70">{name}</span>
         {accountType && (
           <>
             {" · "}

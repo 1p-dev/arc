@@ -38,10 +38,6 @@ vi.mock("@/hooks/useProjectLinks", () => ({
 vi.mock("@/hooks/useProjectActionGuard", () => ({
   useProjectActionGuard: () => ({ disabled: false, reason: null }),
 }));
-vi.mock("@/monitors/projects", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/monitors/projects")>();
-  return { ...actual, reconcileProjectEntities: vi.fn(() => Promise.resolve()) };
-});
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
 vi.mock("@/site-assist/AssistPrompt", () => ({ AssistExplainButton: () => null }));
 vi.mock("@/components/projects/EntityProjectsTab", () => ({ EntityProjectsTab: () => null }));
@@ -93,6 +89,20 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Contacts project scope", () => {
+  it("only reads when it opens: the lists are filed where they are made", async () => {
+    const request = vi.fn((method: string) => Promise.resolve(
+      method === "contacts.lists.list"
+        ? { ok: true, payload: { lists } }
+        : { ok: true, payload: { contacts: [] } },
+    ));
+    render(<Tree request={request} />);
+    await waitFor(() => expect(request).toHaveBeenCalledWith(
+      "contacts.list",
+      expect.objectContaining({ listId: "list-a" }),
+    ));
+    expect(request.mock.calls.map(([method]) => method)).not.toContain("project.entities.reconcile");
+  });
+
   it("hides the old list immediately and ignores its late response after switching projects", async () => {
     const projectA = deferred<{ ok: true; payload: { contacts: Array<Record<string, unknown>> } }>();
     const projectB = deferred<{ ok: true; payload: { contacts: Array<Record<string, unknown>> } }>();

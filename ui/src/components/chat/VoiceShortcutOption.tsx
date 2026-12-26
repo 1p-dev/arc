@@ -14,7 +14,7 @@ interface VoiceShortcutOptionProps {
   value: VoiceShortcut | null;
   onChange: (shortcut: VoiceShortcut | null) => void;
   className?: string;
-  /** The Voice options dialog's row (`panel`, the default) or a Chat settings settings row (`rows`; VoiceOptionsBody). */
+  /** The Voice options dialog's row (`panel`, the default) or a settings row (`rows`, Admin > Voice > You). */
   layout?: "panel" | "rows";
 }
 

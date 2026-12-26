@@ -17,7 +17,17 @@ import {
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import type { RoutingKind } from "@/lib/provider-kinds";
 import { UsedForList, UsedForRowLine } from "./UsedForRows";
-import { LAST_STEP_AUTOMATIC, LAST_STEP_SWITCH_ON_FIRST, lastStepBillingLine, lastStepNothingOn, usedForNote } from "./usedForWords";
+import {
+  LAST_STEP_AUTOMATIC,
+  LAST_STEP_KEY_UNCHECKED,
+  LAST_STEP_SWITCH_ON_FIRST,
+  lastStepBillingLine,
+  lastStepEndsTrial,
+  lastStepNothingOn,
+  lastStepPerUseWhy,
+  lastStepTitle,
+  usedForNote,
+} from "./usedForWords";
 
 /**
  * The last step of adding a provider (routing experience, section 05, frame 2):
@@ -44,6 +54,8 @@ export interface AddProviderLastStepProps {
   profileId: string;
   /** The account as the page names it ("OpenAI API key"). */
   accountName: string;
+  /** The key was entered just before this step, so nobody can have tested it: the step says when nothing checked it. */
+  keyJustAdded?: boolean;
   /** The step was confirmed, or there was nothing to confirm. */
   onFinished: () => void;
   /** Names an account the runtime says covers a kind ("Claude"). */
@@ -54,7 +66,7 @@ export interface AddProviderLastStepProps {
   close?: ReactNode;
 }
 
-export function AddProviderLastStep({ gateway, profileId, accountName, onFinished, nameOf, firstKinds, close }: AddProviderLastStepProps) {
+export function AddProviderLastStep({ gateway, profileId, accountName, keyJustAdded = false, onFinished, nameOf, firstKinds, close }: AddProviderLastStepProps) {
   const [answer, setAnswer] = useState<UsedForAnswer | null | undefined>(undefined);
   const [on, setOn] = useState<Switches>({});
   const [saving, setSaving] = useState<"done" | "picked" | null>(null);
@@ -82,6 +94,8 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
   const perUse = rows.some((row) => row.canBill && row.phrase === "pay_per_use");
   // What the primary button lets bill, said above it where the button used to count it.
   const billingLine = lastStepBillingLine(rows, on);
+  // Beside the free trial, what the primary button ends: said there too, before it is pressed.
+  const endsTrialLine = lastStepEndsTrial(rows, on);
   // With every use switched off the button would make nothing automatic: it waits, and says so where the count is.
   const nothingOn = lastStepNothingOn(rows, on);
   const noteId = `last-step-note-${profileId}`;
@@ -104,15 +118,16 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
     <div className="flex min-h-0 flex-1 flex-col" data-last-step={profileId}>
       <div className="flex shrink-0 items-start justify-between gap-4 px-[var(--add-account-gutter,1.5rem)] pt-5">
         <DialogHeader className="min-w-0 space-y-2 text-left">
-          <DialogTitle className="text-xl font-semibold leading-8">{accountName} is connected</DialogTitle>
+          <DialogTitle className="text-xl font-semibold leading-8">{lastStepTitle(accountName, answer)}</DialogTitle>
           <DialogDescription asChild>
             <div className="space-y-1.5 text-sm text-muted-foreground">
+              {keyJustAdded && answer?.keyUnchecked ? <p data-last-step-key-unchecked>{LAST_STEP_KEY_UNCHECKED}</p> : null}
               <p>Here is what it will be used for.</p>
               {canBill && answer?.stepOpen ? (
                 <p>
-                  Player One only uses by itself what you already pay for.{" "}
+                  Arc only uses by itself what you already pay for.{" "}
                   {perUse
-                    ? "This key bills per use, so it is on only where nothing in your plans can do the job."
+                    ? lastStepPerUseWhy(rows)
                     : "Nothing here that can add to a bill is used until you choose below."}
                 </p>
               ) : canBill ? (
@@ -137,12 +152,12 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
           </div>
         ) : answer === null ? (
           <p role="alert" className="text-sm text-muted-foreground">
-            Player One could not say what this account will be used for. Anything that can bill stays off, and the
+            Arc could not say what this account will be used for. Anything that can bill stays off, and the
             account's row offers this step again.
           </p>
         ) : rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            Player One has nothing to choose for this account: it is used when you pick one of its models.
+            Arc has nothing to choose for this account: it is used when you pick one of its models.
           </p>
         ) : (
           <UsedForList label={`What ${accountName} will be used for`}>
@@ -167,9 +182,9 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
         ) : null}
       </div>
 
-      {nothingOn || billingLine ? (
+      {nothingOn || billingLine || endsTrialLine ? (
         <p id={noteId} aria-live="polite" className="shrink-0 px-[var(--add-account-gutter,1.5rem)] pb-3 text-sm text-muted-foreground">
-          {nothingOn ? LAST_STEP_SWITCH_ON_FIRST : billingLine}
+          {nothingOn ? LAST_STEP_SWITCH_ON_FIRST : [billingLine, endsTrialLine].filter(Boolean).join(" ")}
         </p>
       ) : null}
       <DialogFooter className="shrink-0 gap-2 px-[var(--add-account-gutter,1.5rem)] pb-5 pt-1 sm:gap-0">
@@ -182,7 +197,7 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
           type="button"
           className="[@media(pointer:coarse)]:min-h-11"
           disabled={saving !== null || answer === undefined || nothingOn}
-          aria-describedby={nothingOn ? noteId : undefined}
+          aria-describedby={nothingOn || endsTrialLine ? noteId : undefined}
           onClick={() => (answer ? void confirm("done") : onFinished())}
         >
           {saving === "done" ? "Saving…" : LAST_STEP_AUTOMATIC}

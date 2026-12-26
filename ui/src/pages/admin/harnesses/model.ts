@@ -1,7 +1,7 @@
 import { acpHarnessDisplayName } from "@/lib/acp-harness";
 import { accountDisplayName } from "@/lib/accountName";
-import { cooldownSentence } from "@/lib/cooldown-copy";
-import { formatTimeUntil } from "@/lib/duration";
+import { accountCooldownDescription, isOneOffAllowanceUsedUp, ONE_OFF_ALLOWANCE_USED_UP } from "@/lib/cooldown-copy";
+import { formatExactInstant, formatTimeUntil } from "@/lib/duration";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { providerDisplayName } from "@/lib/provider-display";
 import {
@@ -172,8 +172,18 @@ export function coolingChipText(until: number, now: number): string {
   return `Cooling ${formatTimeUntil(until, now) || "expiring"}`;
 }
 
-export function coolingLine(account: Pick<HarnessPoolAccount, "reason" | "restingUntil">, now: number): string {
-  return cooldownSentence(account.reason, account.restingUntil ?? now, now);
+type CoolingAccount = Pick<HarnessPoolAccount, "reason" | "restingUntil"> & { profileId?: string };
+
+export function coolingLine(account: CoolingAccount, now: number): string {
+  return accountCooldownDescription({ ...account, until: account.restingUntil ?? now }, now);
+}
+
+/** A cooling account's chip and its tooltip: the time left and the exact time, or neither for a used-up one-off allowance. */
+export function coolingChip(account: CoolingAccount, now: number): { text: string; title: string } {
+  const line = coolingLine(account, now);
+  if (isOneOffAllowanceUsedUp(account)) return { text: ONE_OFF_ALLOWANCE_USED_UP, title: line };
+  const until = account.restingUntil ?? now;
+  return { text: coolingChipText(until, now), title: `${line} ${formatExactInstant(until)}` };
 }
 
 export function listedAccount(view: HarnessPoolView, profileId: string): { label?: string; provider: string } | undefined {

@@ -225,7 +225,7 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
       <div className="space-y-3">
         {/* The code's own origin, where the parts come from; the summary's label is only what the old instance calls itself. */}
         <p className="text-sm">
-          {sourceHost ? `From ${sourceHost} · ` : ""}Player One{" "}
+          {sourceHost ? `From ${sourceHost} · ` : ""}Arc{" "}
           {summary.sourceRuntimeVersion} · {formatDecimalBytes(summary.restoredBytes)} once restored
           {pull.encrypted || summary.encrypted ? " · encrypted" : ""}
           {summary.hasInstanceEntity ? " · the whole instance" : ""}

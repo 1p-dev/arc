@@ -66,6 +66,14 @@ export const AnsweredSecretsContext = createContext<readonly string[] | null>(nu
 export const SecretsRefusedContext = createContext(false);
 
 /**
+ * The vault fields, by the `<name>` of their binding, whose secret went with an answer that was refused: the secret is
+ * gone, so the form holds its submit until each is filled again, also where the card calls the field optional. Without
+ * that the next press would send the answer without the secret, and the person would think it went along. `at` is the
+ * card's round and revision: a hold belongs to the card it was refused on, and ends when the card changes.
+ */
+export const VaultAgainContext = createContext<{ at: string; names: readonly string[] }>({ at: "", names: [] });
+
+/**
  * Where a form is, kept for its card while the card is open (the host's draft, host/draft.ts), so a remount or a
  * reload brings a half-filled form back to the same step. The typed values are kept by the host from the data
  * model; a form keeps its step here, by its component id, and clears the draft on its own submit and skip.

@@ -5,7 +5,7 @@ import { type ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { useAuiState } from "@assistant-ui/store";
 import { AgentRuntimeProvider } from "@/components/assistant-ui/AgentRuntimeProvider";
@@ -30,6 +30,17 @@ vi.mock("sonner", () => ({
 }));
 
 const SESSION_KEY = "agent:main:waiting-for-reset-test";
+
+// With reduced motion the line closes at once, so each test ends as it did before the line eased shut. Kept running a
+// few hundred milliseconds longer, these chats hit an error inside assistant-ui ("Entry not available in the store")
+// that has nothing to do with the line: its store reads a message the thread has just dropped.
+const matchMedia = window.matchMedia;
+beforeAll(() => {
+  window.matchMedia = (query: string) => ({ ...matchMedia(query), matches: query.includes("prefers-reduced-motion") });
+});
+afterAll(() => {
+  window.matchMedia = matchMedia;
+});
 
 class WaitingForResetMockGateway {
   status = "connected";
@@ -193,10 +204,10 @@ class WaitingForResetMockGateway {
         if (this.queue.items.length > 0) {
           this.queue = {
             ...this.queue,
-            paused: true,
-            pauseReason: "user",
             revision: this.queue.revision + 1,
-            items: this.queue.items.map((item) => ({ ...item, state: "paused", editable: true, cancellable: true })),
+            items: this.queue.items.map((item, index) =>
+              index === 0 ? { ...item, state: "delivering", editable: false } : item,
+            ),
           };
           this.emit("chat.queue", this.queue);
         }
@@ -383,7 +394,7 @@ describe("chat waiting-for-reset runtime wiring", () => {
     }
   });
 
-  it("clears the waiting line on Stop and offers Run now and Discard on the paused queue", async () => {
+  it("clears the waiting line on Stop and lets the queued message go, with nothing paused", async () => {
     const sameDayReset = new Date();
     sameDayReset.setHours(23, 55, 0, 0);
     const gw = new WaitingForResetMockGateway(
@@ -424,7 +435,7 @@ describe("chat waiting-for-reset runtime wiring", () => {
       expect(screen.getByRole("status")).toHaveTextContent("Waiting for D1 to reset");
     });
 
-    // Pressing Stop clears the wait via chat.abort and pauses the queued message.
+    // Pressing Stop clears the wait via chat.abort, and the queued message goes at once.
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Stop reply" }));
     });
@@ -434,16 +445,9 @@ describe("chat waiting-for-reset runtime wiring", () => {
       expect(screen.queryByRole("status")).toBeNull();
     });
 
-    expect(screen.getByText("Paused")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run now" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Discard" })).toBeEnabled();
-
-    vi.mocked(toast).mockClear();
-    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-    await waitFor(() => {
-      expect(gw.requests.some((r) => r.method === "chat.queue.clear" && r.params.sessionKey === SESSION_KEY)).toBe(true);
-    });
-    expect(vi.mocked(toast)).not.toHaveBeenCalled();
+    expect(await screen.findByText("Delivering…")).toBeInTheDocument();
+    expect(screen.queryByText("Paused")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Run now" })).toBeNull();
   });
 
   it("hides the waiting line and keeps normal Stop as soon as a real run starts", async () => {

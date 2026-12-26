@@ -133,7 +133,7 @@ export default function FlowRuns() {
           title="Flows"
           titleAction={(
             <AssistExplainButton
-              prompt="Explain what flows are in Player One: what a flow describes, how it differs from a job, and when I should build one."
+              prompt="Explain what flows are in Arc: what a flow describes, how it differs from a job, and when I should build one."
               title="Help with flows"
             />
           )}

@@ -19,6 +19,13 @@ describe("where a hosted page says it is", () => {
     expect(said("/__files__/0f1e2d3c4b5a69788796a5b4c3d2e1f0x/")).toBeNull();
   });
 
+  it("refuses a step out of the site that only shows once the path is decoded", () => {
+    for (const path of ["..%2f..%2fnotes/private.html", "blog/..%2F..%2f..%2fx.html", "..%5c..%5cx.html", "a%00.html", "%2e%2e%2fx.html", "%zz"]) {
+      expect(said(`${SITE}${path}`), path).toBeNull();
+    }
+    expect(said(`${SITE}my%20page.html?next=..%2fx`)).toBe(`${SITE}my%20page.html?next=..%2fx`);
+  });
+
   it("refuses another host, a protocol-relative or backslashed path, control characters and the oversized", () => {
     for (const location of [
       `https://elsewhere.test${SITE}`,

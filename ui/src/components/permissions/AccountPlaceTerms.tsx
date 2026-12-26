@@ -1,15 +1,18 @@
-import { Check, ExternalLink } from "lucide-react";
-import { BillingChip } from "@/components/routing-list/BillingChip";
-import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
+import { ExternalLink } from "lucide-react";
+import { billingCanCost, billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
+import { parsePlanQuestion, type PlanQuestion } from "@/lib/planQuestion";
 import { isRoutingKind, ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 import { USED_FOR_WORDS, listSentence } from "@/components/settings/used-for/usedForWords";
+import { ALLOW_MEANS } from "./account-plan-change";
+import { AccountUseRow } from "./AccountUseRow";
 
 /**
  * The terms on an `account-place` card (the `providers` tool's use_for): what the last step of adding an account
  * shows, in the chat. Each kind it switches on, with the last step's words and billing chip; the kinds that stay only
  * when picked; a typical cost from the catalogue; who bills, in the words of the ask-once dialog; and "Your data":
  * what the account receives and the provider's own pages from the catalogue. With no page in the catalogue the card
- * says to check the provider's terms, and claims nothing about them.
+ * says to check the provider's terms, and claims nothing about them. A card that also asks whether the account is on a
+ * plan is drawn by `AccountPlanTerms`.
  */
 
 export interface AccountPlaceChange {
@@ -23,6 +26,10 @@ export interface AccountPlaceChange {
   terms?: string;
   dataUse?: string;
   stayOff: RoutingKind[];
+  /** The card also asks whether the account is on a plan: what either answer switches on, and how it bills. */
+  planQuestion?: PlanQuestion;
+  /** Switching Chat on for this account ends the Player One free trial. */
+  endsTrial?: true;
 }
 
 const strings = (value: unknown): string[] =>
@@ -43,6 +50,8 @@ export function readAccountPlaceChange(raw: Record<string, unknown>): AccountPla
   const first = typeof raw.routingKind === "string" ? raw.routingKind : "";
   const kinds = (strings(raw.routingKinds).length > 0 ? strings(raw.routingKinds) : [first]).filter(isRoutingKind);
   if (!provider || !label || kinds.length === 0) return undefined;
+  const planQuestion = parsePlanQuestion(raw.planQuestion);
+  if (raw.planQuestion !== undefined && !planQuestion) return undefined;
   const phrase = billingPhraseFromWire(raw.phrase);
   const terms = https(raw.terms);
   const dataUse = https(raw.dataUse);
@@ -57,6 +66,8 @@ export function readAccountPlaceChange(raw: Record<string, unknown>): AccountPla
     ...(terms ? { terms } : {}),
     ...(dataUse ? { dataUse } : {}),
     stayOff: strings(raw.stayOff).filter(isRoutingKind),
+    ...(planQuestion ? { planQuestion } : {}),
+    ...(raw.endsTrial === true ? { endsTrial: true as const } : {}),
   };
 }
 
@@ -74,17 +85,35 @@ function PageLink({ href, children }: { href: string; children: string }) {
   );
 }
 
+/** "Your data": what the account receives, and the provider's own pages from the catalogue. */
+export function AccountDataTerms({ change, biller }: { change: AccountPlaceChange; biller: string }) {
+  return (
+    <div data-account-place-data>
+      <p>
+        <span className="font-medium text-foreground/80">Your data:</span> {change.sends ?? `${biller} receives what each use needs.`}
+      </p>
+      {change.terms || change.dataUse ? (
+        <p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1">
+          {change.terms ? <PageLink href={change.terms}>{`Read ${biller}'s terms`}</PageLink> : null}
+          {change.dataUse ? <PageLink href={change.dataUse}>{`How ${biller} uses your data`}</PageLink> : null}
+        </p>
+      ) : (
+        <p className="mt-0.5" data-account-place-check-terms>
+          Check {biller}&apos;s terms before you allow it.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function AccountPlaceTerms({ change, biller }: { change: AccountPlaceChange; biller: string }) {
+  // The card also comes for an account that can't bill, when Chat on it ends the free trial. An unknown phrase may bill.
+  const canBill = change.phrase === undefined || billingCanCost(change.phrase);
   return (
     <div className="mt-1.5 space-y-2 text-[11px] text-muted-foreground" data-account-place-terms>
       <ul aria-label={`What ${change.label} will be used for`} className="divide-y divide-border rounded-lg border border-border px-2">
         {change.kinds.map((kind) => (
-          <li key={kind} data-account-place-kind={kind} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5">
-            <Check aria-hidden className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-done))]" />
-            <span className="min-w-[7rem] font-medium text-foreground">{ROUTING_KIND_LABELS[kind]}</span>
-            <span className="min-w-0 flex-1">{USED_FOR_WORDS.on}</span>
-            <BillingChip phrase={change.phrase} />
-          </li>
+          <AccountUseRow key={kind} kind={kind} on note={USED_FOR_WORDS.on} phrase={change.phrase} />
         ))}
       </ul>
       {change.stayOff.length > 0 ? (
@@ -92,30 +121,17 @@ export function AccountPlaceTerms({ change, biller }: { change: AccountPlaceChan
           {USED_FOR_WORDS.off} {listSentence(change.stayOff.map((kind) => ROUTING_KIND_LABELS[kind]))}.
         </p>
       ) : null}
-      {change.costs.length > 0 ? (
+      {canBill && change.costs.length > 0 ? (
         <p data-account-place-costs>
           <span className="font-medium text-foreground/80">Typical cost:</span> {change.costs.join("; ")}
         </p>
       ) : null}
       <p>
-        {biller} bills for this. Once it is on, Player One may use it without asking, and each use is charged to you.
-        Switch it off on the Accounts page at any time.
+        {canBill
+          ? `${biller} bills for this. Once it is on, Arc may use it without asking, and each use is charged to you. Switch it off on the Accounts page at any time.`
+          : ALLOW_MEANS}
       </p>
-      <div data-account-place-data>
-        <p>
-          <span className="font-medium text-foreground/80">Your data:</span> {change.sends ?? `${biller} receives what each use needs.`}
-        </p>
-        {change.terms || change.dataUse ? (
-          <p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1">
-            {change.terms ? <PageLink href={change.terms}>{`Read ${biller}'s terms`}</PageLink> : null}
-            {change.dataUse ? <PageLink href={change.dataUse}>{`How ${biller} uses your data`}</PageLink> : null}
-          </p>
-        ) : (
-          <p className="mt-0.5" data-account-place-check-terms>
-            Check {biller}&apos;s terms before you allow it.
-          </p>
-        )}
-      </div>
+      <AccountDataTerms change={change} biller={biller} />
     </div>
   );
 }

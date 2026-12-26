@@ -33,6 +33,12 @@
  * mode, which does not decide it. The runtime writes outside content in it
  * with its invisible characters escaped (`\n`, `\t`, `\\`, `\u{200B}`), and
  * the card draws those escapes muted so they read as marks, not words.
+ *
+ * A take-on card that asks to use a limit reset also carries its facts (`limitReset`). It draws those in place of
+ * the sentence, with "Use reset" and "Not now", under the same wait. Facts it can't read leave the sentence.
+ *
+ * One that asks to turn a switched-off provider or account back on (`turnOn`) asks that as its question, with "Turn
+ * back on" and "Keep off" under the same wait, and says afterwards what happened (`turnOnOutcome`).
  */
 
 import {
@@ -41,17 +47,28 @@ import {
   Clock,
   Infinity as InfinityIcon,
   Play,
+  Power,
+  RotateCcw,
   Shield,
   ShieldCheck,
   TriangleAlert,
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { PermissionModeIcon, ProgramIcon } from "@/components/permissions/PermissionModeBadge";
 import { useCommandSeen } from "@/components/chat/useCommandSeen";
 import { TAKE_ON_TEXT_CLASS, withMutedEscapes } from "@/components/chat/takeOnText";
+import { limitResetAskTitle, readLimitResetAsk, readLimitResetAskOutcome } from "@/components/limit-resets/limit-reset-ask";
+import { LimitResetAskAnswered, LimitResetAskBody, LimitResetAskLogo } from "@/components/limit-resets/LimitResetAskCard";
+import {
+  readTurnOnAsk,
+  readTurnOnAskOutcome,
+  readTurnOnAskReason,
+  turnOnAskTitle,
+} from "@/components/provider-turn-on/turn-on-ask";
+import { TurnOnAskAnswered, TurnOnAskBody, TurnOnAskLogo } from "@/components/provider-turn-on/TurnOnAskCard";
 import {
   APPROVAL_EXPIRES_SOON_MS,
   approvalProgramsOf,
@@ -72,6 +89,7 @@ import { isPermissionMode, permissionTabPath, type PermissionModeChoice } from "
 import { cn } from "@/lib/utils";
 import { useAgentList } from "@/monitors/hooks";
 import { noticeClassName } from "@/components/ui/notice";
+import { EasedChange } from "./EasedChange";
 
 type Data = Record<string, unknown> | undefined;
 
@@ -136,6 +154,13 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
   const parked = bool(data, "parked") === true;
   // A take-on card: the whole command open, and no approve until it is seen.
   const openCommand = bool(data, "openCommand") === true;
+  const resetAsk = useMemo(() => readLimitResetAsk(data?.limitReset), [data?.limitReset]);
+  // The entry that follows the card says what came of it, without the card's facts. After a restart it reads
+  // "expired" even when the yes had been given, so a known outcome goes first.
+  const resetOutcome = readLimitResetAskOutcome(data?.limitResetOutcome);
+  const resetSettled = resetOutcome !== undefined && resetOutcome !== "expired";
+  const turnOnAsk = useMemo(() => readTurnOnAsk(data?.turnOn), [data?.turnOn]);
+  const turnOnOutcome = readTurnOnAskOutcome(data?.turnOnOutcome);
   const mode = readModeChoice(data?.permissionMode);
   const expiresAtMs = num(data, "expiresAtMs");
   const alwaysAllow = describeAlwaysAllow({
@@ -144,13 +169,17 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
     alwaysAllowPersists: bool(data, "alwaysAllowPersists") ?? null,
   });
 
-  const question = describeExecApprovalQuestion({
-    agentName,
-    programs,
-    recursiveForceDelete,
-    deleteTargets,
-    openCommand,
-  });
+  const question = resetAsk
+    ? limitResetAskTitle(resetAsk, agentName)
+    : turnOnAsk
+      ? turnOnAskTitle(turnOnAsk)
+      : describeExecApprovalQuestion({
+          agentName,
+          programs,
+          recursiveForceDelete,
+          deleteTargets,
+          openCommand,
+        });
 
   const [answered, setAnswered] = useState<ExecApprovalDecision | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -188,179 +217,251 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
 
   const timedOut = live && expiresAtMs !== undefined && now >= expiresAtMs;
   const expiredAtMs = refusedAtMs ?? num(data, "expiredAtMs") ?? (timedOut ? expiresAtMs : undefined);
-  if (event === "expired" || refusedAtMs !== undefined || timedOut) {
+  // Before the shared lines: after a restart the entry reads "expired" even when the yes had been given.
+  if (turnOnAsk && (!live || timedOut)) {
+    const decision = answered ?? readDecision(data?.decision);
+    const outcome =
+      turnOnOutcome ??
+      (event === "expired" || refusedAtMs !== undefined || timedOut
+        ? "expired"
+        : decision
+          ? decision === "deny"
+            ? "no"
+            : "yes"
+          : "unknown");
     return (
-      <div
-        role="status"
-        data-exec-approval-state="expired"
-        className="my-1.5 text-xs text-muted-foreground"
-        title={command || undefined}
-      >
-        <p className="flex items-center gap-1.5">
-          <Clock aria-hidden className="h-3.5 w-3.5 shrink-0" />
-          {/* The follow-up that replaces the request after a reload names no
-              program, and "Can this agent run this command?" would say less
-              than the command itself. */}
-          <span className="min-w-0 truncate">
-            {programs.length > 0 || recursiveForceDelete || openCommand || !command ? question : command}
-          </span>
-        </p>
-        {expiredAtMs !== undefined ? (
-          <p className="ml-5 mt-0.5 text-[11px]" data-exec-approval-expiry>
-            {expiredApprovalMessage(expiredAtMs)}
+      <EasedChange on="answered">
+        <TurnOnAskAnswered ask={turnOnAsk} outcome={outcome} reason={readTurnOnAskReason(data?.turnOnReason)} />
+      </EasedChange>
+    );
+  }
+
+  if (!resetSettled && (event === "expired" || resetOutcome === "expired" || refusedAtMs !== undefined || timedOut)) {
+    return (
+      <EasedChange on="expired">
+        <div
+          role="status"
+          data-exec-approval-state="expired"
+          className="my-1.5 text-xs text-muted-foreground"
+          title={command || undefined}
+        >
+          <p className="flex items-center gap-1.5">
+            <Clock aria-hidden className="h-3.5 w-3.5 shrink-0" />
+            {/* The follow-up that replaces the request after a reload names no
+                program, and "Can this agent run this command?" would say less
+                than the command itself. */}
+            <span className="min-w-0 truncate">
+              {programs.length > 0 || recursiveForceDelete || openCommand || resetAsk || !command ? question : command}
+            </span>
           </p>
-        ) : null}
-      </div>
+          {expiredAtMs !== undefined ? (
+            <p className="ml-5 mt-0.5 text-[11px]" data-exec-approval-expiry>
+              {expiredApprovalMessage(expiredAtMs)}
+            </p>
+          ) : null}
+        </div>
+      </EasedChange>
+    );
+  }
+
+  if (!live && (resetAsk || resetSettled)) {
+    const decision = answered ?? readDecision(data?.decision);
+    // A bare "denied" doesn't say who turned it down, or whether a reset was used.
+    const outcome =
+      (resetSettled ? resetOutcome : undefined) ??
+      (decision === "deny" ? "declined" : decision ? "yes" : event === "completed" ? "used" : "answered");
+    return (
+      <EasedChange on="answered">
+        <LimitResetAskAnswered account={resetAsk?.account} outcome={outcome} />
+      </EasedChange>
     );
   }
 
   if (!live) {
     return (
-      <AnsweredLine
-        event={event}
-        decision={answered ?? readDecision(data?.decision)}
-        what={recursiveForceDelete || programs.length === 0 ? command : programs.join(", ")}
-        command={command}
-      />
+      <EasedChange on="answered">
+        <AnsweredLine
+          event={event}
+          decision={answered ?? readDecision(data?.decision)}
+          what={recursiveForceDelete || programs.length === 0 ? command : programs.join(", ")}
+          command={command}
+        />
+      </EasedChange>
     );
   }
 
   const soon = expiresAtMs !== undefined && now >= expiresAtMs - APPROVAL_EXPIRES_SOON_MS;
   const offerOnce = !parked;
-  const offerAlways = alwaysAllow.offered;
+  // Using a reset, or turning something back on, is asked about every time.
+  const offerAlways = alwaysAllow.offered && !resetAsk && !turnOnAsk;
   const labels = joinInWords(programLabels(programs)) || "this program";
   const alwaysChoice = describeAlwaysChoice({ recursiveForceDelete, programs, agentName });
 
   return (
-    <div
-      role="group"
-      aria-label={question}
-      data-exec-approval-state={busy ? "running" : "requested"}
-      className={noticeClassName({ thread: true })}
-    >
-      <div className="flex items-start gap-2">
-        <span className="mt-0.5 flex shrink-0 items-center gap-1 text-muted-foreground">
-          {openCommand ? (
-            <ShieldCheck aria-hidden data-exec-approval-take-on-icon className="h-4 w-4 shrink-0" />
-          ) : (
-            <ProgramIcon program={programs[0] ?? ""} />
-          )}
-          {recursiveForceDelete ? (
-            // The plan's orange, as the mode badge draws it: darker in light
-            // mode so the icon keeps 3:1 against the card.
-            <TriangleAlert
-              aria-label="Deletes for good"
-              data-exec-approval-delete-warning
-              className="h-4 w-4 text-[hsl(var(--permission-everything))]"
-            />
-          ) : null}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="font-medium text-foreground">{question}</p>
-          {/* One line until tapped, or open from the start on a take-on card.
-              Opened, it is its own scroll box: capped so the buttons stay on a
-              phone screen, scrollable in both axes so the whole command is
-              reachable, never clipped. */}
-          {showCommand || openCommand ? (
-            <p
-              ref={commandSeen.boxRef}
-              onScroll={commandSeen.onScroll}
-              data-exec-approval-command
-              data-exec-approval-open-command={openCommand || undefined}
-              className={cn(
-                "mt-1 max-h-[min(16rem,45dvh)] touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/60 px-2 py-1",
-                // A take-on card's text is sentences, not a command: proportional, one line per part.
-                openCommand ? TAKE_ON_TEXT_CLASS : "font-mono text-[11px] text-foreground/75",
-              )}
-            >
-              {openCommand ? withMutedEscapes(command) : command}
-            </p>
-          ) : (
-            <button
-              type="button"
-              aria-expanded={false}
-              aria-label="Show the whole command"
-              onClick={() => setShowCommand(true)}
-              className="mt-1 block w-full min-w-0 rounded bg-muted/60 px-2 py-1 text-left hover:bg-muted"
-            >
-              <span data-exec-approval-command className="block truncate font-mono text-[11px] text-foreground/75">
-                {command}
-              </span>
-            </button>
-          )}
-          {parked ? (
-            <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-parked>
-              {offerAlways
-                ? `The run that asked has ended. Always lets the next run use ${labels}.`
-                : "The run that asked has ended."}
-            </p>
-          ) : null}
-          {commandSeen.momentPassed && !commandSeen.seen ? (
-            <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-read-to-end>
-              Scroll to the end of the command to answer.
-            </p>
-          ) : null}
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            {offerOnce ? (
-              <DecisionButton
-                icon={Play}
-                label="Once"
-                title={commandSeen.seen ? "Run it this time only" : "Read the whole command first"}
-                primary
-                disabled={busy || !commandSeen.seen}
-                onClick={() => void decide("allow-once")}
+    <EasedChange on="asking">
+      <div
+        role="group"
+        aria-label={question}
+        data-exec-approval-state={busy ? "running" : "requested"}
+        className={noticeClassName({ thread: true })}
+      >
+        <div className="flex items-start gap-2">
+          <span className="mt-0.5 flex shrink-0 items-center gap-1 text-muted-foreground">
+            {resetAsk ? (
+              <LimitResetAskLogo ask={resetAsk} />
+            ) : turnOnAsk ? (
+              <TurnOnAskLogo ask={turnOnAsk} />
+            ) : openCommand ? (
+              <ShieldCheck aria-hidden data-exec-approval-take-on-icon className="h-4 w-4 shrink-0" />
+            ) : (
+              <ProgramIcon program={programs[0] ?? ""} />
+            )}
+            {recursiveForceDelete ? (
+              // The plan's orange, as the mode badge draws it: darker in light
+              // mode so the icon keeps 3:1 against the card.
+              <TriangleAlert
+                aria-label="Deletes for good"
+                data-exec-approval-delete-warning
+                className="h-4 w-4 text-[hsl(var(--permission-everything))]"
               />
             ) : null}
-            {offerAlways ? (
-              <DecisionButton
-                icon={InfinityIcon}
-                label={alwaysChoice.label}
-                title={commandSeen.seen ? alwaysChoice.title : "Read the whole command first"}
-                disabled={busy || !commandSeen.seen}
-                onClick={() => void decide("allow-always")}
-              />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="font-medium text-foreground">{question}</p>
+            {/* One line until tapped, or open from the start on a take-on card.
+                Opened, it is its own scroll box: capped so the buttons stay on a
+                phone screen, scrollable in both axes so the whole command is
+                reachable, never clipped. */}
+            {resetAsk ? (
+              <div
+                ref={commandSeen.boxRef}
+                onScroll={commandSeen.onScroll}
+                className="max-h-[min(26rem,60dvh)] touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain"
+              >
+                <LimitResetAskBody ask={resetAsk} now={now} />
+              </div>
+            ) : turnOnAsk ? (
+              <div
+                ref={commandSeen.boxRef}
+                onScroll={commandSeen.onScroll}
+                className={cn(
+                  "mt-1 max-h-[min(16rem,45dvh)] touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain break-words rounded bg-muted/60 px-2 py-1",
+                  TAKE_ON_TEXT_CLASS,
+                )}
+              >
+                <TurnOnAskBody ask={turnOnAsk} />
+              </div>
+            ) : showCommand || openCommand ? (
+              <p
+                ref={commandSeen.boxRef}
+                onScroll={commandSeen.onScroll}
+                data-exec-approval-command
+                data-exec-approval-open-command={openCommand || undefined}
+                className={cn(
+                  "mt-1 max-h-[min(16rem,45dvh)] touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/60 px-2 py-1",
+                  // A take-on card's text is sentences, not a command: proportional, one line per part.
+                  openCommand ? TAKE_ON_TEXT_CLASS : "font-mono text-[11px] text-foreground/75",
+                )}
+              >
+                {openCommand ? withMutedEscapes(command) : command}
+              </p>
+            ) : (
+              <button
+                type="button"
+                aria-expanded={false}
+                aria-label="Show the whole command"
+                onClick={() => setShowCommand(true)}
+                className="mt-1 block w-full min-w-0 rounded bg-muted/60 px-2 py-1 text-left hover:bg-muted"
+              >
+                <span data-exec-approval-command className="block truncate font-mono text-[11px] text-foreground/75">
+                  {command}
+                </span>
+              </button>
+            )}
+            {parked ? (
+              <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-parked>
+                {offerAlways
+                  ? `The run that asked has ended. Always lets the next run use ${labels}.`
+                  : "The run that asked has ended."}
+              </p>
             ) : null}
-            <DecisionButton
-              icon={X}
-              label="No"
-              title="Not this time"
-              disabled={busy}
-              onClick={() => void decide("deny")}
-            />
-            {soon ? (
-              <span className="ml-auto text-[11px] text-muted-foreground" data-exec-approval-expires-soon>
-                Expires soon
-              </span>
+            {commandSeen.momentPassed && !commandSeen.seen ? (
+              <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-read-to-end>
+                {resetAsk || turnOnAsk ? "Scroll to the end to answer." : "Scroll to the end of the command to answer."}
+              </p>
+            ) : null}
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {offerOnce ? (
+                <DecisionButton
+                  icon={resetAsk ? RotateCcw : turnOnAsk ? Power : Play}
+                  label={resetAsk ? "Use reset" : turnOnAsk ? "Turn back on" : "Once"}
+                  title={
+                    !commandSeen.seen
+                      ? turnOnAsk
+                        ? "Read the whole text first"
+                        : "Read the whole command first"
+                      : resetAsk
+                        ? "Use this one reset now"
+                        : turnOnAsk
+                          ? "Turn it back on until you turn it off"
+                          : "Run it this time only"
+                  }
+                  primary
+                  disabled={busy || !commandSeen.seen}
+                  onClick={() => void decide("allow-once")}
+                />
+              ) : null}
+              {offerAlways ? (
+                <DecisionButton
+                  icon={InfinityIcon}
+                  label={alwaysChoice.label}
+                  title={commandSeen.seen ? alwaysChoice.title : "Read the whole command first"}
+                  disabled={busy || !commandSeen.seen}
+                  onClick={() => void decide("allow-always")}
+                />
+              ) : null}
+              <DecisionButton
+                icon={X}
+                label={resetAsk ? "Not now" : turnOnAsk ? "Keep off" : "No"}
+                title={turnOnAsk ? "Leave it off" : "Not this time"}
+                disabled={busy}
+                onClick={() => void decide("deny")}
+              />
+              {soon ? (
+                <span className="ml-auto text-[11px] text-muted-foreground" data-exec-approval-expires-soon>
+                  Expires soon
+                </span>
+              ) : null}
+            </div>
+            {offerAlways && alwaysChoice.note ? (
+              <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-always-note>
+                {alwaysChoice.note}
+              </p>
+            ) : null}
+            {failed ? (
+              <p role="alert" className="mt-1 text-[11px] text-destructive">
+                This answer could not be saved. Try again.
+              </p>
+            ) : null}
+            {agentId && !openCommand ? (
+              <Link
+                to={permissionTabPath(agentId)}
+                data-exec-approval-permissions-link
+                className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+              >
+                {mode ? (
+                  <PermissionModeIcon mode={mode} className="h-3.5 w-3.5" />
+                ) : (
+                  <Shield aria-hidden className="h-3.5 w-3.5" />
+                )}
+                Change what {agentName} can run
+                <ArrowRight aria-hidden className="h-3 w-3" />
+              </Link>
             ) : null}
           </div>
-          {offerAlways && alwaysChoice.note ? (
-            <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-always-note>
-              {alwaysChoice.note}
-            </p>
-          ) : null}
-          {failed ? (
-            <p role="alert" className="mt-1 text-[11px] text-destructive">
-              This answer could not be saved. Try again.
-            </p>
-          ) : null}
-          {agentId && !openCommand ? (
-            <Link
-              to={permissionTabPath(agentId)}
-              data-exec-approval-permissions-link
-              className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
-            >
-              {mode ? (
-                <PermissionModeIcon mode={mode} className="h-3.5 w-3.5" />
-              ) : (
-                <Shield aria-hidden className="h-3.5 w-3.5" />
-              )}
-              Change what {agentName} can run
-              <ArrowRight aria-hidden className="h-3 w-3" />
-            </Link>
-          ) : null}
         </div>
       </div>
-    </div>
+    </EasedChange>
   );
 }
 

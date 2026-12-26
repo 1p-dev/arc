@@ -31,7 +31,7 @@ export function memoryUseLine(facts: Saves): string {
     case "now":
       return `${searched}, and offered to agents as a place to save.`;
     case "later":
-      return `${searched}. Saving to it from Player One is still to come.`;
+      return `${searched}. Saving to it from Arc is still to come.`;
     case "never":
       return `${searched}.`;
   }
@@ -65,7 +65,7 @@ export function memoryAccessLine(access: MemoryAccess, facts: Saves): string {
   if (access === "use") return "Agents search it and read from it.";
   return memorySaves(facts) === "now"
     ? "Agents search it, read from it and save to it."
-    : "Agents search it and read from it; saving to it from Player One is still to come.";
+    : "Agents search it and read from it; saving to it from Arc is still to come.";
 }
 
 /** Where a memory is kept: "Kept at Fold, outside this instance." */

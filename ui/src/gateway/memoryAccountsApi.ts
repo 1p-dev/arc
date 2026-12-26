@@ -119,6 +119,8 @@ export type ConnectedMemory = AccountFacts & {
   doubledBy?: Array<SpaceTwin & { step: string }>;
 };
 
+export type SpaceReachedHere = SpaceTwin & ({ refusal: string } | { connectAgain: string });
+
 export type AccountSpace = {
   id: string;
   title: string;
@@ -129,8 +131,10 @@ export type AccountSpace = {
   payer?: MemorySpacePayer;
   /** The git repository a Fold Community project indexes: connecting it makes a repository space. */
   repository?: MemoryRepository;
-  /** The sources here that reach it already: absent when none does. Each carries the refusal connecting the space would answer with, which names it and the one step that removes it. */
-  connectedHere?: Array<SpaceTwin & { refusal: string }>;
+  /** The sources here that reach it already: absent when none does. Each carries what connecting the space from the account would answer: the refusal, which names what is in the way and the one step that removes it, or, for the account's own memory, that connecting it again is allowed. */
+  connectedHere?: SpaceReachedHere[];
+  /** Where a memory already kept here for the space is used: `connectAgain` keeps these, each at its access. */
+  keeps?: { projectIds: string[]; everyProject: boolean };
 };
 
 /** A file a copy leaves behind or that the provider refused, with the reason in the runtime's words. */

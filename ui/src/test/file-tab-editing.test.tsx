@@ -98,6 +98,26 @@ describe("editing a file in its tab", () => {
     expect(confirm).toHaveBeenCalled();
     expect(mocks.jobsApi.uploadNamedWorkspaceFile).not.toHaveBeenCalled();
   });
+
+  it("does not take its own save of a CR LF file for someone else's change", async () => {
+    mocks.jobsApi.downloadNamedWorkspaceFile.mockResolvedValueOnce({ contentBase64: btoa("one\r\ntwo\r\n"), mimeType: "text/plain" });
+    const { band } = renderInTab();
+    await screen.findByTestId("file-viewer");
+    fireEvent.click(band().getByRole("button", { name: "Edit todo.txt" }));
+    const field = screen.getByRole("textbox", { name: "Edit todo.txt" });
+    fireEvent.change(field, { target: { value: "one\ntwo\nthree\n" } });
+    await act(async () => {
+      fireEvent.keyDown(field, { key: "s", ctrlKey: true });
+    });
+    const saved = btoa("one\r\ntwo\r\nthree\r\n");
+    expect(mocks.jobsApi.uploadNamedWorkspaceFile).toHaveBeenCalledWith("ws1", "notes/todo.txt", saved);
+
+    mocks.jobsApi.downloadNamedWorkspaceFile.mockClear();
+    mocks.jobsApi.downloadNamedWorkspaceFile.mockResolvedValueOnce({ contentBase64: saved, mimeType: "text/plain" });
+    await act(async () => mocks.eventHandler?.({ type: "workspace.files.updated", workspaceId: "ws1", payload: { paths: ["notes/todo.txt"] } }));
+    expect(mocks.jobsApi.downloadNamedWorkspaceFile).toHaveBeenCalledTimes(1);
+    expect(band().queryByRole("status")).toBeNull();
+  });
 });
 
 describe("an HTML file's View and Source switch (operator, 2026-10-13)", () => {

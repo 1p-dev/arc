@@ -93,6 +93,37 @@ describe("HTML file tab refresh", () => {
     expect(refreshedFrame.getAttribute("srcdoc")).toBe(originalPage);
   });
 
+  it("says when the page has scripts the tab does not run, and leaves the frame's sandbox as it is", async () => {
+    mocks.downloadNamedWorkspaceFile.mockResolvedValue({ contentBase64: btoa("<script>go()</script>"), mimeType: "text/html" });
+    render(pane());
+    await act(async () => {});
+    expect(screen.getByRole("note").textContent).toBe(
+      "Some of this page's scripts don't run here, so parts of it may be missing. To use the whole page, ask your agent to host it.",
+    );
+    expect(screen.getByTitle("index.html").getAttribute("sandbox")).toBe("allow-scripts");
+  });
+
+  it("keeps that line closed once it is closed, through a redraw, until the tab is opened again", async () => {
+    mocks.downloadNamedWorkspaceFile.mockResolvedValue({ contentBase64: btoa("<script>go()</script>"), mimeType: "text/html" });
+    const { unmount } = render(pane());
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Hide this notice" }));
+    expect(screen.queryByRole("note")).toBeNull();
+    await emitFileUpdate(target.path);
+    expect(screen.queryByRole("note")).toBeNull();
+
+    unmount();
+    render(pane());
+    await act(async () => {});
+    expect(screen.getByRole("note")).toBeTruthy();
+  });
+
+  it("says nothing about scripts on a page without any", async () => {
+    render(pane());
+    await act(async () => {});
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
   it("keeps the iframe on parent rerenders", async () => {
     const { rerender } = render(pane());
     await act(async () => {});
@@ -362,5 +393,28 @@ describe("an HTML file tab left after editing", () => {
 
     expect(mocks.downloadNamedWorkspaceFile).toHaveBeenCalledTimes(downloads);
     expect(screen.getByTitle("index.html")).toBe(saved);
+  });
+
+  it("keeps the frame when a CR LF page is saved from View: it already runs the text that was saved", async () => {
+    await mocks.uploadNamedWorkspaceFile(target.workspaceId, target.path, btoa(`${PAGE}\r\n<p>One</p>\r\n`));
+    const band = renderInBand();
+    await act(async () => {});
+    fireEvent.click(band.getByRole("button", { name: "Source" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: `${PAGE}\n<p>Two</p>\n` } });
+    fireEvent.click(band.getByRole("button", { name: "View" }));
+    await act(async () => {});
+    const running = screen.getByTitle("index.html");
+    const page = running.getAttribute("srcdoc");
+
+    await act(async () => {
+      fireEvent.click(band.getByRole("button", { name: /^Save/ }));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    expect(mocks.uploadNamedWorkspaceFile).toHaveBeenLastCalledWith(target.workspaceId, target.path, btoa(`${PAGE}\r\n<p>Two</p>\r\n`));
+    expect(screen.getByTitle("index.html")).toBe(running);
+    expect(running.getAttribute("srcdoc")).toBe(page);
   });
 });

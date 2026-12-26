@@ -17,10 +17,7 @@ import { InboundEmailCard, InboundFlowMessageCard, parseInboundFlowMessageMarker
 import { JobNeedsInputCard, parseJobNeedsInputMarker } from "@/components/chat/JobNeedsInputCard";
 import { WebPageReplyCard, parseWebPageReplyMarker } from "@/components/chat/WebPageReplyCard";
 import { TeamChatMessageCard } from "@/components/chat/TeamChatMessageCard";
-import {
-  InternalTaskCompletionCard,
-  parseInternalTaskCompletionMarker,
-} from "@/components/chat/InternalTaskCompletionCard";
+import { InternalTaskCompletionCard } from "@/components/chat/InternalTaskCompletionCard";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { CallerEntryBubble } from "@/components/chat/CallerEntryBubble";
 import { isCompactionRequestText } from "@/components/chat/CompactionRunningIndicator";
@@ -31,6 +28,7 @@ import { OperatorAvatar } from "@/components/OperatorAvatar";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { HARNESS_PEER_SOURCE_TOOL } from "@/lib/acp-harness";
 import { avatarPopClass } from "@/lib/avatarPop";
+import { parseInternalTaskCompletionMarker } from "@/lib/internal-task-completion";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
 import { localSourceLabel, type UiLocalSource } from "@/lib/localSources";
 import { remoteAuthorPresentation, type UiTeamChatRemoteAuthor } from "@/lib/remoteAuthorPresentation";
@@ -179,7 +177,7 @@ export const UserMessage = memo(function UserMessage() {
   // runtime's. Recomputing the class on every render re-added it when that
   // second timestamp landed, so writing a message popped the avatar, then
   // popped it again about a second later. Same latch, and same reason, as
-  // AssistantMessage's senderAvatarPopClass and Thread's withBounceIn.
+  // AssistantMessage's senderAvatarPopClass.
   // Hoisted above the early-return cascade to keep the hook unconditional.
   const [operatorAvatarPopClass] = useState(() => avatarPopClass(message.createdAt));
 

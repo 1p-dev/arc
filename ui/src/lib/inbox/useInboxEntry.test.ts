@@ -41,6 +41,7 @@ function rig(request: Record<string, unknown> = { id: "req-1", status: "pending"
     messages: [] as unknown[],
     active: activeRuns([]) as unknown,
     activeFails: false,
+    markReadFails: false,
   };
   const api = createInboxApi(async (method, params) => {
     calls.push({ method, params });
@@ -63,6 +64,9 @@ function rig(request: Record<string, unknown> = { id: "req-1", status: "pending"
     if (method === "sessions.active") {
       if (server.activeFails) return { ok: false, error: { code: "UNAVAILABLE", message: "gateway busy" } };
       return { ok: true, payload: server.active };
+    }
+    if (method === "operator.markNoticesRead" && server.markReadFails) {
+      return { ok: false, error: { code: "UNAVAILABLE", message: "gateway busy" } };
     }
     return { ok: true, payload: {} };
   });
@@ -351,6 +355,142 @@ describe("useInboxEntry", () => {
     expect(r.calls.filter((c) => c.method === "operator.markNoticesRead")).toHaveLength(1);
     rerender({ all: false });
     await waitFor(() => expect(r.reads().at(-1)?.method).toBe("operator.inboxThread"));
+  });
+
+  it("says when the server has marked the entry read, so the list and its badge read again", async () => {
+    const r = rig();
+    const onRead = vi.fn(() => r.calls.filter((c) => c.method === "operator.markNoticesRead").length);
+    const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false, onRead }));
+    await waitFor(() => expect(onRead).toHaveBeenCalledTimes(1));
+    // Only after the server was asked: a list read before that would still say unread.
+    expect(onRead).toHaveReturnedWith(1);
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(onRead).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves an entry unread that he marked so after opening it read, and still reads an edit", async () => {
+    const r = rig({ id: "req-1", status: "pending", unread: false });
+    const onRead = vi.fn();
+    const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false, onRead }));
+    const marks = () => r.calls.filter((c) => c.method === "operator.markNoticesRead").length;
+    await waitFor(() => expect(result.current.thread?.id).toBe("req-1"));
+
+    r.server.request.unread = true;
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.thread?.unread).toBe(true);
+    expect(marks()).toBe(0);
+    expect(onRead).not.toHaveBeenCalled();
+
+    r.server.request.updated = true;
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(marks()).toBe(1);
+  });
+
+  it("marks the entry read again for a reply that arrives while it is open, and leaves Mark unread alone", async () => {
+    const r = rig({ id: "req-1", status: "pending", unread: true });
+    const onRead = vi.fn();
+    const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false, onRead }));
+    const marks = () => r.calls.filter((c) => c.method === "operator.markNoticesRead").length;
+    await waitFor(() => expect(onRead).toHaveBeenCalledTimes(1));
+
+    // The server makes the entry unread again with the reply's own time (runtime conversation-state.ts).
+    Object.assign(r.server.request, { unread: true, conversationState: "replied", agentRepliedAt: "2026-12-24T14:00:00.000Z" });
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(marks()).toBe(2);
+    await waitFor(() => expect(onRead).toHaveBeenCalledTimes(2));
+
+    // Still unread with no newer reply: he pressed Mark unread, and a re-read must not undo it.
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(marks()).toBe(2);
+    // Nor does writing again, which clears the last reply's time until the next one.
+    Object.assign(r.server.request, { conversationState: "answering", agentRepliedAt: undefined });
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(marks()).toBe(2);
+
+    Object.assign(r.server.request, { conversationState: "replied", agentRepliedAt: "2026-12-24T14:05:00.000Z" });
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(marks()).toBe(3);
+  });
+
+  it("reads a reply that arrives in an entry he opened already read", async () => {
+    const r = rig({ id: "req-1", status: "pending", unread: false });
+    const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false }));
+    const marks = () => r.calls.filter((c) => c.method === "operator.markNoticesRead").length;
+    await waitFor(() => expect(result.current.thread?.id).toBe("req-1"));
+    expect(marks()).toBe(0);
+
+    Object.assign(r.server.request, { unread: true, conversationState: "replied", agentRepliedAt: "2026-12-24T14:00:00.000Z" });
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(marks()).toBe(1);
+  });
+
+  it("keeps an entry he marks unread while it is open, through a reply and an edit, until he writes or opens it again", async () => {
+    const r = rig({ id: "req-1", status: "pending", unread: false });
+    const { result, unmount } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false }));
+    const marks = () => r.calls.filter((c) => c.method === "operator.markNoticesRead").length;
+    const reread = () => act(async () => await result.current.refresh());
+    await waitFor(() => expect(result.current.thread?.id).toBe("req-1"));
+
+    act(() => result.current.keepUnread(true));
+    Object.assign(r.server.request, { unread: true, updated: true, agentRepliedAt: "2026-12-24T14:00:00.000Z" });
+    await reread();
+    expect(marks()).toBe(0);
+
+    // He writes in it: the answer to that is read as it arrives.
+    Object.assign(r.server.request, { updated: false });
+    await act(async () => result.current.noteReplyRun("run-1"));
+    expect(marks()).toBe(0);
+    Object.assign(r.server.request, { agentRepliedAt: "2026-12-24T14:05:00.000Z" });
+    await reread();
+    expect(marks()).toBe(1);
+
+    // Marked unread once more and closed: opening it again reads it.
+    act(() => result.current.keepUnread(true));
+    unmount();
+    renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false }));
+    await waitFor(() => expect(marks()).toBe(2));
+  });
+
+  it("marks an information entry read without a word, so its row stays while it is being read", async () => {
+    // As the server stores one: settled from the start, in the list only while it is unread.
+    const r = rig({ id: "req-1", status: "cancelled", cancelReason: "info_only", expectReply: false, unread: true });
+    const onRead = vi.fn();
+    const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false, onRead }));
+    await waitFor(() => expect(result.current.thread?.id).toBe("req-1"));
+    await act(async () => undefined);
+    expect(r.calls.filter((c) => c.method === "operator.markNoticesRead")).toHaveLength(1);
+    expect(onRead).not.toHaveBeenCalled();
+  });
+
+  it("says nothing for an entry that was read already, or that the server could not mark", async () => {
+    const onRead = vi.fn();
+    const read = rig({ id: "req-1", status: "pending", unread: false });
+    const first = renderHook(() => useInboxEntryFrom(read.sources, { entryId: "req-1", allProjects: false, onRead }));
+    await waitFor(() => expect(first.result.current.thread?.id).toBe("req-1"));
+
+    const failing = rig();
+    failing.server.markReadFails = true;
+    const second = renderHook(() => useInboxEntryFrom(failing.sources, { entryId: "req-1", allProjects: false, onRead }));
+    await waitFor(() => expect(second.result.current.thread?.id).toBe("req-1"));
+    await act(async () => undefined);
+    expect(failing.calls.filter((c) => c.method === "operator.markNoticesRead")).toHaveLength(1);
+    expect(onRead).not.toHaveBeenCalled();
   });
 
   it("marks an edited entry read on open, from the server's own mark (`updated: true`)", async () => {

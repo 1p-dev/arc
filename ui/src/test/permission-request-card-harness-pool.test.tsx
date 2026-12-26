@@ -71,7 +71,7 @@ describe("the harness-pool request card", () => {
     expect(container.querySelector("[data-harness-pool-account]")?.textContent).toContain("Work key");
     expect(screen.getByText("Pay per use")).toHaveAttribute("data-billing", "pay_per_use");
     expect(container.querySelector("[data-harness-pool-place]")?.textContent).toBe("It goes at the end of Codex's accounts.");
-    expect(screen.getByText(/OpenAI bills for this\. Once it is in Codex's accounts, Arc may use it without asking/)).toBeTruthy();
+    expect(screen.getByText(/OpenAI bills for this, and each use is charged to you\./)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Allow" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Not now" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /approve/i })).toBeNull();
@@ -114,7 +114,7 @@ describe("the harness-pool request card", () => {
       }),
     );
     expect(container.querySelector("[data-harness-pool-billing]")?.textContent).toMatch(
-      /ChatGPT via CLIProxyAPI bills for this\./,
+      /ChatGPT via CLIProxyAPI bills for this, and each use is charged to you\./,
     );
   });
 
@@ -130,7 +130,7 @@ describe("the harness-pool request card", () => {
       }),
     );
     expect(container.querySelector("[data-harness-pool-billing]")?.textContent).toMatch(
-      /ChatGPT via CLIProxyAPI bills for this\./,
+      /ChatGPT via CLIProxyAPI bills for this, and each use is charged to you\./,
     );
   });
 });

@@ -3,6 +3,7 @@ import type { MailboxAlert, OperatorRequest } from "@/gateway/jobsApi";
 import type { useExecApprovals } from "@/gateway/execApprovals";
 import type { InboxScope } from "@/gateway/inboxApi";
 import type { InboxListState } from "@/lib/inbox/useInboxList";
+import type { InboxBadge } from "./inbox-badge";
 import type { InboxListItem, ReplyAlert } from "./inbox-items";
 import type { ModeSwitchModel } from "./inbox-mode";
 
@@ -16,8 +17,10 @@ export type InboxSourcesValue = {
   /** The History and Waiting on others tabs, as rows. */
   historyItems: InboxListItem[];
   othersItems: InboxListItem[];
-  /** The tray's and the sidebar's count: Needs you only. Null while unknown (nothing has been read). */
+  /** How many wait under Needs you, read or not. Null while unknown (nothing has been read). */
   needsYouCount: number | null;
+  /** The badge on the corner's icon and the menu's row (`inbox-badge.ts`). Null with nothing waiting or known. */
+  badge: InboxBadge | null;
   /** A new arrival shakes the tray once; `flashKey` changes with each. */
   flash: boolean;
   flashKey: number;

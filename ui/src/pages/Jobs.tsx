@@ -7,6 +7,7 @@ import PageShell from "@/components/PageShell";
 import { PageBackButton } from "@/components/shell/PageBackButton";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
 import { useJobActivities, useJobDetail, useJobsApi, type RichChatMessage, type Run, type Task } from "@/gateway/jobsApi";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { defineAssist } from "@/site-assist/schema";
@@ -359,7 +360,7 @@ export default function Jobs() {
   // position survives polls.
   const planMarkdown = useMemo(() => (
     planContent === null ? null : (
-      <ReactMarkdown remarkPlugins={REACT_MARKDOWN_PLUGINS}>{planContent}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={REACT_MARKDOWN_PLUGINS} components={OUTSIDE_LINK_COMPONENTS}>{planContent}</ReactMarkdown>
     )
   ), [planContent]);
 

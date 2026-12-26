@@ -143,6 +143,7 @@ describe("API keys", () => {
     renderAt("/admin/api-keys", <ApiKeys />);
     await screen.findByText("Partner app");
     expect(screen.getByRole("button", { name: "Revoke Partner app" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show revoked (1)" }));
     const old = screen.getByText("Old script").closest("[data-key-id]") as HTMLElement;
     expect(within(old).getByText("Revoked")).toBeTruthy();
     expect(within(old).queryByRole("button")).toBeNull();
@@ -155,7 +156,7 @@ describe("API keys", () => {
     fireEvent.change(filter, { target: { value: "reader" } });
     expect(screen.queryByText("Partner app")).toBeNull();
     expect(screen.getByText("History reader")).toBeTruthy();
-    expect(screen.getByTestId("model-keys-header").textContent).toContain("1 of 3 keys");
+    expect(screen.getByTestId("model-keys-header").textContent).toContain("1 of 2 keys");
     fireEvent.change(filter, { target: { value: "nothing like this" } });
     expect(screen.getByText("No keys match “nothing like this”")).toBeTruthy();
   });

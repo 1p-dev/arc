@@ -14,7 +14,7 @@ import type { WebhookEntry } from "./webhook-entries";
 function consequence(entry: WebhookEntry): string {
   if (entry.kind === "one_shot") return "Anything posted to its address from now on is answered with Not found (404).";
   if (entry.kind === "consumer") {
-    return "It stops working until the part of Player One that made it registers it again.";
+    return "It stops working until the part of Arc that made it registers it again.";
   }
   return "Anything posted to its address from now on is no longer handled. To use it again, ask your agent for a new one.";
 }

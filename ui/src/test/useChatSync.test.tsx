@@ -11,6 +11,7 @@ import {
 import { ThreadMessageList } from "@/components/assistant-ui/thread/ThreadMessageList";
 import { GatewayContext } from "@/gateway/store";
 import { beginEarlyChatOpen } from "@/gateway/chatOpenCoordinator";
+import { subscribeChatPoolChanges } from "@/gateway/chatPoolChanges";
 import { useChatSync } from "@/hooks/useChatSync";
 import type { QueueSnapshot, ServerComposerQueueItem } from "@/lib/server-composer-queue";
 import { convertToThreadMessages } from "@/lib/message-converter";
@@ -520,7 +521,7 @@ describe("useChatSync", () => {
     );
     await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
 
-    let send: Promise<void> | undefined;
+    let send: Promise<unknown> | undefined;
     await act(async () => {
       send = result.current.sendMessage("visible before acceptance");
       await Promise.resolve();
@@ -1190,7 +1191,7 @@ describe("useChatSync", () => {
       { wrapper: createWrapper(gateway) },
     );
 
-    let send: Promise<void> | undefined;
+    let send: Promise<unknown> | undefined;
     act(() => {
       send = result.current.sendMessage("/compact");
     });
@@ -1248,6 +1249,22 @@ describe("useChatSync", () => {
     await waitFor(() => expect(historyCallsSince(beforeReset)).toBeGreaterThanOrEqual(1));
   });
 
+  it("says that the chat's pool may have changed on a patch or a reset of this chat, and on nothing else", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:pool-changed-elsewhere";
+    const { result } = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), { wrapper: createWrapper(gateway) });
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    const told = vi.fn();
+    const stop = subscribeChatPoolChanges(sessionKey, told);
+    const emit = (event: Record<string, unknown>) => act(async () => gateway.emit("sessions.changed", event));
+    await emit({ sessionKey, reason: "auto-model" });
+    await emit({ sessionKey: "agent:test:aa:another", reason: "patch" });
+    expect(told).not.toHaveBeenCalled();
+    for (const reason of ["patch", "reset", "new"]) await emit({ sessionKey, reason });
+    expect(told).toHaveBeenCalledTimes(3);
+    stop();
+  });
+
   it("uses a persisted server rejection without a client toast", async () => {
     const gateway = new MockGatewayClient();
     const originalRequest = gateway.request.getMockImplementation()!;
@@ -1270,7 +1287,7 @@ describe("useChatSync", () => {
     );
 
     await act(async () => {
-      await result.current.sendMessage("server rejected this");
+      expect(await result.current.sendMessage("server rejected this")).toBe("refused");
     });
 
     const sendCall = gateway.request.mock.calls.find(([method]) => method === "agent");
@@ -1336,7 +1353,7 @@ describe("useChatSync", () => {
     await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
 
     await act(async () => {
-      await result.current.sendMessage("restore this exact draft");
+      expect(await result.current.sendMessage("restore this exact draft")).toBe("refused");
     });
 
     expect(onInlineUserTurnRejected).toHaveBeenCalledOnce();
@@ -1412,7 +1429,7 @@ describe("useChatSync", () => {
     );
     await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
 
-    let send: Promise<void> | undefined;
+    let send: Promise<unknown> | undefined;
     await act(async () => {
       send = result.current.sendMessage("private oversized text from chat A");
       await Promise.resolve();
@@ -3947,9 +3964,10 @@ describe("useChatSync", () => {
             data: { text: "a partial reply", delta: "a partial reply" },
           });
         });
-        // The streamed text reaches the thread on the next frame.
+        // The words reach the thread as they are revealed, and the last one, which the model may still be writing, once
+        // nothing has followed it for a moment (HELD_WORD_MS, lib/stream-reveal.ts).
         await act(async () => {
-          await vi.advanceTimersByTimeAsync(200);
+          await vi.advanceTimersByTimeAsync(500);
         });
         expect(result.current.isRunning).toBe(true);
         expect(JSON.stringify(result.current.messages)).toContain("a partial reply");
@@ -4014,7 +4032,7 @@ describe("useChatSync", () => {
         const { gateway, result } = await openChat(sessionKey);
         const before = assistantRows(result.current.messages).length;
 
-        let send: Promise<void> | undefined;
+        let send: Promise<unknown> | undefined;
         act(() => {
           send = result.current.sendMessage("/compact");
         });
@@ -4080,7 +4098,7 @@ describe("useChatSync", () => {
         const sessionKey = "agent:test:aa:live-instant";
         const { gateway, result } = await openChat(sessionKey);
 
-        let send: Promise<void> | undefined;
+        let send: Promise<unknown> | undefined;
         act(() => {
           send = result.current.sendMessage("/compact");
         });
@@ -4286,7 +4304,7 @@ describe("useChatSync", () => {
         const sessionKey = "agent:test:aa:live-run-id";
         const { gateway, result } = await openChat(sessionKey);
 
-        let send: Promise<void> | undefined;
+        let send: Promise<unknown> | undefined;
         act(() => {
           send = result.current.sendMessage("/compact");
         });
@@ -7056,6 +7074,23 @@ describe("stuck reply notice (#778)", () => {
     // Nothing was stopped: the run carries on.
     expect(result.current.isRunning).toBe(true);
     expect(gateway.request.mock.calls.some(([method]) => method === "chat.abort")).toBe(false);
+  });
+
+  it("tells a turn that has not started yet from one that stopped moving", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:stuck-start";
+    const activity = runningActivity(sessionKey, true);
+    gateway.historyPayload = {
+      messages: [],
+      status: "running",
+      activeRunId: "run-stuck",
+      sessionActivity: { ...activity, stuck: { ...activity.stuck, starting: true } },
+    };
+    const { result } = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
+      wrapper: createWrapper(gateway),
+    });
+
+    await waitFor(() => expect(result.current.replyStuck).toBe("starting"));
   });
 
   it("keeps the notice when a later turn queued behind the stuck one says it is waiting", async () => {

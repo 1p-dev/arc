@@ -78,3 +78,25 @@ describe("chat about this file", () => {
     expect(takeSiteAssistTurn().file?.savedSinceLastMessage).toBeUndefined();
   });
 });
+
+describe("a new conversation in place of the open one", () => {
+  it("lets the old key go, keeps the file it was about, and sends the surface brief again", () => {
+    localStorage.setItem("player-one.siteAssist.v1", JSON.stringify({ sessionKey: "agent:main:aa:damaged", bootstrapped: true }));
+    const assist = mount();
+    const about = assist.current.aboutFile;
+
+    act(() => assist.current.startNewConversation());
+
+    expect(assist.current.sessionKey).toBeUndefined();
+    expect(assist.current.aboutFile).toEqual(about);
+    expect(stored().sessionKey).toBeUndefined();
+    expect(stored().bootstrapped).toBe(false);
+
+    let key = "";
+    act(() => {
+      key = assist.current.ensureSessionKey("main");
+    });
+    expect(key).toMatch(/^agent:main:aa:/);
+    expect(key).not.toBe("agent:main:aa:damaged");
+  });
+});

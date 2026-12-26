@@ -1,3 +1,4 @@
+import { GLIDE_BODY, GLIDE_ROOM } from "./glide-units";
 import { getCardEntryLocators } from "./message-helpers";
 
 export interface ThreadNavigationMetrics {
@@ -18,7 +19,17 @@ export interface ThreadNavigationVisibility {
 /** The deepest block inside a message that crosses the viewport's top edge,
  *  addressed by its child-index path from the message root. */
 interface ThreadReaderAnchorBlock {
+  /** The block itself, held while it is in the message. A list that leaves the reply above it, or a button that comes
+   *  into the row, changes its path and not the block; the path finds it when it was drawn afresh. */
+  element?: HTMLElement;
   path: readonly number[];
+  viewportOffset: number;
+  /** What stands under it in the message, for when the block itself leaves: a list its next call replaces. */
+  next?: readonly ThreadReaderAnchorNext[];
+}
+
+interface ThreadReaderAnchorNext {
+  element: HTMLElement;
   viewportOffset: number;
 }
 
@@ -468,6 +479,74 @@ function rectHeight(rect: DOMRect): number {
 }
 
 /**
+ * The first block in `parent` still reaching below the top edge, the one holding the reader's line; anything wholly
+ * above it has already scrolled past. An element without a box of its own (`display: contents`, the mark round a
+ * reply's words in smart-text.tsx) measures as nothing, so its children are looked at in its place. Skipped, the words
+ * of a running reply were passed over for the empty room under them (ReplyRoom.tsx), which moves with each new line,
+ * and the reader was moved along with it.
+ *
+ * That room is never the block, and nor are words inside a line: a bold word or a link is drawn afresh when its list
+ * item changes shape, while the item stays.
+ *
+ * Indexed against the raw child collection, never a filtered copy of it: the path is re-walked as `children[index]`,
+ * and one <svg> in a message row would otherwise slide every later index by one.
+ */
+function blockAtTopEdge(parent: Element, viewportTop: number): { block: HTMLElement; path: number[] } | null {
+  for (const [index, child] of Array.from(parent.children).entries()) {
+    if (!(child instanceof HTMLElement) || child.hasAttribute(GLIDE_ROOM)) continue;
+    const rect = child.getBoundingClientRect();
+    if (rectHeight(rect) > 0) {
+      if (rect.bottom <= viewportTop + 1) continue;
+      return getComputedStyle(child).display.startsWith("inline") ? null : { block: child, path: [index] };
+    } else if (getComputedStyle(child).display === "contents") {
+      const within = blockAtTopEdge(child, viewportTop);
+      if (within) return { block: within.block, path: [index, ...within.path] };
+    }
+  }
+  return null;
+}
+
+/** A box whose content moves by its own scroll (a console that follows its end), so nothing in it marks a place. */
+function scrollsByItself(element: HTMLElement): boolean {
+  const { overflowY, maxHeight } = getComputedStyle(element);
+  if (overflowY !== "auto" && overflowY !== "scroll") return false;
+  return element.scrollHeight > element.clientHeight + 1 || (maxHeight !== "" && maxHeight !== "none");
+}
+
+/** As many blocks under the held one at each level: a rule can leave together with the list above it. */
+const NEXT_PER_LEVEL = 3;
+
+/** The blocks under `element` in its message, nearest first, but no further than the body of a reply. */
+function blocksUnder(message: HTMLElement, element: HTMLElement): HTMLElement[] {
+  const found: HTMLElement[] = [];
+  const add = (candidate: Element, left: number): number => {
+    if (!(candidate instanceof HTMLElement) || candidate.hasAttribute(GLIDE_ROOM)) return left;
+    if (rectHeight(candidate.getBoundingClientRect()) > 0) {
+      found.push(candidate);
+      return left - 1;
+    }
+    if (getComputedStyle(candidate).display !== "contents") return left;
+    for (const child of candidate.children) if (left > 0) left = add(child, left);
+    return left;
+  };
+  for (let node: HTMLElement | null = element; node && node !== message && !node.hasAttribute(GLIDE_BODY); node = node.parentElement) {
+    let left = NEXT_PER_LEVEL;
+    for (let after = node.nextElementSibling; after && left > 0; after = after.nextElementSibling) left = add(after, left);
+  }
+  return found;
+}
+
+/** `element` as an anchor's block, `viewportOffset` being where it belongs, and what stands under it goes by that. */
+function anchorBlockOf(message: HTMLElement, element: HTMLElement, path: readonly number[], viewportOffset: number): ThreadReaderAnchorBlock {
+  const top = element.getBoundingClientRect().top;
+  const next = blocksUnder(message, element).map((under) => ({
+    element: under,
+    viewportOffset: viewportOffset + under.getBoundingClientRect().top - top,
+  }));
+  return { element, path, viewportOffset, ...(next.length > 0 ? { next } : {}) };
+}
+
+/**
  * Descends to the deepest block crossing the viewport's top edge.
  *
  * Anchoring the MESSAGE is exact only while the message is short. Reading
@@ -484,24 +563,14 @@ function captureAnchorBlock(
   const path: number[] = [];
   let node = message;
   for (let depth = 0; depth < MAX_ANCHOR_BLOCK_DEPTH; depth += 1) {
-    // Indexed against the raw child collection, never a filtered copy of it:
-    // the path is re-walked as `children[index]`, and one <svg> in a message
-    // row would otherwise slide every later index by one.
-    const children = Array.from(node.children);
-    // The first child still reaching below the top edge is the one holding the
-    // reader's line; anything wholly above it has already scrolled past.
-    const index = children.findIndex((child) => {
-      if (!(child instanceof HTMLElement)) return false;
-      const rect = child.getBoundingClientRect();
-      return rectHeight(rect) > 0 && rect.bottom > viewportTop + 1;
-    });
-    const next = index === -1 ? null : children[index];
-    if (!(next instanceof HTMLElement)) break;
-    node = next;
-    path.push(index);
+    const next = blockAtTopEdge(node, viewportTop);
+    if (!next) break;
+    node = next.block;
+    path.push(...next.path);
+    if (scrollsByItself(node)) break;
   }
   if (path.length === 0) return undefined;
-  return { path, viewportOffset: node.getBoundingClientRect().top - viewportTop };
+  return anchorBlockOf(message, node, path, node.getBoundingClientRect().top - viewportTop);
 }
 
 /** Re-walks a captured path. Returns null if the shape changed under it -- a
@@ -527,6 +596,44 @@ function resolveAnchorBlock(
   }
   if (node === message) return null;
   return rectHeight(node.getBoundingClientRect()) > 0 ? node : null;
+}
+
+/** What holds the captured place now, and where it belongs: the block itself, the nearest one under it that is still
+ *  there once it has left, or, when all of them were drawn afresh, what its path leads to. */
+function findAnchorBlock(message: HTMLElement, block: ThreadReaderAnchorBlock): ThreadReaderAnchorNext | null {
+  const held = block.element ? [{ element: block.element, viewportOffset: block.viewportOffset }, ...(block.next ?? [])] : [];
+  const there = held.find(({ element }) => message.contains(element) && rectHeight(element.getBoundingClientRect()) > 0);
+  if (there) return there;
+  const element = resolveAnchorBlock(message, block.path);
+  return element && { element, viewportOffset: block.viewportOffset };
+}
+
+/** The child indexes from `message` down to `element`. */
+function pathTo(message: HTMLElement, element: HTMLElement): number[] {
+  const path: number[] = [];
+  for (let node: Element = element; node !== message && node.parentElement; node = node.parentElement) {
+    path.unshift(Array.from(node.parentElement.children).indexOf(node));
+  }
+  return path;
+}
+
+/** The message an anchor's point is in: by its id, or, when a reply got another id as its first row was written down,
+ *  the one that has its block now. */
+function messageOf(viewport: HTMLElement, { messageId, block }: ThreadReaderAnchorPoint): HTMLElement | null {
+  const message = findThreadMessageElement(viewport, messageId);
+  if (message || !block?.element) return message;
+  const there = [block.element, ...(block.next ?? []).map(({ element }) => element)].find((element) => viewport.contains(element));
+  return there?.closest<HTMLElement>("[data-message-id]") ?? null;
+}
+
+/** The anchor after the rows changed shape under it, the reader's place being the same: what holds the place now, and
+ *  what stands under it now. A block that grew has moved those, and one that left has handed the place to them. */
+export function renewThreadReaderAnchor(viewport: HTMLElement, anchor: ThreadReaderAnchor): ThreadReaderAnchor {
+  const message = anchor.block && messageOf(viewport, anchor);
+  const held = message && anchor.block ? findAnchorBlock(message, anchor.block) : null;
+  if (!message || !held) return anchor;
+  const messageId = message.dataset.messageId ?? anchor.messageId;
+  return { ...anchor, messageId, block: anchorBlockOf(message, held.element, pathTo(message, held.element), held.viewportOffset) };
 }
 
 /** Captures the first message crossing the viewport's top edge, plus a few
@@ -578,7 +685,15 @@ export function shiftThreadReaderAnchor(
     ...point,
     viewportOffset: point.viewportOffset - by,
     ...(point.block
-      ? { block: { ...point.block, viewportOffset: point.block.viewportOffset - by } }
+      ? {
+          block: {
+            ...point.block,
+            viewportOffset: point.block.viewportOffset - by,
+            ...(point.block.next
+              ? { next: point.block.next.map((under) => ({ ...under, viewportOffset: under.viewportOffset - by })) }
+              : {}),
+          },
+        }
       : {}),
   });
   const { fallbacks, ...primary } = anchor;
@@ -601,14 +716,10 @@ export function getThreadReaderAnchorAdjustment(
 ): number | null {
   const viewportTop = viewport.getBoundingClientRect().top;
   for (const candidate of [anchor, ...(anchor.fallbacks ?? [])]) {
-    const message = findThreadMessageElement(viewport, candidate.messageId);
+    const message = messageOf(viewport, candidate);
     if (!message) continue;
-    const block = candidate.block
-      ? resolveAnchorBlock(message, candidate.block.path)
-      : null;
-    if (block && candidate.block) {
-      return block.getBoundingClientRect().top - viewportTop - candidate.block.viewportOffset;
-    }
+    const held = candidate.block ? findAnchorBlock(message, candidate.block) : null;
+    if (held) return held.element.getBoundingClientRect().top - viewportTop - held.viewportOffset;
     const currentOffset = message.getBoundingClientRect().top - viewportTop;
     return currentOffset - candidate.viewportOffset;
   }

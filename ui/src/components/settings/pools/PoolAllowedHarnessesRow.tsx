@@ -1,5 +1,5 @@
 import { AlertTriangle, ChevronDown } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -37,11 +37,14 @@ export function PoolAllowedHarnessesRow({
   pool,
   multiPool,
   busy = false,
+  sharedProjectsLine,
   onChangeAllowed,
 }: {
   pool: AccountPool;
   multiPool: boolean;
   busy?: boolean;
+  /** Names the projects sharing the pool, above the switches: they save on a click. */
+  sharedProjectsLine?: ReactNode;
   onChangeAllowed: (next: string[] | null) => Promise<void> | void;
 }) {
   const [open, setOpen] = useState(false);
@@ -172,6 +175,7 @@ export function PoolAllowedHarnessesRow({
 
         <CollapsibleContent className="pt-2">
           <div className="space-y-2">
+            {sharedProjectsLine}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-muted-foreground">
                 By default any compatible harness may use accounts and sign-ins in {pool.name}. Switch off a harness to

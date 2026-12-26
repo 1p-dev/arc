@@ -10,6 +10,9 @@
  *   2. inactive accounts whose provider supplies usage;
  *   3. inactive accounts whose provider does not.
  *
+ * The accounts of the pool in force come before all others (Frank, 2026-12-24), each group in these four parts, and the
+ * pool's own in the pool's order (./usePoolTileOrder.ts).
+ *
  * Each part keeps the usual order. Background services is not an account and stays the strip's last tile. Pure, so
  * each rule is tested directly; the panel holds the parts still while it is open (./useHeldTileOrder.ts).
  */
@@ -63,15 +66,30 @@ export function tileOrderParts(
 
 /**
  * The chips in their four parts, each part in the order `chips` came in (the usual order). A chip missing from
- * `parts` sorts with the inactive ones whose provider does not supply usage, last.
+ * `parts` sorts with the inactive ones whose provider does not supply usage, last. The accounts of `poolOrder` come
+ * first, in the same four parts, each part in that order.
  */
 export function orderChipsActiveFirst(
   chips: readonly HeaderChip[],
   parts: Record<string, TileOrderPart>,
+  poolOrder: readonly string[] = [],
 ): HeaderChip[] {
   const partOf = (chip: HeaderChip): number => parts[chip.key] ?? 3;
+  const rankOf = (chip: HeaderChip): number => {
+    // A paired computer's sign-in has its account id on its usage alone (`HeaderChip.profileId` is absent there).
+    const profileId = chip.profileId ?? (chip.provider?.signIn ? chip.provider.profileId : undefined);
+    const index = profileId ? poolOrder.indexOf(profileId) : -1;
+    return index === -1 ? poolOrder.length : index;
+  };
+  const outside = (chip: HeaderChip): number => (rankOf(chip) < poolOrder.length ? 0 : 1);
   return chips
     .map((chip, index) => ({ chip, index }))
-    .sort((a, b) => partOf(a.chip) - partOf(b.chip) || a.index - b.index)
+    .sort(
+      (a, b) =>
+        outside(a.chip) - outside(b.chip) ||
+        partOf(a.chip) - partOf(b.chip) ||
+        rankOf(a.chip) - rankOf(b.chip) ||
+        a.index - b.index,
+    )
     .map((entry) => entry.chip);
 }

@@ -15,11 +15,13 @@ export const ARC_APP_ANSWER_CHANNEL = "arc-app";
  */
 export function operatorAnswerSource(request: {
   answeredVia?: string;
-  answeredFrom?: { displayName?: string };
+  answeredFrom?: { displayName?: string; person?: { id?: string; name?: string } };
 }): string {
   const via = request.answeredVia?.trim();
   if (!via) return "—";
   const channel = via === MCP_CONTACT_CHANNEL ? "MCP" : via === ARC_APP_ANSWER_CHANNEL ? "App" : via;
   const name = request.answeredFrom?.displayName?.trim();
-  return name ? `${channel} · ${name}` : channel;
+  const person = request.answeredFrom?.person?.name?.trim();
+  const parts = [channel, name, person].filter(Boolean);
+  return parts.join(" · ");
 }

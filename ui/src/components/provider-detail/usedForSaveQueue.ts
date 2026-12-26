@@ -14,8 +14,13 @@ export interface QueuedUsedForWrite {
   onSwitch: (kind: RoutingKind, place: AccountPlace, shown?: UsedForShownBilling) => Promise<void>;
   /** True when queued via the paid-extra "Allow" action. */
   fromAllowAll?: boolean;
-  /** The runtime's last known `routable` state for this kind, used only to cancel a waiting switch-off when switched back on. */
+  /** The runtime already has this kind on as this write asks, used only to cancel a waiting switch-off when switched back on. */
   serverRoutable?: boolean;
+  /**
+   * This switch-on also answers which of the key's models may be used, so one with another `shown` is another answer:
+   * it never stands in for this one, and a waiting switch-off stays between the two, so the last answer is what holds.
+   */
+  saysWhichModels?: true;
   /** The `UsedForAnswer` reference held on screen when this write was enqueued. */
   baseAnswer?: UsedForAnswer;
   /** Re-reads the account's uses before sending an unconfirmed switch-on so a use that can now bill is never saved without a yes. */
@@ -262,28 +267,21 @@ export function enqueueUsedForWrites(profileId: string, writes: readonly QueuedU
     if (write.baseAnswer && !state.latestPropAnswer) {
       state.latestPropAnswer = write.baseAnswer;
     }
-    const existingPendingIdx = state.pending.findIndex((item) => item.kind === write.kind);
-    if (existingPendingIdx >= 0) {
-      state.pending.splice(existingPendingIdx, 1);
-      // If an in-flight write for this kind already targets the new place, dropping the opposite pending write suffices.
-      if (state.inFlight?.kind === write.kind && state.inFlight.place === write.place) {
-        continue;
-      }
-      // Keep every switch-off; only drop a waiting switch-off cancelled by switching back on to an already-on row.
-      if (
-        write.place === "routable" &&
-        state.inFlight?.kind !== write.kind &&
-        write.serverRoutable === true
-      ) {
-        continue;
-      }
+    const flying = state.inFlight?.kind === write.kind ? state.inFlight : undefined;
+    const waiting = state.pending.filter((item) => item.kind === write.kind);
+    // A newer click for a kind replaces the waiting one; what is left to decide is whether anything still needs sending.
+    const sameAsInFlight =
+      flying?.place === write.place && (!write.saysWhichModels || flying.shown === write.shown);
+    // Keep every switch-off; only drop a waiting switch-off cancelled by switching back on to an already-on row.
+    const alreadyOn = waiting.length > 0 && !flying && write.place === "routable" && write.serverRoutable === true;
+    const waitingOff =
+      write.saysWhichModels && !sameAsInFlight && !alreadyOn
+        ? waiting.find((item) => item.place === "not_routable")
+        : undefined;
+    state.pending = state.pending.filter((item) => item.kind !== write.kind || item === waitingOff);
+    if (!sameAsInFlight && !alreadyOn) {
       state.pending.push(write);
-      continue;
     }
-    if (state.inFlight?.kind === write.kind && state.inFlight.place === write.place) {
-      continue;
-    }
-    state.pending.push(write);
   }
   notifyQueue(profileId, state);
   void drainQueue(profileId, state);

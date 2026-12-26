@@ -3,6 +3,7 @@ import type { AccountKind } from "@/lib/accountKind";
 import { parseVirtualVia, type VirtualAccountVia } from "@/lib/accountPoolDisplay";
 import { parseAccountTraining, parseAccountUses, type AccountTrainingInfo, type AccountUsesView } from "@/lib/accountUse";
 import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
+import { parseMachineSignInRow } from "@/lib/machineSignIn";
 import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
 import {
   extensionStatusFromWire,
@@ -21,8 +22,9 @@ export type { VirtualAccountVia, ProviderExtensionStatus, ProviderHeaderChipMode
  */
 export type ProviderAccount = {
   provider: string;
-  /** Stable auth-profile id (`provider:default` / `provider:<slug>`), from
-   *  onboard.status. Distinguishes two accounts of the same provider. */
+  /** Stable auth-profile id (`provider:default`, `provider:acct-<8 hex>` for a
+   *  newer second account), from onboard.status.
+   *  Distinguishes two accounts of the same provider; never parse it for identity. */
   profileId?: string;
   /** Operator-defined name for this exact provider connection. */
   customName?: string;
@@ -173,6 +175,8 @@ export type ProviderProfileRow = {
   id: string;
   provider: string;
   type?: string;
+  /** A sign-in held on a computer: the email Arc expects to be signed in there, when it has one. */
+  signInEmail?: string;
   accountKind?: AccountKind;
   customName?: string;
   disabled?: OperatorAccountDisable;
@@ -254,6 +258,8 @@ type OnboardProvider = {
   provider: string;
   source?: string;
   type?: string;
+  /** A sign-in held on a computer (`lib/machineSignIn.ts`). */
+  machineSignIn?: unknown;
   account?: ProviderAccount;
   accountKind?: AccountKind;
   customName?: string;
@@ -434,10 +440,12 @@ export async function loadProviderAccounts(
             p.source === "profile" ||
             (!p.source && Boolean(p.id) && !p.id.startsWith("env:") && !p.id.endsWith(":config"));
           if (isProfileRow && p.id && p.provider) {
+            const signInEmail = parseMachineSignInRow(p.machineSignIn)?.email;
             profiles[p.id] = {
               id: p.id,
               provider: p.provider,
               ...(p.type ? { type: p.type } : {}),
+              ...(signInEmail ? { signInEmail } : {}),
               ...(p.accountKind ? { accountKind: p.accountKind } : {}),
               ...(p.customName ? { customName: p.customName } : {}),
               ...(p.disabled ? { disabled: p.disabled } : {}),
@@ -542,4 +550,15 @@ export async function loadProviderAccounts(
   }
 
   return inflight;
+}
+
+/**
+ * The accounts as they are now, or null when they can't be read. For a line that must not name an account that is gone:
+ * `loadProviderAccounts` answers a failed read with its last good copy, however old.
+ */
+export async function readProviderAccountsNow(gw: GatewayClient): Promise<ProviderAccountsMap | null> {
+  const before = cache;
+  const data = await loadProviderAccounts(gw, { force: true });
+  // Only a read that succeeded replaces the copy.
+  return cache !== null && cache !== before && cache.data === data ? data : null;
 }

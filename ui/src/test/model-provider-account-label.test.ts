@@ -30,6 +30,13 @@ describe("providerAccountTypeLabel", () => {
     expect(providerAccountTypeLabel(provider, { type: credentialType, catalogueAccount })).toBe(expected);
   });
 
+  it.each([
+    ["player-one-trial", "Player One Trial · Included"],
+    ["player-one-provider", "Player One · Included"],
+  ])("says Included, not API, for an account of %s that comes with Player One", (provider, expected) => {
+    expect(providerAccountTypeLabel(provider, { type: "api-key", accountKind: "included" })).toBe(expected);
+  });
+
   it("falls back to the shared provider-family label when credential type is unknown", () => {
     expect(providerAccountTypeLabel("anthropic")).toBe("Claude");
   });

@@ -8,6 +8,7 @@ import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 export type Step = {
   step: string;
   provider?: string;
+  model?: string;
   voice?: string;
   decidedBy: string;
   fixed?: boolean;
@@ -17,8 +18,15 @@ export type Step = {
 export type Answer = { mode?: string; steps: Step[]; refusal?: { message: string } };
 export type Answers = Partial<Record<"call" | "spoken-reply" | "audio-say" | "transcription", Answer>>;
 
-/** The agent's answers, read again whenever `revision` changes (a save). Null until read, or when the read failed. */
-export function useVoiceAnswers(agentId: string, revision: string): Answers | null {
+export type VoiceAnswers = {
+  /** Null until read, and when the read failed. */
+  answers: Answers | null;
+  failed: boolean;
+  readAgain: () => void;
+};
+
+/** The agent's answers, read again whenever `revision` changes (a save), on a reconnect and when asked. */
+export function useVoiceAnswers(agentId: string, revision: string): VoiceAnswers {
   const gw = useGateway();
   const { status } = useGatewayStatus();
   // Kept with the agent they were read for, so another agent's answers never show while a read is in flight.
@@ -47,5 +55,10 @@ export function useVoiceAnswers(agentId: string, revision: string): Answers | nu
       live = false;
     };
   }, [gw, agentId, revision, status, changes]);
-  return read?.agentId === agentId ? read.answers : null;
+  const mine = read?.agentId === agentId ? read : null;
+  return {
+    answers: mine?.answers ?? null,
+    failed: mine !== null && mine.answers === null,
+    readAgain: () => setChanges((count) => count + 1),
+  };
 }

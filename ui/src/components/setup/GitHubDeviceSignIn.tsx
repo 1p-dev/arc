@@ -1,13 +1,9 @@
-import { useEffect, useRef } from "react";
 import { ExternalLink, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useEffect, useRef } from "react";
 import { CopyBox } from "@/components/setup/CopyBox";
+import { Button } from "@/components/ui/button";
 import { useGateway } from "@/gateway/hooks";
-import {
-  type DeviceSignIn,
-  type DeviceSignInDone,
-  GITHUB_DEVICE_PAGE,
-} from "@/lib/github-device-sign-in";
+import { type DeviceSignIn, type DeviceSignInDone, GITHUB_DEVICE_PAGE } from "@/lib/github-device-sign-in";
 
 /**
  * "Sign in with GitHub" for GitHub Copilot: GitHub's device flow, Arc's second way beside a pasted token. The
@@ -19,7 +15,14 @@ import {
 /** How often the panel reads the sign-in's state. */
 const READ_EVERY_MS = 3_000;
 
-type SignInState = { status?: string; profileId?: string; login?: string; error?: string };
+type SignInState = {
+  status?: string;
+  profileId?: string;
+  login?: string;
+  error?: string;
+  providerStayedOff?: boolean;
+  accountStayedOff?: boolean;
+};
 
 interface Props {
   signIn: DeviceSignIn;
@@ -63,7 +66,12 @@ export function GitHubDeviceSignIn({
       }
       if (stopped) return;
       if (state?.status === "done" && state.profileId) {
-        handlers.current.onDone({ profileId: state.profileId, ...(state.login ? { login: state.login } : {}) });
+        handlers.current.onDone({
+          profileId: state.profileId,
+          ...(state.login ? { login: state.login } : {}),
+          ...(state.providerStayedOff ? { providerStayedOff: true } : {}),
+          ...(state.accountStayedOff ? { accountStayedOff: true } : {}),
+        });
         return;
       }
       if (state?.status && state.status !== "pending") {
@@ -90,8 +98,8 @@ export function GitHubDeviceSignIn({
         <li>Come back here: the sign-in finishes by itself.</li>
       </ol>
       <p className="text-sm leading-relaxed text-muted-foreground" data-github-device-check>
-        Approve only if {label}&apos;s page asks you to authorize <strong className="text-foreground">Arc</strong>. If it
-        names another app, stop: that is not this sign-in.
+        Approve only if {label}&apos;s page asks you to authorize <strong className="text-foreground">Arc</strong>. If
+        it names another app, stop: that is not this sign-in.
       </p>
       <div className="space-y-1.5">
         <p className="text-sm font-medium text-foreground">Your code</p>

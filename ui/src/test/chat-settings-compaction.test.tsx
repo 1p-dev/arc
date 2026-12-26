@@ -152,7 +152,7 @@ describe("the compaction tab's settings", () => {
     expect(region("While idle")).toHaveTextContent("Default: On, past 60%, set for this instance");
   });
 
-  it("shows the 30% built-in default for an operator or Admin chat and 60% for an arc operator chat after migration", async () => {
+  it("shows the built-in defaults: idle at 30% for an operator or Admin chat, and 65% with idle at 30% for an arc operator chat", async () => {
     overrides = {
       defaults: {
         ...DEFAULTS,
@@ -171,13 +171,15 @@ describe("the compaction tab's settings", () => {
     overrides = {
       defaults: {
         ...DEFAULTS,
-        idle: { enabled: true, percent: 60 },
+        trigger: { percent: 65 },
+        idle: { enabled: true, percent: 30 },
         sources: { trigger: "default", summary: "default", idleEnabled: "default", idlePercent: "default" },
       },
     };
     await renderTab();
     const arcIdle = region("While idle");
-    expect(arcIdle).toHaveTextContent("Default: On, past 60%. This chat uses it.");
+    expect(region("When to compact")).toHaveTextContent("Default: 65%. This chat uses it.");
+    expect(arcIdle).toHaveTextContent("Default: On, past 30%. This chat uses it.");
     expect(arcIdle).not.toHaveTextContent("set for this instance");
     expect(within(arcIdle).getByRole("switch", { name: "Compact while idle" })).toBeChecked();
     expect(within(arcIdle).queryByRole("button", { name: "Use default" })).not.toBeInTheDocument();
@@ -578,7 +580,7 @@ describe("the compaction tab's settings", () => {
       ["cache_unknown", "Idle compaction isn't available: this model doesn't support it."],
       ["cache_none", "Not available for this model. It has no cache"],
       ["server_compaction", "Not needed here. The provider compacts this conversation on its own server."],
-      ["memory_session", "Not used here. This chat belongs to Player One's memory system"],
+      ["memory_session", "Not used here. This chat belongs to Arc's memory system"],
       ["native_mode", "Not used here. This chat runs in a mode that looks after its own context."],
       ["history_limited", "Not used here. This chat's channel shows only part of the conversation"],
       ["other", "Idle compaction is not available for this chat right now."],
@@ -689,7 +691,7 @@ describe("the compaction tab's settings", () => {
     });
 
     it.each([
-      ["memory_session", "belongs to Player One's memory system"],
+      ["memory_session", "belongs to Arc's memory system"],
       ["native_mode", "runs in a mode that manages its own context"],
       [null, "These settings do not decide when this chat is compacted."],
     ] as const)("gives the reason %s in words", async (why, text) => {

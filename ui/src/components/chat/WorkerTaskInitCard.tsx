@@ -2,6 +2,7 @@
 import { ClipboardList } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
 import { WorkerTaskCard } from "@/components/chat/WorkerTaskCard";
 
 // Module-level stable reference -- inline `[remarkGfm]` literals defeat
@@ -52,7 +53,7 @@ export function WorkerTaskInitCard({ taskId, brief }: WorkerTaskInitCardProps) {
                      prose-headings:text-foreground prose-strong:text-foreground
                      prose-p:my-1 prose-ul:my-1 prose-ol:my-1"
         >
-          <ReactMarkdown remarkPlugins={REACT_MARKDOWN_PLUGINS}>{brief}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={REACT_MARKDOWN_PLUGINS} components={OUTSIDE_LINK_COMPONENTS}>{brief}</ReactMarkdown>
         </div>
       )}
     </WorkerTaskCard>

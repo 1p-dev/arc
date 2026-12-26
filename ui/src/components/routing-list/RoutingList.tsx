@@ -10,6 +10,8 @@ import type { RoutingListProps, RoutingMove, RoutingPlace, RoutingRow } from "./
 
 /** No overflow clip: a lifted row crosses from one list to the other, and the rows round their own ends. */
 const LIST_SURFACE = "relative rounded-2xl bg-card shadow-surface";
+/** On a surface that already holds it, the rows stand between two hairlines. */
+const LIST_FLUSH = "relative border-y border-border";
 
 /**
  * Partition rows into visual card segments at linked-group and `cardKey`
@@ -75,6 +77,8 @@ export function RoutingList(props: RoutingListProps) {
     disabled = false,
     loading = false,
     compact = false,
+    ordered = true,
+    flush = false,
     onOpen,
     onRemove,
     removeLabel = "Remove from order",
@@ -184,14 +188,16 @@ export function RoutingList(props: RoutingListProps) {
     return (
       <section key={place} aria-labelledby={heading ? id : undefined} data-list={place} className="space-y-2">
         {heading || hint || action ? (
-          <div className="flex items-end justify-between gap-3">
+          <div className={cn("flex items-end justify-between gap-3", flush && "px-5")}>
             <div className="min-w-0">
               {heading ? (
                 <h3 className="flex items-baseline gap-2 text-sm font-semibold text-foreground">
                   <span id={id}>{heading}</span>
-                  <span className="text-xs font-normal tabular-nums text-muted-foreground" data-list-count>
-                    {items.length}
-                  </span>
+                  {flush ? null : (
+                    <span className="text-xs font-normal tabular-nums text-muted-foreground" data-list-count>
+                      {items.length}
+                    </span>
+                  )}
                 </h3>
               ) : null}
               {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
@@ -201,13 +207,14 @@ export function RoutingList(props: RoutingListProps) {
         ) : null}
         <div
           {...reorder.zoneProps(place)}
-          className={cn("rounded-2xl transition-shadow", target && "ring-2 ring-primary/40")}
+          className={cn(!flush && "rounded-2xl", "transition-shadow", target && "ring-2 ring-primary/40")}
         >
           {items.length === 0 ? (
             <div
               data-empty-list={place}
               className={cn(
-                "flex min-h-28 items-center justify-center rounded-2xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground transition-colors",
+                "flex items-center justify-center rounded-2xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground transition-colors",
+                flush ? "mx-5" : "min-h-28",
                 target ? "border-primary/60 bg-[color-mix(in_srgb,hsl(var(--primary))_7%,hsl(var(--card)))] text-foreground" : "border-muted-foreground/40",
               )}
             >
@@ -232,7 +239,8 @@ export function RoutingList(props: RoutingListProps) {
                     line={line}
                     disabled={disabled}
                     compact={compact}
-                    bare={plain}
+                    bare={plain || !ordered}
+                    flush={flush}
                     dragging={dragging}
                     dragOffsetY={reorder.dragOffsetY}
                     dropLine={dropLine}
@@ -281,7 +289,7 @@ export function RoutingList(props: RoutingListProps) {
               }
 
               return (
-                <div role="list" aria-labelledby={heading ? id : undefined} aria-label={heading ? undefined : props.label} className={LIST_SURFACE}>
+                <div role="list" aria-labelledby={heading ? id : undefined} aria-label={heading ? undefined : props.label} className={flush ? LIST_FLUSH : LIST_SURFACE}>
                   {items.map((row, index) => renderRow(row, index))}
                 </div>
               );

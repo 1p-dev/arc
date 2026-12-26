@@ -6,7 +6,11 @@ import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import { GatewayContext } from "@/gateway/store";
 import { contextSearchHint } from "@/lib/progress-entries";
+import { extractStoppedCommand, withoutConfirmToken } from "@/lib/tool-refusal-reason";
+import { unwrapToolsLoadCall } from "@/lib/tools-loaded";
 import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
+import { StatusMark } from "@/components/assistant-ui/thread/ProgressLog";
+import { maskSecrets } from "@/components/assistant-ui/thread/utils";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 
@@ -123,7 +127,9 @@ function segmentMessage(message: TranscriptMessage): SubagentSegment[] {
  * Scan every toolResult message in document order and produce one string per
  * toolCall (in the same left-to-right order as the toolCalls themselves). The
  * renderer consumes this positionally because the runtime's transcript format
- * doesn't carry a callId on toolResult parts to link them back.
+ * doesn't carry a callId on toolResult parts to link them back. So a result
+ * is one string however many text blocks it has, none included: anything else
+ * would give every later step another step's result.
  *
  * Used for two things at the render site:
  * 1. Extracting `childSessionKey` from spawn results so we can recurse into
@@ -137,12 +143,8 @@ function collectToolResults(messages: TranscriptMessage[]): string[] {
     if (m.role !== "toolResult") continue;
     const content = m.content;
     const parts: unknown[] = Array.isArray(content) ? content : [content];
-    for (const raw of parts) {
-      if (!raw || typeof raw !== "object") continue;
-      const text = (raw as { text?: unknown }).text;
-      if (typeof text !== "string") continue;
-      results.push(text);
-    }
+    const texts = parts.map((raw) => (raw && typeof raw === "object" ? (raw as { text?: unknown }).text : raw));
+    results.push(texts.filter((text): text is string => typeof text === "string").join("\n"));
   }
   return results;
 }
@@ -151,14 +153,15 @@ function collectToolResults(messages: TranscriptMessage[]): string[] {
  * Pull a one-line summary out of a tool call's args for the pill — e.g. the
  * filename for `write`/`edit`, the command for `bash`, the URL for `web_fetch`.
  * Returns null when nothing useful is present so the renderer can fall back
- * to just the tool name.
+ * to just the tool name. Keys are masked before anything is cut: a key cut
+ * short no longer looks like one.
  */
 function describeToolArgs(toolName: string, args: Record<string, unknown> | undefined): string | null {
   if (!args || typeof args !== "object") return null;
   const pickString = (...keys: string[]): string | null => {
     for (const k of keys) {
       const v = args[k];
-      if (typeof v === "string" && v.length > 0) return v;
+      if (typeof v === "string" && v.length > 0) return maskSecrets(v);
     }
     return null;
   };
@@ -196,6 +199,9 @@ function describeToolArgs(toolName: string, args: Record<string, unknown> | unde
       return pickString("title");
     case "oc_sessions_spawn":
       return pickString("agentId");
+    case "todo":
+      // What it did, never the list's name: the call may not say that the list is hidden.
+      return pickString("action");
     case "workspace_search":
       return pickString("query", "pattern");
     case "workspace_list_files":
@@ -203,7 +209,7 @@ function describeToolArgs(toolName: string, args: Record<string, unknown> | unde
     default:
       // Generic fallback: first short string arg
       for (const v of Object.values(args)) {
-        if (typeof v === "string" && v.length > 0 && v.length < 100) return v;
+        if (typeof v === "string" && v.length > 0 && v.length < 100) return maskSecrets(v);
       }
       return null;
   }
@@ -222,11 +228,12 @@ const MAX_SUBAGENT_DEPTH = 6;
  * the tool name + a short arg summary (filename, command, etc.) and reveals
  * the full args + result on click — so the operator can drill into what
  * `Edit file`, `Run command`, etc. actually did without leaving the parent
- * chat.
+ * chat. A command held for confirmation says so, with the reason, as the
+ * chat's own log does, and opens to the command alone.
  */
 function ToolStepPill({
-  toolName,
-  args,
+  toolName: calledName,
+  args: calledArgs,
   resultText,
   isRunning,
 }: {
@@ -236,9 +243,15 @@ function ToolStepPill({
   isRunning: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  // A tools_load that carries a call is that call, as in the chat itself.
+  const call = unwrapToolsLoadCall(calledName, calledArgs);
+  const toolName = call.toolName;
+  const args = withoutConfirmToken(call.args);
+  const held = extractStoppedCommand(resultText, args?.command);
   const summary = describeToolArgs(toolName, args);
-  const argsJson = args ? JSON.stringify(args, null, 2) : "";
-  const trimmedResult = (resultText ?? "").slice(0, 4000);
+  const argsJson = args ? maskSecrets(JSON.stringify(args, null, 2)) : "";
+  const shownResult = held ? "" : maskSecrets(resultText ?? "");
+  const trimmedResult = shownResult.slice(0, 4000);
 
   return (
     <div className="ml-11 my-1">
@@ -248,7 +261,7 @@ function ToolStepPill({
         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-muted/60 border border-border text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer max-w-full"
         aria-expanded={expanded}
       >
-        {isRunning ? (
+        {held ? null : isRunning ? (
           <Loader2 className="w-3 h-3 animate-spin shrink-0" />
         ) : (
           <Check className="w-3 h-3 text-muted-foreground/60 shrink-0" />
@@ -258,10 +271,16 @@ function ToolStepPill({
         {summary && (
           <span className="truncate text-muted-foreground/80 font-mono text-[10.5px]">· {summary}</span>
         )}
+        {held && <StatusMark status="failed" refusal={held} />}
         {(argsJson.length > 0 || trimmedResult.length > 0) && (
           expanded ? <ChevronDown className="w-3 h-3 shrink-0" /> : <ChevronRight className="w-3 h-3 shrink-0" />
         )}
       </button>
+      {held && (
+        <p data-tool-refusal-reason className="mt-0.5 px-2.5 text-xs leading-snug text-muted-foreground break-words">
+          {maskSecrets(held.reason)}
+        </p>
+      )}
       {/* Opens and closes as a whole, kept drawn while it closes (the operator's principles of 25 Nov 2026, "expand and
           collapse never jump"). */}
       <Collapsible open={expanded && Boolean(argsJson || trimmedResult)}>
@@ -276,7 +295,7 @@ function ToolStepPill({
             {trimmedResult && (
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground/70 mb-1">Result</div>
-                <pre className="text-[11px] font-mono whitespace-pre-wrap break-words text-foreground max-h-[260px] overflow-auto">{trimmedResult}{resultText && resultText.length > trimmedResult.length ? "\n…" : ""}</pre>
+                <pre className="text-[11px] font-mono whitespace-pre-wrap break-words text-foreground max-h-[260px] overflow-auto">{trimmedResult}{shownResult.length > trimmedResult.length ? "\n…" : ""}</pre>
               </div>
             )}
           </div>
@@ -522,7 +541,7 @@ export function SubagentInlineTranscript({
           <div className="flex items-center gap-2">
             {nameLink}
             {isRunning && (
-              <span className="inline-flex w-1.5 h-1.5 rounded-full bg-brand-icon animate-pulse" aria-label="working" />
+              <span className="inline-flex w-1.5 h-1.5 rounded-full bg-brand-icon animate-pulse [corner-shape:round]" aria-label="working" />
             )}
           </div>
           <p className="text-[13px] text-muted-foreground italic pb-3 mt-0.5">
@@ -557,7 +576,7 @@ export function SubagentInlineTranscript({
               <div className="flex items-center gap-2">
                 {nameLink}
                 {isRunning && isLiveTurn && (
-                  <span className="inline-flex w-1.5 h-1.5 rounded-full bg-brand-icon animate-pulse" aria-label="working" />
+                  <span className="inline-flex w-1.5 h-1.5 rounded-full bg-brand-icon animate-pulse [corner-shape:round]" aria-label="working" />
                 )}
                 <span className="text-[11px] text-muted-foreground italic">no message — see steps below</span>
               </div>
@@ -574,7 +593,7 @@ export function SubagentInlineTranscript({
                   <div className="flex items-center gap-2 pt-3 mb-1.5">
                     {nameLink}
                     {isRunning && isLastOverall && (
-                      <span className="inline-flex w-1.5 h-1.5 rounded-full bg-brand-icon animate-pulse" aria-label="working" />
+                      <span className="inline-flex w-1.5 h-1.5 rounded-full bg-brand-icon animate-pulse [corner-shape:round]" aria-label="working" />
                     )}
                   </div>
                   <div className="pb-3"><MarkdownText text={seg.text} /></div>

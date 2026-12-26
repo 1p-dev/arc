@@ -49,12 +49,16 @@ type Policy = {
   effectiveAllowedPools: string[];
 };
 
-/** The test's world: which projects the agent is in, and what each project's policy says. */
+/**
+ * The test's world: which projects the agent's chats are in or can be filed in, which of them it is a member of (all,
+ * unless said), and what each project's policy says.
+ */
 let world: {
   agentPools?: Record<string, string>;
   projectIds: string[];
+  memberOf?: string[];
   policies: Record<string, Policy>;
-  membershipFails?: boolean;
+  chatProjectsFail?: boolean;
 };
 
 function policyPayload(projectId: string) {
@@ -93,8 +97,11 @@ beforeEach(() => {
       return { ok: true, payload: { defaultPoolId: "default", pools: POOLS, agentPools: world.agentPools ?? {} } };
     }
     if (method === "project.membership.get") {
-      return world.membershipFails
-        ? { ok: false, error: { message: "membership unavailable" } }
+      return { ok: true, payload: { projectIds: world.memberOf ?? world.projectIds } };
+    }
+    if (method === "project.chatProjects.get") {
+      return world.chatProjectsFail
+        ? { ok: false, error: { message: "sessions store unavailable" } }
         : { ok: true, payload: { projectIds: world.projectIds } };
     }
     if (method === "routing.test") {
@@ -359,6 +366,26 @@ describe("Agent > Settings > Models, the agent's default pool", () => {
     );
   });
 
+  it("asks about a project the agent's chats are filed in though it isn't a member of it", async () => {
+    world = {
+      memberOf: ["p1"],
+      projectIds: ["p1", "p2"],
+      policies: {
+        p1: { projectName: "Example Org", allowedPools: ["g1"], effectiveAllowedPools: ["g1"] },
+        p2: { projectName: "Studio", allowedPools: ["claude-code"], effectiveAllowedPools: ["claude-code"] },
+      },
+    };
+    const { container } = renderRow();
+    await pickPool(container, "g1");
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain(
+      "Studio doesn't allow this pool, so this agent's chats there use the project's pool.",
+    );
+    expect(dialog.textContent).not.toContain("Example Org");
+    expect(calls("project.chatProjects.get")).toEqual([["project.chatProjects.get", { agentId: "main" }]]);
+    expect(calls("pools.assignAgent")).toEqual([]);
+  });
+
   it("saves at once when every project of the agent allows the pool", async () => {
     world = {
       projectIds: ["p1", "p2"],
@@ -377,7 +404,7 @@ describe("Agent > Settings > Models, the agent's default pool", () => {
 
   it("reads an agent in no project as working in the Default Project", async () => {
     world = {
-      projectIds: [],
+      projectIds: [DEFAULT_PROJECT],
       policies: { [DEFAULT_PROJECT]: { projectName: "Default Project", allowedPools: [], effectiveAllowedPools: ["default"] } },
     };
     const { container } = renderRow();
@@ -430,6 +457,8 @@ describe("Agent > Settings > Models, the agent's default pool", () => {
   it("keeps the chat's own cross-payer dialog and PoolPayerFacts unchanged", async () => {
     function ChatPickHarness() {
       const { pick, dialog } = usePoolPick({
+        chatKey: null,
+        readNow: null,
         pools: POOLS,
         value: null,
         context: {
@@ -480,7 +509,7 @@ describe("Agent > Settings > Models, the agent's default pool", () => {
     const { container } = renderRow();
     await pickPool(container, "inherit");
     await waitFor(() => expect(calls("pools.assignAgent")).toEqual([["pools.assignAgent", { agentId: "main", poolId: null }]]));
-    expect(calls("project.membership.get")).toEqual([]);
+    expect(calls("project.chatProjects.get")).toEqual([]);
     expect(calls("routing.test")).toEqual([]);
     expect(state.toast.success).toHaveBeenCalledWith("This agent no longer has a pool of its own.");
   });
@@ -531,7 +560,7 @@ describe("Agent > Settings > Models, the agent's default pool", () => {
     // 3. Default Project unreadable -> always named "Default Project".
     state.toast.error.mockClear();
     state.projects = [];
-    world = { projectIds: [], policies: {} };
+    world = { projectIds: [DEFAULT_PROJECT], policies: {} };
     const r3 = renderRow();
     await pickPool(r3.container, "g1");
     await waitFor(() => expect(state.toast.error).toHaveBeenCalledTimes(1));
@@ -542,8 +571,28 @@ describe("Agent > Settings > Models, the agent's default pool", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
+  it("changes nothing for an empty answer, or for more projects than it can check", async () => {
+    world = { projectIds: [], policies: {} };
+    const empty = renderRow();
+    await pickPool(empty.container, "g1");
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledTimes(1));
+    expect(state.toast.error).toHaveBeenCalledWith(
+      "Couldn't read a project's pool settings, so nothing was saved. Try again.",
+    );
+    cleanup();
+
+    state.toast.error.mockClear();
+    world = { projectIds: Array.from({ length: 51 }, (_, index) => `p${index}`), policies: {} };
+    const tooMany = renderRow();
+    await pickPool(tooMany.container, "g1");
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledTimes(1));
+    expect(String(state.toast.error.mock.calls[0][0])).toContain("works in too many projects to check");
+    expect(calls("routing.test")).toEqual([]);
+    expect(calls("pools.assignAgent")).toEqual([]);
+  });
+
   it("changes nothing, and says why, when it cannot tell which projects the agent works in", async () => {
-    world.membershipFails = true;
+    world.chatProjectsFail = true;
     const { container } = renderRow();
     await pickPool(container, "g1");
     await waitFor(() => expect(state.toast.error).toHaveBeenCalled());

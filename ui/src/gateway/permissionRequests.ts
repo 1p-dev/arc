@@ -14,7 +14,7 @@ export type PermissionRequestDecision = "approve" | "deny";
 
 export type PermissionRequestChange =
   | { kind: "mode"; mode: string }
-  | { kind: "tools"; group?: string; allow: string[]; deny: string[] }
+  | { kind: "tools"; group?: string; profile?: string; allow: string[]; deny: string[] }
   | { kind: "workspaces"; share: string[]; unshare: string[] }
   | { kind: "sandbox-admin"; enabled: boolean }
   | {
@@ -110,6 +110,8 @@ export const MODEL_DEFAULT_SETTING_LABELS: Readonly<Record<string, string>> = {
   "chat-route": "Chat route",
   // Not a model default: a provider order that puts a provider billing per use ahead of the plan's (the routing tool's).
   "provider-order": "Provider order",
+  // Not a model default: a harness's accounts with one that can bill ahead of one that cannot (the harness_pools tool's).
+  "harness-order": "Harness accounts",
 };
 
 export type PermissionRequestSummary = {
@@ -159,8 +161,10 @@ export async function resolvePermissionRequest(
   gateway: GatewayClient,
   id: string,
   decision: PermissionRequestDecision,
+  /** The answer that goes with the approval of a card that asked for one: whether the account is on a plan. */
+  answer?: { accountPlan: boolean },
 ): Promise<PermissionRequestSummary> {
-  const response = await gateway.request("permission.request.resolve", { id, decision });
+  const response = await gateway.request("permission.request.resolve", { id, decision, ...answer });
   if (!response.ok) {
     const message = response.error?.message ?? "Could not answer the request.";
     const details = (response.error as { details?: { reason?: unknown; what?: unknown } } | undefined)?.details;

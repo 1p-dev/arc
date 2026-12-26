@@ -3,7 +3,8 @@ import { Hourglass, Zap } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import type { ModelEffortSpec } from "@/monitors/hooks";
 import { effortName, effortShape } from "@/lib/effort";
-import { effortLevelNote, thinkingNote } from "@/lib/effort-notes";
+import { effortLevelNote, modelEffortNote, thinkingNote } from "@/lib/effort-notes";
+import { fastModeHasEffect } from "@/lib/fastModeCost";
 import { cn } from "@/lib/utils";
 import { useNearestStop } from "./useNearestStop";
 import { CHIP_BASE, CHIP_NEUTRAL, CHIP_TONE, TEXT_11, WARN_SWITCH, WARN_TEXT } from "./pickerStyles";
@@ -19,8 +20,9 @@ import { CHIP_BASE, CHIP_NEUTRAL, CHIP_TONE, TEXT_11, WARN_SWITCH, WARN_TEXT } f
  *   (the catalogue's `default`) marked, and the level the chat's route sets
  *   labelled "route" under its stop, as the old menu tagged it.
  *
- * Fast sits in the head when the row has it, the row's note under the
- * control, and while a change waits for the next turn an hourglass says so.
+ * Fast sits in the head when the row has it, with what it costs in words
+ * beside it, the row's note under the control, and while a change waits for
+ * the next turn an hourglass says so.
  * Picking applies through ChatModelContext like every other change.
  */
 export function EffortControl({
@@ -29,6 +31,7 @@ export function EffortControl({
   level,
   routeLevel,
   fast,
+  fastCost,
   pendingApply,
   onPick,
   onFast,
@@ -41,6 +44,9 @@ export function EffortControl({
    *  level, never an effort default), when it sets one. */
   routeLevel: string | null;
   fast: boolean;
+  /** What Fast costs here (lib/fastModeCost.ts). Turning Fast on tells the server its cost was shown, so without this
+   *  line there is no switch: where Fast does nothing, or Auto will pick the model. */
+  fastCost?: string;
   pendingApply: boolean;
   onPick: (level: string) => void;
   onFast: (on: boolean) => void;
@@ -50,7 +56,8 @@ export function EffortControl({
   const shape = effortShape(spec);
   // The whole area answers a click: it moves the bar to the nearest stop.
   const nearest = useNearestStop(spec?.levels ?? [], onPick, shape === "bar");
-  const hasFast = spec?.toggles?.fast === true;
+  const hasFast = spec?.toggles?.fast === true && Boolean(fastCost);
+  const modelNote = modelEffortNote(spec?.note, hasFast);
   const recommended = spec && spec.levels.length > 1 ? spec.default : null;
   // The route's tag wins when its level is also the catalogue's default, as
   // the old menu's "route" tag did.
@@ -70,15 +77,21 @@ export function EffortControl({
       <span className="flex-1" />
       {hasFast && (
         // Mock `.toggle`: the glyph stays muted when fast is on; only the
-        // switch and the trigger's glyph turn amber.
-        <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
-          <Zap className="h-4 w-4" aria-hidden />
+        // switch and the trigger's glyph turn amber. On a phone the switch has
+        // a row of its own, and the cost starts at that row's left edge.
+        <label className="ml-auto inline-flex min-w-0 items-center gap-2 text-xs text-muted-foreground max-sm:w-full">
+          <span data-fast-cost className={cn("min-w-0 flex-1", TEXT_11)}>
+            {fastCost}
+          </span>
+          <Zap className="h-4 w-4 shrink-0" aria-hidden />
           Fast
           <Switch
             size="sm"
             checked={fast}
+            // Where Fast does nothing it can only be turned off; the line beside it says why.
+            disabled={!fast && !fastModeHasEffect(fastCost)}
             onCheckedChange={(on) => onFast(on)}
-            aria-label="Fast mode: faster output at premium cost"
+            aria-label={`Fast mode. ${fastCost}`}
             className={WARN_SWITCH}
           />
         </label>
@@ -103,7 +116,7 @@ export function EffortControl({
         {note(
           shape === "none"
             ? "This model answers without a thinking step, so there is no effort to set."
-            : "Player One has no effort settings for this model.",
+            : "Arc has no effort settings for this model.",
         )}
       </>
     );
@@ -111,7 +124,7 @@ export function EffortControl({
     body = (
       <>
         {head(effortName(spec.levels[0]), "Effort")}
-        {note(spec.note || "This model has one effort level.")}
+        {note(modelNote || "This model has one effort level.")}
       </>
     );
   } else if (shape === "switch" && spec) {
@@ -140,7 +153,7 @@ export function EffortControl({
         {/* What the switch's state means, then the model's own caveat. */}
         <p data-effort-note className="mx-0.5 mt-1.5 text-[11px] text-muted-foreground">
           {thinkingNote(on)}
-          {spec.note ? ` ${spec.note}` : ""}
+          {modelNote ? ` ${modelNote}` : ""}
         </p>
       </>
     );
@@ -160,7 +173,7 @@ export function EffortControl({
         {/* The line is for the level the bar is on, so it changes as the bar moves. */}
         <p data-effort-note className="mx-0.5 mt-1.5 text-[11px] text-muted-foreground">
           {effortLevelNote(level)}
-          {spec.note ? ` ${spec.note}` : ""}
+          {modelNote ? ` ${modelNote}` : ""}
         </p>
       </>
     );

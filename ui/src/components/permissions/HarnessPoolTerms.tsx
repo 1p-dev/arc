@@ -1,12 +1,13 @@
 import { BillingChip } from "@/components/routing-list/BillingChip";
-import { poolBillingSentence, poolBillingUndo } from "@/lib/harness-pool-copy";
-import { harnessPoolPlace, type HarnessPoolChange } from "./harness-pool-change";
+import { billingCanCost } from "@/lib/billingPhrase";
+import { poolAccountTerms } from "@/lib/harness-pool-copy";
+import { harnessPoolPlace, harnessRunsOnSignIn, type HarnessPoolChange } from "./harness-pool-change";
 
 /**
- * The terms on a `harness-pool` card (the `harness_pools` tool's add, for an account that bills): the account, how it
- * bills, where it would go, and who bills, in the words of the ask-once dialog on Admin > Harnesses
- * (`lib/harness-pool-copy.ts`), so the same yes reads the same wherever it is asked. The provider's logo is the card's
- * icon (`PermissionRequestCard`). Allow adds the account with the yes recorded; Not now changes nothing.
+ * The terms on a `harness-pool` card (the `harness_pools` tool's add, for an account that bills or is another
+ * project's): the account, how it bills, where it would go, who bills and what stops it (`lib/harness-pool-copy.ts`).
+ * When it is used is the card's question, which the runtime writes. The provider's logo is the card's icon
+ * (`PermissionRequestCard`). Allow adds the account with the yes recorded; Not now changes nothing.
  */
 
 export function HarnessPoolTerms({ change, biller }: { change: HarnessPoolChange; biller: string }) {
@@ -18,7 +19,13 @@ export function HarnessPoolTerms({ change, biller }: { change: HarnessPoolChange
       </p>
       <p data-harness-pool-place>{harnessPoolPlace(change)}</p>
       <p data-harness-pool-billing>
-        {poolBillingSentence(biller, change.harnessLabel)} {poolBillingUndo(change.harnessLabel)}
+        {poolAccountTerms({
+          biller,
+          harness: change.harnessLabel,
+          form: change.accountForm,
+          canBill: billingCanCost(change.phrase),
+          runsOnSignIn: harnessRunsOnSignIn(change),
+        })}
       </p>
     </div>
   );

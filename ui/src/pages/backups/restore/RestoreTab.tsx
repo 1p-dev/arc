@@ -8,7 +8,9 @@ import { Progress } from "@/components/ui/progress";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { defineAssist } from "@/site-assist/schema";
 import { formatDecimalBytes } from "@/lib/bytes";
+import { safeAppPath } from "@/lib/safe-app-path";
 import {
+  CHAT_CHOICE_RESTORE_WORDS,
   GO_LIVE_RESTART_WORDS,
   HELD_ITEM_WORDS,
   UNENCRYPTED_BACKUP_WORDS,
@@ -18,6 +20,7 @@ import {
   describeMoveRefusal,
   describeRestoreAccessStore,
   goLiveRestarts,
+  type FinishChecklistItem,
   type HeldItem,
   type ImportPreviewSummary,
   type ImportStatusResponse,
@@ -27,7 +30,9 @@ import ImportsPanel from "../ImportsPanel";
 import { MOVE_PANELS_WIRED, PullMount } from "../move-mount";
 import { useReauthCheck } from "../ReauthCheck";
 import { DropZone } from "./DropZone";
+import { ExistingProjectsLine } from "./ExistingProjectsLine";
 import { BuiltInsReplaced, FreshFindings, ItemProblems, OrphanAgentItems } from "./PreviewLists";
+import { StoppedRestoreChoice, StoppedRestoreWay } from "./StoppedRestoreWords";
 import {
   announcement,
   countedEntities,
@@ -54,7 +59,7 @@ const RESTORE_ASSIST_DEF = defineAssist({
   },
   summary:
     "Backups › Restore: pull a backup from another Arc by code, or drop the backup files here. A full backup " +
-    "restores only into a new, empty instance, restarts Player One once and arrives paused until Go live; a backup " +
+    "restores only into a new, empty instance, restarts Arc once and arrives paused until Go live; a backup " +
     "dropped on an instance in use goes to Import chosen items, the merge review.",
   skills: ["ui-backups"],
   prompts: [
@@ -135,7 +140,7 @@ function BringsAndLeftBehind({ preview }: { preview: ImportPreviewSummary }) {
         <div className="space-y-2">
           <h3 className="text-sm font-medium">Left behind at the old instance</h3>
           <p className="text-xs text-muted-foreground">
-            The old instance had these, and Player One didn't know whether they were safe to move, so the backup left them out.
+            The old instance had these, and Arc didn't know whether they were safe to move, so the backup left them out.
           </p>
           <ul className="list-inside list-disc text-xs text-muted-foreground" aria-label="Left behind at the old instance">
             {leftBehind.map((item) => (
@@ -218,8 +223,8 @@ function PassphrasePrompt({ state, onUnlock }: { state: RestoreState; onUnlock: 
       </div>
       <p className="text-xs text-muted-foreground">
         {passphraseAskedAgain(state)
-          ? "Enter its passphrase again to carry on. Player One keeps it only in memory, so a restart forgets it; the parts already here stay."
-          : "Enter the passphrase it was made with. Player One checks it before any part is sent."}
+          ? "Enter its passphrase again to carry on. Arc keeps it only in memory, so a restart forgets it; the parts already here stay."
+          : "Enter the passphrase it was made with. Arc checks it before any part is sent."}
       </p>
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-56 flex-1 space-y-1.5">
@@ -295,8 +300,8 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
     const reauth = await askReauth({
       title: "Restore everything",
       description: replacesBuiltIns
-        ? "Player One restores the backup into this instance, puts the backup's versions in place of the built-in items listed, and restarts once."
-        : "Player One restores the backup into this instance and restarts once.",
+        ? "Arc restores the backup into this instance, puts the backup's versions in place of the built-in items listed, and restarts once."
+        : "Arc restores the backup into this instance and restarts once.",
       confirmLabel: "Restore",
     });
     if (!reauth) return;
@@ -317,6 +322,8 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
   };
 
   const showPull = intent === "restore" && MOVE_PANELS_WIRED && state.source !== "upload" && (FILE_PHASES.has(phase) || PULL_PHASES.has(phase) || state.source === "pull");
+  // The pull's own part says why a code was refused, and offers another; a notice here would say it twice.
+  const refusedInPull = showPull && Boolean(state.pull?.refusal);
   const showFiles =
     state.source !== "pull" &&
     (FILE_PHASES.has(phase) || ((phase === "passphraseNeeded" || phase === "wontFit") && state.parts.length > 0));
@@ -392,15 +399,15 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
         </RestoreNotice>
       ) : null}
 
-      {phase === "tooNew" ? (
-        <RestoreNotice tone="error" title="This backup is from a newer version of Player One">
+      {phase === "tooNew" && !refusedInPull ? (
+        <RestoreNotice tone="error" title="This backup is from a newer version of Arc">
           <p className="text-muted-foreground">Update this instance first, then restore it.</p>
           <StartOver onClick={() => void flow.reset()} />
         </RestoreNotice>
       ) : null}
 
       {phase === "tooOld" ? (
-        <RestoreNotice tone="error" title="This backup is too old for this version of Player One">
+        <RestoreNotice tone="error" title="This backup is too old for this version of Arc">
           <p className="text-muted-foreground">Its instance settings need a migration this version no longer has. Import chosen items can still bring its chats, agents and other items.</p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" onClick={() => dispatch({ type: "merge/open" })}>Import chosen items</Button>
@@ -461,7 +468,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
           <div>
             <h2 id="restore-preview-heading" className="text-lg font-semibold">Ready to restore</h2>
             <p className="text-xs text-muted-foreground">
-              {from ? `From ${from} · ` : ""}Player One {summary.sourceRuntimeVersion} · {formatDecimalBytes(summary.restoredBytes)} once restored
+              {from ? `From ${from} · ` : ""}Arc {summary.sourceRuntimeVersion} · {formatDecimalBytes(summary.restoredBytes)} once restored
               {summary.encrypted ? " · encrypted" : ""}
               {summary.includesSecrets ? " · with secrets" : " · without secrets"}
             </p>
@@ -476,10 +483,19 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
           {server?.preview ? <BringsAndLeftBehind preview={server.preview} /> : null}
           <BuiltInsReplaced replaces={server?.preview?.replacesBuiltIns} />
           <OrphanAgentItems counts={server?.preview?.orphanAgentCounts} />
+          {(summary.counts.chat ?? 0) > 0 ? <p className="text-sm">{CHAT_CHOICE_RESTORE_WORDS}</p> : null}
           <p className="text-xs text-muted-foreground">
-            Player One restarts once. Channels, scheduled tasks, flow triggers, webhooks, phone lines, hooks, plugins and hosted apps arrive switched off until you press Go live.
+            Arc restarts once. Channels, scheduled tasks, flow triggers, webhooks, phone lines, hooks, plugins and hosted apps arrive switched off until you press Go live.
           </p>
-          <div className="flex flex-wrap gap-2">
+          {summary.includesSecrets ? (
+            <Notice tone="warning" accent>
+              <AlertTriangle aria-hidden="true" />
+              <NoticeText>
+                If the old Arc is still running, stop it before you restore. Two running Arcs with the same accounts can sign each other out.
+              </NoticeText>
+            </Notice>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
             <Button type="button" onClick={() => void restoreEverything()} disabled={restoring}>
               {restoring ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
               Restore everything
@@ -512,10 +528,10 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
       ) : null}
 
       {phase === "restarting" ? (
-        <RestoreNotice tone="info" title="Player One is restarting">
+        <RestoreNotice tone="info" title="Arc is restarting">
           <p className="flex items-center gap-2 text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            Player One restarts once to put the restored settings in place. This page reconnects by itself.
+            Arc restarts once to put the restored settings in place. This page reconnects by itself.
           </p>
         </RestoreNotice>
       ) : null}
@@ -529,12 +545,45 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
               server?.error ??
               (state.pull?.refusal ? describeMoveRefusal(state.pull.refusal, state.pull.refusalDetail) : "Something went wrong.")}
           </p>
+          {server?.stoppedRestoreLeft && holdAwaitingGoLive(state) ? (
+            // Before the Go live panel: whoever goes live here and then starts on a new Arc has two running at once.
+            <StoppedRestoreChoice
+              left={server.stoppedRestoreLeft}
+              pulled={state.source === "pull"}
+              encrypted={summary?.encrypted === true}
+            />
+          ) : null}
           {server?.status === "needs_attention" && server.hold && server.hold.items.length > 0 ? (
             // What did come across stays switched off until Go live, which
             // only this button releases: starting over waits for it.
             <HoldPanel state={state} onGoLive={() => void goLive()} />
           ) : null}
-          {holdAwaitingGoLive(state) ? null : (
+          {server && server.stoppedRestoreLeft !== "items" ? (
+            // Listed only once the projects came across: until their pools are chosen, only a pool picked for a chat serves it.
+            // Left out where only the items were saved: the backup goes to a new Arc, and here its pools are missing.
+            <PoolsToChoose
+              items={server.checklist.filter((item) => item.kind === "chooseAccountPools")}
+              canRestoreAgain={!server.stoppedRestoreLeft}
+            />
+          ) : null}
+          {holdAwaitingGoLive(state) ? null : server?.stoppedRestoreLeft || server?.tryAgainInChat ? (
+            <>
+              {server.stoppedRestoreLeft ? (
+                <StoppedRestoreWay
+                  left={server.stoppedRestoreLeft}
+                  pulled={state.source === "pull"}
+                  encrypted={summary?.encrypted === true}
+                  live={state.goLive.status === "done" || Boolean(server.hold?.releasedAt)}
+                />
+              ) : (
+                <p className="text-muted-foreground">To try again, ask in the chat that started this restore.</p>
+              )}
+              {/* The import stays in the page's address, so a reload brings it back: this is the way to the ordinary page. */}
+              <Button type="button" variant="outline" size="sm" className="h-8" onClick={flow.close}>
+                Close
+              </Button>
+            </>
+          ) : (
             <>
               {/* A restore reads each part once and deletes it, so there is nothing
                   to retry from: the backup has to come in again. */}
@@ -570,10 +619,10 @@ function HoldPanel({ state, onGoLive }: { state: RestoreState; onGoLive: () => v
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">Live: everything that was on at the old instance is switched back on here.</p>
         {state.goLive.restarting ? (
-          <RestoreNotice tone="info" title="Player One is restarting">
+          <RestoreNotice tone="info" title="Arc is restarting">
             <p className="flex items-center gap-2 text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              Player One restarts once so the restored plugins and hooks load. This page reconnects by itself.
+              Arc restarts once so the restored plugins and hooks load. This page reconnects by itself.
             </p>
           </RestoreNotice>
         ) : null}
@@ -598,7 +647,7 @@ function HoldPanel({ state, onGoLive }: { state: RestoreState; onGoLive: () => v
       </NoticeTitle>
       <HeldItems items={hold.items} />
       <NoticeText>
-        Stop the old instance first, then press Go live. Two instances on one Telegram bot, Discord bot, WhatsApp session or mailbox fight over it, and a shared sign-in stops working on whichever refreshes second.
+        If the old Arc is still running, stop it before you press Go live. Two Arcs on one Telegram bot, Discord bot, WhatsApp session or mailbox fight over it, and an account can be signed out of one of them.
       </NoticeText>
       {goLiveRestarts(hold.items) ? <NoticeText>{GO_LIVE_RESTART_WORDS}</NoticeText> : null}
       <Button type="button" className="justify-self-start" onClick={onGoLive} disabled={state.goLive.status === "working"}>
@@ -606,6 +655,57 @@ function HoldPanel({ state, onGoLive }: { state: RestoreState; onGoLive: () => v
         Go live
       </Button>
     </Notice>
+  );
+}
+
+/** A finish step's words, linked when its link is one of the app's own paths (`safeAppPath`), else plain. */
+function ChecklistLabel({ label, link }: { label: string; link: string | null }) {
+  const target = safeAppPath(link);
+  return target ? <Link to={target} className="text-primary hover:underline">{label}</Link> : <>{label}</>;
+}
+
+/** What the restore could not finish, one line each. */
+function FinishChecklist({ items }: { items: readonly FinishChecklistItem[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="space-y-2">
+      <h3 className="text-sm font-medium">Finish setting up</h3>
+      <ul className="space-y-2">
+        {items.map((item, index) => (
+          <li key={`${item.kind}-${index}`} className="flex items-start gap-2 text-sm">
+            {item.done ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--status-done))]" aria-hidden="true" />
+            ) : (
+              <Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            )}
+            <span className="min-w-0">
+              <span className={item.done ? "text-muted-foreground line-through" : ""}>
+                <ChecklistLabel label={item.label} link={item.link} />
+              </span>
+              <span className="sr-only">{item.done ? " (done)" : " (to do)"}</span>
+              {item.detail ? <span className="block text-xs text-muted-foreground">{item.detail}</span> : null}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * The projects whose pools must be chosen, on a restore that stopped. The backup's account pools come with its last
+ * part, so here they may be missing, and choosing Default Pool because it is the only one listed makes its accounts pay.
+ */
+function PoolsToChoose({ items, canRestoreAgain }: { items: readonly FinishChecklistItem[]; canRestoreAgain: boolean }) {
+  if (items.length === 0) return null;
+  return (
+    <>
+      <p className="text-muted-foreground">
+        The backup's account pools may not be on this Arc yet.
+        {canRestoreAgain ? " If you restore the backup again, choose the pools after that restore has finished." : null}
+      </p>
+      <FinishChecklist items={items} />
+    </>
   );
 }
 
@@ -633,32 +733,11 @@ function DoneView({ state, onGoLive, onStartOver }: { state: RestoreState; onGoL
         </div>
       </div>
       {summary ? <SummaryCounts summary={summary} /> : null}
+      {server?.existingProjects?.length ? <ExistingProjectsLine projects={server.existingProjects} /> : null}
 
       <HoldPanel state={state} onGoLive={onGoLive} />
 
-      {checklist.length > 0 ? (
-        <div className="space-y-2">
-          <h3 className="text-sm font-medium">Finish setting up</h3>
-          <ul className="space-y-2">
-            {checklist.map((item, index) => (
-              <li key={`${item.kind}-${index}`} className="flex items-start gap-2 text-sm">
-                {item.done ? (
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--status-done))]" aria-hidden="true" />
-                ) : (
-                  <Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                )}
-                <span className="min-w-0">
-                  <span className={item.done ? "text-muted-foreground line-through" : ""}>
-                    {item.link ? <Link to={item.link} className="text-primary hover:underline">{item.label}</Link> : item.label}
-                  </span>
-                  <span className="sr-only">{item.done ? " (done)" : " (to do)"}</span>
-                  {item.detail ? <span className="block text-xs text-muted-foreground">{item.detail}</span> : null}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      <FinishChecklist items={checklist} />
 
       <StartOver onClick={onStartOver} label="Restore another backup" />
     </section>

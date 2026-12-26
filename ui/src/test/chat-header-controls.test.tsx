@@ -175,6 +175,7 @@ import { clearSessionIndexReadCache } from "@/gateway/sessionIndexReadCache";
 import { LIVE_CALL_BADGE_LABEL } from "@/components/chat/LiveCallBadge";
 import { publishTelephonyCalls, resetTelephonyCallStoreForTests } from "@/lib/telephony-call-store";
 import type { TelephonyCallRecord } from "@/lib/telephony-calls";
+import { INBOX_BADGE_FILL } from "@/components/inbox-unified/inbox-badge";
 import { resetSharesStoreForTest } from "@/components/sharing/shares-store";
 import { shareRow } from "./helpers/sharing-fixtures";
 
@@ -999,7 +1000,7 @@ describe("Share", () => {
     expect(share).toHaveAccessibleName("Sharing is on, 1 member");
     expect(share).toHaveAttribute("title", "Sharing is on");
     // The same red as the corner's Inbox badge.
-    expect(read("components/OperatorInbox.tsx")).toMatch(/className="[^"]*\bbg-destructive\b[^"]*\btext-destructive-foreground\b[^"]*"/);
+    expect(INBOX_BADGE_FILL.unread).toBe("bg-destructive text-destructive-foreground");
     // No count without requests, and no mark on the ⋮, since Share is in view.
     expect(share.querySelector("[data-share-pill-badge]")).toBeNull();
     expect(screen.getByRole("button", { name: "Chat actions" }).querySelector("[data-share-menu-mark], [data-share-pill-badge]")).toBeNull();

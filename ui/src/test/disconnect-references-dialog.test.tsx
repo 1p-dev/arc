@@ -169,7 +169,7 @@ describe("DisconnectReferencesDialog for an account", () => {
 
   it("shows the runtime's own message when an account removal is allowed, and a fixed line only without one", () => {
     const message =
-      "1 chat pinned to it. Nothing stops them yet: a chat on a pool left empty stops until you add an account to that pool.";
+      "1 chat pinned to it. On its next turn, a chat pinned to this account stops and asks you to pick another.";
     const { unmount } = render(
       <MemoryRouter>
         <DisconnectReferencesDialog mode="account" name="Claude Work" left={{ ...ACCOUNT_CHATS, message }} onCancel={() => {}} onConfirm={() => {}} />
@@ -182,8 +182,17 @@ describe("DisconnectReferencesDialog for an account", () => {
         <DisconnectReferencesDialog mode="account" name="Claude Work" left={{ ...ACCOUNT_CHATS, message: "" }} onCancel={() => {}} onConfirm={() => {}} />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("alertdialog").querySelector("[data-disconnect-message]")?.textContent).toContain(
-      "Nothing stops these chats yet",
+    expect(screen.getByRole("alertdialog").querySelector("[data-disconnect-message]")?.textContent).toBe(
+      "On its next turn, a chat pinned to this account stops and asks you to pick another. A chat on a pool this leaves empty gets no answer until the pool has an account again or the chat is moved to another pool.",
+    );
+    unmount();
+    render(
+      <MemoryRouter>
+        <DisconnectReferencesDialog name="Codex" left={{ ...MAI, message: "" }} onCancel={() => {}} onConfirm={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("alertdialog").querySelector("[data-disconnect-message]")?.textContent).toBe(
+      "On its next turn, a chat pinned to one of its accounts stops and asks you to pick another. A chat with only one of its models picked gets no answer until it is changed, or moves to the default model. If a chat moves, a different account may pay. To keep them working, ask your agent to move them onto another connection first.",
     );
   });
 
@@ -231,8 +240,8 @@ describe("DisconnectReferencesDialog for an account", () => {
       label: "Account pool G1: used by agent coder",
     });
     expect(
-      accountOnlyPlaceOf({ group: "emptiedPools", where: "account pool Default Pool (no AI is left until you connect an account)" }),
-    ).toEqual({ label: "Account pool Default Pool: no AI is left until you connect an account" });
+      accountOnlyPlaceOf({ group: "emptiedPools", where: "account pool Default Pool (no account is left in it until you connect one)" }),
+    ).toEqual({ label: "Account pool Default Pool: no account is left in it until you connect one" });
     expect(accountOnlyPlaceOf({ group: "pools", where: "something else" })).toEqual({ label: "something else" });
     expect(referencePlaceOf({ group: "authOrder", where: "1p.json auth.order[x]" }).label).toBe("Account order for x");
   });
@@ -277,7 +286,7 @@ describe("settingPlaceOf", () => {
       label: "Web Search provider",
       href: "/admin/routing/other/web-search",
     });
-    expect(settingPlaceOf("1p.json talk.provider")).toEqual({ label: "Voice & Audio setting", href: "/admin/routing/other/voice" });
+    expect(settingPlaceOf("1p.json talk.provider")).toEqual({ label: "Voice setting", href: "/admin/voice/services" });
     expect(settingPlaceOf("1p.json agents.defaults.memorySearch.model")).toEqual({
       label: "Memory search model",
       href: "/admin/routing/other/embeddings",

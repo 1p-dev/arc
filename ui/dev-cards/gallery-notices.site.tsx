@@ -160,7 +160,7 @@ export const SITE_CASES: NoticeCase[] = [
   { id: "site-memory-sleep-faults", group: "Banners", where: "MemorySleepFaults, components/dashboard/MemorySleepFaults.tsx:50", node: <MemorySleepFaultsMarkup /> },
   { id: "site-job-needs-attention", group: "Banners", where: "Jobs (attentionBanner), pages/Jobs.tsx:855", node: <JobNeedsAttentionMarkup /> },
   { id: "site-job-needs-input", group: "Banners", where: "Jobs (attentionBanner), pages/Jobs.tsx:883 (was :880)", node: <JobNeedsInputMarkup /> },
-  { id: "site-voice-unavailable", group: "Banners", where: "AgentVoiceEditor, components/AgentVoiceEditor.tsx:309", node: <VoiceUnavailableMarkup /> },
+  { id: "site-voice-unavailable", group: "Banners", where: "AgentCallRow, components/voice-page/agents/AgentCallRow.tsx", node: <VoiceUnavailableMarkup /> },
   { id: "site-early-access", group: "Banners", where: "Endpoints, pages/Endpoints.tsx:302; FlowRuns, pages/FlowRuns.tsx:169 (adds mb-4)", node: <EarlyAccessMarkup /> },
   { id: "site-runtime-unsupported", group: "Banners", where: "Endpoints, pages/Endpoints.tsx:314", node: <RuntimeUnsupportedMarkup /> },
   { id: "site-phone-lines-unavailable", group: "Banners", where: "AdminPhoneLines, pages/admin/AdminPhoneLines.tsx:388", node: <PhoneLinesUnavailableMarkup /> },
@@ -224,7 +224,7 @@ export const SITE_CASES: NoticeCase[] = [
   },
 
   // Inline warnings
-  { id: "site-voice-plan-refused", group: "Inline warnings", where: "AgentVoiceEditor, components/AgentVoiceEditor.tsx:316", node: <VoicePlanRefusedMarkup /> },
+  { id: "site-voice-plan-refused", group: "Inline warnings", where: "AgentVoiceProblems, components/voice-page/agents/AgentVoiceProblems.tsx", node: <VoicePlanRefusedMarkup /> },
   { id: "site-no-failover", group: "Inline warnings", where: "ModelRoutingEditor, components/ModelRoutingEditor.tsx:488", node: <NoFailoverMarkup /> },
   { id: "site-non-agentic", group: "Inline warnings", where: "ModelRoutingEditor, components/ModelRoutingEditor.tsx:505", node: <NonAgenticMarkup /> },
   { id: "site-chain-blocked", group: "Inline warnings", where: "RoutingSection (Default tab), components/settings/RoutingSection.tsx:1261", node: <ChainBlockedMarkup /> },

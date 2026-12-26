@@ -151,7 +151,7 @@ describe("Inbox command approvals", () => {
 
   it("lists a card unanswered for two minutes under Needs you and counts it on the tray", () => {
     renderInboxApp();
-    expect(tray()).toHaveAccessibleName("Inbox, 1 needs you");
+    expect(tray()).toHaveAccessibleName("Inbox, 1 unread, 1 waiting for you");
     openPanel();
     const listed = within(section("Needs you")).getByText("Can Nova use Python?");
     expect(listed.closest("[data-inbox-row]")?.getAttribute("data-inbox-row")).toBe("approval:approval-1");

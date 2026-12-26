@@ -14,6 +14,7 @@ import {
   itemFromHistory,
   itemFromMail,
   itemFromReplyAlert,
+  itemFromShareRequest,
   replyAlertDetails,
   REPLY_PREVIEW_MAX_CHARS,
   splitSections,
@@ -190,6 +191,29 @@ describe("Inbox rows", () => {
       expect(item.kindWord).not.toBe("Needs your answer");
       expect(item.stateMark).toBeUndefined();
     }
+  });
+
+  it("keeps what has no read state of its own unread until it is dealt with", () => {
+    const approval = { id: "a1", request: { command: "pnpm install", agentId: "ada" }, createdAtMs: NOW, expiresAtMs: NOW + 10 * MIN } as PendingExecApproval;
+    expect(itemFromApproval(approval, false, names, NOW).unread).toBe(true);
+    expect(itemFromApproval(approval, true, names, NOW).unread).not.toBe(true);
+    const join = { requestId: "r1", displayName: "Kim", shareName: "Lease", createdAt: NOW } as Parameters<typeof itemFromShareRequest>[0];
+    expect(itemFromShareRequest(join, NOW).unread).toBe(true);
+
+    // The server always answers `unread: false` for a Vault request.
+    for (const pending of [VAULT_FIXTURES.accessPending, VAULT_FIXTURES.capabilityPending]) {
+      expect(pending.unread).toBe(false);
+      const row = waitingRowOf(pending, NOW);
+      expect(itemFromEntry(row, NOW, undefined, "pending").unread).toBe(true);
+      // Its state could not be read: it still waits.
+      expect(itemFromEntry(row, NOW).unread).toBe(true);
+      expect(itemFromEntry(row, NOW, undefined, "settled").unread).toBe(false);
+      expect(itemFromEntry(row, NOW, undefined, "expired").unread).toBe(false);
+    }
+
+    // A question follows the server.
+    expect(itemFromEntry(waitingRowOf(req("q1", { unread: false }), NOW), NOW).unread).toBe(false);
+    expect(itemFromEntry(waitingRowOf(req("q2", { unread: true }), NOW), NOW).unread).toBe(true);
   });
 
   it("mixes every kind by time, newest first, with expired approvals and good-news mail in Updates", () => {

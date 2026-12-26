@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
+import { QuietScroller } from "@/components/QuietScroller";
 import { sourceRange } from "@/lib/reading-anchor/dom";
 import { lineRanges } from "@/lib/reading-anchor/source-text";
 import { cn } from "@/lib/utils";
@@ -37,8 +38,7 @@ export default function LineHighlightView({
       <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
         <div className="flex items-center gap-2 px-4 py-2 border-b border-border text-xs text-muted-foreground">
           <span>
-            Lines {first}
-            {last !== first ? `–${last}` : ""} highlighted
+            {last !== first ? `Lines ${first}–${last}` : `Line ${first}`} highlighted
           </span>
           <button
             type="button"
@@ -48,7 +48,7 @@ export default function LineHighlightView({
             Clear highlight
           </button>
         </div>
-        <div className="p-4 overflow-x-auto font-mono text-xs leading-relaxed">
+        <QuietScroller axis="x" className="p-4 overflow-x-auto font-mono text-xs leading-relaxed">
           {lines.map((ln, i) => {
             const n = i + 1;
             const inRange = n >= first && n <= last;
@@ -56,17 +56,18 @@ export default function LineHighlightView({
               <div
                 key={n}
                 ref={n === first ? targetRef : undefined}
-                className={inRange ? "bg-brand-icon/10 -mx-4 px-4" : undefined}
+                // The row itself never wraps, or a line wider than the view starts on the row below its number.
+                className={cn("whitespace-pre", inRange && "bg-brand-icon/10 -mx-4 px-4")}
                 {...sourceRange(ranges[i].start, ranges[i].end)}
               >
                 <span aria-hidden="true" className="select-none inline-block w-12 pr-3 text-right text-muted-foreground/50">
                   {n}
                 </span>
-                <span className="whitespace-pre">{ln || " "}</span>
+                <span>{ln || " "}</span>
               </div>
             );
           })}
-        </div>
+        </QuietScroller>
       </div>
     </div>
   );

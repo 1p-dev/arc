@@ -190,7 +190,7 @@ afterEach(() => {
 
 describe("the live arc app", () => {
   it("names only scripts it has", () => {
-    const named = [...arcLiveFile("index.html").matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]);
+    const named = arcLiveScripts({ shipped: true });
     expect(named.length).toBeGreaterThan(5);
     for (const name of named) expect(() => arcLiveFile(name)).not.toThrow();
   });
@@ -345,7 +345,7 @@ describe("the live arc app", () => {
     await settle();
     expect(document.querySelectorAll("form")).toHaveLength(0);
     expect(document.querySelectorAll("button[type='submit']")).toHaveLength(0);
-    const scripts = [...arcLiveFile("index.html").matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]).filter((name) => !name.startsWith("__"));
+    const scripts = arcLiveScripts();
     for (const name of scripts) expect([name, /h\(\s*["']form["']|createElement\(\s*["']form["']|requestSubmit\(|\.submit\(\)/.test(arcLiveFile(name))]).toEqual([name, false]);
   });
 });

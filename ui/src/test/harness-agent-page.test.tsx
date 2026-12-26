@@ -73,7 +73,7 @@ vi.mock("@/components/permissions/useAgentPermissions", () => ({ useAgentPermiss
 vi.mock("@/components/agent-memory/AgentMemoryAccess", () => ({
   AgentMemoryAccess: () => createElement("div", { "data-testid": "memory-access" }),
 }));
-vi.mock("@/components/AgentVoiceEditor", () => ({ AgentVoiceEditor: () => null }));
+vi.mock("@/components/voice-page/agents/AgentVoiceSection", () => ({ AgentVoiceSection: () => null }));
 vi.mock("@/components/PromptTab", () => ({ PromptTab: () => null }));
 vi.mock("@/components/projects/EntityProjectsTab", () => ({ EntityProjectsTab: () => null }));
 vi.mock("@/pages/agents/InfoTab", () => ({ InfoTab: () => createElement("div", { "data-testid": "info-tab" }) }));
@@ -87,7 +87,9 @@ vi.mock("@/pages/agents/AgentDeleteDialog", () => ({
 vi.mock("@/components/AgentChatButton", () => ({
   AgentChatButton: () => createElement("button", { "data-testid": "agent-chat-button" }, "Chat"),
 }));
-vi.mock("@/monitors/instances", () => ({ agentsMonitor: { refresh: vi.fn() } }));
+vi.mock("@/monitors/instances", () => ({
+  agentsMonitor: { data: null, loading: false, error: null, on: vi.fn(() => () => {}), refresh: vi.fn() },
+}));
 
 import { GatewayContext } from "@/gateway/store";
 import AgentDetail from "@/pages/AgentDetail";
@@ -348,6 +350,17 @@ describe("a harness agent's Advanced", () => {
     await waitFor(() => expect(state.toolsTab).toHaveBeenCalled());
     expect(tabNames("Advanced sections")).toEqual(["Tools", "Prompt", "Dangerous"]);
   });
+});
+
+describe("the foot of an agent's page", () => {
+  it.each(["/agents/ada/advanced/tools", "/agents/ada/advanced/prompt", "/agents/robin/advanced/tools"])(
+    "leaves room under the tab's last row for the Help launcher at %s",
+    (path) => {
+      renderPage(path);
+      // 48px here and the page's own 40px (PageShell's py-10) pass the launcher's top edge, 80px off the foot.
+      expect(screen.getByTestId("agent-page-body")).toHaveClass("md:pb-12");
+    },
+  );
 });
 
 describe("an agent whose harness is no longer supported", () => {

@@ -100,7 +100,7 @@ export function summaryClampText(clamp: SummaryClamp, effectiveTokens: number): 
 export function notApplicableText(reason: NotApplicableReason | null): string {
   switch (reason) {
     case "memory_session":
-      return "This chat belongs to Player One's memory system, which looks after its own context, so these settings do not apply.";
+      return "This chat belongs to Arc's memory system, which looks after its own context, so these settings do not apply.";
     case "server_compaction":
       return "The provider compacts this conversation on its own server, so these settings do not apply.";
     case "native_mode":
@@ -157,7 +157,7 @@ export function idleReasonText(idle: IdleInfo): string | null {
     case "server_compaction":
       return "Not needed here. The provider compacts this conversation on its own server.";
     case "memory_session":
-      return "Not used here. This chat belongs to Player One's memory system, which looks after its own context.";
+      return "Not used here. This chat belongs to Arc's memory system, which looks after its own context.";
     case "native_mode":
       return "Not used here. This chat runs in a mode that looks after its own context.";
     case "history_limited":

@@ -326,7 +326,7 @@ export function guideSteps(value: unknown): GuideStep[] {
 
 /** The steps as plain text, for the person to send to whoever does the provider's part. */
 export function guideAsText(providerLabel: string, steps: GuideStep[]): string {
-  const lines = [`Setting up ${providerLabel} for Player One:`, ""];
+  const lines = [`Setting up ${providerLabel} for Arc:`, ""];
   steps.forEach((step, index) => {
     lines.push(`${index + 1}. ${step.title}`);
     if (step.body) lines.push(`   ${step.body}`);
@@ -335,7 +335,7 @@ export function guideAsText(providerLabel: string, steps: GuideStep[]): string {
     if (step.tip) lines.push(`   (${step.tip})`);
     lines.push("");
   });
-  lines.push("Then add the downloaded JSON file on Player One's Connections page, or hand it back privately: it holds a secret.");
+  lines.push("Then add the downloaded JSON file on Arc's Connections page, or hand it back privately: it holds a secret.");
   return lines.join("\n");
 }
 

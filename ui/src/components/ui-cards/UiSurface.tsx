@@ -31,7 +31,7 @@ import { RemovedFilesContext, type RemovedFilesStore } from "./components/remove
 import { FilesDrawnContext, type FilesDrawn } from "./components/files-drawn";
 import { CollapsedFieldsContext, useCollapsedFieldsState } from "./components/collapsed-fields";
 import { CardChangedContext, useCardEdits, type SaveValues } from "./host/live-sync";
-import { AnsweredSecretsContext, FormDraftContext, SecretsRefusedContext, type FormDraftApi } from "./components/form-context-b";
+import { AnsweredSecretsContext, FormDraftContext, SecretsRefusedContext, VaultAgainContext, type FormDraftApi } from "./components/form-context-b";
 import { HostProvider, SurfaceView, type View } from "./host/binding";
 import { DENY_WORKSPACE_LINKS, WorkspaceLinkContext, type WorkspaceLinkHost } from "./components/link-policy";
 import { cardData, cardMessages, type CardRecord } from "./host/cardRecord";
@@ -74,9 +74,13 @@ export type UiSurfaceProps = {
   reopen?: (values?: Record<string, unknown>) => void;
   /** The vault fields the answer carried, by binding name, from the chat's row about it: an answered form reads them back as "secret". */
   answeredSecrets?: readonly string[];
+  /** The vault fields, by binding name, whose secret went with an answer that was refused: each must be filled again. */
+  vaultAgain?: readonly string[];
   /** The views to draw with: the merged registry unless a test says otherwise. */
   views?: View[];
 };
+
+const NONE: readonly string[] = [];
 
 /** The engine for one card and spec and the diagnostics it has reported, as an external store. */
 type Mounted = {
@@ -197,6 +201,7 @@ export default function UiSurface({
   pressContext,
   reopen,
   answeredSecrets,
+  vaultAgain = NONE,
   views = VIEWS,
 }: UiSurfaceProps) {
   // The latest handler, so a press on a long-lived engine reaches the current host.
@@ -258,6 +263,8 @@ export default function UiSurface({
     [drafting, uiId, revision],
   );
 
+  const fillAgain = useMemo(() => ({ at: `${card.round}:${revision}`, names: vaultAgain }), [card.round, revision, vaultAgain]);
+
   // A list of files says when it has drawn its chips; until then a press leaves its kept list out.
   const filesDrawn = useMemo<FilesDrawn>(
     () => (listId) => {
@@ -317,6 +324,7 @@ export default function UiSurface({
           <FormDraftContext.Provider value={formDraft}>
             <AnsweredSecretsContext.Provider value={answeredSecrets ?? null}>
               <SecretsRefusedContext.Provider value={card.secretsRefused === true}>
+                <VaultAgainContext.Provider value={fillAgain}>
                 <OpenFileContext.Provider value={openFile ?? null}>
                   <WorkspaceLinkContext.Provider value={workspaceLink ?? DENY_WORKSPACE_LINKS}>
                     <RemovedFilesContext.Provider value={removedFiles}>
@@ -328,6 +336,7 @@ export default function UiSurface({
                     </RemovedFilesContext.Provider>
                   </WorkspaceLinkContext.Provider>
                 </OpenFileContext.Provider>
+                </VaultAgainContext.Provider>
               </SecretsRefusedContext.Provider>
             </AnsweredSecretsContext.Provider>
           </FormDraftContext.Provider>

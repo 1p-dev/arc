@@ -98,7 +98,7 @@ describe("Inbox share join requests", () => {
 
   it("counts as needing the operator on the tray", async () => {
     renderWith([requestRow()]);
-    await waitFor(() => expect(tray()).toHaveAccessibleName("Inbox, 1 needs you"));
+    await waitFor(() => expect(tray()).toHaveAccessibleName("Inbox, 1 unread, 1 waiting for you"));
   });
 
   it("opens with Approve and No, and Approve calls the person-only answer; nothing is answered without a press", async () => {

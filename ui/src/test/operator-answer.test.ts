@@ -30,8 +30,23 @@ describe("who answered a request", () => {
     expect(operatorAnswerSource({ answeredVia: "arc-app", answeredFrom: { displayName: "Live arc" } })).toBe("App · Live arc");
   });
 
+  it("includes the full username when answeredFrom.person is present", () => {
+    expect(
+      operatorAnswerSource({
+        answeredVia: "in-app",
+        answeredFrom: { person: { id: "u-sam", name: "sam@example.com" } },
+      }),
+    ).toBe("in-app · sam@example.com");
+    expect(
+      operatorAnswerSource({
+        answeredVia: "arc-app",
+        answeredFrom: { displayName: "Live arc", person: { id: "u-sam", name: "sam@example.com" } },
+      }),
+    ).toBe("App · Live arc · sam@example.com");
+  });
+
   it("reads the app channel as the runtime records it", () => {
-    const sender = readFileSync(path.resolve(__dirname, "../../../runtime/src/apps/permissions/sender.ts"), "utf8");
-    expect(sender).toContain(`export const ARC_APP_SOURCE_CHANNEL = "${ARC_APP_ANSWER_CHANNEL}";`);
+    const source = readFileSync(path.resolve(__dirname, "../../../runtime/src/sessions/remote-author.ts"), "utf8");
+    expect(source).toContain(`export const ARC_APP_SOURCE_CHANNEL = "${ARC_APP_ANSWER_CHANNEL}";`);
   });
 });

@@ -166,6 +166,25 @@ describe("the spaces step", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
+  it("connects a memory kept here again with the projects and access it had, and asks for neither", async () => {
+    const connectAgain = "Already here as the memory Kept (fold:k). Connecting it again from this account is allowed.";
+    spaces = [{ id: "k", title: "Kept", summary: "", connectedHere: [{ sourceId: "s3", name: "Kept", ref: "fold:k", manual: true, memory: { id: "m-1", waiting: true }, connectAgain }], keeps: { projectIds: ["p-2"], everyProject: false } }];
+    renderAddAccount({ step: "choose", group: "memory" });
+    await waitFor(() => expect(hasCard("memory:fold-cloud")).toBe(true));
+    fireEvent.click(cardOf("memory:fold-cloud"));
+    fireEvent.change(await screen.findByLabelText("Query address"), { target: { value: "https://query.fold.example" } });
+    fireEvent.change(screen.getByLabelText("Personal access token"), { target: { value: "t" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect Fold" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Connect Kept" }));
+    expect(within(row("k")).getByText(/keeps where it is used \(Support\) and what agents may do there/)).toBeInTheDocument();
+    expect(within(row("k")).queryByText("Used in")).toBeNull();
+    expect(within(row("k")).queryByText("Agents may")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Connect 1 and continue" }));
+    await screen.findByText("Fold is connected");
+    // No projects and no access are named, so the runtime keeps the memory's own.
+    expect(calls("memory_accounts.connect")).toEqual([{ account: "fold-cloud:1", space: "k" }]);
+  });
+
   it("opens Use and update only at Contributor or above", async () => {
     await addFold();
     fireEvent.click(screen.getByRole("checkbox", { name: "Connect Launch notes" }));

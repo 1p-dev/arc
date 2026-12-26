@@ -16,6 +16,7 @@ import {
   getThreadMessageScrollTop,
   getThreadNavigationWheelDelta,
   reconcileCompletedThreadNavigationKey,
+  renewThreadReaderAnchor,
   scheduleThreadMessageCentering,
   scheduleThreadMessageLookup,
   scheduleThreadNavigationTargetLookup,
@@ -466,7 +467,7 @@ describe("thread navigation", () => {
     bubble.getBoundingClientRect = () => ({ top: messageTop + 4, bottom: messageTop + 120 } as DOMRect);
 
     const anchor = captureThreadReaderAnchor(viewport);
-    expect(anchor?.block).toEqual({ path: [0], viewportOffset: 0.5 });
+    expect(anchor?.block).toMatchObject({ path: [0], viewportOffset: 0.5 });
 
     // The column widens: the first child is hidden, and the message has moved.
     first.getBoundingClientRect = () => ({ top: 0, bottom: 0 } as DOMRect);
@@ -495,10 +496,153 @@ describe("thread navigation", () => {
     target.getBoundingClientRect = () => ({ top: 60, bottom: 400 } as DOMRect);
 
     const anchor = captureThreadReaderAnchor(viewport);
-    expect(anchor?.block).toEqual({ path: [2], viewportOffset: -40 });
+    expect(anchor?.block).toMatchObject({ path: [2], viewportOffset: -40 });
 
     target.getBoundingClientRect = () => ({ top: 130, bottom: 500 } as DOMRect);
     expect(getThreadReaderAnchorAdjustment(viewport, anchor!)).toBe(70);
+  });
+
+  it("holds the block itself when something above it leaves the message, and finds it by its path once drawn afresh", () => {
+    const { viewport, paragraphs } = reflowScenario();
+    const anchor = captureThreadReaderAnchor(viewport);
+    // Paragraph 7 is now the seventh child, not the eighth, and 300px further up.
+    paragraphs[0].remove();
+    const place = (top: number) => () => ({ top, bottom: top + 300 } as DOMRect);
+    paragraphs[7].getBoundingClientRect = place(-200);
+    paragraphs[8].getBoundingClientRect = place(100);
+    expect(getThreadReaderAnchorAdjustment(viewport, anchor!)).toBe(-300);
+
+    // Every paragraph drawn afresh: the path is all there is to go by.
+    const again = reflowScenario();
+    const before = captureThreadReaderAnchor(again.viewport);
+    again.reflow();
+    again.message.replaceChildren(
+      ...again.paragraphs.map((paragraph) => {
+        const copy = document.createElement("p");
+        copy.getBoundingClientRect = paragraph.getBoundingClientRect;
+        return copy;
+      }),
+    );
+    expect(getThreadReaderAnchorAdjustment(again.viewport, before!)).toBe(420);
+  });
+
+  it("holds the words a reader is at in a running reply, not the empty room that moves down under them", () => {
+    const viewport = document.createElement("div");
+    const message = document.createElement("article");
+    message.dataset.messageId = "running";
+    // The reply's words stand in a mark without a box (smart-text.tsx), and under them the room for the next line.
+    message.innerHTML = '<div id="body"><div id="words" style="display: contents"><p></p><p></p></div><div id="room"></div></div>';
+    viewport.append(message);
+    document.body.append(viewport);
+    viewport.getBoundingClientRect = () => ({ top: 100 } as DOMRect);
+    const [body, words, room] = ["#body", "#words", "#room"].map((id) => message.querySelector<HTMLElement>(id)!);
+    const [above, read] = message.querySelectorAll("p");
+    let end = 900;
+    const at = (element: HTMLElement, rect: () => [number, number]) => {
+      element.getBoundingClientRect = () => ({ top: rect()[0], bottom: rect()[1] } as DOMRect);
+    };
+    at(message, () => [-500, end + 30]);
+    at(body, () => [-500, end + 30]);
+    at(words, () => [0, 0]);
+    at(above, () => [-500, 40]);
+    at(read, () => [40, end]);
+    at(room, () => [end, end + 30]);
+
+    const anchor = captureThreadReaderAnchor(viewport);
+    expect(anchor?.block).toMatchObject({ path: [0, 0, 1], viewportOffset: -60 });
+    // Another line is written further down.
+    end += 26;
+    expect(getThreadReaderAnchorAdjustment(viewport, anchor!)).toBe(0);
+    viewport.remove();
+  });
+
+  /** A message of `html`, its elements placed by id, the view's top edge at 100. */
+  const placed = (html: string, places: Record<string, [number, number]>) => {
+    const viewport = document.createElement("div");
+    viewport.innerHTML = `<article data-message-id="reply" id="message">${html}</article>`;
+    viewport.getBoundingClientRect = () => ({ top: 100 } as DOMRect);
+    const at = (id: string) => viewport.querySelector<HTMLElement>(`#${id}`)!;
+    for (const id of Object.keys(places)) {
+      at(id).getBoundingClientRect = () => ({ top: places[id][0], bottom: places[id][1] } as DOMRect);
+    }
+    return { viewport, at, places };
+  };
+
+  it("holds the text under a list when the list the reader is in leaves, and a rule with it", () => {
+    const { viewport, at, places } = placed(
+      '<div id="body" data-glide-body><div id="list"><ul id="lines"></ul></div><hr id="rule"><div id="words" style="display: contents"><p id="first"></p><p id="second"></p></div><div id="room" data-glide-room></div></div>',
+      { message: [40, 900], body: [40, 860], list: [40, 200], lines: [50, 190], rule: [210, 211], words: [0, 0], first: [224, 300], second: [312, 400], room: [400, 430] },
+    );
+    const anchor = captureThreadReaderAnchor(viewport)!;
+    expect(anchor.block).toMatchObject({ element: at("lines"), viewportOffset: -50 });
+    expect(anchor.block?.next?.map(({ element, viewportOffset }) => [element.id, viewportOffset])).toEqual([["rule", 110], ["first", 124], ["second", 212]]);
+
+    at("list").remove();
+    at("rule").remove();
+    places.first = [40, 116];
+    places.second = [128, 216];
+    expect(getThreadReaderAnchorAdjustment(viewport, anchor)).toBe(40 - 224);
+
+    // Carried along a scroll, the text goes with it.
+    expect(shiftThreadReaderAnchor(anchor, 30).block?.next?.map(({ viewportOffset }) => viewportOffset)).toEqual([80, 94, 182]);
+  });
+
+  it("notes afresh what stands under the block once the block has grown", () => {
+    const { viewport, at, places } = placed('<div id="body" data-glide-body><div id="list"></div><p id="first"></p></div>', {
+      message: [40, 900],
+      body: [40, 860],
+      list: [40, 200],
+      first: [212, 300],
+    });
+    const anchor = captureThreadReaderAnchor(viewport)!;
+    places.list = [40, 260];
+    places.first = [272, 360];
+    expect(getThreadReaderAnchorAdjustment(viewport, anchor)).toBe(0);
+    const renewed = renewThreadReaderAnchor(viewport, anchor);
+    at("list").remove();
+    places.first = [40, 128];
+    expect(getThreadReaderAnchorAdjustment(viewport, renewed)).toBe(40 - 272);
+  });
+
+  it("follows the block when its reply gets another id as it is first written down", () => {
+    const { viewport, at, places } = placed('<p id="read"></p>', { message: [40, 400], read: [40, 400] });
+    const anchor = captureThreadReaderAnchor(viewport)!;
+    // In one step: the reply is written down, and a list in the reply above it leaves.
+    at("message").dataset.messageId = "reply-written-down";
+    places.message = [-60, 300];
+    places.read = [-60, 300];
+    expect(getThreadReaderAnchorAdjustment(viewport, anchor)).toBe(-100);
+    expect(renewThreadReaderAnchor(viewport, anchor).messageId).toBe("reply-written-down");
+  });
+
+  it("holds the list item, not a bold word in it", () => {
+    // jsdom gives an inline element no display of its own.
+    const { viewport, at } = placed('<ul id="list"><li id="item">One <strong id="bold" style="display: inline">two</strong></li></ul>', {
+      message: [40, 400],
+      list: [40, 400],
+      item: [60, 200],
+      bold: [110, 130],
+    });
+    expect(captureThreadReaderAnchor(viewport)?.block).toMatchObject({ element: at("item"), path: [0, 0] });
+  });
+
+  it("holds a box that scrolls by itself, not a line in it, but goes into one that only scrolls sideways", () => {
+    const html = (style: string) => `<div id="box" style="${style}"><div id="line"></div></div>`;
+    const places = (): Record<string, [number, number]> => ({ message: [40, 400], box: [40, 300], line: [90, 120] });
+    const console = placed(html("overflow-y: auto; max-height: 260px"), places());
+    expect(captureThreadReaderAnchor(console.viewport)?.block?.element).toBe(console.at("box"));
+    const code = placed(html("overflow-x: auto; overflow-y: auto"), places());
+    expect(captureThreadReaderAnchor(code.viewport)?.block?.element).toBe(code.at("line"));
+  });
+
+  it("never holds the empty room under a running reply", () => {
+    const { viewport, at } = placed('<div id="body" data-glide-body><p id="last"></p><div id="room" data-glide-room></div></div>', {
+      message: [40, 160],
+      body: [40, 130],
+      last: [40, 90],
+      room: [90, 120],
+    });
+    expect(captureThreadReaderAnchor(viewport)?.block).toMatchObject({ element: at("body"), path: [0] });
   });
 
   it("captures no block for a message with nothing to descend into", () => {

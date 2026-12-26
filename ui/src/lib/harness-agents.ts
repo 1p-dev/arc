@@ -111,6 +111,14 @@ export function harnessOfAgent(agentId: string | null | undefined): string | und
 }
 
 /**
+ * Whether Run on sends an agent's new chat to Antigravity from another usual place. Antigravity's own sign-in runs and
+ * pays for it there: it takes levels of its own, not the ones Arc lists, and with no model named the start settles one.
+ */
+export function onAntigravitySignIn(agentId: string | null | undefined, runOn: string | null | undefined): boolean {
+  return runOn === "antigravity" && harnessOfAgent(agentId) !== "antigravity";
+}
+
+/**
  * A new chat's key with an agent. A harness agent's chats are harness chats,
  * keyed `agent:<id>:acp:<uuid>`, which the runtime opens on its harness when
  * the person first writes into it; every other agent's are `agent:<id>:aa:<uuid>`.

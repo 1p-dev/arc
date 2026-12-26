@@ -207,13 +207,14 @@ export default function VoicePage() {
   const callProjectId = useProjectOptional()?.scopeProjectId;
   const voiceModels = useVoiceModels();
   // The voice providers' connections (Admin → Accounts): voice keeps no key of its own.
+  // Read for the pool of the new chat a call from here opens, as the call's start reads it.
   const {
     connections,
     connected,
     loading: connectionsLoading,
     error: connectionsError,
     ready,
-  } = useVoiceConnections();
+  } = useVoiceConnections({ agentId: form.agentId, projectId: callProjectId });
 
   const [transportState, setTransportState] = useState<"disconnected" | "connecting" | "connected">("disconnected");
   const [busy, setBusy] = useState(false);
@@ -577,9 +578,9 @@ export default function VoicePage() {
           className="h-fit space-y-6"
           description={(
             <>
-              Edit the call profile below. The installation&apos;s voice models and voice health are in{" "}
-              <Link to="/admin/voice" className="font-medium text-primary hover:underline">
-                Admin &rarr; Voice Models
+              Edit the call profile below. The installation&apos;s voice services and their checks are in{" "}
+              <Link to="/admin/voice/services" className="font-medium text-primary hover:underline">
+                Admin &rarr; Voice
               </Link>.
             </>
           )}

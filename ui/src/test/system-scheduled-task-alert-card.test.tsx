@@ -36,6 +36,91 @@ describe("SystemNoticeCard scheduled task alert", () => {
     expect(card).not.toHaveTextContent("Tell the owner");
   });
 
+  it("says a task that may have done part of its work is not run again", () => {
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "scheduled-task-alert",
+          severity: "warn",
+          data: { jobId: "1667be77", jobName: "Send invoices", outcome: "failed", failureCount: 1, acted: true },
+        }}
+        text={text}
+      />,
+    );
+    const card = screen.getByRole("status");
+    expect(card).toHaveTextContent("Send invoices did not finish");
+    expect(card).toHaveTextContent(
+      "Part of its work may already be done, so Arc won't run it again. Check what was done, then run it again from its page if you still need it.",
+    );
+  });
+
+  it.each([
+    ["adds that the chat may carry on, for a task that ran in the main chat", true],
+    ["says nothing of a chat for a task that ran in a session of its own", false],
+  ])("%s", (_, mainChat) => {
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "scheduled-task-alert",
+          severity: "warn",
+          data: {
+            jobId: "1667be77",
+            jobName: "Send invoices",
+            outcome: "failed",
+            failureCount: 1,
+            acted: true,
+            ...(mainChat ? { mainChat: true } : {}),
+          },
+        }}
+        text={text}
+      />,
+    );
+    const card = screen.getByRole("status");
+    expect(card).toHaveTextContent("Arc won't run it again.");
+    const sentence = "The chat may still carry on with the work.";
+    if (mainChat) {
+      expect(card).toHaveTextContent(sentence);
+    } else {
+      expect(card).not.toHaveTextContent(sentence);
+    }
+  });
+
+  it.each([
+    ["scheduled", "Nothing was started, and Arc will try it again by itself."],
+    [
+      "switched-off",
+      "Nothing was started. The task is switched off, so run it from its page if you still need it.",
+    ],
+    [
+      "scheduler-off",
+      "Nothing was started. Scheduled tasks are switched off on this Arc, so run it from its page if you still need it.",
+    ],
+    ["unknown", "Nothing was started."],
+    [undefined, "Nothing was started."],
+  ])("for a task whose agent's settings could not be read, says only what holds when its retry is %s", (retry, words) => {
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "scheduled-task-alert",
+          severity: "warn",
+          data: {
+            jobId: "1667be77",
+            jobName: "Send invoices",
+            outcome: "failed",
+            failureCount: 1,
+            settingsUnreadable: true,
+            ...(retry ? { settingsRetry: retry } : {}),
+          },
+        }}
+        text={text}
+      />,
+    );
+    const card = screen.getByRole("status");
+    expect(card).toHaveTextContent("Send invoices did not run");
+    expect(card.textContent?.endsWith(`Arc couldn't read its agent's settings. ${words}`)).toBe(true);
+    expect(card).not.toHaveTextContent("did not finish");
+  });
+
   it("reads a delivery failure and a recovery differently", () => {
     const { rerender } = render(
       <SystemNoticeCard

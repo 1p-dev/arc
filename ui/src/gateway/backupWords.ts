@@ -6,6 +6,7 @@ import { formatDecimalBytes } from "@/lib/bytes";
 import {
   MAX_BACKUP_PASSPHRASE_LENGTH,
   MIN_BACKUP_PASSPHRASE_LENGTH,
+  type CollisionResolution,
   type ExportEstimateProgress,
   type ExportFailureCode,
   type FreshCheckStore,
@@ -26,7 +27,7 @@ import type { PlatformReauthError } from "@/lib/platform-reauth";
 /** A failed backup's short reason in a list row; the full message is behind Details. */
 export const EXPORT_FAILURE_WORDS: Record<ExportFailureCode, string> = {
   credentialShaped: "A file looked like it held a password or key. Back up with secrets, or remove the file.",
-  interrupted: "Player One restarted before the backup finished. Start it again.",
+  interrupted: "Arc restarted before the backup finished. Start it again.",
   notDownloadedInTime: "The parts were not downloaded in time, so the backup stopped. Start it again and keep the page open.",
   failed: "The backup stopped before it finished. Start it again.",
 };
@@ -59,14 +60,14 @@ export const PASSPHRASE_REFUSAL_WORDS: Record<PassphraseRefusalCode, string> = {
 
 /** Why `backup.import.unlock` refused, in plain words. */
 export const UNLOCK_REFUSAL_WORDS: Record<UnlockRefusalCode, string> = {
-  invalid_request: "Player One couldn't check the passphrase. Start the restore again.",
+  invalid_request: "Arc couldn't check the passphrase. Start the restore again.",
   passphrase_required: "Enter the backup's passphrase.",
   wrong_passphrase: "That passphrase is wrong. Try again.",
   too_many_attempts: "Too many wrong passphrases for this backup. Wait 15 minutes, then try again.",
   not_encrypted: "This backup isn't encrypted, so it needs no passphrase.",
   no_part: "There's no part of this backup here yet to check the passphrase against. Add the parts first.",
   integrity: "A part of this backup is damaged, so the passphrase can't be checked. Download that part again.",
-  unsupported: "This backup is encrypted in a way this version of Player One can't open. Update Player One, then try again.",
+  unsupported: "This backup is encrypted in a way this version of Arc can't open. Update Arc, then try again.",
 };
 
 /** Why a move or pull cannot go ahead, in plain words. Exhaustive over the contract's refusals. */
@@ -79,7 +80,7 @@ export const MOVE_REFUSAL_WORDS: Record<MoveRefusal, string> = {
   unreachable: "Can't reach the old instance. Check it is running and online, then try again.",
   no_public_address: "The old instance has no public address, so it can't send a move. Download the backup there instead.",
   part_too_large: "Part of this backup is too large to move. Download the backup instead.",
-  too_new: "This backup is from a newer version of Player One. Update this instance first.",
+  too_new: "This backup is from a newer version of Arc. Update this instance first.",
 };
 
 /** What stops a restore, in plain words. Exhaustive over the contract's blockers. */
@@ -89,11 +90,11 @@ export const PREVIEW_BLOCKER_WORDS: Record<PreviewBlockerCode, string> = {
   integrity: "A part is damaged. Download it again.",
   passphrase_required: "This backup is encrypted. Enter its passphrase.",
   wrong_passphrase: "That passphrase is wrong.",
-  too_new: "This backup is from a newer version of Player One. Update this instance first.",
-  too_old: "This backup is too old for this version of Player One.",
+  too_new: "This backup is from a newer version of Arc. Update this instance first.",
+  too_old: "This backup is too old for this version of Arc.",
   not_fresh: "A full restore needs a new, empty instance.",
   wont_fit: "This backup won't fit on this instance.",
-  check_failed: "Player One could not check that this instance can take this backup. Try again in a moment.",
+  check_failed: "Arc could not check that this instance can take this backup. Try again in a moment.",
 };
 
 /** Why an item of the backup is left out of the restore, in plain words. Exhaustive over the contract's codes. */
@@ -104,6 +105,22 @@ export const PREVIEW_ITEM_PROBLEM_WORDS: Record<PreviewItemProblemCode, string> 
   unsafe_path: "it points outside the backup",
 };
 
+/**
+ * What importing a backup in the oldest format does. It has no plan to count,
+ * so the review and the password check say this instead of zeros. `rules` are
+ * the rule for items already here and every exception to it.
+ */
+export function wholeBackupImportWords(rules: readonly CollisionResolution[], missingSomething: boolean): string {
+  const keeps = rules.includes("skip");
+  const overwrites = rules.includes("overwrite");
+  const words = !overwrites
+    ? "What isn't here yet is added. Some items already here can still be overwritten."
+    : !keeps
+      ? "What isn't here yet is added, and items already here are overwritten."
+      : "What isn't here yet is added. Items already here are kept or overwritten, as you chose for each. Some you keep can still be overwritten.";
+  return missingSomething ? `${words} Items missing something they need are left out.` : words;
+}
+
 /** How the fresh check's findings are grouped for the operator. */
 export type FreshFindingGroup = "work" | "accounts" | "added" | "history";
 
@@ -111,7 +128,7 @@ export type FreshFindingGroup = "work" | "accounts" | "added" | "history";
 export const FRESH_FINDING_GROUP_WORDS: Record<FreshFindingGroup, string> = {
   work: "Your work",
   accounts: "Accounts and keys",
-  added: "Things added to Player One",
+  added: "Things added to Arc",
   history: "Settings and history",
 };
 
@@ -149,17 +166,23 @@ export const REPLACED_BUILT_IN_WORDS: Record<keyof ReplacedBuiltIns, { heading: 
   workspaces: { heading: "Workspaces", words: (names, count) => `${names}, with ${count === 1 ? "its" : "their"} files` },
 };
 
+/** An account or pool set on one chat may not travel; the backup does not say which chats had one. The agent's card says the same (runtime `import-pool-lines.ts`). */
+const CHAT_CHOICE_WORDS =
+  "If a chat in this backup had an account or account pool of its own, that choice may not come with it. The chat then follows";
+export const CHAT_CHOICE_IMPORT_WORDS = `${CHAT_CHOICE_WORDS} this Arc's account pool settings.`;
+export const CHAT_CHOICE_RESTORE_WORDS = `${CHAT_CHOICE_WORDS} the account pool settings restored from the backup.`;
+
 /** Said on the preview of a backup whose parts are not encrypted: nothing proves who made it. */
 export const UNENCRYPTED_BACKUP_WORDS =
   "This backup is not encrypted, so it could have been changed. Only restore a backup you made.";
 
 /** Said when a backup asks for writes a restore never makes (an `integrity` blocker on the instance part). */
 export const UNRESTORABLE_BACKUP_WORDS =
-  "This backup asks to change parts of Player One that a restore never touches, so it can't be restored whole. Only restore a backup you made.";
+  "This backup asks to change parts of Arc that a restore never touches, so it can't be restored whole. Only restore a backup you made.";
 
 /** Said before Go live when it will restart Player One, and after, while it does. */
 export const GO_LIVE_RESTART_WORDS =
-  "Player One restarts once when you go live, so the restored plugins and hooks load. This page reconnects by itself.";
+  "Arc restarts once when you go live, so the restored plugins and hooks load. This page reconnects by itself.";
 
 /** What a full restore brings that runs code or grants access, in plain words. Exhaustive over the contract's kinds. */
 export const RESTORE_ACCESS_STORE_WORDS: Record<
@@ -191,7 +214,7 @@ export const RESTORE_ACCESS_STORE_WORDS: Record<
 /** How a store arrives, in plain words. Exhaustive over the contract's arrivals. */
 export const RESTORE_ARRIVAL_WORDS: Record<RestoreAccessStore["arrival"], string> = {
   paused: "Switched off until you press Go live.",
-  live: "Switched on as soon as Player One restarts.",
+  live: "Switched on as soon as Arc restarts.",
   notRestored: "Not restored.",
 };
 

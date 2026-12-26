@@ -9,6 +9,7 @@ import { Activity, Check, ChevronRight, ExternalLink, Volume2, VolumeX } from "l
 import type { ProviderAccount } from "@/gateway/jobsApi";
 import type { ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/providerUsage";
 import type { UsedForRow } from "@/gateway/accountUsedFor";
+import { formatPoolPlanLabel } from "@/lib/accountPoolDisplay";
 import type { BillingPhrase } from "@/lib/billingPhrase";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { providerStatusUrl } from "@/components/ProviderDetailModal";
@@ -194,9 +195,11 @@ function AccountHeader({
     chip.viaLabel ? `Through ${chip.viaLabel}` : isDirectAccount ? "Direct" : undefined,
   ].filter((part): part is string => Boolean(part));
   const verified = Boolean(account?.email) && account !== null && detailFlag(account, "emailVerified");
+  // A reading can send the plan as the provider's code, with a credit balance: the tag shows the plan's name alone.
+  const readPlan = chip.provider ? formatPoolPlanLabel(chip.provider, chip.provider.plan) : undefined;
   const snapshotPlan =
-    chip.provider?.plan && (!chipFamily || chip.provider.plan.trim().toLowerCase() !== chipFamily.toLowerCase())
-      ? chip.provider.plan.replace(/^(claude|chatgpt)\s+/i, "").trim() || chip.provider.plan
+    readPlan && (!chipFamily || readPlan.toLowerCase() !== chipFamily.toLowerCase())
+      ? readPlan.replace(/^(claude|chatgpt)\s+/i, "").trim() || readPlan
       : undefined;
 
   const body = (
@@ -236,7 +239,7 @@ function AccountHeader({
         <AccountTags
           plan={
             chip.provider?.signIn || isCpaKeyBillingUsage(chip.provider)
-              ? chip.provider?.plan
+              ? readPlan
               : (account ? planTierLabel(account) : undefined) ?? snapshotPlan
           }
           uses={uses}

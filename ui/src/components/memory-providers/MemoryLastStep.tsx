@@ -68,7 +68,7 @@ export function MemoryLastStep({
               <p>Here is what it will be used for.</p>
               {canBill ? (
                 <p>
-                  Player One only uses by itself what you already pay for. {account.providerName} bills per use, so
+                  Arc only uses by itself what you already pay for. {account.providerName} bills per use, so
                   nothing here is used until you choose below.
                 </p>
               ) : null}

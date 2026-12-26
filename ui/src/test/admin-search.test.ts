@@ -64,9 +64,9 @@ describe("admin search: the words people type", () => {
 
   it('"voice" finds the pages named for it, then Phone lines', () => {
     const found = routes("voice");
-    expect(found.slice(0, 2)).toEqual(["/admin/voice-harness", "/admin/routing"]);
+    expect(found.slice(0, 2)).toEqual(["/admin/voice", "/admin/voice-harness"]);
     expect(found).toContain("/admin/phone-lines");
-    expect(routes("voice", plainTree)[0]).toBe("/admin/routing");
+    expect(routes("voice", plainTree)[0]).toBe("/admin/voice");
   });
 
   it('"memory" finds the Memory section first, its pages, and the pages about memory elsewhere', () => {
@@ -81,10 +81,10 @@ describe("admin search: the words people type", () => {
     expect(routes("backup")[0]).toBe("/admin/backups");
     expect(routes("memories")[0]).toBe("/admin/memory");
     expect(routes("acc")[0]).toBe("/admin/accounts");
-    expect(routes("models voice")[0]).toBe("/admin/routing");
+    expect(routes("models voice")[0]).toBe("/admin/voice");
     expect(routes("acount")[0]).toBe("/admin/accounts");
-    expect(routes("vioce")[0]).toBe("/admin/voice-harness");
-    expect(routes("vioce", plainTree)[0]).toBe("/admin/routing");
+    expect(routes("vioce")[0]).toBe("/admin/voice");
+    expect(routes("vioce", plainTree)[0]).toBe("/admin/voice");
     expect(routes("machne")).toEqual(expect.arrayContaining(["/admin/resources", "/admin/gateway"]));
   });
 
@@ -103,7 +103,7 @@ describe("admin search: the words people type", () => {
 describe("admin search: the order", () => {
   it("puts the name as typed, then its start, before anything else", () => {
     expect(routes("vault")[0]).toBe("/admin/vault");
-    expect(routes("voice models")[0]).toBe("/admin/routing");
+    expect(routes("voice models")[0]).toBe("/admin/voice");
     expect(routes("routing & models")[0]).toBe("/admin/routing");
     expect(routes("phone")[0]).toBe("/admin/phone-lines");
   });

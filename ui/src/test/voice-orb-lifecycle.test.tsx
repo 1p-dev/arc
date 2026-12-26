@@ -30,6 +30,8 @@ const state = vi.hoisted(() => ({
   startPreparedVoiceBotSession: vi.fn(),
   toastError: vi.fn(),
   voiceSend: vi.fn(),
+  connectionsOptions: undefined as undefined | { sessionKey?: string; agentId?: string; poolId?: string },
+  poolDraft: null as null | { poolId: string; coversChildren: boolean },
 }));
 
 vi.mock("sonner", () => ({ toast: { error: state.toastError } }));
@@ -85,12 +87,16 @@ vi.mock("@/contexts/ChatModelContext", () => ({
   useChatModelOptional: () => ({
     applyPendingSessionSettings: state.applyPendingSessionSettings,
     confirmPendingSessionSettings: state.confirmPendingSessionSettings,
+    poolDraft: state.poolDraft,
   }),
 }));
 
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
 vi.mock("@/hooks/useVoiceConnections", () => ({
-  useVoiceConnections: () => ({ ready: true, refresh: state.refreshCredentials }),
+  useVoiceConnections: (options?: { sessionKey?: string; agentId?: string; poolId?: string }) => {
+    state.connectionsOptions = options;
+    return { ready: true, refresh: state.refreshCredentials };
+  },
 }));
 vi.mock("@/hooks/useWakeLock", () => ({ useWakeLock: () => undefined }));
 vi.mock("@/gateway/voiceGatewayApi", () => ({
@@ -139,6 +145,7 @@ function renderOrb(
 describe("VoiceOrb call finalisation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    state.poolDraft = null;
     state.applyPendingSessionSettings.mockResolvedValue({ model: "openai/gpt-5.4" });
     state.callbacks = null;
     state.connect.mockResolvedValue(undefined);
@@ -402,6 +409,23 @@ describe("VoiceOrb call finalisation", () => {
       need: { kind: "connect", agentId: "support-agent" },
     },
     {
+      name: "voice is connected but none of it is in the chat's pool",
+      arrange: () =>
+        state.refreshCredentials.mockResolvedValue([
+          { provider: "elevenlabs", connected: false, reason: "not-in-pool", message: "seam sentence", poolName: "G1" },
+          { provider: "openai", connected: false, reason: "not-in-pool", message: "seam sentence", poolName: "G1" },
+        ]),
+      need: { kind: "pool", agentId: "support-agent", poolName: "G1" },
+    },
+    {
+      name: "an outsider's chat pool has no voice (no pool name sent)",
+      arrange: () =>
+        state.refreshCredentials.mockResolvedValue([
+          { provider: "elevenlabs", connected: false, reason: "not-in-pool", message: "This isn't in this chat's account pool." },
+        ]),
+      need: { kind: "pool", agentId: "support-agent" },
+    },
+    {
       name: "the agent has no voice",
       arrange: () => state.gateway.request.mockResolvedValue({ ok: true, payload: { config: {} } }),
       need: { kind: "voice", agentId: "support-agent" },
@@ -435,8 +459,35 @@ describe("VoiceOrb call finalisation", () => {
     await waitFor(() => expect(onSetupNeeded).toHaveBeenCalledWith(need));
     await waitFor(() => expect(onDisconnected).toHaveBeenCalled());
     expect(onSetupNeeded).toHaveBeenCalledTimes(1);
+    // The check is read for this chat's pool, as the call's start reads it.
+    expect(state.connectionsOptions).toEqual({ sessionKey: "agent:support-agent:aa:voice-setup" });
     expect(state.voiceSend).not.toHaveBeenCalled();
     expect(state.prepareVoiceSession).not.toHaveBeenCalled();
+  });
+
+  it("lets the call start run instead of showing a setup card when a voice account in the pool is resting", async () => {
+    const restingMsg = "OpenAI has no account that can serve right now.";
+    state.refreshCredentials.mockResolvedValue([
+      { provider: "elevenlabs", connected: false, reason: "not-in-pool", message: "seam sentence", poolName: "G1" },
+      { provider: "openai", connected: false, reason: "unavailable", message: restingMsg },
+    ]);
+    state.prepareVoiceSession.mockRejectedValueOnce(new Error(restingMsg));
+    const onSetupNeeded = vi.fn();
+
+    render(
+      <MemoryRouter>
+        <VoiceOrb
+          size={140}
+          autoStart
+          agentId="support-agent"
+          sessionKey="agent:support-agent:aa:voice-resting"
+          onSetupNeeded={onSetupNeeded}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(state.prepareVoiceSession).toHaveBeenCalledTimes(1));
+    expect(onSetupNeeded).not.toHaveBeenCalled();
   });
 
   // 2026-11-16: "Follow the voice lists" deletes the agent's voice id on purpose (runtime/src/voice/own-voice.ts), so a
@@ -719,6 +770,21 @@ describe("VoiceOrb call finalisation", () => {
 
     await waitFor(() => expect(state.endPreparedVoiceSession).toHaveBeenCalledTimes(1));
     expect(state.endVoiceBotSession).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a new chat's call carries the pool picked for it", null, "g1"],
+    ["an existing chat's call names only the chat", "agent:main:aa:voice-lifecycle", undefined],
+  ])("%s, in the button's check and in the start", async (_case, sessionKey, poolId) => {
+    state.poolDraft = { poolId: "g1", coversChildren: true };
+    state.prepareVoiceSession.mockRejectedValue(new Error("stop here"));
+
+    renderOrb(vi.fn(), sessionKey);
+
+    await waitFor(() => expect(state.prepareVoiceSession).toHaveBeenCalledTimes(1));
+    expect(state.prepareVoiceSession.mock.calls[0][1].poolId).toBe(poolId);
+    expect(state.connectionsOptions?.poolId).toBe(poolId);
+    expect(state.connectionsOptions?.sessionKey).toBe(sessionKey ?? undefined);
   });
 
   it("applies a new chat's selected model before the first voice turn", async () => {

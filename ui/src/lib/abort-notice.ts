@@ -17,9 +17,12 @@ const HEADLINE = "Response interrupted";
 /** The marker's reason when a restart of the runtime cut the turn short. */
 const GATEWAY_RESTART_REASON = "gateway_restart";
 
+/** The marker's reason when the operator pressed Stop. */
+const USER_STOP_REASON = "user_stop";
+
 /** What follows "Response interrupted: ", by the marker's reason. */
 const REASON_CLAUSES: Record<string, string> = {
-  user_stop: "you stopped it",
+  [USER_STOP_REASON]: "you stopped it",
   stop_command: "stopped by command",
   manager_stop: "stopped by the session that manages it",
   superseded: "replaced by a newer message",
@@ -85,10 +88,24 @@ export type AbortNotice = {
 function clauseFromText(text: string): string | undefined {
   const match = text.match(/\[Response interrupted(\s+by user)?(?::\s*([^\]]+))?\]/);
   if (!match) return undefined;
-  if (match[1]) return REASON_CLAUSES.user_stop;
+  if (match[1]) return REASON_CLAUSES[USER_STOP_REASON];
   const reason = match[2]?.trim().replace(/\.$/, "");
   if (!reason || /[.!?]\s/.test(reason)) return undefined;
   return reason.charAt(0).toLowerCase() + reason.slice(1);
+}
+
+/**
+ * Whether an entry is the notice of the operator's own Stop, the one drawn as "you stopped it". A row stored before
+ * the marker carried a reason says so in its text alone.
+ */
+export function isOperatorStop(
+  system: { type: string; data?: Record<string, unknown> },
+  text: string,
+): boolean {
+  if (system.type !== "abort") return false;
+  const reason = system.data?.reason;
+  if (typeof reason === "string") return reason === USER_STOP_REASON;
+  return clauseFromText(text) === REASON_CLAUSES[USER_STOP_REASON];
 }
 
 function validDate(ms: unknown): Date | undefined {

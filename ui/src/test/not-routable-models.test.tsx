@@ -256,6 +256,38 @@ describe("Agent Models' Default tab", () => {
     await waitFor(() => expect(onSetSwitch).toHaveBeenCalledWith(keyOf(MINI), "always"));
   });
 
+  it.each([
+    ["on the account that is on", "switch"],
+    ["held after it was allowed", "Allow"],
+  ])("asks as Pay per use for a model that waits for its own yes, %s, and passes on the accounts it asked about", async (_what, by) => {
+    const allowAccounts = [{ id: `${MINI.provider}:on`, label: "Studio", setAt: "2026-12-01T00:00:00.000Z" }];
+    const waits = {
+      ...MINI,
+      billing: "in_your_plan",
+      decidedBy: "account",
+      allowAccounts,
+      notRoutable: { level: "account", reason: "placed_not_routable", ...(by === "Allow" ? { needsOk: true } : {}) },
+    } as ModelChoice;
+    const { onSetSwitch } = renderDefault({
+      accounts: KEY_ON,
+      models: [FLAGSHIP, waits, THINKER, PLAN, ALWAYS],
+      switches: { allowed: new Set(by === "Allow" ? [keyOf(MINI)] : []), blocked: new Set() },
+    });
+    if (!document.querySelector(`[data-chat-model="${keyOf(MINI)}"]`)) openGroup(FLAGSHIP.provider);
+    expect(switchFor(MINI)).toHaveAttribute("aria-checked", "false");
+    const row = document.querySelector(`[data-chat-model="${keyOf(MINI)}"]`) as HTMLElement;
+    if (by === "Allow") {
+      expect(within(row).getByText(/this model can add to your bill, so it needs an OK of its own for chat\./)).toBeTruthy();
+    }
+    fireEvent.click(by === "Allow" ? within(row).getByRole("button", { name: "Allow" }) : switchFor(MINI));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(onSetSwitch).not.toHaveBeenCalled();
+    expect(within(dialog).getByText("Pay per use")).toBeTruthy();
+    expect(within(dialog).getByText(`This covers one account: Studio · ${MINI.provider}:on.`)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Allow for chat" }));
+    await waitFor(() => expect(onSetSwitch).toHaveBeenCalledWith(keyOf(MINI), "always", allowAccounts));
+  });
+
   it("taking an allow away writes no switch, without asking", async () => {
     const { onSetSwitch } = renderDefault({ switches: { allowed: new Set([keyOf(MINI)]), blocked: new Set() } });
     openGroup(FLAGSHIP.provider);
@@ -426,8 +458,8 @@ describe("the marks in the pickers", () => {
     const chips = screen.getAllByText("Only when picked");
     expect(chips).toHaveLength(2);
     expect(chips.map((chip) => chip.getAttribute("title")).slice().sort()).toEqual([
-      "Player One does not use it by itself: its account is used for chat only when you pick it.",
-      "Player One does not use it by itself: you switched it off for automatic use. It still works when you pick it.",
+      "Arc does not use it by itself: its account is used for chat only when you pick it.",
+      "Arc does not use it by itself: you switched it off for automatic use. It still works when you pick it.",
     ]);
     fireEvent.click(screen.getByRole("button", { name: `Use ${FIRST.name}` }));
     expect(onSelect).toHaveBeenCalledWith(keyOf(FIRST));
@@ -458,7 +490,7 @@ describe("the marks in the pickers", () => {
       );
     const { unmount } = row({ ...FIRST, notRoutable: { level: "model", reason: "model_placed_not_routable" } });
     expect(screen.getByText("Only when picked").getAttribute("title")).toBe(
-      "Player One does not use it by itself: you switched it off for automatic use. It still works when you pick it.",
+      "Arc does not use it by itself: you switched it off for automatic use. It still works when you pick it.",
     );
     unmount();
     row(FIRST);
@@ -560,6 +592,13 @@ describe("the routing client's switches", () => {
     expect(request).toHaveBeenLastCalledWith("routing.model.setSwitch", { kind: "chat", modelKey: keyOf(KEPT), switch: "never" });
     await api.setModelSwitch(keyOf(KEPT), null);
     expect(request).toHaveBeenLastCalledWith("routing.model.setSwitch", { kind: "chat", modelKey: keyOf(KEPT), switch: null });
-    await expect(api.setModelSwitch(keyOf(KEPT), "always")).rejects.toThrow("routing store unavailable");
+    const asked = [{ id: "fixture:one", label: "Studio", setAt: "2026-12-01T00:00:00.000Z" }];
+    await expect(api.setModelSwitch(keyOf(KEPT), "always", "chat", asked)).rejects.toThrow("routing store unavailable");
+    expect(request).toHaveBeenLastCalledWith("routing.model.setSwitch", {
+      kind: "chat",
+      modelKey: keyOf(KEPT),
+      switch: "always",
+      accounts: [{ id: "fixture:one", setAt: "2026-12-01T00:00:00.000Z" }],
+    });
   });
 });

@@ -21,6 +21,7 @@ import {
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
+import type { RunOnEligibilityContext } from "@/components/routing-list/RunOnButton";
 import { DefaultEffortCard } from "@/components/settings/DefaultEffortSection";
 import { RoutingDiagnostics } from "@/components/settings/RoutingDiagnostics";
 import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
@@ -37,6 +38,8 @@ import type { AgentHarness } from "@/lib/harness-agents";
 import { useProjectOptional } from "@/contexts/ProjectContext";
 import { useAccountPools, type AccountPool } from "@/gateway/accountPools";
 import { providerProfileIds, withSwitch, type ChatModelSwitch, type ChatSwitches } from "@/lib/chatModelSwitches";
+import type { CoveredAccount } from "@/lib/coveredAccounts";
+import type { SetChatModelSwitch } from "@/components/settings/useSwitchAsking";
 import {
   isBillingChangedFailure,
   setUsedForPlace,
@@ -116,6 +119,37 @@ import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 // simulator. Data lives in the runtime's routing store -- applying changes
 // needs no restart.
 
+/**
+ * Extract exact pool/agent/project conditions fixed by a rule for `routing.eligibleHarnesses`.
+ * Only returns context when the rule itself fixes a single pool; without a fixed pool, sending agent
+ * or project lets the runtime pick a pool on its own and grey out harnesses that work in other pools.
+ */
+export function fixedRuleRunOnContext(
+  when: readonly RoutingPredicate[],
+): RunOnEligibilityContext | undefined {
+  const fixed: Partial<Record<"agent" | "project" | "pool", string | null>> = {};
+  for (const pred of when) {
+    if (pred.provider !== "agent" && pred.provider !== "project" && pred.provider !== "pool") {
+      continue;
+    }
+    if ((pred.op ?? "eq") !== "eq" || typeof pred.value !== "string") continue;
+    const value = pred.value.trim();
+    if (!value) continue;
+    const prev = fixed[pred.provider];
+    if (prev === undefined) {
+      fixed[pred.provider] = value;
+    } else if (prev !== value) {
+      fixed[pred.provider] = null;
+    }
+  }
+  if (!fixed.pool) return undefined;
+  return {
+    poolId: fixed.pool,
+    ...(fixed.agent ? { agentId: fixed.agent } : {}),
+    ...(fixed.project ? { projectId: fixed.project } : {}),
+  };
+}
+
 const SURFACE_OPTIONS = ["ui", "fold", "cli", "voice", "extension", "messaging", "api"];
 const TASK_OPTIONS = ["job", "flow", "run"];
 
@@ -139,6 +173,7 @@ const DROPPED_REASON_LABELS: Record<RouteDroppedModel["reason"], string> = {
   account_not_routable: "Accounts used only when you pick them",
   model_not_routable: "Only when you pick it (set by you)",
   account_removed: "Its account was removed",
+  router_name: "Names the router, not one of its accounts",
   not_used_in_arc: "Not used in Arc (switched off in its account window)",
 };
 
@@ -420,7 +455,7 @@ function RuleEditModal(props: {
   unavailableModels?: RoutingUnavailableModel[];
   /** The chat switches the page holds, and the write of one ("Use it automatically" on a refused fallback). */
   switches?: ChatSwitches;
-  onSetSwitch?: (modelKey: string, value: ChatModelSwitch) => Promise<boolean>;
+  onSetSwitch?: SetChatModelSwitch;
   onSave: (next: RoutingRule) => void;
   onClose: () => void;
   /** Header label — "Add Rule" for a brand-new rule, "Edit Rule" otherwise. */
@@ -657,6 +692,7 @@ function RuleEditModal(props: {
               <ModelRoutingEditor
                 compact
                 showRunOn
+                runOnContext={fixedRuleRunOnContext(draft.when)}
                 label="Models"
                 subtitle={
                   isAutoPick(draft.use)
@@ -964,7 +1000,7 @@ export function SimulateBox(props: {
               ? `None: chat is switched off for ${trace.activePoolName}`
               : result?.reason
                 ? sanitizeTraceText(result.reason, props.pools)
-                : "None: no provider is connected (Admin → Accounts)";
+                : "None: no provider is connected (Admin → Accounts & Pools)";
 
   return (
     <div className="space-y-5" data-routing-simulate>
@@ -1228,7 +1264,7 @@ export function SimulateBox(props: {
                 </>
               ) : (
                 <span className="font-sans font-normal text-muted-foreground">
-                  {noPrimaryReason ?? "None: no provider is connected (Admin → Accounts)"}
+                  {noPrimaryReason ?? "None: no provider is connected (Admin → Accounts & Pools)"}
                 </span>
               )}
             </span>
@@ -1406,7 +1442,7 @@ const MODELS_ASSIST_DEFS = [
       notes: "Provider sign-in and auth ordering live on the Accounts page.",
     },
     summary:
-      "Admin → Agent Models, Default tab: the Default order, used when no pin, agent's models or rule " +
+      "Admin → Routing & Models → Chat & Rules: the Default order, used when no pin, agent's models or rule " +
       "answers first. The first model that can serve answers; the rest are tried in order when it " +
       "cannot. Rows carry " +
       "capability badges plus state pills: \"Ignored\" when the operator ignored the model and " +
@@ -1435,7 +1471,7 @@ const MODELS_ASSIST_DEFS = [
       notes: "Per-chat effort is controlled from the chat composer and outranks these defaults.",
     },
     summary:
-      "Admin → Agent Models, Effort tab: installation-wide global and per-model thinking defaults. " +
+      "Admin → Routing & Models → Effort: installation-wide global and per-model thinking defaults. " +
       "Per-chat effort wins, followed by a per-model override, the global default, an agent-specific " +
       "default, and the model catalogue default. Changes apply immediately through hashed atomic config patches.",
     skills: ["ui-models"],
@@ -1465,7 +1501,7 @@ const MODELS_ASSIST_DEFS = [
       notes: "Provider sign-in and auth ordering live on the Accounts page.",
     },
     summary:
-      "Admin → Agent Models, Advanced Routing tab: the ordered first-match rule list. Each rule ANDs " +
+      "Admin → Routing & Models → Chat & Rules, Advanced Routing rules: the ordered first-match rule list. Each rule ANDs " +
       "its conditions (agent, surface, task, job, flow, channel) and routes to its own model chain; " +
       "rules are edited in a modal and scenario names compile to raw predicates. Changes auto-save.",
     skills: ["ui-models"],
@@ -1489,7 +1525,7 @@ const MODELS_ASSIST_DEFS = [
       notes: "Provider sign-in and auth ordering live on the Accounts page.",
     },
     summary:
-      "Admin → Agent Models, Simulate tab: resolves which model chain a given context (agent, surface, " +
+      "Admin → Routing & Models → Chat & Rules, Simulate: resolves which model chain a given context (agent, surface, " +
       "task, job, flow, channel) would get, mirroring the routing tool's simulate action. Use it to " +
       "verify rules after changes.",
     skills: ["ui-models"],
@@ -1701,6 +1737,8 @@ export function RoutingSection({
     };
   }, [draft, isDirty, loading, routing]);
 
+  const modalOpen = editingRuleIdx !== null || confirmDeleteIdx !== null || newRule !== null;
+
   // Follow EXTERNAL writes live: the routing tool (LLM set_rule/set_agent/
   // set_default), another browser tab, or the simulator's store all emit
   // route.table_updated through routing.set. Refetch silently -- but only
@@ -1712,7 +1750,7 @@ export function RoutingSection({
   externalRefetchGuard.current = {
     dirty: isDirty,
     saving,
-    modalOpen: editingRuleIdx !== null || confirmDeleteIdx !== null || newRule !== null,
+    modalOpen,
   };
   useEffect(() => {
     if (status !== "connected") return;
@@ -1768,9 +1806,9 @@ export function RoutingSection({
   // Write one chat model's switch. True when it was written; the failure is
   // told here, once, and the switches stay as they were.
   const setModelSwitch = useCallback(
-    async (modelKey: string, value: ChatModelSwitch): Promise<boolean> => {
+    async (modelKey: string, value: ChatModelSwitch, asked?: readonly CoveredAccount[]): Promise<boolean> => {
       try {
-        await routing.setModelSwitch(modelKey, value);
+        await routing.setModelSwitch(modelKey, value, "chat", asked);
         setSwitches((prev) => withSwitch(prev, modelKey, value));
         return true;
       } catch (err) {
@@ -2008,8 +2046,8 @@ export function RoutingSection({
               )}
               <NoticeText className="text-muted-foreground">
                 {effectiveDefaultChainLength !== null && effectiveDefaultChainLength <= 1
-                  ? "Your effective chain has no fallback: if the remaining model's provider hits a rate limit or cooldown, runs fail instead of switching model. Each entry above says why it is off — unignore it in model information, turn its accounts back on under Admin → Accounts, or replace it."
-                  : "Each entry above says why it is off — unignore it in model information, turn its accounts back on under Admin → Accounts, or replace it."}
+                  ? "Your effective chain has no fallback: if the remaining model's provider hits a rate limit or cooldown, runs fail instead of switching model. Each entry above says why it is off — unignore it in model information, turn its accounts back on under Admin → Accounts & Pools, or replace it."
+                  : "Each entry above says why it is off — unignore it in model information, turn its accounts back on under Admin → Accounts & Pools, or replace it."}
               </NoticeText>
             </Notice>
           )}
@@ -2390,7 +2428,11 @@ export function RoutingSection({
           is open -- the panel IS that affordance, and the freed width lets the
           routing table breathe next to the chat. */}
       {!assistOpen && (
-      <div className="search-border-glow rounded-2xl border border-brand-icon/25 bg-brand-icon/5">
+      <div
+        className="search-border-glow rounded-2xl border border-brand-icon/25 bg-brand-icon/5"
+        // A pop-up blurs the whole page behind it, and a glow that turns there has the blur drawn again every frame.
+        data-glow-paused={modalOpen || undefined}
+      >
         {/* z-[1] keeps the content above the glow's ::after overlay (the
             class also owns its host's position -- fine here, in-flow). */}
         <div className="relative z-[1] flex flex-col items-center text-center gap-4 px-6 py-8">

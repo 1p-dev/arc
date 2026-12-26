@@ -172,6 +172,13 @@ export function takeSiteAssistTurn(): SiteAssistTurnSnapshot {
   return { def, path, markers: collectSurfaceMarkers(), surfaceChanged, ...(file ? { file } : {}) };
 }
 
+/** The next message is the first of its conversation: it carries the surface brief again. */
+export function restartSiteAssistTurns(): void {
+  lastSentLocation = null;
+  sendSnapshot = { ...sendSnapshot, bootstrapped: false };
+  saveStored({ lastSent: undefined, bootstrapped: false });
+}
+
 // ---------------------------------------------------------------------------
 // Context
 // ---------------------------------------------------------------------------
@@ -249,6 +256,8 @@ interface SiteAssistContextValue {
    * key is made here: nothing is stored until the first message.
    */
   chatAboutFile: (file: AssistFileFocus) => void;
+  /** Leave the open conversation as it is and start another in its place, about the same file if it had one. */
+  startNewConversation: () => void;
   /** A file was saved in a tab: if the conversation is about it, the next message tells the agent to read it again. */
   noteFileSaved: (file: { workspaceId: string; path: string }) => void;
 
@@ -562,18 +571,25 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
     saveStored({ sessionKey: key });
   }, []);
 
+  // The panel mints the new key, as it does when it first opens; the first message carries the surface brief again.
+  const startNewConversation = useCallback(() => {
+    restartSiteAssistTurns();
+    sessionKeyRef.current = undefined;
+    setSessionKey(undefined);
+    saveStored({ sessionKey: undefined });
+  }, []);
+
   const chatAboutFile = useCallback((file: AssistFileFocus) => {
     if (!sameFile(fileFocus, file) || !sessionKeyRef.current) {
       // A new conversation: the panel mints its key when it opens, and the
       // first message carries the surface brief and the ui-assistant load again.
       fileFocus = file;
       fileSavedSince = false;
-      lastSentLocation = null;
-      sendSnapshot = { ...sendSnapshot, bootstrapped: false };
+      restartSiteAssistTurns();
       sessionKeyRef.current = undefined;
       setSessionKey(undefined);
       setAboutFile(file);
-      saveStored({ sessionKey: undefined, about: file, lastSent: undefined, bootstrapped: false });
+      saveStored({ sessionKey: undefined, about: file });
     }
     autoOpenedRef.current = false;
     setPanelMode("chat");
@@ -610,6 +626,7 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
       onSessionStarted,
       aboutFile,
       chatAboutFile,
+      startNewConversation,
       noteFileSaved,
       register,
     }),
@@ -637,6 +654,7 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
       onSessionStarted,
       aboutFile,
       chatAboutFile,
+      startNewConversation,
       noteFileSaved,
       register,
     ],

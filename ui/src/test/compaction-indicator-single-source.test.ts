@@ -83,16 +83,17 @@ describe("a live compaction is the same card, and the chat is not working for it
   });
 
   it("Stop reads Compacting, disabled, whether or not a turn runs with the compaction", () => {
-    const composer = read("components/assistant-ui/thread/composer.tsx");
+    const offer = read("components/assistant-ui/thread/stop-offer.ts");
     // Compacting stands on its own in the condition: the disabled Stop shows for it even where the runtime can't cancel.
-    expect(composer).toContain("(((isRunning || waitingForRemoteReply || waitingForReset) && canCancel) || isCompacting) && (");
+    expect(offer).toContain("((replyRunning || waitingForRemoteReply || waitingForReset) && canCancel) || isCompacting;");
+    expect(read("components/assistant-ui/thread/composer.tsx")).toContain("{stopOffered && (");
   });
 
   it("a /compact left as the last message is no reply on its way: no Stop and no queue chip once it is over", () => {
     // The composer takes a chat that ends on a user message for one with a reply coming, for a grace window. A /compact
     // is a command whose only answer is the compaction's own card, so it is left out.
-    const composer = read("components/assistant-ui/thread/composer.tsx");
-    expect(composer).toContain("if (isCompactionRequestText(words)) return null;");
+    const offer = read("components/assistant-ui/thread/stop-offer.ts");
+    expect(offer).toContain("if (isCompactionRequestText(words)) return null;");
   });
 
   it("no empty reply is made for a compaction: not for the send, the accepted push, the activity or a frame", () => {

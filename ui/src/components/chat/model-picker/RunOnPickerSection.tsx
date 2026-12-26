@@ -2,6 +2,7 @@ import { useId, useRef, type KeyboardEvent } from "react";
 import { AlertTriangle, Check, ChevronDown, Info, Sparkles } from "lucide-react";
 import { HarnessLogo } from "@/pages/admin/harnesses/HarnessVisualParts";
 import { Notice, NoticeText } from "@/components/ui/notice";
+import { localizeInstantsInText } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
 import {
   CHIP_BASE,
@@ -16,6 +17,7 @@ import {
 } from "./pickerStyles";
 import {
   PICKER_RUN_ON_HARNESSES,
+  refusedOverOwnSignIn,
   runOnHarnessDisplayName,
   type EligibleHarnessDisplayExtras,
   type EligibleHarnessWireRow,
@@ -26,25 +28,28 @@ import {
 const HOST_UNFENCED_WARNING =
   "On this computer it can reach files outside its folder, with this agent's full access.";
 
+const NO_HARNESSES: ReadonlySet<string> = new Set();
+
 const SUPPORTED_HARNESS_SET: ReadonlySet<string> = new Set(PICKER_RUN_ON_HARNESSES);
 
 function defaultDisplayExtras(
   harness: string,
-  opts: { antigravityDetail?: string; showHostWarning: boolean },
+  opts: { antigravityDetail?: string; showHostWarning: boolean; poolApplies: boolean },
 ): EligibleHarnessDisplayExtras {
+  const poolDetail = opts.poolApplies ? { detail: "Uses this pool's accounts" } : {};
   switch (harness) {
     case "arc":
       return { label: "Arc", detail: "Chat, agents and tools in Arc" };
     case "claude":
       return {
         label: "Claude Code",
-        detail: "Uses this pool's accounts",
+        ...poolDetail,
         ...(opts.showHostWarning ? { hostWarning: HOST_UNFENCED_WARNING } : {}),
       };
     case "codex":
       return {
         label: "Codex",
-        detail: "Uses this pool's accounts",
+        ...poolDetail,
         ...(opts.showHostWarning ? { hostWarning: HOST_UNFENCED_WARNING } : {}),
       };
     case "antigravity":
@@ -60,14 +65,27 @@ function defaultDisplayExtras(
 /**
  * Filter `routing.eligibleHarnesses` rows to the four harnesses shown in the new-chat picker:
  * Arc, Claude Code, Codex always appear (dimmed when refused); Antigravity appears only when
- * eligible (i.e. the pool holds its sign-in). Kimi, OpenCode, and Copilot are omitted here.
+ * eligible (i.e. the pool holds its sign-in), when only the model is in the way, or, dimmed with its reason, when only
+ * the coder's own sign-in or its computer's approval for this agent stops it. Kimi, OpenCode, and Copilot are omitted
+ * here.
  */
-function visiblePickerHarnesses(rows: readonly EligibleHarnessWireRow[]): EligibleHarnessWireRow[] {
+function visiblePickerHarnesses(
+  rows: readonly EligibleHarnessWireRow[],
+  refusedForModel: ReadonlySet<string>,
+): EligibleHarnessWireRow[] {
   const byId = new Map<string, EligibleHarnessWireRow>();
   for (const row of rows) {
     if (!SUPPORTED_HARNESS_SET.has(row.harness)) continue;
-    if (row.harness === "antigravity" && !row.eligible) continue;
-    byId.set(row.harness, row);
+    const shownRefused =
+      refusedForModel.has(row.harness) ||
+      refusedOverOwnSignIn(row) ||
+      row.code === "ordinary_agent_computer_not_approved";
+    if (row.harness === "antigravity" && !row.eligible && !shownRefused) continue;
+    byId.set(row.harness, {
+      ...row,
+      ...(row.reason ? { reason: localizeInstantsInText(row.reason) } : {}),
+      ...(row.warning ? { warning: localizeInstantsInText(row.warning) } : {}),
+    });
   }
   const ordered: EligibleHarnessWireRow[] = [];
   for (const id of PICKER_RUN_ON_HARNESSES) {
@@ -87,10 +105,12 @@ export function RunOnPickerSection({
   data,
   loading = false,
   error = null,
-  usualPlace = "Arc",
+  usualPlace,
+  poolApplies,
   antigravityDetail,
   showHostWarning = true,
   displayExtras,
+  refusedForModel = NO_HARNESSES,
   value,
   open,
   onToggleOpen,
@@ -100,11 +120,19 @@ export function RunOnPickerSection({
   data: EligibleHarnessesResponse | null;
   loading?: boolean;
   error?: string | null;
+  /** Where a chat left on Auto starts; left out when that isn't known, and then not named. */
   usualPlace?: string;
+  /**
+   * The runtime's answer names a pool, so Claude Code and Codex use its accounts. Not read from `data.pool`: the panel
+   * leaves that out while Arc is highlighted and another pool pays there.
+   */
+  poolApplies: boolean;
   antigravityDetail?: string;
   /** True for ordinary agents running on host Claude Code / Codex (D-1220 plain folder warning). */
   showHostWarning?: boolean;
   displayExtras?: Record<string, EligibleHarnessDisplayExtras>;
+  /** Harnesses refused only because of the highlighted model: they can be picked, and show the reason. */
+  refusedForModel?: ReadonlySet<string>;
   value: RunOnChoice;
   open: boolean;
   onToggleOpen: () => void;
@@ -125,7 +153,7 @@ export function RunOnPickerSection({
           <span className={cn(GROUP_LABEL, "p-0 uppercase tracking-[0.04em]")}>Run on</span>
         </div>
         <Notice tone="danger" compact data-run-on-error>
-          <NoticeText>{error}</NoticeText>
+          <NoticeText>{localizeInstantsInText(error)}</NoticeText>
         </Notice>
       </div>
     );
@@ -174,9 +202,9 @@ export function RunOnPickerSection({
     );
   }
 
-  const visibleHarnesses = visiblePickerHarnesses(data.harnesses);
+  const visibleHarnesses = visiblePickerHarnesses(data.harnesses, refusedForModel);
   const extrasFor = (harness: string): EligibleHarnessDisplayExtras => ({
-    ...defaultDisplayExtras(harness, { antigravityDetail, showHostWarning }),
+    ...defaultDisplayExtras(harness, { antigravityDetail, showHostWarning, poolApplies }),
     ...displayExtras?.[harness],
   });
 
@@ -191,11 +219,12 @@ export function RunOnPickerSection({
   const isExternalSelected =
     selectedRow !== null && selectedRow.eligible && selectedRow.harness !== "arc";
 
-  const eligibleHarnesses = visibleHarnesses.filter((item) => item.eligible);
+  const canPick = (item: EligibleHarnessWireRow) => item.eligible || refusedForModel.has(item.harness);
+  const pickableHarnesses = visibleHarnesses.filter(canPick);
   // Group refused harnesses by shared refusal reason so the runtime's sentence renders once under the group.
   const dimmedGroups: Array<{ reason?: string; items: EligibleHarnessWireRow[] }> = [];
   for (const item of visibleHarnesses) {
-    if (item.eligible) continue;
+    if (canPick(item)) continue;
     const key = item.reason?.trim() || undefined;
     const existing = dimmedGroups.find((group) => group.reason === key);
     if (existing) {
@@ -205,11 +234,11 @@ export function RunOnPickerSection({
     }
   }
 
-  // Roving tab stop across selectable (eligible) options: Auto + eligible harnesses.
+  // Roving tab stop across the options that can be picked: Auto, then the pickable harnesses.
   // While reloading after a model/pool change, keep only Auto selectable so stale rows cannot be picked.
   const selectableIds: RunOnChoice[] = loading
     ? ["auto"]
-    : ["auto", ...eligibleHarnesses.map((item) => item.harness)];
+    : ["auto", ...pickableHarnesses.map((item) => item.harness)];
   const activeTabStop: RunOnChoice = selectableIds.includes(value) ? value : "auto";
 
   const handleRadioKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -260,12 +289,16 @@ export function RunOnPickerSection({
                   ? selectedExtras?.detail ||
                     (selectedRow.harness === "arc"
                       ? "Chat, agents and tools in Arc"
-                      : data.pool.name)
-                  : `This agent's usual place (${usualPlace})`}
+                      : (data.pool?.name ?? ""))
+                  : usualPlace
+                    ? `This agent's usual place (${usualPlace})`
+                    : "This agent's usual place"}
             </span>
           </span>
           <span className="inline-flex shrink-0 items-center gap-1.5">
-            <span className={cn(CHIP_BASE, CHIP_NEUTRAL)}>{data.pool.name}</span>
+            {data.pool?.name ? (
+              <span className={cn(CHIP_BASE, CHIP_NEUTRAL)}>{data.pool.name}</span>
+            ) : null}
             <ChevronDown
               className={cn(
                 "h-3.5 w-3.5 text-muted-foreground transition-transform",
@@ -336,8 +369,8 @@ export function RunOnPickerSection({
               ) : null}
             </button>
 
-            {/* Eligible harnesses from routing.eligibleHarnesses (Arc first) */}
-            {eligibleHarnesses.map((item, idx) => {
+            {/* Harnesses that can be picked, from routing.eligibleHarnesses (Arc first) */}
+            {pickableHarnesses.map((item, idx) => {
               const extras = extrasFor(item.harness);
               const label = extras.label ?? runOnHarnessDisplayName(item.harness);
               const selected = value === item.harness;
@@ -376,7 +409,9 @@ export function RunOnPickerSection({
 
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-medium text-foreground">{label}</span>
+                      <span className={cn("font-medium", item.eligible ? "text-foreground" : "text-muted-foreground")}>
+                        {label}
+                      </span>
                       {item.harness === "arc" ? (
                         <span className={cn(CHIP_BASE, CHIP_NEUTRAL)}>Built-in</span>
                       ) : null}
@@ -385,6 +420,19 @@ export function RunOnPickerSection({
                     {extras.detail ? (
                       <span className={cn("mt-0.5 text-muted-foreground", TEXT_11)}>
                         {extras.detail}
+                      </span>
+                    ) : null}
+                    {item.warning ? (
+                      <span
+                        data-run-on-warning
+                        className={cn("mt-0.5 text-muted-foreground", TEXT_11)}
+                      >
+                        {item.warning}
+                      </span>
+                    ) : null}
+                    {!item.eligible && item.reason?.trim() ? (
+                      <span data-run-on-model-refusal className={cn("mt-0.5 text-muted-foreground", TEXT_11)}>
+                        {item.reason.trim()}
                       </span>
                     ) : null}
                   </span>

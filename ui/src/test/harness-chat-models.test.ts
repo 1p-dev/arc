@@ -9,6 +9,8 @@ import {
   readHarnessChatModels,
   type HarnessChatModels,
 } from "@/lib/harness-chat-models";
+import { newestHarnessAnswer } from "@/lib/harness-chat-answer";
+import { convertToThreadMessages, mapRawChatMessages } from "@/lib/message-converter";
 import { replyFooterModel } from "@/lib/reply-model";
 import { fixtureModel } from "@/test/helpers/models";
 import type { ModelChoice } from "@/monitors/hooks";
@@ -247,5 +249,27 @@ describe("a harness chat's effort, as the runtime answers", () => {
       // A level the model does not take falls to its own start: Opus under agy stops at high.
       expect(harnessEffortOn(agy(), opus, "xhigh")).toBe("high");
     });
+  });
+});
+
+describe("a reply followed by the copy Arc sent to a channel", () => {
+  it("is still named by the model that answered it", () => {
+    const row = (id: string, text: string, provider: string, model: string) => ({
+      messageId: id,
+      role: "assistant",
+      content: [{ type: "text", text }],
+      provider,
+      model,
+    });
+    const messages = convertToThreadMessages(
+      mapRawChatMessages([
+        { messageId: "u1", role: "user", content: [{ type: "text", text: "Hello" }] },
+        row("a1", "Hi there.", mini.provider, mini.id),
+        row("a2", "A copy for the channel.", "player-one", "delivery-mirror"),
+      ]),
+    );
+    // The two rows are one reply on the page.
+    expect(messages.filter((message) => message.role === "assistant")).toHaveLength(1);
+    expect(newestHarnessAnswer(messages as Parameters<typeof newestHarnessAnswer>[0])?.ref).toBe(ref(mini));
   });
 });
