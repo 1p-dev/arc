@@ -76,7 +76,7 @@ A connected space's description is an outside server's text. Wherever it sits be
 
 `memory_accounts.list` (read); `memory_accounts.spaces`, `add`, `set_place`, `remove`, `connect`, `update_connection` and `disconnect` (write). `spaces` is a write because it asks the provider with the account's key. `memory_spaces.set_title` (write) renames a memory space of any kind; it moves the pages on `memory_systems.updated` for the instance's own and `context_connections.updated` for a connected space.
 
-`spaces` and `add` list each space with `connectedHere`: the sources here that already reach it (`accounts/twins.ts`).
+`spaces` and `add` list each space with `connectedHere`: the sources here that already reach it (`accounts/twins.ts`). Each says what connecting the space from this account would answer: `refusal`, with the step that clears what is in the way, or `connectAgain` for the account's own memory, which may be connected again. A space with a memory already kept here also lists `keeps`, the projects it is used in: a connect that names no projects and no access keeps them, each at its access, and the Add an account dialog connects such a memory that way.
 
 ## A space connected once
 

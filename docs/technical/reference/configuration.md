@@ -34,7 +34,7 @@ The Applies column has three values, decided by `runtime/src/gateway/config-relo
 | [`agents`](#agents) | The agent roster: the fallback agent id, the defaults every agent inherits, and one entry per agent. Model selection has moved to the Model Router, so the `model` keys here are migrated and unread. |
 | [`approvals`](#approvals) | Where an exec approval request is delivered and who may answer it. |
 | [`audio`](#audio) | Transcription of inbound audio, including the command that runs it. |
-| [`auth`](#auth) | Provider auth profile references and the cooldown applied after a billing failure. The profiles themselves and their order are managed in `auth-profiles.json` beside the agent by the `providers` tool and Admin > Accounts (`/admin/accounts`), so the keys here are the tuning surface rather than the place accounts are added. |
+| [`auth`](#auth) | Provider auth profile references and the cooldown applied after a billing failure. The profiles themselves and their order are managed in `auth-profiles.json` beside the agent by the `providers` tool and Admin > Accounts & Pools (`/admin/accounts`), so the keys here are the tuning surface rather than the place accounts are added. |
 | [`bindings`](#bindings) | Routing rules that map inbound traffic to one agent, plus ACP-typed and delivery bindings. |
 | [`broadcast`](#broadcast) | Fan-out of one outbound message to several destinations. |
 | [`browser`](#browser) | Managed browser launch and attachment, per-profile routing, and the fetch policy that browser tools obey. |
@@ -135,11 +135,11 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.compaction.reserveTokensFloor` | integer |  | Minimum floor enforced for reserveTokens in Pi compaction paths (0 disables the floor guard). | next read |
 | `agents.defaults.compaction.summary` | object | `{ tokens: 10000 }` | The size the compaction summary is asked to be, unless a session's own settings say otherwise: { tokens: n } or { percent: 1-50 } of the whole window. | next read |
 | `agents.defaults.compaction.timeoutSeconds` | integer | `900` | Maximum time in seconds allowed for a single compaction operation before it is aborted. | next read |
-| `agents.defaults.compaction.trigger` | `full` \| object | `{ percent: 95 }` | When a session compacts, unless its own settings say otherwise: "full" compacts only once a request no longer fits, and { percent: 1-100 } once the conversation passes that share of the room above the base prompt. | next read |
+| `agents.defaults.compaction.trigger` | `full` \| object | `{ percent: 95 }` | When a session compacts, unless its own settings say otherwise: "full" compacts only once a request no longer fits, and { percent: 1-100 } once the conversation passes that share of the room above the base prompt. Unset, an arc's operator chat uses 65. | next read |
 | `agents.defaults.compaction.truncateAfterCompaction` | boolean |  | Deprecated compatibility key. | next read |
 | `agents.defaults.contextTokens` | integer |  |  | next read |
 | `agents.defaults.elevatedDefault` | `off` \| `on` \| `ask` \| `full` |  |  | next read |
-| `agents.defaults.embeddedPi` | object |  | Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in Player One sessions. | next read |
+| `agents.defaults.embeddedPi` | object |  | Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in Arc sessions. | next read |
 | `agents.defaults.embeddedPi.projectSettingsPolicy` | `trusted` \| `sanitize` \| `ignore` |  | How embedded Pi handles workspace-local `.pi/config/settings.json`: "sanitize" (default) strips shellPath/shellCommandPrefix, "ignore" disables project settings entirely, and "trusted" applies project settings as-is. | next read |
 | `agents.defaults.envelopeElapsed` | `on` \| `off` |  | Include elapsed time in message envelopes ("on" or "off"). | next read |
 | `agents.defaults.envelopeTimestamp` | `on` \| `off` |  | Include absolute timestamps in message envelopes ("on" or "off"). | next read |
@@ -206,11 +206,11 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.list[].reasoningDefault` | `on` \| `off` \| `stream` |  | Optional per-agent default reasoning visibility (on\|off\|stream). | next read |
 | `agents.list[].runtime` | object |  | Optional runtime descriptor for this agent. | next read |
 | `agents.list[].runtime.acp` | object |  | ACP runtime defaults for this agent when runtime.type=acp. | next read |
-| `agents.list[].runtime.acp.agent` | string |  | Optional ACP harness agent id to use for this Player One agent. | next read |
+| `agents.list[].runtime.acp.agent` | string |  | Optional ACP harness agent id to use for this Arc agent. | next read |
 | `agents.list[].runtime.acp.backend` | string |  | Optional ACP backend override for this agent's ACP sessions (falls back to global acp.backend). | next read |
 | `agents.list[].runtime.acp.cwd` | string |  | Optional default working directory for this agent's ACP sessions. | next read |
 | `agents.list[].runtime.acp.mode` | `persistent` \| `oneshot` |  | Optional ACP session mode default for this agent (persistent or oneshot). | next read |
-| `agents.list[].runtime.type` | `embedded` | `Player One runtime` | Runtime type for this agent: "embedded"   or "acp" (ACP harness defaults). | next read |
+| `agents.list[].runtime.type` | `embedded` | `Arc runtime` | Runtime type for this agent: "embedded"   or "acp" (ACP harness defaults). | next read |
 | `agents.list[].sandbox` | object |  |  | next read |
 | `agents.list[].sandbox.browser.cdpSourceRange` | string |  | Per-agent override for CDP source CIDR allowlist. | next read |
 | `agents.list[].sandbox.browser.network` | string |  | Per-agent override for sandbox browser Docker network. | next read |
@@ -259,7 +259,7 @@ Transcription of inbound audio, including the command that runs it.
 
 ## auth
 
-Provider auth profile references and the cooldown applied after a billing failure. The profiles themselves and their order are managed in `auth-profiles.json` beside the agent by the `providers` tool and Admin > Accounts (`/admin/accounts`), so the keys here are the tuning surface rather than the place accounts are added.
+Provider auth profile references and the cooldown applied after a billing failure. The profiles themselves and their order are managed in `auth-profiles.json` beside the agent by the `providers` tool and Admin > Accounts & Pools (`/admin/accounts`), so the keys here are the tuning surface rather than the place accounts are added.
 
 | Key | Type | Default | Meaning | Applies |
 |---|---|---|---|---|
@@ -399,7 +399,7 @@ Which chat commands are available and how they are surfaced.
 | `commands.bashForegroundMs` | integer | `2000` | How long bash waits before backgrounding. | restart |
 | `commands.config` | boolean | `false` | Allow /config chat command to read/write config on disk. | restart |
 | `commands.debug` | boolean | `false` | Allow /debug chat command for runtime-only overrides. | restart |
-| `commands.mcp` | boolean | `false` | Allow /mcp chat command to manage Player One MCP server config under mcp.servers. | restart |
+| `commands.mcp` | boolean | `false` | Allow /mcp chat command to manage Arc's MCP server config under mcp.servers. | restart |
 | `commands.native` | boolean \| `auto` | `auto` | Registers native slash/menu commands with channels that support command registration (Discord, Slack, Telegram). | restart |
 | `commands.nativeSkills` | boolean \| `auto` | `auto` | Registers native skill commands so users can invoke skills directly from provider command menus where supported. | restart |
 | `commands.ownerAllowFrom` | string \| number[] |  | Explicit owner allowlist for owner-only tools/commands. | restart |
@@ -491,7 +491,7 @@ Environment import from the login shell and explicit variable injection into the
 | `env.shellEnv` | object |  | Shell environment import controls for loading variables from your login shell during startup. | restart |
 | `env.shellEnv.enabled` | boolean |  | Enables loading environment variables from the user shell profile during startup initialization. | restart |
 | `env.shellEnv.timeoutMs` | integer |  | Maximum time in milliseconds allowed for shell environment resolution before fallback behavior applies. | restart |
-| `env.vars` | record of string |  | Explicit key/value environment variable overrides merged into runtime process environment for Player One. | restart |
+| `env.vars` | record of string |  | Explicit key/value environment variable overrides merged into runtime process environment for Arc. | restart |
 | `env.vars.*` | string |  |  | restart |
 
 ## gateway
@@ -501,7 +501,7 @@ The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HT
 | Key | Type | Default | Meaning | Applies |
 |---|---|---|---|---|
 | `gateway.allowRealIpFallback` | boolean |  | Enables x-real-ip fallback when x-forwarded-for is missing in proxy scenarios. | restart |
-| `gateway.apiKeys` | object |  | API keys Player One makes itself rather than the operator on the API keys page. | next read |
+| `gateway.apiKeys` | object |  | API keys Arc makes itself rather than the operator on the API keys page. | next read |
 | `gateway.apiKeys.seatKeys` | boolean | `false` | Read by nothing: still accepted because old configs carry it. It was the operator's switch letting agents have keys made for their seats on machines, a route removed with machine seat keys. | next read |
 | `gateway.auth` | object |  | Authentication policy for runtime HTTP/WebSocket access including mode, credentials, trusted-proxy behavior, and rate limiting. | restart |
 | `gateway.auth.allowTailscale` | boolean |  | Allows trusted Tailscale identity paths to satisfy runtime auth checks when configured. | restart |
@@ -746,7 +746,7 @@ Provenance stamps written by the runtime on every config write. System managed; 
 | Key | Type | Default | Meaning | Applies |
 |---|---|---|---|---|
 | `meta.lastTouchedAt` | string \| any |  | ISO timestamp of the last config write (auto-set). | next read |
-| `meta.lastTouchedVersion` | string |  | Auto-set when Player One writes the config. | next read |
+| `meta.lastTouchedVersion` | string |  | Auto-set when Arc writes the config. | next read |
 
 ## models
 
@@ -770,7 +770,7 @@ The provider catalogue and model definitions still expressed in config. Connecti
 | `models.providers.*.baseUrl` | string |  | Base URL for the provider endpoint used to serve model requests for that provider entry. | hot |
 | `models.providers.*.headers` | record of string \| SecretRef |  | Static HTTP headers merged into provider requests for tenant routing or custom runtime requirements. A header named for a credential (`api-key`, `Authorization`, `x-api-key`) is refused and removed on load: the key is the provider connection's, and an Azure endpoint gets it in `api-key` on every call. | hot |
 | `models.providers.*.headers.*` | string \| SecretRef |  |  | hot |
-| `models.providers.*.injectNumCtxForOpenAICompat` | boolean | `true` | Controls whether Player One injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). | hot |
+| `models.providers.*.injectNumCtxForOpenAICompat` | boolean | `true` | Controls whether Arc injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). | hot |
 | `models.providers.*.models` | object[] |  | Declared model list for a provider including identifiers, metadata, and optional compatibility/cost hints. | hot |
 | `models.thinkingReplayByProvider` | record of boolean |  | Per provider id, whether to send the model's thinking blocks back on later calls instead of stripping them. | hot |
 | `models.thinkingReplayByProvider.*` | boolean |  |  | hot |
@@ -1183,7 +1183,7 @@ State recorded by the last guided setup run. System managed; do not hand-edit.
 | `wizard.lastRunCommand` | string |  | Command invocation recorded for the latest wizard run to preserve execution context. | next read |
 | `wizard.lastRunCommit` | string |  | Source commit identifier recorded for the last wizard execution in development builds. | next read |
 | `wizard.lastRunMode` | `local` \| `remote` |  | Wizard execution mode recorded as "local" or "remote" for the most recent setup flow. | next read |
-| `wizard.lastRunVersion` | string |  | Player One version recorded at the time of the most recent wizard run on this config. | next read |
+| `wizard.lastRunVersion` | string |  | Arc version recorded at the time of the most recent wizard run on this config. | next read |
 
 ## How this page is produced
 

@@ -6,7 +6,7 @@ The whole round trip, in four steps:
 
 1. The agent calls `ui_show`. The runtime validates the card against the canon catalogue, stores it in the `ui_instances` table and returns `{ uiId, status }`.
 2. The chat sees the `ui_show` tool call, reads the stored card with `ui.cards.get` and draws it from a lazily loaded chunk.
-3. A press sends a `uiResponse` envelope beside the ordinary `agent` or `chat.send` parameters. The runtime checks it, takes the card's answer lock and writes the user message itself.
+3. A press sends a `uiResponse` envelope beside the ordinary `agent` or `chat.queue.enqueue` parameters. The runtime checks it, takes the card's answer lock and writes the user message itself.
 4. When that message lands in the transcript the card is answered, the values are written into its data model, and the agent reads the answer on its next turn.
 
 ## What a card is
@@ -206,7 +206,7 @@ The states move like this:
 |---|---|---|
 | `open` | `pending` | A final action's press takes the lock |
 | `pending` | `answered` | The answering row lands in the transcript |
-| `pending` | `open` | The turn carrying the press was dropped, or two minutes passed with no row (`PENDING_PRESS_TTL_MS`) |
+| `pending` | `open` | The turn carrying the press was dropped, two minutes passed with no row (`PENDING_PRESS_TTL_MS`), or an answer that waited in the chat's queue was removed or refused |
 | `open` | `closed` | A dismiss, or `ui_update { close }` |
 | `answered` | `open` | The operator's reopen, or `ui_update { reset }`, at the next round |
 | `closed` | `open` | `ui_update { reset }`, or a dismiss whose turn was dropped |
@@ -215,17 +215,17 @@ The states move like this:
 
 The transcript is the truth. The assistant entry holding the `ui_show` call (its arguments) and the tool result (its `uiId`) are enough to build the card again, deterministically, and `runtime/src/ui-cards/rebuild.ts` does so: it walks the active branch of a session's transcript and replays every `ui_show` through the same builder, every `ui_update` through the same plan, and every answering entry through the same marker parser. A `tools_load` that carried one of those calls (the shape the progressive guard writes when an agent calls a card tool before loading it) is replayed as that call, read by `readToolsLoadCall`, so a card shown that way survives a rebuild; a load whose call did not run is not replayed. A filled card is rebuilt from the card its result's details kept. A call whose arguments do not build is left out with its updates and answers; that includes every call from the template phase, which sent no components, so a rebuild drops those rows and the chat draws nothing in their place (ruling 76: templates were never released, nothing from them is carried).
 
-The watcher in `runtime/src/ui-cards/watch.ts` subscribes to the transcript's append certificates. A rewind, a reset, a truncation or a replaced file marks that transcript's rows stale; deleting a session and restoring one from the trash call `markUiCardsSessionStale`. The read RPCs rebuild a stale session, or one whose row has gone, before they answer, and a rebuild keeps a press still in flight.
+The watcher in `runtime/src/ui-cards/watch.ts` subscribes to the transcript's append certificates. A rewind, a reset, a truncation or a replaced file marks that transcript's rows stale, except the cut that takes back the runtime's own pause line before a compaction or a mid-turn model switch, which changes no card; deleting a session and restoring one from the trash call `markUiCardsSessionStale`. The read RPCs rebuild a stale session, or one whose row has gone, before they answer, and a rebuild keeps a press still in flight.
 
 ### Reading a card
 
-`ui.cards.get { uiId, sessionKey? }` and `ui.cards.list { sessionKey }` (`runtime/src/ui-cards/rpc.ts`) are READ scope. Before answering they give back any lock held past its two minutes. A card the runtime does not know is `{ card: null }`, not an error, and the chat draws nothing in its place. Media handles are resolved for the reader on the way out, and the owner's own chat also receives the vault capture tickets for an open card's secret fields (see Security). A card goes out as the store reads it, its `recipe` included; the chat heads and frames every card by its components and never by its recipe.
+`ui.cards.get { uiId, sessionKey? }` and `ui.cards.list { sessionKey }` (`runtime/src/ui-cards/rpc.ts`) are READ scope. Before answering they give back any lock held past its two minutes, unless its answer still waits in the chat's queue. A card the runtime does not know is `{ card: null }`, not an error, and the chat draws nothing in its place. Media handles are resolved for the reader on the way out, and the owner's own chat also receives the vault capture tickets for an open card's secret fields (see Security). A card goes out as the store reads it, its `recipe` included; the chat heads and frames every card by its components and never by its recipe.
 
 Every move the store makes is published in process (`runtime/src/ui-cards/events.ts`) and sent as `ui.cards.changed { uiId, sessionKey, state, round, revision }` to the connections subscribed to that chat only (`runtime/src/gateway/server/ui-cards-events.ts`). The event carries the numbers, never the card: an open page compares them with what it drew and reads the card again once.
 
 ### A press
 
-The browser sends a press through the same call as text: the `agent` method when the chat is idle, the `chat.send` steer while a run is going, with the ordinary parameters and one more:
+The browser sends a press through the same call as text: the `agent` method when the chat is idle, `chat.queue.enqueue` while a run is going (`chat.send` in a chat with an agent on another installation), with the ordinary parameters and one more:
 
 ```
 uiResponse: { uiId, round, revision, action, values?, context?, idempotencyKey }
@@ -246,6 +246,8 @@ uiResponse: { uiId, round, revision, action, values?, context?, idempotencyKey }
 9. The card is open (answered, for a reopen).
 
 A refused press changes nothing and reaches the browser as `INVALID_REQUEST` with the reason in `details.reason` (`not_operator`, `wrong_session`, `unknown_action`, `invalid_values`, `stale_round`, `stale_revision`, `not_open` and the others `UiResponseRefusalReason` lists). A final action then takes the lock, `open` to `pending` in one conditional update, so of two presses exactly one wins. A non-final action does not lock, is repeatable and is limited to 30 presses a minute per card. A dismiss closes the card at once. If the turn carrying an accepted press is dropped, the door calls the acceptance's `release`, which gives the lock back so the answer is not lost.
+
+**A press while a reply runs** waits in the chat's queue. The door judges it as it is queued, on the connection that sends it, and stamps the row (`cardPressAccepted`), which nobody can edit afterwards. An answer holds the card's lock for as long as its row is in the queue, past the two minutes and past a restart. When the chat is free the queue sends it on through the `agent` method, and the door makes every check again: the answer passes the lock it holds itself, by its key, and is refused when the card was changed, closed or answered meanwhile. A refused answer is dropped without pausing the queue, and a line in the chat names the card, says why and shows the person what they had answered (`ui-cards/undelivered-press.ts`); the agent's history has the line without that answer. After a Stop, or when a paused queue goes on, an answer goes in its place before what other sessions have waiting, as soon as the chat is free (`resumedRows`, `session-input/service.ts`). An answer that still fails after its tries is held alone in the queue: what comes after it goes on, its card stays locked, *Try again* sends it once more, and removing it opens the card. While an answer waits, `ui.cards.get` says so (`answerWaits`) and the card shows it. `ui-cards/queued-presses.ts` gives the lock back when the row goes without the answer reaching the chat. A dismiss, a reopen and a repeatable action are checked when they are queued and do their work when they are sent on. An answer that carries a secret does not wait: it is refused before anything is stored.
 
 The runtime, never the browser, writes the user message (`composeUiResponseText` in `runtime/src/ui-cards/compose.ts`): the card's title and the action, a `key: value` line per value and per context key the values do not already say, a blank line, then one HTML comment marker the agent correlates by.
 

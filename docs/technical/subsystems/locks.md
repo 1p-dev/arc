@@ -39,8 +39,8 @@ A unique index allows one live claim per session on a resource, so a session tha
 
 - An exclusive claim is held alone. A shared claim is held beside other shared claims, up to the smallest `seats` any of them states; none stated is no limit.
 - Waiters are served first in, first out. A waiter that cannot be admitted holds back every waiter behind it, so nobody jumps the queue, and an exclusive waiter behind a row of seats is not starved.
-- A session that claims a resource it already holds or waits for renews its claim with the new reason and time-out. One that asks for the other kind is refused with `kind_mismatch` and told to release first.
-- Only a release (the holder's own, or the operator's break) or a time-out moves the queue. A claim, a queued claim, a renewal, a busy answer and a status read fire nothing.
+- A session that claims a resource it already holds or waits for renews its claim with the new reason and time-out, and with the new `seats` when it states them. One that asks for the other kind is refused with `kind_mismatch` and told to release first.
+- Only a release (the holder's own, or the operator's break), a time-out or a renewal whose new `seats` make room moves the queue. A claim, a queued claim, any other renewal, a busy answer and a status read fire nothing.
 - **The boundary** (`validate.ts`): a resource of at most 120 characters, a reason of at most 300 and a task of at most 200, counted in code points, trimmed, NFC-normalised and one line with no control or invisible character, so two names that differ by a hidden mark are not two locks. `ttl_minutes` defaults to 60 and stops at a day; `wait_minutes` defaults to 120 and stops at a day; `seats` runs from 1 to 1,000. The defaults are `scripts/lock.sh`'s.
 
 ## What wakes a session
@@ -49,7 +49,7 @@ A change that ends or grants a claim writes the notice it owes the session in th
 
 | Notice | Who is told | When |
 |---|---|---|
-| `granted` | the waiter that now holds it | a release, a break or a time-out served the queue |
+| `granted` | the waiter that now holds it | a release, a break, a time-out or a renewal with new `seats` served the queue |
 | `expired` | the old holder | its claim timed out; whoever waited is next |
 | `broken` | the holder | the operator broke the claim, with the operator's reason |
 | `wait-expired` | a waiter | its `wait_minutes` ran out before the lock came free |

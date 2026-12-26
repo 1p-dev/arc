@@ -65,7 +65,7 @@ player-one-vault env NAME='vault:{item-id}' <consumer>        # into that variab
 player-one-vault file NAME='vault:{item-id}' -- <consumer>    # a temporary file path
 ```
 
-The consumer is a real child process, keeping its terminal, signals and exit status. `services/vault/internal/redact/writer.go` removes exact secret byte sequences from stdout and stderr, replacing them with `[REDACTED]`, and makes no claim about transformed or encoded forms. A granted use replaces generic [command approval](../runtime/tools.md#permission-modes-and-command-approvals) where every reference stays inside its own `player-one-vault` segment; heredocs, redirects, strict inline evaluation and obfuscation fail immediately rather than opening an approval wait. Vault authority does not cross an SSH hop.
+The consumer is a real child process, keeping its terminal, signals and exit status. `services/vault/internal/redact/writer.go` removes exact secret byte sequences from stdout and stderr, replacing them with `[REDACTED]`, and makes no claim about transformed or encoded forms. A granted use replaces generic [command approval](../runtime/tools.md#permission-modes-and-command-approvals) where every reference stays inside its own `player-one-vault` segment; heredocs, redirects, strict inline evaluation and obfuscation fail immediately rather than opening an approval wait. References are prepared from the command as written, so on the gateway host a `file` binding whose reference the shell would fill in (`NAME=vault:$ref` in a loop), or an `env` one written `NAME=vault:{${ref}}`, is refused before the command starts (`runtime/src/agents/bash-tools.exec-vault-expanded-refs.ts`). Vault authority does not cross an SSH hop.
 
 ## Getting a secret in
 

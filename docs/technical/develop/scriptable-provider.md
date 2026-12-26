@@ -76,7 +76,7 @@ The RPCs answer `enabled: false` when the provider is not enabled in that runtim
 - The result says it is a test image. `image_generate` prints the notice on the line after "Generated N images with player-one-test-harness/avatar-image.", names each file `test-avatar-<pool file>`, and puts `{ testImage: true, avatars, seed? }` in `details.metadata`.
 - A prompt that starts `SEED <n>` makes the pick deterministic: the same seed and count give the same files wherever the pool is the same. A test computes the expected files with `pickTestHarnessAvatars` and `seededRandom` from `runtime/src/agents/test-harness/image-generation.ts`.
 
-The harness's chat models declare that they make no images (`capabilities.image: "unsupported"`), and `avatar-image` declares that it makes nothing else, so the Admin Image Models page lists `avatar-image` alone for the harness rather than every harness model as "imported".
+The harness's chat models declare that they make no images (`capabilities.image: "unsupported"`), and `avatar-image` declares that it makes nothing else, so the Images tab under Admin > Routing & Models > Other Uses lists `avatar-image` alone for the harness rather than every harness model as "imported".
 
 ## The other fixture
 

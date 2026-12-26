@@ -47,7 +47,7 @@ In the message rather than in `extraSystemPrompt` for three reasons: it lands in
 
 It is force-loaded only while the panel is active. `runtime/src/agents/prompt/skill-injections.ts` adds it to a webchat prompt when `hasDynamicSurface(sessionKey, "site-assist")` is true (`runtime/src/sessions/surface-presence.ts`, where `site-assist` is an `RPC_ATTACHABLE_SURFACES` member) or the user text carries the marker (`hasSiteContextMarker` in `runtime/src/agents/prompt/helpers.ts`), which covers a first send racing the fire-and-forget presence attach. Presence says whether the panel is open now; the marker says where the operator was for one message.
 
-Page material lives in the `ui-*` family under `runtime/assets/skill-data/`, 29 skills at the pin, loaded by exact name because the marker names them; routers (`ui-admin`, `ui-manage`, `ui-layout`) dispatch to leaves. `ui-models` is the worked example: one skill for the four Agent Models tabs, saying what each shows, which tools act on it, and that the page holds off external updates while an operator edit is dirty. The chrome around a page has no route and no marker, so `ui-layout` covers it instead.
+Page material lives in the `ui-*` family under `runtime/assets/skill-data/`, 29 skills at the pin, loaded by exact name because the marker names them; routers (`ui-admin`, `ui-manage`, `ui-layout`) dispatch to leaves. `ui-models` is the worked example: one skill for the tabs of Routing & Models, saying what each shows, which tools act on it, and that the page holds off external updates while an operator edit is dirty. The chrome around a page has no route and no marker, so `ui-layout` covers it instead.
 
 ## Openers and prompts
 

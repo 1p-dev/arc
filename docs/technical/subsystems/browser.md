@@ -25,6 +25,8 @@ The runtime tool is `browser` (`runtime/src/agents/tools/browser-tool.ts`) and r
 
 Automation is Playwright (`playwright-core`, pinned in `runtime/package.json`) over the Chrome DevTools Protocol against a Chromium the runtime launches and owns (`runtime/src/browser/chrome.ts`, with the CDP plumbing beside it). Accessibility snapshots come from Playwright's `ariaSnapshot` in `ai` mode, which is where the `[ref=…]` identifiers that `act` takes come from. The always-available `playwright` skill (`runtime/assets/skills/playwright/`) lets an agent script the same browser directly for screenshots, PDFs, scraping and video capture.
 
+An `act` is given as `request`, or as the same fields on the call itself. Beside a `request`, the call's own `targetId`, `timeoutMs` and `expect` count as if they were inside it, and two different `targetId`s are refused before anything runs. What the act does is read from `request` alone, and the result names any act field outside it that had no effect (`runtime/src/agents/tools/browser-tool.act-request.ts`).
+
 Setup is agent-first: asking the assistant for a separate login runs `create_profile`, which also links the new profile to the current Project, then `set_default_profile` where it should be that Project's default.
 
 Screenshots come from `screenshot`: PNG or JPEG, whole page or one element addressed by a `ref` from `snapshot` with `snapshotFormat="ai"`, returned to the agent as an image.
@@ -85,6 +87,8 @@ Each extra profile is a separate Chromium and costs roughly 200 MB while it runs
 A heavy page can wedge the browser, and before #675 nothing at the control layer bounded a route handler: the caller's transport deadline returned with a message saying the operation might still be fine while the handler ran on, and a promise that never settled kept `activeCalls` above zero so the idle sweeper could never release the browser. `runWatchedBrowserAction` now races every page action against a budget of 60 seconds, abandons an overrun, recovers the browser, and throws a named error that reaches the tool as a 504 whose text tells the agent what happened and what to try instead, word for word, past the transport wrapper's own enhancers. A reading of the managed browsers' private memory above a cap refuses the action before it runs and stops the browser.
 
 Recovery from a hung call closes only the tab that call was using, which the runtime records when the call starts, whether or not the caller named one. Every chat's other tabs stay open. The whole browser is restarted only when that tab is not known, when it will not close, or when the browser still does not answer once it is closed; the log line says which (`restartReason=tab-unknown`, `tab-close-failed` or `silent-after-tab-close`). The caller is told that its tab was closed, and if the tab was another chat's, that chat is told on its next call (`runtime/src/browser/recovery-closed-tabs.ts`).
+
+A call that needs the browser while it is being stopped waits for the stop to finish and then starts it again, because a stopping Chromium still answers for a moment (`runtime/src/browser/browser-stops.ts`). A reset, a delete and the start of the sign-in window count as one stop from beginning to end, so such a call cannot launch a browser in a folder that is being moved or on the port the window needs. If the profile was deleted meanwhile, the call is refused. A call that runs out of time during a stop closes and stops nothing (`recovery=already-stopping`). A stop never waits for a call.
 
 ## What the Resources page counts
 
