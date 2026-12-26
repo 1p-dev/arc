@@ -635,8 +635,18 @@ main() {
     fi
   fi
 
+  local pull_compose_args=(-f "${backup_dir}/docker-compose.yml")
+  if [[ -f "${install_dir}/docker-compose.override.yml" ]]; then
+    pull_compose_args+=(-f "${install_dir}/docker-compose.override.yml")
+  fi
+
   if (( OPT_DRY_RUN == 1 )); then
-    printf '[dry-run] pre-pull images from %q for v%s\n' "${backup_dir}/docker-compose.yml" "$backup_ver"
+    if [[ -f "${install_dir}/docker-compose.override.yml" ]]; then
+      printf '[dry-run] pre-pull images from %q and %q for v%s\n' \
+        "${backup_dir}/docker-compose.yml" "${install_dir}/docker-compose.override.yml" "$backup_ver"
+    else
+      printf '[dry-run] pre-pull images from %q for v%s\n' "${backup_dir}/docker-compose.yml" "$backup_ver"
+    fi
     printf '[dry-run] stop fold -> qdrant -> rest in %q\n' "$install_dir"
     printf '[dry-run] restore .env, docker-compose.yml, versions.env, and volumes (%s)\n' "$volumes_csv"
     printf '[dry-run] (cd %q && docker compose up -d)\n' "$install_dir"
@@ -647,7 +657,7 @@ main() {
   fi
 
   # 4. Pre-pull the backup's pinned images BEFORE stopping or wiping current volumes.
-  if ! run_compose -f "${backup_dir}/docker-compose.yml" --env-file "${backup_dir}/.env" pull; then
+  if ! run_compose "${pull_compose_args[@]}" --env-file "${backup_dir}/.env" pull; then
     # shellcheck disable=SC2059
     die "$(printf "$MSG_PULL_FAILED_FMT" "$backup_ver")" 1
   fi

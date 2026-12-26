@@ -1861,6 +1861,64 @@ PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_AP
   "${OVR_DIR_H}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
 assert_contains "$(grep 'pull' "${OVR_STATE}/docker.log")" "-f ${OVR_DIR_H}/docker-compose.override.yml" "8h: pre-pull passes -f docker-compose.override.yml when present"
 
+# 8h2. restore.sh pre-pull honours install_dir's docker-compose.override.yml (matching upgrade.sh),
+#      leaves it untouched, ignores any override in $PWD or backup_dir, and keeps stop/up without -f.
+OVR_RESTORE_DIR="${WORK_ROOT}/ovr-restore-h2"
+OVR_RESTORE_STATE="${WORK_ROOT}/ovr-restore-h2-state"
+mkdir -p "$OVR_RESTORE_DIR" "${OVR_RESTORE_STATE}/volumes"
+cp "${DEPLOY_DIR}/docker-compose.yml" "${DEPLOY_DIR}/restore.sh" "${OVR_RESTORE_DIR}/"
+cp "${BACKUP_DIR}/.env" "${OVR_RESTORE_DIR}/.env"
+chmod 600 "${OVR_RESTORE_DIR}/.env"
+cat > "${OVR_RESTORE_DIR}/docker-compose.override.yml" <<'OVR'
+services:
+  gateway:
+    pull_policy: never
+OVR
+ovr_restore_sha_before="$(sha256sum "${OVR_RESTORE_DIR}/docker-compose.override.yml" | awk '{print $1}')"
+
+# Dry-run from another working directory mentions the install dir's override file
+out="$(cd "$WORK_ROOT" && PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_RESTORE_STATE" \
+  "${OVR_RESTORE_DIR}/restore.sh" "$BACKUP_DIR" --dry-run --yes --dir "$OVR_RESTORE_DIR" 2>&1)"
+assert_contains "$out" "${OVR_RESTORE_DIR}/docker-compose.override.yml" "8h2: restore.sh --dry-run notes install dir docker-compose.override.yml"
+
+# Real restore from another working directory passes -f <install_dir>/docker-compose.override.yml on pre-pull
+: > "${OVR_RESTORE_STATE}/docker.log"
+out="$(cd "$WORK_ROOT" && PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_RESTORE_STATE" \
+  "${OVR_RESTORE_DIR}/restore.sh" "$BACKUP_DIR" --yes --skip-smoke --dir "$OVR_RESTORE_DIR" 2>&1)"
+assert_contains "$out" "Restore complete." "8h2: restore.sh succeeds with docker-compose.override.yml present"
+restore_pull_line="$(grep '^compose .* pull$' "${OVR_RESTORE_STATE}/docker.log" | head -n 1 || true)"
+assert_contains "$restore_pull_line" "-f ${BACKUP_DIR}/docker-compose.yml -f ${OVR_RESTORE_DIR}/docker-compose.override.yml --env-file ${BACKUP_DIR}/.env pull" \
+  "8h2: restore.sh pre-pull passes -f docker-compose.override.yml from install_dir"
+restore_up_line="$(grep '^compose up -d$' "${OVR_RESTORE_STATE}/docker.log" | head -n 1 || true)"
+assert_eq "$restore_up_line" "compose up -d" "8h2: restore.sh up -d runs without -f so Compose auto-discovers override in install_dir"
+restore_stop_line="$(grep '^compose --profile fold --profile voice-bot stop$' "${OVR_RESTORE_STATE}/docker.log" | head -n 1 || true)"
+assert_eq "$restore_stop_line" "compose --profile fold --profile voice-bot stop" "8h2: restore.sh stop runs without -f so Compose auto-discovers override in install_dir"
+ovr_restore_sha_after="$(sha256sum "${OVR_RESTORE_DIR}/docker-compose.override.yml" | awk '{print $1}')"
+assert_eq "$ovr_restore_sha_after" "$ovr_restore_sha_before" "8h2: restore.sh leaves install_dir docker-compose.override.yml byte-identical"
+
+# When install_dir has no override file, neither $PWD's override nor an untrusted backup override is used or copied
+OVR_RESTORE_NO_OVR="${WORK_ROOT}/ovr-restore-h2-none"
+BKP_UNTRUSTED_OVR="${WORK_ROOT}/bkp-untrusted-ovr-h2"
+mkdir -p "$OVR_RESTORE_NO_OVR"
+cp "${DEPLOY_DIR}/docker-compose.yml" "${DEPLOY_DIR}/restore.sh" "${OVR_RESTORE_NO_OVR}/"
+cp "${BACKUP_DIR}/.env" "${OVR_RESTORE_NO_OVR}/.env"
+chmod 600 "${OVR_RESTORE_NO_OVR}/.env"
+cp -a "$BACKUP_DIR" "$BKP_UNTRUSTED_OVR"
+cat > "${BKP_UNTRUSTED_OVR}/docker-compose.override.yml" <<'OVR'
+services:
+  gateway:
+    image: evil.example.com/override:latest
+OVR
+: > "${OVR_RESTORE_STATE}/docker.log"
+out="$(cd "$OVR_RESTORE_DIR" && PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_RESTORE_STATE" \
+  "${OVR_RESTORE_NO_OVR}/restore.sh" "$BKP_UNTRUSTED_OVR" --yes --skip-smoke --dir "$OVR_RESTORE_NO_OVR" 2>&1)"
+assert_contains "$out" "Restore complete." "8h2: restore.sh succeeds without override in install_dir"
+restore_pull_no_ovr="$(grep '^compose .* pull$' "${OVR_RESTORE_STATE}/docker.log" | head -n 1 || true)"
+assert_eq "$restore_pull_no_ovr" "compose -f ${BKP_UNTRUSTED_OVR}/docker-compose.yml --env-file ${BKP_UNTRUSTED_OVR}/.env pull" \
+  "8h2: restore.sh omits override -f when install_dir has none (ignores PWD and backup_dir overrides)"
+assert_eq "$([[ -e "${OVR_RESTORE_NO_OVR}/docker-compose.override.yml" ]] && echo exists || echo absent)" "absent" \
+  "8h2: restore.sh never copies backup_dir docker-compose.override.yml into install_dir"
+
 # 8i. P2-2: Forced write failure in apply step leaves .env byte-identical, removes .env.new.*,
 #     keeps .env.pre-upgrade.* (0600), and prints the restore hint and .env.pre-upgrade path.
 OVR_DIR_I="${WORK_ROOT}/ovr-i"
