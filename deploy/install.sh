@@ -2189,7 +2189,7 @@ main() {
       printf '%s\n' "$MSG_STEP_SMOKE"
       if ! (
         cd "$install_dir"
-        ./smoke-check.sh
+        SMOKE_USE_SUDO_DOCKER="$USE_SUDO_DOCKER" ./smoke-check.sh
       ); then
         # shellcheck disable=SC2059
         die "$(printf "$MSG_INSTALL_SMOKE_FAILED_FMT" "$install_dir" "$install_dir")" 1

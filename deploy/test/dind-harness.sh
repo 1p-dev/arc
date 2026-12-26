@@ -65,8 +65,8 @@ run_outer_dind() {
     sleep 1
   done
 
-  echo "Installing bash, curl, openssl, tar, util-linux, python3 inside DinD container..."
-  docker exec "$DIND_CONTAINER" apk add --no-cache bash curl openssl tar coreutils util-linux python3 >/dev/null
+  echo "Installing bash, curl, openssl, tar, util-linux, python3, sudo inside DinD container..."
+  docker exec "$DIND_CONTAINER" apk add --no-cache bash curl openssl tar coreutils util-linux python3 sudo >/dev/null
 
   echo "Running installer/upgrade/restore harness inside DinD..."
   docker exec "$DIND_CONTAINER" bash /repo/deploy/test/dind-harness.sh --in-daemon
@@ -83,6 +83,7 @@ build_standin_image() {
 FROM ${BASE_ALPINE}
 RUN apk add --no-cache python3 curl
 COPY server.py /server.py
+RUN chmod 644 /server.py
 ENV STANDIN_VERSION=${version}
 CMD ["python3", "/server.py"]
 EOF
@@ -92,6 +93,21 @@ import http.server, json, os, signal, socketserver, sys, urllib.parse
 PORT = int(os.environ.get("STANDIN_PORT", "8080"))
 ROLE = os.environ.get("STANDIN_ROLE", "gateway")
 VER = os.environ.get("STANDIN_VERSION", "0.0.0")
+
+# Match the real Fold container: start as root to hand /data to uid:gid 1000:1000,
+# then exec as 1000:1000 so PID 1 runs as uid 1000 and /proc/1/environ is owned by
+# 1000:1000 (execv resets dumpable=1 on Linux, matching setpriv in docker-compose.yml).
+if ROLE == "fold" and os.geteuid() == 0:
+    os.makedirs("/data", exist_ok=True)
+    os.chown("/data", 1000, 1000)
+    for root, dirs, files in os.walk("/data"):
+        for name in dirs + files:
+            os.lchown(os.path.join(root, name), 1000, 1000)
+    os.environ["HOME"] = "/data"
+    os.setgroups([])
+    os.setgid(1000)
+    os.setuid(1000)
+    os.execv(sys.executable, [sys.executable, "/server.py"])
 
 # Seed persistent state files into mounted volumes on boot if missing.
 if ROLE == "gateway":
@@ -150,6 +166,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps({"ok": True, "role": ROLE, "version": VER}).encode())
+        elif ROLE == "fold" and req_path == "/health/ready":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(
+                json.dumps(
+                    {
+                        "ready": True,
+                        "checks": [
+                            {"name": "database", "status": "healthy", "latency_ms": 1, "message": None},
+                            {"name": "qdrant", "status": "healthy", "latency_ms": 2, "message": None},
+                            {"name": "embeddings", "status": "healthy", "latency_ms": 1, "message": None},
+                        ],
+                    },
+                    separators=(",", ":"),
+                ).encode()
+            )
         elif ROLE == "fold" and req_path == "/providers/embedding":
             has_provider = any(
                 os.environ.get(k, "").strip()
@@ -352,11 +385,18 @@ EOF
 
 INNER_WORK=""
 INNER_INSTALL_DIR=""
+INNER_NONROOT_INSTALL_DIR=""
 INNER_MOCK_PID=""
 
 cleanup_inner() {
   if [[ -n "${INNER_MOCK_PID:-}" ]]; then
     kill "$INNER_MOCK_PID" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "${INNER_NONROOT_INSTALL_DIR:-}" && -f "${INNER_NONROOT_INSTALL_DIR}/docker-compose.yml" ]]; then
+    (
+      cd "$INNER_NONROOT_INSTALL_DIR" || exit 0
+      docker compose --profile fold --profile voice-bot down -v >/dev/null 2>&1 || true
+    )
   fi
   if [[ -n "${INNER_INSTALL_DIR:-}" && -f "${INNER_INSTALL_DIR}/docker-compose.yml" ]]; then
     (
@@ -364,6 +404,7 @@ cleanup_inner() {
       docker compose --profile fold --profile voice-bot down -v >/dev/null 2>&1 || true
     )
   fi
+  rm -f /etc/sudoers.d/arcuser >/dev/null 2>&1 || true
   if [[ -n "${INNER_WORK:-}" && -d "$INNER_WORK" ]]; then
     rm -rf "$INNER_WORK"
   fi
@@ -372,12 +413,13 @@ cleanup_inner() {
 run_in_daemon() {
   local work
   work="$(mktemp -d)"
+  chmod 755 "$work"
   local install_dir="${work}/arc-install"
   INNER_WORK="$work"
   INNER_INSTALL_DIR="$install_dir"
   trap cleanup_inner EXIT INT TERM
 
-  echo "=== [DinD 1/6] Verify Docker 29 daemon, compose unpinned ARC_VERSION refusal, pull ${BASE_ALPINE} + ${TRAEFIK_IMAGE_REAL}, and build stand-ins ==="
+  echo "=== [DinD 1/7] Verify Docker 29 daemon, compose unpinned ARC_VERSION refusal, pull ${BASE_ALPINE} + ${TRAEFIK_IMAGE_REAL}, and build stand-ins ==="
   local srv_ver srv_min_api
   srv_ver="$(docker version --format '{{.Server.Version}}')"
   srv_min_api="$(docker version --format '{{.Server.MinAPIVersion}}')"
@@ -423,6 +465,7 @@ run_in_daemon() {
   # while every other docker/compose command hits the real DinD daemon!
   local wrap_bin="${work}/wrap-bin"
   mkdir -p "$wrap_bin"
+  chmod 755 "$wrap_bin"
   local real_docker
   real_docker="$(command -v docker)"
   cat > "${wrap_bin}/docker" <<EOF
@@ -436,7 +479,7 @@ if [[ "\${1:-}" == "compose" ]]; then
 fi
 exec "${real_docker}" "\$@"
 EOF
-  chmod +x "${wrap_bin}/docker"
+  chmod 755 "${wrap_bin}/docker"
 
   make_dind_tarball "4.1.0" "0.6.4" "${work}/v4.1.0.tar.gz" "${work}/stage-410" "$TRAEFIK_IMAGE_REAL"
   # v4.2.0 advertises a different Traefik pin not present locally so step 5 proves the user override survives.
@@ -470,7 +513,7 @@ PY
   mock_port="$(cat "$mock_port_file")"
   mock_base="http://127.0.0.1:${mock_port}"
 
-  echo "=== [DinD 2/6] Piped install checks: no-TTY refusal and real TTY (script) prompt flow ==="
+  echo "=== [DinD 2/7] Piped install checks: no-TTY refusal and real TTY (script) prompt flow ==="
   # 2a. Piped with no controlling TTY must exit 2 and point to --non-interactive.
   set +e
   local no_tty_out no_tty_rc
@@ -502,7 +545,7 @@ PY
     docker compose down -v >/dev/null 2>&1 || true
   )
 
-  echo "=== [DinD 3/6] Fresh piped install via latest API (Docker absent simulated -> installed, live start + smoke-check) ==="
+  echo "=== [DinD 3/7] Fresh piped install via latest API (Docker absent simulated -> installed, live start + smoke-check) ==="
   # First simulate Docker absent by hiding docker behind a shim dir that installs wrap_bin/docker on sudo sh get-docker.sh
   local dabs_bin="${work}/dabs-bin"
   mkdir -p "$dabs_bin"
@@ -526,12 +569,15 @@ EOF
 
   cat > "${dabs_bin}/sudo" <<EOF
 #!/usr/bin/env bash
-if [[ "\$1" == "sh" && "\$2" == *get-docker.sh ]]; then
+while [[ "\${1:-}" == -* ]]; do
+  shift
+done
+if [[ "\${1:-}" == "sh" && "\${2:-}" == *get-docker.sh ]]; then
   cp "${wrap_bin}/docker" "${dabs_bin}/docker"
   chmod +x "${dabs_bin}/docker"
   exit 0
 fi
-if [[ "\$1" == "docker" ]]; then
+if [[ "\${1:-}" == "docker" ]]; then
   shift
   exec "${dabs_bin}/docker" "\$@"
 fi
@@ -543,7 +589,7 @@ EOF
   local filtered_path
   # Symlink needed utilities into dabs_bin so we do not need real docker's dir in PATH.
   local util
-  for util in bash sh tar gzip gunzip openssl awk sed grep tr head cat cp mv rm mkdir chmod stat df uname id mktemp env find date dirname basename sha256sum python3 sleep sort; do
+  for util in bash sh tar gzip gunzip openssl awk sed grep tr head tail cut wc cat cp mv rm mkdir chmod stat df uname id mktemp env find date dirname basename sha256sum python3 sleep sort install ls ln touch readlink; do
     if command -v "$util" >/dev/null 2>&1; then
       ln -sf "$(command -v "$util")" "${dabs_bin}/${util}"
     fi
@@ -564,6 +610,11 @@ EOF
       --port 18080 \
       --fold-ollama-url "http://host.docker.internal:11434" \
       --with-fold --no-voice < "${DEPLOY_DIR}/install.sh"
+
+  # Verify the stand-in Fold container's PID 1 runs as uid:gid 1000:1000 like a real install.
+  local fold_proc_owner
+  fold_proc_owner="$(docker exec arc-fold-1 python3 -c 'import os; s = os.stat("/proc/1/environ"); print(f"{s.st_uid}:{s.st_gid}")')"
+  [[ "$fold_proc_owner" == "1000:1000" ]] || { echo "FATAL: expected stand-in Fold /proc/1/environ owner 1000:1000, got ${fold_proc_owner}" >&2; exit 1; }
 
   # Verify Compose parsed .env double-quoted password containing single quote, '$', and space literally.
   local parsed_pw
@@ -586,7 +637,7 @@ EOF
   grep -Fq '/__files__/tok/a%25b%23c.html' <<< "$encoded_files_json" || { echo "FATAL: Traefik altered encoded path segment (${encoded_files_json})" >&2; exit 1; }
   echo "Verified real ${TRAEFIK_IMAGE_REAL} on Docker ${srv_ver}: /health, /__jobs__/workspace-file?path=dir%2Ffile.txt, /__files__/abc/page.html, and /__files__/tok/a%25b%23c.html routed to gateway."
 
-  echo "=== [DinD 4/6] Re-run piped install.sh with Docker present (idempotency check) ==="
+  echo "=== [DinD 4/7] Re-run piped install.sh with Docker present (idempotency check) ==="
   local env_hash_before env_hash_after
   env_hash_before="$(sha256sum "${install_dir}/.env" | awk '{print $1}')"
   printf '{"tag_name": "v4.2.0"}\n' > "${mock_www}/repos/1p-dev/arc/releases/latest"
@@ -605,7 +656,7 @@ EOF
   m_before="$(docker run --rm -v arc_player-one-state:/s:ro "$BASE_ALPINE" cat /s/migration.marker)"
   [[ "$m_before" == "migrated-to:4.1.0" ]] || { echo "FATAL: expected migrated-to:4.1.0, got $m_before" >&2; exit 1; }
 
-  echo "=== [DinD 5/6] Upgrade v4.1.0 -> v4.2.0 with real backup and appended TRAEFIK_IMAGE override on Docker 29 ==="
+  echo "=== [DinD 5/7] Upgrade v4.1.0 -> v4.2.0 with real backup and appended TRAEFIK_IMAGE override on Docker 29 ==="
   # Append an explicit TRAEFIK_IMAGE override to .env (leaving install.sh's original default line above it,
   # matching `echo TRAEFIK_IMAGE=... >> .env` where compose-go uses the last line).
   printf 'TRAEFIK_IMAGE=%s\n' "$user_traefik_override" >> "${install_dir}/.env"
@@ -632,7 +683,7 @@ EOF
   [[ "$m_after" == "migrated-to:4.2.0" ]] || { echo "FATAL: expected migrated-to:4.2.0, got $m_after" >&2; exit 1; }
   [[ "$fold_after" == "0.6.5" ]] || { echo "FATAL: expected fold 0.6.5, got $fold_after" >&2; exit 1; }
 
-  echo "=== [DinD 6/6] Downgrade refusal + full restore back to v4.1.0 ==="
+  echo "=== [DinD 6/7] Downgrade refusal + full restore back to v4.1.0 ==="
   if PATH="${wrap_bin}:$PATH" "${install_dir}/upgrade.sh" v4.1.0 >/dev/null 2>&1; then
     echo "FATAL: downgrade without --restore should have failed" >&2
     exit 1
@@ -654,7 +705,172 @@ EOF
   [[ "$fold_restored" == "0.6.4" ]] || { echo "FATAL: expected restored fold 0.6.4, got $fold_restored" >&2; exit 1; }
   grep -Fq '"keyring_origin_version": "4.1.0"' <<< "$keyring_restored" || { echo "FATAL: keyring missing after restore" >&2; exit 1; }
 
-  echo "=== DinD HARNESS PASSED (install Docker-absent -> idempotent re-run -> upgrade with backup -> downgrade guard -> full restore) ==="
+  echo "=== [DinD 7/7] Non-root Docker-absent install -> real sudo -n docker smoke-check + hand-run unreachable-Docker warnings ==="
+  # Bring down the step 3-6 stack so the non-root install gets a clean compose project and volumes.
+  (
+    cd "$install_dir"
+    docker compose --profile fold --profile voice-bot down -v >/dev/null 2>&1 || true
+  )
+  printf '{"tag_name": "v4.1.0"}\n' > "${mock_www}/repos/1p-dev/arc/releases/latest"
+
+  # Ensure real sudo and a non-root user outside the docker group exist inside the DinD container.
+  if ! command -v sudo >/dev/null 2>&1; then
+    if command -v apk >/dev/null 2>&1; then
+      apk add --no-cache sudo >/dev/null
+    else
+      echo "FATAL: sudo is required inside the DinD container for step 7" >&2
+      exit 1
+    fi
+  fi
+  local real_sudo
+  real_sudo="$(command -v sudo)"
+  if ! id arcuser >/dev/null 2>&1; then
+    if command -v useradd >/dev/null 2>&1; then
+      useradd -m -u 1001 -s /bin/bash arcuser
+    else
+      adduser -D -u 1001 -s /bin/bash arcuser
+    fi
+  fi
+  mkdir -p /etc/sudoers.d
+  printf 'Defaults:arcuser !requiretty\narcuser ALL=(root) NOPASSWD: ALL\n' > /etc/sudoers.d/arcuser
+  chmod 0440 /etc/sudoers.d/arcuser
+  if ! grep -qE '^[@#]includedir[[:space:]]+/etc/sudoers\.d' /etc/sudoers; then
+    printf '\n@includedir /etc/sudoers.d\n' >> /etc/sudoers
+  fi
+
+  # Verify the non-root user truly cannot talk to /var/run/docker.sock without sudo.
+  chmod 660 /var/run/docker.sock
+  if "$real_sudo" -u arcuser env -u SUDO_USER -u SUDO_UID -u SUDO_GID -u SUDO_COMMAND \
+    PATH="${wrap_bin}:/usr/local/bin:/usr/bin:/bin" docker info >/dev/null 2>&1; then
+    echo "FATAL: non-root user arcuser could reach /var/run/docker.sock without sudo" >&2
+    exit 1
+  fi
+
+  local nonroot_work="${work}/nonroot"
+  local nonroot_home="${nonroot_work}/home"
+  local nonroot_install_dir="${nonroot_work}/arc-install"
+  local nonroot_dabs_bin="${nonroot_work}/dabs-bin"
+  local nonroot_pw="${nonroot_work}/pw.txt"
+  local nonroot_sudo_log="${nonroot_work}/sudo.log"
+  INNER_NONROOT_INSTALL_DIR="$nonroot_install_dir"
+  mkdir -p "$nonroot_home" "$nonroot_dabs_bin"
+  cp "${DEPLOY_DIR}/install.sh" "${nonroot_work}/install.sh"
+  chmod 644 "${nonroot_work}/install.sh"
+  cp "${dabs_bin}/curl" "${nonroot_dabs_bin}/curl"
+  chmod 755 "${nonroot_dabs_bin}/curl"
+  # shellcheck disable=SC2016
+  printf "p'w\$x #1\n" > "$nonroot_pw"
+  chmod 600 "$nonroot_pw"
+  : > "$nonroot_sudo_log"
+
+  # Shim sudo: intercepts get-docker.sh and usermod (leaving arcuser out of the docker
+  # group in this shell, matching pre-relogin Linux/WSL2) and delegates docker calls to
+  # real sudo with all flags (including -n) preserved so real sudo -n hits real Docker 29.
+  cat > "${nonroot_dabs_bin}/sudo" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "\$*" >> "${nonroot_sudo_log}"
+sudo_flags=()
+while [[ "\${1:-}" == -* ]]; do
+  sudo_flags+=("\$1")
+  shift
+done
+if [[ "\${1:-}" == "sh" && "\${2:-}" == *get-docker.sh ]]; then
+  cp "${wrap_bin}/docker" "${nonroot_dabs_bin}/docker"
+  chmod 755 "${nonroot_dabs_bin}/docker"
+  exit 0
+fi
+if [[ "\${1:-}" == "usermod" ]]; then
+  exit 0
+fi
+if [[ "\${1:-}" == "docker" ]]; then
+  shift
+  exec "${real_sudo}" \${sudo_flags[@]+"\${sudo_flags[@]}"} "${nonroot_dabs_bin}/docker" "\$@"
+fi
+exec "${real_sudo}" \${sudo_flags[@]+"\${sudo_flags[@]}"} "\$@"
+EOF
+  chmod 755 "${nonroot_dabs_bin}/sudo"
+
+  chown -R arcuser:arcuser "$nonroot_work"
+  for util in bash sh tar gzip gunzip openssl awk sed grep tr head tail cut wc cat cp mv rm mkdir chmod stat df uname id mktemp env find date dirname basename sha256sum python3 sleep sort install ls ln touch readlink; do
+    if command -v "$util" >/dev/null 2>&1; then
+      ln -sf "$(command -v "$util")" "${nonroot_dabs_bin}/${util}"
+    fi
+  done
+
+  # 7a. Fresh piped install as non-root arcuser with Docker absent -> install.sh sets
+  #     USE_SUDO_DOCKER=1 and smoke-check.sh runs all 13 checks via real `sudo -n docker`.
+  local nonroot_out nonroot_rc
+  set +e
+  nonroot_out="$("$real_sudo" -u arcuser env -u SUDO_USER -u SUDO_UID -u SUDO_GID -u SUDO_COMMAND \
+    HOME="$nonroot_home" USER="arcuser" PATH="$nonroot_dabs_bin" \
+    ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    bash -s -- \
+      --non-interactive --install-docker \
+      --dir "$nonroot_install_dir" \
+      --api-base-url "$mock_base" \
+      --release-base-url "$mock_base" \
+      --username "admin" \
+      --password-file "$nonroot_pw" \
+      --url "http://127.0.0.1:18082" \
+      --port 18082 \
+      --fold-ollama-url "http://host.docker.internal:11434" \
+      --with-fold --no-voice < "${nonroot_work}/install.sh" 2>&1)"
+  nonroot_rc=$?
+  set -e
+  if (( nonroot_rc != 0 )); then
+    printf '%s\n' "$nonroot_out" >&2
+    echo "FATAL: non-root install failed (rc=${nonroot_rc})" >&2
+    exit 1
+  fi
+  for svc in traefik ui gateway search-indexer; do
+    grep -Fq "[PASS] Compose service '${svc}' is running" <<< "$nonroot_out" || { printf '%s\n' "$nonroot_out" >&2; echo "FATAL: non-root install smoke-check missed service '${svc}'" >&2; exit 1; }
+  done
+  grep -Fq "[PASS] Fold container /health returned 200" <<< "$nonroot_out" || { printf '%s\n' "$nonroot_out" >&2; echo "FATAL: non-root install smoke-check missed Fold /health" >&2; exit 1; }
+  grep -Fq "[PASS] Fold has an embedding provider" <<< "$nonroot_out" || { printf '%s\n' "$nonroot_out" >&2; echo "FATAL: non-root install smoke-check missed Fold embedding provider" >&2; exit 1; }
+  grep -Fq "[PASS] Fold process environment received all expected Fold and provider settings" <<< "$nonroot_out" || { printf '%s\n' "$nonroot_out" >&2; echo "FATAL: non-root install smoke-check missed Fold PID 1 env" >&2; exit 1; }
+  grep -Fq "Summary: 13 passed, 0 failed" <<< "$nonroot_out" || { printf '%s\n' "$nonroot_out" >&2; echo "FATAL: non-root install smoke-check did not pass all 13 checks" >&2; exit 1; }
+  grep -Fq "Arc is up at http://localhost:18082" <<< "$nonroot_out" || { printf '%s\n' "$nonroot_out" >&2; echo "FATAL: non-root install smoke-check missing clean closing line" >&2; exit 1; }
+  grep -Fq -- "-n docker compose -f ${nonroot_install_dir}/docker-compose.yml ps --services --status running" "$nonroot_sudo_log" || { cat "$nonroot_sudo_log" >&2; echo "FATAL: smoke-check did not invoke sudo -n docker compose" >&2; exit 1; }
+  grep -Fq -- "-n docker inspect -f {{.State.StartedAt}}" "$nonroot_sudo_log" || { cat "$nonroot_sudo_log" >&2; echo "FATAL: smoke-check did not invoke sudo -n docker inspect" >&2; exit 1; }
+  echo "Verified 7a: non-root Docker-absent install ran all 13 smoke checks via real sudo -n docker."
+
+  # 7b. Hand-run ./smoke-check.sh as non-root arcuser without sudo -> real Docker 29
+  #     permission denied on /var/run/docker.sock -> 7 [WARN] lines, no clean pass.
+  local hand_out hand_rc
+  set +e
+  hand_out="$("$real_sudo" -u arcuser env -u SUDO_USER -u SUDO_UID -u SUDO_GID -u SUDO_COMMAND \
+    HOME="$nonroot_home" USER="arcuser" PATH="$nonroot_dabs_bin" \
+    "${nonroot_install_dir}/smoke-check.sh" 2>&1)"
+  hand_rc=$?
+  set -e
+  [[ "$hand_rc" == "0" ]] || { printf '%s\n' "$hand_out" >&2; echo "FATAL: hand-run smoke-check as arcuser expected rc 0, got ${hand_rc}" >&2; exit 1; }
+  grep -Fq "cannot reach Docker: permission denied" <<< "$hand_out" || { printf '%s\n' "$hand_out" >&2; echo "FATAL: hand-run smoke-check did not diagnose real Docker permission denied" >&2; exit 1; }
+  grep -Fq "sudo ./smoke-check.sh" <<< "$hand_out" || { printf '%s\n' "$hand_out" >&2; echo "FATAL: hand-run smoke-check missing sudo ./smoke-check.sh hint" >&2; exit 1; }
+  grep -Fq "Summary: 6 passed, 0 failed, 7 warning(s)" <<< "$hand_out" || { printf '%s\n' "$hand_out" >&2; echo "FATAL: hand-run smoke-check expected 6/0/7 summary" >&2; exit 1; }
+  ! grep -Fq "Arc is up at" <<< "$hand_out" || { printf '%s\n' "$hand_out" >&2; echo "FATAL: hand-run smoke-check printed clean 'Arc is up' with 7 unchecked lines" >&2; exit 1; }
+  echo "Verified 7b: hand-run smoke-check as non-root user warned on all 7 unreachable Docker checks."
+
+  # 7c. SMOKE_USE_SUDO_DOCKER=1 when real sudo -n requires a password -> returns at once
+  #     without hanging, diagnoses password-required, hints sudo ./smoke-check.sh.
+  printf 'Defaults:arcuser !requiretty\narcuser ALL=(root) ALL\n' > /etc/sudoers.d/arcuser
+  chmod 0440 /etc/sudoers.d/arcuser
+  "$real_sudo" -u arcuser "$real_sudo" -k >/dev/null 2>&1 || true
+  local pwreq_out pwreq_rc
+  set +e
+  pwreq_out="$("$real_sudo" -u arcuser env -u SUDO_USER -u SUDO_UID -u SUDO_GID -u SUDO_COMMAND \
+    HOME="$nonroot_home" USER="arcuser" PATH="$nonroot_dabs_bin" SMOKE_USE_SUDO_DOCKER=1 \
+    "${nonroot_install_dir}/smoke-check.sh" </dev/null 2>&1)"
+  pwreq_rc=$?
+  set -e
+  [[ "$pwreq_rc" == "0" ]] || { printf '%s\n' "$pwreq_out" >&2; echo "FATAL: sudo -n password-required smoke-check expected rc 0, got ${pwreq_rc}" >&2; exit 1; }
+  grep -Fq "sudo needs a password to reach Docker" <<< "$pwreq_out" || { printf '%s\n' "$pwreq_out" >&2; echo "FATAL: smoke-check did not diagnose real sudo -n password required" >&2; exit 1; }
+  grep -Fq "run: sudo ./smoke-check.sh" <<< "$pwreq_out" || { printf '%s\n' "$pwreq_out" >&2; echo "FATAL: password-required smoke-check missing sudo ./smoke-check.sh hint" >&2; exit 1; }
+  grep -Fq "Summary: 6 passed, 0 failed, 7 warning(s)" <<< "$pwreq_out" || { printf '%s\n' "$pwreq_out" >&2; echo "FATAL: password-required smoke-check expected 6/0/7 summary" >&2; exit 1; }
+  ! grep -Fq "Arc is up at" <<< "$pwreq_out" || { printf '%s\n' "$pwreq_out" >&2; echo "FATAL: password-required smoke-check printed clean 'Arc is up'" >&2; exit 1; }
+  echo "Verified 7c: real sudo -n password-required failed fast without hanging and warned on all 7 checks."
+
+  echo "=== DinD HARNESS PASSED (install Docker-absent -> idempotent re-run -> upgrade with backup -> downgrade guard -> full restore -> non-root sudo -n smoke-check) ==="
 }
 
 if [[ "${1:-}" == "--in-daemon" ]]; then

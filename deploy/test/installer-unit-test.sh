@@ -5947,6 +5947,373 @@ set -e
 assert_eq "$rc" "1" "14e: smoke-check fails if /proc/1/environ exec omits -u 1000:1000"
 assert_contains "$out" "[FAIL] Could not read Fold process environment names (/proc/1/environ)" "14e: missing -u 1000:1000 reports unreadable /proc/1/environ"
 
+# ============================================================================
+# 15. Post-Docker-setup sudo smoke-check and unreachable-Docker warnings
+# ============================================================================
+
+echo "=== 15. Post-Docker-setup sudo smoke-check and unreachable-Docker warnings ==="
+
+# Minimal system bin directory without docker/sudo/curl so Docker starts genuinely
+# absent even on hosts where /usr/bin/docker is installed.
+S15_SYS_BIN="${WORK_ROOT}/s15-sys-bin"
+S15_BIN="${WORK_ROOT}/s15-bin"
+S15_STATE="${WORK_ROOT}/s15-state"
+mkdir -p "$S15_SYS_BIN" "$S15_BIN" "$S15_STATE"
+for tool in awk bash basename cat chmod cp cut date df dirname env find free grep gzip head id install jq ln ls mkdir mktemp mv node od openssl printf readlink rm sed sh sha256sum sleep sort stat stty tail tar tee touch tr uname wc; do
+  tool_path="$(command -v "$tool" 2>/dev/null || true)"
+  if [[ -n "$tool_path" ]]; then
+    ln -sf "$tool_path" "${S15_SYS_BIN}/${tool}"
+  fi
+done
+
+# Curl stub: handles get.docker.com, delegates file:// tarballs to real curl,
+# and delegates smoke-check HTTP requests to SMK_BIN/curl.
+cat > "${S15_BIN}/curl" <<EOF
+#!/usr/bin/env bash
+for arg in "\$@"; do
+  if [[ "\$arg" == "https://get.docker.com" ]]; then
+    out_file=""
+    prev=""
+    for a in "\$@"; do
+      if [[ "\$prev" == "-o" ]]; then out_file="\$a"; fi
+      prev="\$a"
+    done
+    printf '#!/bin/sh\necho "installing docker"\n' > "\$out_file"
+    exit 0
+  fi
+  if [[ "\$arg" == file://* ]]; then
+    exec /usr/bin/curl "\$@"
+  fi
+done
+exec "${SMK_BIN}/curl" "\$@"
+EOF
+chmod +x "${S15_BIN}/curl"
+
+# Docker stub that refuses plain (non-sudo) calls with permission denied — matching
+# Linux/WSL2 right after usermod -aG docker before the user logs out and back in.
+S15_DOCKER_TMPL="${WORK_ROOT}/s15-docker-tmpl"
+cat > "$S15_DOCKER_TMPL" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'via_sudo=%s %s\n' "\${STUB_VIA_SUDO:-0}" "\$*" >> "${S15_STATE}/docker.log"
+if [[ "\${STUB_VIA_SUDO:-0}" != "1" ]]; then
+  printf 'permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: connect: permission denied\n' >&2
+  exit 1
+fi
+case "\$*" in
+  "info") exit 0 ;;
+  "info --format {{.OperatingSystem}}") echo "Ubuntu 24.04.1 LTS"; exit 0 ;;
+  "info --format {{.Name}}") echo "test-host"; exit 0 ;;
+  "version --format {{.Server.Version}}") echo "27.3.1"; exit 0 ;;
+  "compose version") echo "Docker Compose version v2.29.7"; exit 0 ;;
+  "compose version --short") echo "2.29.7"; exit 0 ;;
+  "context show") echo "default"; exit 0 ;;
+  "context inspect --format {{.Endpoints.docker.Host}}") echo "unix:///var/run/docker.sock"; exit 0 ;;
+  "compose pull"|"compose up -d") exit 0 ;;
+  *) exec "${SMK_BIN}/docker" "\$@" ;;
+esac
+EOF
+chmod +x "$S15_DOCKER_TMPL"
+
+cat > "${S15_BIN}/sudo" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "\$*" >> "${S15_STATE}/sudo.log"
+if [[ "\${1:-}" == "-n" ]]; then
+  shift
+fi
+if [[ "\${1:-}" == "sh" && "\${2:-}" == *get-docker.sh ]]; then
+  cp "${S15_DOCKER_TMPL}" "${S15_BIN}/docker"
+  chmod +x "${S15_BIN}/docker"
+  exit 0
+fi
+if [[ "\${1:-}" == "usermod" ]]; then
+  exit 0
+fi
+if [[ "\${1:-}" == "docker" ]]; then
+  shift
+  STUB_VIA_SUDO=1 exec "${S15_BIN}/docker" "\$@"
+fi
+exit 0
+EOF
+chmod +x "${S15_BIN}/sudo"
+
+# 15a. Right after install.sh sets Docker up on Linux and WSL2, smoke-check.sh uses
+#      sudo -n and runs all 7 container and Fold checks (including docker inspect via sudo -n).
+S15_PATH="${S15_BIN}:${S15_SYS_BIN}"
+for s15_os in linux wsl2; do
+  rm -f "${S15_BIN}/docker"
+  : > "${S15_STATE}/docker.log"
+  : > "${S15_STATE}/sudo.log"
+  s15_dir="${WORK_ROOT}/s15-ok-${s15_os}"
+  set +e
+  out="$(PATH="$S15_PATH" USER=alice SMOKE_TIMEOUT_S=1 \
+    ARC_INSTALL_OS_OVERRIDE="$s15_os" ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_OLD_REFUSAL=1 STUB_GATEWAY_MODELS_JSON="$MODELS_NONE" \
+    "${DEPLOY_DIR}/install.sh" \
+      --non-interactive --install-docker --no-voice "${PROV[@]}" \
+      --dir "$s15_dir" --tarball-url "file://${TGZ_410}" \
+      --username "alice" --password-file "$PW_FILE" --url "http://localhost:8080" 2>&1)"
+  rc=$?
+  set -e
+  assert_eq "$rc" "0" "15a (${s15_os}): install.sh succeeds after setting Docker up when smoke-check uses sudo -n"
+  for svc in traefik ui gateway search-indexer; do
+    assert_contains "$out" "[PASS] Compose service '${svc}' is running" "15a (${s15_os}): smoke-check verified service '${svc}' via sudo"
+  done
+  assert_contains "$out" "[PASS] Fold container /health returned 200" "15a (${s15_os}): smoke-check verified Fold /health via sudo"
+  assert_contains "$out" "[PASS] Fold has an embedding provider" "15a (${s15_os}): smoke-check verified Fold embedding provider via sudo"
+  assert_contains "$out" "[PASS] Fold process environment received all expected Fold and provider settings" "15a (${s15_os}): smoke-check verified Fold PID 1 env via sudo"
+  assert_contains "$out" "Summary: 13 passed, 0 failed, 1 warning(s)" "15a (${s15_os}): smoke-check ran all 13 checks (not 6/0)"
+  assert_contains "$(cat "${S15_STATE}/docker.log")" "via_sudo=1 inspect -f {{.State.StartedAt}} fold-cid" "15a (${s15_os}): smoke-check ran docker inspect via sudo"
+  assert_contains "$(cat "${S15_STATE}/sudo.log")" "-n docker compose -f ${s15_dir}/docker-compose.yml ps --services --status running" "15a (${s15_os}): smoke-check invoked sudo with -n for compose"
+  assert_contains "$(cat "${S15_STATE}/sudo.log")" "-n docker inspect -f {{.State.StartedAt}} fold-cid" "15a (${s15_os}): smoke-check invoked sudo with -n for inspect"
+done
+
+# 15b. Right after install.sh sets Docker up on Linux and WSL2, a down Fold or missing
+#      embedding provider fails install.sh just as it would from a fresh login.
+rm -f "${S15_BIN}/docker"
+set +e
+out="$(PATH="$S15_PATH" USER=alice SMOKE_TIMEOUT_S=1 \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  STUB_FOLD_RUNNING=0 STUB_FOLD_PROVIDERS="$PROVIDERS_OK" \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --install-docker --no-voice "${PROV[@]}" \
+    --dir "${WORK_ROOT}/s15-fold-down-linux" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8080" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "15b (linux): install.sh fails after Docker setup when Fold is not running"
+assert_contains "$out" "[FAIL] Compose service 'fold' is not running" "15b (linux): failure names Fold not running"
+assert_contains "$out" "Arc started, but the smoke check did not pass." "15b (linux): install.sh reports smoke check failure"
+
+rm -f "${S15_BIN}/docker"
+set +e
+out="$(PATH="$S15_PATH" USER=alice SMOKE_TIMEOUT_S=1 \
+  ARC_INSTALL_OS_OVERRIDE=wsl2 ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  STUB_FOLD_PROVIDER=0 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --install-docker --no-voice "${PROV[@]}" \
+    --dir "${WORK_ROOT}/s15-fold-noprov-wsl2" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8080" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "15b (wsl2): install.sh fails after Docker setup when Fold has no embedding provider"
+assert_contains "$out" "[FAIL] Fold has no embedding provider" "15b (wsl2): failure names missing embedding provider"
+assert_contains "$out" "Arc started, but the smoke check did not pass." "15b (wsl2): install.sh reports smoke check failure"
+
+# 15c. Run by hand when Docker cannot be reached, smoke-check.sh names every unchecked
+#      line as a warning, says how to check it, and never prints a clean pass.
+S15_EXPECTED_UNCHECKED=(
+  "Compose service 'traefik' is running"
+  "Compose service 'ui' is running"
+  "Compose service 'gateway' is running"
+  "Compose service 'search-indexer' is running"
+  "Compose service 'fold' is running and Fold /health returns 200"
+  "Fold has an embedding provider"
+  "Fold process environment received all expected Fold and provider settings"
+)
+
+# 15c(i). Permission denied on Docker socket (e.g. same shell before re-login).
+cp "$S15_DOCKER_TMPL" "${S15_BIN}/docker"
+chmod +x "${S15_BIN}/docker"
+set +e
+out="$(PATH="$S15_PATH" SMOKE_TIMEOUT_S=1 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "15c(i): hand-run smoke-check with Docker permission denied exits 0 with warnings"
+for line in "${S15_EXPECTED_UNCHECKED[@]}"; do
+  assert_contains "$out" "[WARN] Not checked: ${line}" "15c(i): warns for unchecked line (${line})"
+done
+assert_contains "$out" "cannot reach Docker: permission denied" "15c(i): explains Docker permission denied"
+assert_contains "$out" "log out and back in" "15c(i): tells user to log out and back in"
+assert_contains "$out" "sudo ./smoke-check.sh" "15c(i): tells user how to run with sudo"
+assert_contains "$out" "Summary: 6 passed, 0 failed, 7 warning(s)" "15c(i): summary counts all 7 warnings"
+assert_not_contains "$out" "Arc is up at" "15c(i): never prints a clean 'Arc is up' line when checks did not run"
+assert_contains "$out" "Arc answered over HTTP at http://arc.test, but 7 container and memory-search check(s) could not run (see warnings above)." "15c(i): closing line says 7 checks could not run"
+
+# 15c(ii). docker command missing from PATH.
+rm -f "${S15_BIN}/docker"
+set +e
+out="$(PATH="$S15_PATH" SMOKE_TIMEOUT_S=1 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "15c(ii): hand-run smoke-check without docker binary exits 0 with warnings"
+for line in "${S15_EXPECTED_UNCHECKED[@]}"; do
+  assert_contains "$out" "[WARN] Not checked: ${line}" "15c(ii): warns for unchecked line (${line})"
+done
+assert_contains "$out" "docker command not found" "15c(ii): explains docker command not found"
+assert_contains "$out" "on the host running Docker" "15c(ii): tells user how to check on Docker host"
+assert_contains "$out" "Summary: 6 passed, 0 failed, 7 warning(s)" "15c(ii): summary counts all 7 warnings"
+assert_not_contains "$out" "Arc is up at" "15c(ii): never prints clean pass without docker binary"
+
+# 15c(iii). docker-compose.yml missing beside smoke-check.sh.
+cp "$S15_DOCKER_TMPL" "${S15_BIN}/docker"
+chmod +x "${S15_BIN}/docker"
+S15_NOCOMP_DIR="${WORK_ROOT}/s15-nocomp"
+mkdir -p "$S15_NOCOMP_DIR"
+cp "${DEPLOY_DIR}/smoke-check.sh" "$S15_NOCOMP_DIR/"
+set +e
+out="$(PATH="$S15_PATH" SMOKE_TIMEOUT_S=1 "${S15_NOCOMP_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "15c(iii): hand-run smoke-check without docker-compose.yml exits 0 with warnings"
+for line in "${S15_EXPECTED_UNCHECKED[@]}"; do
+  assert_contains "$out" "[WARN] Not checked: ${line}" "15c(iii): warns for unchecked line (${line})"
+done
+assert_contains "$out" "docker-compose.yml not found" "15c(iii): explains missing docker-compose.yml"
+assert_contains "$out" "from your Arc install folder" "15c(iii): tells user to run from install folder"
+assert_contains "$out" "Summary: 6 passed, 0 failed, 7 warning(s)" "15c(iii): summary counts all 7 warnings"
+assert_not_contains "$out" "Arc is up at" "15c(iii): never prints clean pass without docker-compose.yml"
+
+# 15c(iv). Docker daemon unreachable (Cannot connect to the Docker daemon).
+S15_DAEMON_BIN="${WORK_ROOT}/s15-daemon-bin"
+mkdir -p "$S15_DAEMON_BIN"
+cp "${S15_BIN}/curl" "${S15_DAEMON_BIN}/curl"
+cat > "${S15_DAEMON_BIN}/docker" <<'STUB'
+#!/usr/bin/env bash
+printf 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n' >&2
+exit 1
+STUB
+chmod +x "${S15_DAEMON_BIN}/docker"
+set +e
+out="$(PATH="${S15_DAEMON_BIN}:${S15_SYS_BIN}" SMOKE_TIMEOUT_S=1 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "15c(iv): hand-run smoke-check with stopped daemon exits 0 with warnings"
+for line in "${S15_EXPECTED_UNCHECKED[@]}"; do
+  assert_contains "$out" "[WARN] Not checked: ${line}" "15c(iv): warns for unchecked line (${line})"
+done
+assert_contains "$out" "cannot connect to the Docker daemon" "15c(iv): explains daemon unreachable"
+assert_contains "$out" "start Docker" "15c(iv): tells user to start Docker"
+assert_contains "$out" "Summary: 6 passed, 0 failed, 7 warning(s)" "15c(iv): summary counts all 7 warnings"
+assert_not_contains "$out" "Arc is up at" "15c(iv): never prints clean pass when daemon unreachable"
+
+# 15c(v). Unreachable Docker with SMOKE_CHECK_FOLD=0 warns only for the 4 container lines.
+set +e
+out="$(PATH="$S15_PATH" SMOKE_TIMEOUT_S=1 SMOKE_CHECK_FOLD=0 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "15c(v): hand-run smoke-check with SMOKE_CHECK_FOLD=0 and unreachable Docker exits 0"
+assert_contains "$out" "Summary: 6 passed, 0 failed, 4 warning(s)" "15c(v): warns for 4 container lines when Fold checks are disabled"
+assert_not_contains "$out" "Fold has an embedding provider" "15c(v): omits Fold warnings when SMOKE_CHECK_FOLD=0"
+assert_not_contains "$out" "Arc is up at" "15c(v): never prints clean pass when container checks did not run"
+assert_contains "$out" "Fold memory-search checks were skipped (SMOKE_CHECK_FOLD=0)" "15c(v): closing line notes Fold checks were skipped too"
+
+# 15d. SMOKE_USE_SUDO_DOCKER=1 placed in .env is never imported (cannot escalate to sudo from .env).
+S15_ENVSUDO_DIR="${WORK_ROOT}/s15-envsudo"
+mkdir -p "$S15_ENVSUDO_DIR"
+cp "${DEPLOY_DIR}/smoke-check.sh" "${DEPLOY_DIR}/docker-compose.yml" "$S15_ENVSUDO_DIR/"
+printf 'SMOKE_USE_SUDO_DOCKER=1\n' > "${S15_ENVSUDO_DIR}/.env"
+: > "${S15_STATE}/docker.log"
+set +e
+out="$(PATH="$S15_PATH" SMOKE_TIMEOUT_S=1 STUB_FOLD_PROVIDERS="$PROVIDERS_OK" "${S15_ENVSUDO_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "15d: smoke-check with SMOKE_USE_SUDO_DOCKER=1 only in .env finishes cleanly"
+assert_not_contains "$(cat "${S15_STATE}/docker.log")" "via_sudo=1" "15d: SMOKE_USE_SUDO_DOCKER=1 in .env never invokes sudo"
+assert_contains "$out" "Summary: 6 passed, 0 failed, 7 warning(s)" "15d: without shell SMOKE_USE_SUDO_DOCKER=1, permission denied warns on all 7 checks"
+
+# 15e. SMOKE_USE_SUDO_DOCKER=1 uses `sudo -n` (never hangs waiting for a password) and
+#      diagnoses the password-required error with `sudo ./smoke-check.sh` as the re-run hint.
+S15_SUDOPW_BIN="${WORK_ROOT}/s15-sudopw-bin"
+mkdir -p "$S15_SUDOPW_BIN"
+cp "${S15_BIN}/curl" "${S15_SUDOPW_BIN}/curl"
+cp "$S15_DOCKER_TMPL" "${S15_SUDOPW_BIN}/docker"
+chmod +x "${S15_SUDOPW_BIN}/docker"
+cat > "${S15_SUDOPW_BIN}/sudo" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "${S15_STATE}/sudopw.log"
+if [[ "\${1:-}" != "-n" ]]; then
+  printf 'ERROR: sudo called without -n\n' >&2
+  exit 99
+fi
+printf 'sudo: a password is required\n' >&2
+exit 1
+EOF
+chmod +x "${S15_SUDOPW_BIN}/sudo"
+: > "${S15_STATE}/sudopw.log"
+set +e
+out="$(PATH="${S15_SUDOPW_BIN}:${S15_SYS_BIN}" SMOKE_TIMEOUT_S=1 SMOKE_USE_SUDO_DOCKER=1 \
+  "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1 </dev/null)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "15e: smoke-check with SMOKE_USE_SUDO_DOCKER=1 when sudo -n needs a password exits 0 with warnings"
+assert_contains "$(cat "${S15_STATE}/sudopw.log")" "-n docker compose -f ${SMK_DIR}/docker-compose.yml ps --services --status running" "15e: smoke-check invokes sudo with -n"
+for line in "${S15_EXPECTED_UNCHECKED[@]}"; do
+  assert_contains "$out" "[WARN] Not checked: ${line}" "15e: warns for unchecked line (${line})"
+done
+assert_contains "$out" "sudo needs a password to reach Docker" "15e: names the password-required reason"
+assert_contains "$out" "run: sudo ./smoke-check.sh" "15e: gives sudo ./smoke-check.sh as the re-run hint"
+assert_not_contains "$out" "SMOKE_USE_SUDO_DOCKER=1 ./smoke-check.sh" "15e: re-run hint does not suggest non-interactive SMOKE_USE_SUDO_DOCKER=1"
+assert_contains "$out" "Summary: 6 passed, 0 failed, 7 warning(s)" "15e: summary counts all 7 warnings"
+assert_not_contains "$out" "Arc is up at" "15e: never prints clean pass when sudo -n needed a password"
+
+# Also check sudo ./smoke-check.sh re-run hint when SMOKE_USE_SUDO_DOCKER=1 hits daemon-stopped.
+cat > "${S15_DAEMON_BIN}/sudo" <<EOF
+#!/usr/bin/env bash
+if [[ "\${1:-}" == "-n" ]]; then shift; fi
+if [[ "\${1:-}" == "docker" ]]; then shift; exec "${S15_DAEMON_BIN}/docker" "\$@"; fi
+exit 0
+EOF
+chmod +x "${S15_DAEMON_BIN}/sudo"
+set +e
+out="$(PATH="${S15_DAEMON_BIN}:${S15_SYS_BIN}" SMOKE_TIMEOUT_S=1 SMOKE_USE_SUDO_DOCKER=1 \
+  "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "15e: SMOKE_USE_SUDO_DOCKER=1 with stopped daemon exits 0 with warnings"
+assert_contains "$out" "re-run: sudo ./smoke-check.sh" "15e: daemon-stopped re-run hint under SMOKE_USE_SUDO_DOCKER=1 uses sudo ./smoke-check.sh"
+assert_not_contains "$out" "SMOKE_USE_SUDO_DOCKER=1 ./smoke-check.sh" "15e: daemon-stopped hint does not suggest SMOKE_USE_SUDO_DOCKER=1"
+
+# 15f. Clean "Arc is up" line is replaced whenever SMOKE_CHECK_DOCKER=0 or SMOKE_CHECK_FOLD=0 skips checks.
+set +e
+out="$(PATH="${SMK_BIN}:$PATH" SMOKE_TIMEOUT_S=1 SMOKE_CHECK_DOCKER=0 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "15f: SMOKE_CHECK_DOCKER=0 exits 0"
+assert_not_contains "$out" "Arc is up at" "15f: SMOKE_CHECK_DOCKER=0 does not print clean 'Arc is up' line"
+assert_contains "$out" "container and memory-search checks were skipped (SMOKE_CHECK_DOCKER=0)" "15f: SMOKE_CHECK_DOCKER=0 states what was skipped"
+
+set +e
+out="$(PATH="${SMK_BIN}:$PATH" SMOKE_TIMEOUT_S=1 SMOKE_CHECK_FOLD=0 "${SMK_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "15f: SMOKE_CHECK_FOLD=0 with reachable Docker exits 0"
+assert_not_contains "$out" "Arc is up at" "15f: SMOKE_CHECK_FOLD=0 does not print clean 'Arc is up' line"
+assert_contains "$out" "Fold memory-search checks were skipped (SMOKE_CHECK_FOLD=0)" "15f: SMOKE_CHECK_FOLD=0 states Fold checks were skipped"
+
+# 15g. install.sh passes SMOKE_USE_SUDO_DOCKER=0 when plain docker works, overriding
+#      any stale SMOKE_USE_SUDO_DOCKER=1 in the caller's environment.
+S15_NOSUDO_BIN="${WORK_ROOT}/s15-nosudo-bin"
+mkdir -p "$S15_NOSUDO_BIN"
+cp "${S15_BIN}/curl" "${S15_NOSUDO_BIN}/curl"
+cat > "${S15_NOSUDO_BIN}/docker" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+STUB_VIA_SUDO=1 exec "$S15_DOCKER_TMPL" "\$@"
+EOF
+cat > "${S15_NOSUDO_BIN}/sudo" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "${S15_STATE}/nosudo.log"
+printf 'sudo should not have been called\n' >&2
+exit 99
+EOF
+chmod +x "${S15_NOSUDO_BIN}/docker" "${S15_NOSUDO_BIN}/sudo"
+: > "${S15_STATE}/nosudo.log"
+set +e
+out="$(PATH="${S15_NOSUDO_BIN}:${S15_SYS_BIN}" USER=alice SMOKE_TIMEOUT_S=1 SMOKE_USE_SUDO_DOCKER=1 \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  STUB_FOLD_PROVIDERS="$PROVIDERS_OK" \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --no-voice "${PROV[@]}" \
+    --dir "${WORK_ROOT}/s15-nosudo-inst" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8080" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "15g: install.sh passes SMOKE_USE_SUDO_DOCKER=0 when plain docker works (overriding caller env)"
+assert_eq "$(cat "${S15_STATE}/nosudo.log" 2>/dev/null || true)" "" "15g: smoke-check does not invoke sudo when install.sh ran plain docker"
+assert_contains "$out" "Summary: 13 passed, 0 failed" "15g: all 13 checks passed with plain docker"
+
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
 if (( FAIL > 0 )); then
