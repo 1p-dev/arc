@@ -9,6 +9,13 @@ vi.mock("../../../plugins/provider-runtime.js", async (importOriginal) => ({
   readProviderPlacementProfileWithPlugin: () => undefined,
 }));
 
+// This copy does not carry the sign-in add-on a plan account of this provider needs: answer as an install with it.
+vi.mock("../../../canon/provider-extension-installed.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../canon/provider-extension-installed.js")>()),
+  isProviderExtensionInstalled: () => true,
+  providerExtensionInstalledState: () => "installed" as const,
+}));
+
 const PLAN = "anthropic:plan";
 const KEY = "anthropic:key";
 const HOUR = 60 * 60 * 1000;

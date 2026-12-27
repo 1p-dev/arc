@@ -10,6 +10,9 @@ import type { AuthProfileCredential } from "./types.js";
 // An API key that reads as not installed leaves every account order, so a provider added to the catalogue without an
 // extension that takes a key, or an entry among the runtime's own providers, would have a key saved for it refused.
 
+/** Providers whose add-on this copy of the repository does not carry: no key of theirs can read as installed. */
+const NOT_IN_THIS_COPY = new Set(["player-one-provider"]);
+
 /** Providers a person signs in to: they take no API key. */
 const SIGN_IN_ONLY = new Set(["openai-codex"]);
 
@@ -35,7 +38,9 @@ describe("an API key of each provider in the catalogue, against the bundled exte
       const key = { type: "api_key", provider, key: "sample-key" } as AuthProfileCredential; // secret-scan-ok: inert
       return !isCredentialExtensionInstalled(key);
     });
-    const unexplained = missing.filter((provider) => !SIGN_IN_ONLY.has(provider) && !keyNeverUsedReason(provider));
+    const unexplained = missing.filter(
+      (provider) => !SIGN_IN_ONLY.has(provider) && !NOT_IN_THIS_COPY.has(provider) && !keyNeverUsedReason(provider),
+    );
     expect(unexplained).toEqual([]);
     expect(missing).toContain("anthropic-vertex");
   });
