@@ -18,6 +18,13 @@ import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "
 import { type OpenHarnessChatDeps, openHarnessAgentChat } from "./open-chat.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
 
+// This copy does not carry the sign-in add-on a plan account of this provider needs: answer as an install with it.
+vi.mock("../../canon/provider-extension-installed.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../canon/provider-extension-installed.js")>()),
+  isProviderExtensionInstalled: () => true,
+  providerExtensionInstalledState: () => "installed" as const,
+}));
+
 /**
  * A person writing into a new chat with a harness agent gives it its ACP
  * metadata, on the agent's harness and in its home; nothing else opens one.
