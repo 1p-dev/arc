@@ -241,14 +241,19 @@ services:
       SEARCH_INDEXER_DB_PATH: /data/search-indexer.db
       SEARCH_INDEXER_GATEWAY_URL: http://gateway:18789
       SEARCH_INDEXER_GATEWAY_API_KEY_FILE: /data/state/service-credentials/search-indexer-history-read.token
-      # /player-one/1p.json is the compatibility symlink created by docker-setup.mjs
-      # pointing to /data/state/1p.json, so mounting player-one-state at /data/state:ro
-      # keeps the link target valid.
-      SEARCH_INDEXER_PLAYER_ONE_CONFIG_PATH: /player-one/1p.json
+      # Mount player-one-home at /home/node/.1p:ro (the gateway's own path), so
+      # persisted paths the gateway writes -- workspaces.localPath in
+      # orchestration.db, agent workspace paths in agent.json/1p.json, and
+      # skills.load.extraDirs -- resolve directly inside this container during
+      # reconcile, full reindex, and workspace content enrichment.
+      # /home/node/.1p/1p.json is the compatibility symlink created by
+      # docker-setup.mjs pointing to /data/state/1p.json, so mounting
+      # player-one-state at /data/state:ro keeps the link target valid.
+      SEARCH_INDEXER_PLAYER_ONE_CONFIG_PATH: /home/node/.1p/1p.json
       SEARCH_INDEXER_PLAYER_ONE_STATE_DIR: /data/state
-      SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME: /player-one
+      SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME: /home/node/.1p
       SEARCH_INDEXER_PLUGIN_DB_PATH: /data/state/jobs/orchestration.db
-      SEARCH_INDEXER_WORKSPACE_BASE_PATH: /player-one/workspaces
+      SEARCH_INDEXER_WORKSPACE_BASE_PATH: /home/node/.1p/workspaces
       SEARCH_INDEXER_HOME_DIR: /home/node
       SEARCH_INDEXER_GATEWAY_HEALTH_URL: http://gateway:18789/health
       # Clear secrets loaded from .env that do not belong to search-indexer.
@@ -266,7 +271,7 @@ services:
       SLACK_BOT_TOKEN: "" # secret-scan-ok: clears non-indexer key from env_file
       SLACK_APP_TOKEN: "" # secret-scan-ok: clears non-indexer key from env_file
     volumes:
-      - player-one-home:/player-one:ro
+      - player-one-home:/home/node/.1p:ro
       - player-one-state:/data/state:ro
       - search-indexer-data:/data
     depends_on:

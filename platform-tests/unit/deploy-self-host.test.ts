@@ -218,6 +218,29 @@ describe("top-level self-host deploy directory", () => {
     expect(compose).not.toContain("dev-gateway-token-12345");
   });
 
+  it("mounts player-one-home at gateway's path in search-indexer so persisted workspace paths resolve", () => {
+    const compose = read("deploy/docker-compose.yml");
+    const gatewayBlock = extractComposeServiceBlock(compose, "gateway");
+    const indexerBlock = extractComposeServiceBlock(compose, "search-indexer");
+
+    const gatewayHomeMount = /^\s*-\s*player-one-home:([^\s:]+)\s*$/mu.exec(gatewayBlock)?.[1];
+    expect(gatewayHomeMount).toBe("/home/node/.1p");
+
+    // The gateway persists workspaces.localPath (in orchestration.db) and agent
+    // workspace paths under its own player-one-home mount. Mounting the volume
+    // elsewhere in search-indexer makes iterateWorkspaceScopes skip every
+    // workspace and lets reconcile sweep live-ingested workspace_file rows away.
+    expect(indexerBlock).toContain(`- player-one-home:${gatewayHomeMount}:ro`);
+    expect(indexerBlock).not.toContain("- player-one-home:/player-one:ro");
+    expect(indexerBlock).toContain(`SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME: ${gatewayHomeMount}`);
+    expect(indexerBlock).toContain(
+      `SEARCH_INDEXER_PLAYER_ONE_CONFIG_PATH: ${gatewayHomeMount}/1p.json`,
+    );
+    expect(indexerBlock).toContain(
+      `SEARCH_INDEXER_WORKSPACE_BASE_PATH: ${gatewayHomeMount}/workspaces`,
+    );
+  });
+
   it("removes ops/deploy and retires podman/docker setup residue", () => {
     expect(existsSync(path.join(repoRoot, "ops/deploy"))).toBe(false);
     expect(existsSync(path.join(repoRoot, "ops/ui-host"))).toBe(false);

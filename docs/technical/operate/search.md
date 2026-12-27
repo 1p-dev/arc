@@ -91,11 +91,11 @@ Expected result: after a restart, the Fold tools stop answering `fold_not_config
 | `SEARCH_INDEXER_GATEWAY_URL` | `http://gateway:18789` | the runtime, defaulting to `http://127.0.0.1:18789` |
 | `SEARCH_INDEXER_GATEWAY_API_KEY_FILE` | the mounted credential file | see below |
 | `SEARCH_INDEXER_GATEWAY_HEALTH_URL` | `http://gateway:18789/health` | optional, and it changes the start sequence |
-| `SEARCH_INDEXER_PLAYER_ONE_CONFIG_PATH` | `/player-one/1p.json` | required; skill settings, and any agents still kept in `agents.list`, are read from it. Read at exactly this path, with no fallback. In a container deploy it is the link the runtime's setup keeps in the config home onto the real file in the state dir (`1p.json`), so it resolves only where the state dir is mounted at the runtime's own path |
+| `SEARCH_INDEXER_PLAYER_ONE_CONFIG_PATH` | `/home/node/.1p/1p.json` | required; skill settings, and any agents still kept in `agents.list`, are read from it. Read at exactly this path, with no fallback. In a container deploy it is the link the runtime's setup keeps in the config home onto the real file in the state dir (`1p.json`), so it resolves only where the state dir is mounted at the runtime's own path |
 | `SEARCH_INDEXER_PLAYER_ONE_STATE_DIR` | `/data/state` | required; sessions and agent state, including the agent registrations (`agents/<id>/agent.json`, the file winning over an `agents.list` entry with the same id) that the agent documents are built from. The runtime's own path, which the config link above points into |
-| `SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME` | the runtime's config home | required; skills live under `<config home>/skills`, NOT under the state dir |
-| `SEARCH_INDEXER_PLUGIN_DB_PATH` | `orchestration.db` | required; jobs, tasks and workspace scopes |
-| `SEARCH_INDEXER_WORKSPACE_BASE_PATH` | the workspace root | required; crawled for file documents |
+| `SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME` | `/home/node/.1p` | required; skills live under `<config home>/skills`, NOT under the state dir. Must match the runtime's mount path so persisted workspace paths resolve |
+| `SEARCH_INDEXER_PLUGIN_DB_PATH` | `/data/state/jobs/orchestration.db` | required; jobs, tasks and workspace scopes |
+| `SEARCH_INDEXER_WORKSPACE_BASE_PATH` | `/home/node/.1p/workspaces` | required; fallback workspace root when a workspace row has no `localPath` |
 | `SEARCH_INDEXER_HOME_DIR` | the runtime user's home | required; a further skill root, `<home>/.agents/skills` |
 | `SEARCH_INDEXER_REINDEX_INTERVAL_MS` | unset, so hourly | the delta sweep cadence |
 
@@ -103,7 +103,7 @@ Expected result: after a restart, the Fold tools stop answering `fold_not_config
 
 The two names that say gateway, `SEARCH_INDEXER_GATEWAY_URL` and `SEARCH_INDEXER_GATEWAY_HEALTH_URL`, point at the runtime.
 
-Mount the state directory, the credential directory, the orchestration database and the workspace root read only. Only the database volume is writable.
+Mount the state directory, the credential directory, the orchestration database and the config home / workspace root read only at the same paths the runtime uses (`/data/state:ro` and `/home/node/.1p:ro` in the shipped stack). Mounting the config home elsewhere breaks workspace indexing because `workspaces.localPath` in `orchestration.db` and agent `workspace` fields store absolute paths from the runtime container; reconcile then skips every workspace and sweeps live-ingested `workspace_file` rows as orphans. Only the database volume is writable.
 
 The credential is provisioned for you. The indexer never opens transcripts or session databases: it pages the runtime's reader endpoints, and it does so with a dedicated key. At boot the runtime writes `<state dir>/service-credentials/search-indexer-history-read.token`, mode 0600 inside a 0700 directory, backed by an API key row named `search-indexer history reader` whose only scope is `history.read` (`runtime/src/gateway/session-locator-history-credential.ts`). Mount that directory read only and point `SEARCH_INDEXER_GATEWAY_API_KEY_FILE` at the file; if the variable is unset the path is derived from `SEARCH_INDEXER_PLAYER_ONE_STATE_DIR`. The indexer re-reads the file before every request, so rotation needs no restart of the indexer.
 

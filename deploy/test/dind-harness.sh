@@ -316,7 +316,7 @@ services:
       STANDIN_PORT: "4318"
       STANDIN_ROLE: "search-indexer"
     volumes:
-      - player-one-home:/player-one:ro
+      - player-one-home:/home/node/.1p:ro
       - player-one-state:/data/state:ro
       - search-indexer-data:/data
     networks:

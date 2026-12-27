@@ -419,7 +419,9 @@ describe("the search indexer is told its roots rather than resolving them", () =
       fileURLToPath(new URL("../../../deploy/docker-compose.yml", import.meta.url)),
       "utf8",
     );
-    expect(compose).toContain("SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME: /player-one");
+    expect(compose).toContain("SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME: /home/node/.1p");
+    expect(compose).toContain("SEARCH_INDEXER_WORKSPACE_BASE_PATH: /home/node/.1p/workspaces");
+    expect(compose).toContain("player-one-home:/home/node/.1p:ro");
     // The mount that used to prop up the wrong root, and was empty on a tenant.
     expect(compose).not.toContain("/state/skills:ro");
   });
