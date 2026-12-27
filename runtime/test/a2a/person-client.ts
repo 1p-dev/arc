@@ -35,7 +35,7 @@ async function personClient(instance: PlayerOneInstance): Promise<GatewayClient>
     pending = connectGatewayClient({
       url: instance.wsUrl,
       token: instance.gatewayToken,
-      clientName: GATEWAY_CLIENT_NAMES.GATEWAY_CLIENT,
+      clientName: GATEWAY_CLIENT_NAMES.IOS_APP,
       clientDisplayName: `${instance.name}-person`,
       clientVersion: "1.0.0",
       platform: "test",
