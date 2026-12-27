@@ -10,7 +10,8 @@ import { settleNewAgentRecord } from "../agents/agent-record/settle.js";
 import { agentProfilePath, readAgentProfile } from "../agents/agent-registry.js";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
 import { isSamePath } from "../canon/paths.js";
-import { mutateConfigFile } from "../config/mutate.js";
+import { agentFilesMode, hasAgentDeletionTombstone, readAgentEntryFile } from "../config/agent-files.js";
+import { SKIP_WRITE, mutateConfigFile } from "../config/mutate.js";
 import { withoutRetiredAgentEntryKeys } from "../config/retired-memory-search-keys.js";
 import { resolvePathViaExistingAncestorSync } from "../infra/boundary-path.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
@@ -503,8 +504,9 @@ export const agentApplier: EntityApplier = {
       });
     };
 
+    let configWriteOutcome: true | typeof SKIP_WRITE = SKIP_WRITE;
     try {
-      await mutateConfigFile(
+      configWriteOutcome = await mutateConfigFile(
         (fresh) => {
           if (!fresh.agents) {
             fresh.agents = {};
@@ -516,6 +518,7 @@ export const agentApplier: EntityApplier = {
           const list = agents.list as PlayerOneAgentEntry[];
           const existingIdx = list.findIndex((agent) => agent.id === targetId);
           previousEntry = existingIdx >= 0 ? structuredClone(list[existingIdx]) : null;
+          appliedEntry = null;
 
           // When the export carried no secrets, restore redacted fields from the
           // live entry (or drop them) so we never overwrite a live credential with
@@ -533,9 +536,23 @@ export const agentApplier: EntityApplier = {
             (existingIdx >= 0 || isHere
               ? agentFolderHere(fresh, targetId, liveWorkspace)
               : (existingTargetWorkspace?.localPath ?? portableAgentWorkspace));
-          appliedEntry = structuredClone(incoming);
 
           newlyRegistered.length = 0;
+          if (
+            existingIdx >= 0 &&
+            isDeepStrictEqual(list[existingIdx], incoming) &&
+            agentFilesMode() === "only" &&
+            !hasAgentDeletionTombstone(targetId) &&
+            isDeepStrictEqual(readAgentEntryFile(targetId), incoming)
+          ) {
+            // Files-only mode: the live roster and a sound, un-tombstoned
+            // agent.json already hold this exact entry. Skip the no-op write
+            // (whose empty merge patch against a stripped 1p.json drops
+            // agents.list and trips agentFileReviveIds) and its undo.
+            return SKIP_WRITE;
+          }
+
+          appliedEntry = structuredClone(incoming);
           if (existingIdx >= 0) {
             list[existingIdx] = incoming;
           } else {
@@ -554,7 +571,9 @@ export const agentApplier: EntityApplier = {
       }
       throw error;
     }
-    registerConfigUndo();
+    if (configWriteOutcome !== SKIP_WRITE) {
+      registerConfigUndo();
+    }
     // 2. The workspace folder. The archive holds the agent's definition and,
     //    when they were ticked, its working files (the skills/ subdir was
     //    excluded on pack and is restored separately below). An older archive
