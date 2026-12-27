@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import {
   formatNotRoutablePinRefusal,
@@ -19,6 +19,13 @@ import {
   setModelSwitch,
   setRoutingDbPathForTests,
 } from "./routing/store.js";
+
+// This copy does not carry the sign-in add-on a plan account of this provider needs: answer as an install with it.
+vi.mock("../canon/provider-extension-installed.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../canon/provider-extension-installed.js")>()),
+  isProviderExtensionInstalled: () => true,
+  providerExtensionInstalledState: () => "installed" as const,
+}));
 
 // An agent's pin to a model the operator keeps out of automatic use is the
 // operator's to allow: refused with the way to ask until a grant is held, then

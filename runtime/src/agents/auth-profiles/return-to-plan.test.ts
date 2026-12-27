@@ -10,6 +10,13 @@ import { RecentPlacements } from "./placement-recent.js";
 import { PLAN_TRY_INTERVAL_MS, setPlanTryDepsForTests } from "./plan-try.js";
 import type { AuthProfileStore } from "./types.js";
 
+// This copy does not carry the sign-in add-on a plan account of this provider needs: answer as an install with it.
+vi.mock("../../canon/provider-extension-installed.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../canon/provider-extension-installed.js")>()),
+  isProviderExtensionInstalled: () => true,
+  providerExtensionInstalledState: () => "installed" as const,
+}));
+
 // Off for every other case: the provider then allows moves between its accounts, as its real catalogue file does.
 const oneAccountProvider = vi.hoisted(() => ({ id: undefined as string | undefined }));
 

@@ -1,13 +1,20 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearModelAccountRefusals, noteModelRefusedByAccount } from "../../canon/model-account-refusal.js";
 import { recordAccountModelList, resetAccountModelListsForTests } from "../providers/router-account-lists.js";
 import { writeAccountPool } from "../routing/pools-store.js";
 import { setModelSwitch, setRoutingDbPathForTests } from "../routing/store.js";
 import { anotherAccountServesNow, sayWhenItBills } from "./another-account.js";
 import type { AuthProfileStore } from "./types.js";
+
+// This copy does not carry the sign-in add-on a plan account of this provider needs: answer as an install with it.
+vi.mock("../../canon/provider-extension-installed.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../canon/provider-extension-installed.js")>()),
+  isProviderExtensionInstalled: () => true,
+  providerExtensionInstalledState: () => "installed" as const,
+}));
 
 const NOW = Date.UTC(2026, 0, 5, 10, 0, 0);
 let dir = "";
