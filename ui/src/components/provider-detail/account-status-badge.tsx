@@ -326,7 +326,7 @@ export function AccountStatusBadge({
     return (
       <span
         className={cn(
-          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[color-mix(in_srgb,hsl(var(--status-warn))_14%,hsl(var(--card)))] font-medium text-[hsl(var(--status-warn))]",
+          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[color-mix(in_srgb,hsl(var(--status-warn))_14%,hsl(var(--card)))] font-medium text-[hsl(var(--tone-warning-fg))]",
           sizeClass,
         )}
         title="Waiting for your OK: chat won't use this connection until you allow it."

@@ -5,9 +5,45 @@ import path from "node:path";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { isWithin } from "../canon/paths.js";
 import { watchDirectory, type ParcelWatcherEvent, type ParcelWatcherModule } from "./native-dir-watcher.js";
 
 const execFileAsync = promisify(execFile);
+
+const SKIPPED_TEMP_PREFIXES = ["/tmp", "/var/tmp"] as const;
+
+function isUnderSkippedTempPrefix(dir: string): boolean {
+  return SKIPPED_TEMP_PREFIXES.some((prefix) => isWithin(prefix, dir));
+}
+
+// workspace-watcher skips workspaces under /tmp and /var/tmp. Test setup points
+// HOME at a directory inside os.tmpdir(), so when TMPDIR is unset on Linux,
+// os.homedir() lands under /tmp and every workspace in the test is skipped.
+// Pick the first writable parent directory outside those prefixes.
+function makeWatchedTempRoot(prefix: string): string {
+  const candidates: string[] = [os.homedir(), path.resolve(process.cwd(), ".local")];
+  try {
+    candidates.push(os.userInfo().homedir);
+  } catch {
+    // Containers running under an unlisted UID may have no passwd entry.
+  }
+  for (const candidate of candidates) {
+    if (!candidate || isUnderSkippedTempPrefix(candidate)) {
+      continue;
+    }
+    try {
+      fs.mkdirSync(candidate, { recursive: true });
+      const created = fs.realpathSync(fs.mkdtempSync(path.join(candidate, prefix)));
+      if (!isUnderSkippedTempPrefix(created)) {
+        return created;
+      }
+      fs.rmSync(created, { recursive: true, force: true });
+    } catch {
+      // Try the next writable location outside /tmp and /var/tmp.
+    }
+  }
+  throw new Error(`Could not create a writable directory outside ${SKIPPED_TEMP_PREFIXES.join(" and ")}`);
+}
 
 const WORKSPACE_COUNT = 359;
 const MEMORY_SYSTEM_COUNT = 98;
@@ -88,8 +124,7 @@ describe("workspace-watcher delete storm reproduction (mai shape: 359 ws + 98 ms
   let daedalusTmp = "";
 
   beforeAll(() => {
-    // Keep outside /tmp because SKIP_PREFIXES ignores /tmp and /var/tmp.
-    rootDir = fs.mkdtempSync(path.join(os.homedir(), ".ws-storm-repro-"));
+    rootDir = makeWatchedTempRoot(".ws-storm-repro-");
     const workspacesRoot = path.join(rootDir, "workspaces");
     fs.mkdirSync(workspacesRoot, { recursive: true });
     state.baseDir = workspacesRoot;
@@ -591,8 +626,7 @@ describe("native-dir-watcher sub-subscription delete burst scaling (#1193 / T-12
     const prevBase = state.baseDir;
     const prevWorkspaces = state.workspaces;
     const prevMemorySystems = state.memorySystems;
-    // Keep outside /tmp because SKIP_PREFIXES in workspace-watcher ignores /tmp and /var/tmp.
-    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), ".t1211-fold-dir-type-")));
+    const outer = makeWatchedTempRoot(".t1211-fold-dir-type-");
     const wsRoot = path.join(outer, "workspaces");
     const wsDir = path.join(wsRoot, "agent-ws");
     const wsParent = path.join(wsDir, "notes");

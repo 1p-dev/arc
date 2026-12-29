@@ -149,7 +149,7 @@ describe("PageWindowPage", () => {
     expect(headerWrapper.hasAttribute("data-first-header-row")).toBe(false);
     expect(headerWrapper.className).not.toContain("md:pt-14");
 
-    for (const label of ["Dashboard", "Activity", "Organization", "Tasks", "Decisions"]) {
+    for (const label of ["Board", "Running", "Activity", "Organization", "Tasks", "Decisions"]) {
       expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
     }
 
@@ -163,7 +163,8 @@ describe("PageWindowPage", () => {
     openWindowRoute("/pages/window/dashboard");
 
     expect(await screen.findByTestId("real-dashboard")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Board" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Running" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Activity" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Organization" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Tasks" })).toBeNull();

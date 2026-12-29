@@ -76,7 +76,7 @@ export function ModelBillingOverrides({
 
   return (
     <div
-      className="mt-2 space-y-1.5 rounded-xl border border-border/70 bg-background/60 p-2.5"
+      className="mt-2 space-y-1.5 border-t border-[hsl(var(--divider))] pt-2.5"
       data-owner-billing-models={profileId}
     >
       <div className="flex items-center justify-between gap-2">
@@ -98,7 +98,7 @@ export function ModelBillingOverrides({
       {rows.length === 0 ? (
         <p className="py-2 text-xs text-muted-foreground">No models listed for this connection yet.</p>
       ) : (
-        <div role="list" className="divide-y divide-border/60">
+        <div role="list" className="divide-y divide-[hsl(var(--divider))]">
           {rows.map((model) => {
             const override = findModelOverride(ownerBilling, model.id);
             const effective = effectivePhraseFor(connectionDefault, override?.mode, keyless);

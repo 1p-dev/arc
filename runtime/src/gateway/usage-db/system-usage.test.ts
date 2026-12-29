@@ -67,6 +67,41 @@ describe("system model call recording", () => {
     ]);
   });
 
+  it("records a valid router trace and router provider on system calls, and drops malformed traces", () => {
+    installSystemUsageRecording();
+
+    const trace = { authIndex: "3f9a0c4e5b7d1e2a", requestId: "019c2a7e-4b1d-7f3a-9e2c-5d8b6a4f1e0c" };
+    const call = { purpose: "compaction", model: "fixture-flagship", inputTokens: 10, outputTokens: 5 };
+    reportSystemUsage({
+      ...call,
+      accountProfileId: "anthropic:via:cliproxy:a5",
+      routerTrace: trace,
+      routerProvider: "CLIProxy",
+    });
+    reportSystemUsage({
+      ...call,
+      routerTrace: { authIndex: "NOT_HEX", requestId: "req-1" },
+      routerProvider: "cliproxy",
+    });
+    reportSystemUsage({ ...call, routerProvider: "cliproxy" });
+
+    const rows = getUsageDb()
+      .prepare(
+        "SELECT account_ref, router_auth_index, router_request_id, router_provider FROM usage_events ORDER BY id",
+      )
+      .all();
+    expect(rows).toEqual([
+      {
+        account_ref: redactIdentifier("anthropic:via:cliproxy:a5"),
+        router_auth_index: trace.authIndex,
+        router_request_id: trace.requestId,
+        router_provider: "cliproxy",
+      },
+      { account_ref: null, router_auth_index: null, router_request_id: null, router_provider: null },
+      { account_ref: null, router_auth_index: null, router_request_id: null, router_provider: null },
+    ]);
+  });
+
   it("ties a call made for a session to that session's key, and leaves one made for none without", () => {
     installSystemUsageRecording();
 

@@ -8,6 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { QuietScroller } from "@/components/QuietScroller";
 import { Button } from "@/components/ui/button";
 import type { HarnessResetKeeps } from "@/gateway/harnessPool";
 import { DEFAULT_POOL_ID, DEFAULT_POOL_NAME } from "@/gateway/accountPools";
@@ -132,41 +133,43 @@ export function HarnessResetDialog({
   return (
     <AlertDialog open onOpenChange={(open) => (open || busy ? undefined : onCancel())}>
       <AlertDialogContent
-        className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl"
+        className="flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0"
         data-harness-reset-confirm={ask.resetKeeps}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           returnFocusTo.current?.focus();
         }}
       >
-        <AlertDialogHeader className="text-left">
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription asChild>
-            <div className="space-y-3 text-sm text-muted-foreground">
-              {ask.pool ? <PoolResetText name={name} pool={ask.pool} ask={ask} /> : <SignInResetText name={name} ask={ask} />}
-            </div>
-          </AlertDialogDescription>
-          {error ? (
-            <p role="alert" className="text-sm font-medium text-destructive" data-harness-reset-error>
-              {error}
-            </p>
-          ) : null}
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy} className="[@media(pointer:coarse)]:min-h-11">
-            Cancel
-          </AlertDialogCancel>
-          <Button
-            type="button"
-            variant={ask.resetKeeps === "rest" ? "default" : "destructive"}
-            disabled={busy}
-            className="[@media(pointer:coarse)]:min-h-11"
-            onClick={() => onConfirm(ask)}
-            data-harness-reset-confirm-action
-          >
-            {busy ? "Resetting…" : action}
-          </Button>
-        </AlertDialogFooter>
+        <QuietScroller frameClassName="flex-auto" className="grid gap-4 overflow-y-auto overscroll-contain bg-background p-6">
+          <AlertDialogHeader className="text-left">
+            <AlertDialogTitle>{title}</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 text-sm text-muted-foreground">
+                {ask.pool ? <PoolResetText name={name} pool={ask.pool} ask={ask} /> : <SignInResetText name={name} ask={ask} />}
+              </div>
+            </AlertDialogDescription>
+            {error ? (
+              <p role="alert" className="text-sm font-medium text-destructive" data-harness-reset-error>
+                {error}
+              </p>
+            ) : null}
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy} className="[@media(pointer:coarse)]:min-h-11">
+              Cancel
+            </AlertDialogCancel>
+            <Button
+              type="button"
+              variant={ask.resetKeeps === "rest" ? "default" : "destructive"}
+              disabled={busy}
+              className="[@media(pointer:coarse)]:min-h-11"
+              onClick={() => onConfirm(ask)}
+              data-harness-reset-confirm-action
+            >
+              {busy ? "Resetting…" : action}
+            </Button>
+          </AlertDialogFooter>
+        </QuietScroller>
       </AlertDialogContent>
     </AlertDialog>
   );

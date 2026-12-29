@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { storedProfileBill } from "./may-bill.js";
+import { storedProfileBill, storedProfilePlanOverage } from "./may-bill.js";
 import { storedProfileCanBill } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
 
@@ -78,5 +78,16 @@ describe("storedProfileBill", () => {
       },
     };
     expect(storedProfileBill(router, "my-router:default")).toBe("cannot_bill");
+  });
+
+  it("classifies plan overage risk as charges, unknown, or undefined once answered or overage is none", () => {
+    expect(storedProfilePlanOverage(plan(undefined, "cloud-ollama"), ID)).toBe("charges");
+    expect(storedProfilePlanOverage(plan(undefined, "minimax-portal"), ID)).toBe("charges");
+    expect(storedProfilePlanOverage(plan(undefined, "kimi"), ID)).toBe("unknown");
+    expect(storedProfilePlanOverage(plan(undefined, "opencode-go"), ID)).toBe("unknown");
+    expect(storedProfilePlanOverage(plan(undefined, "anthropic"), ID)).toBe("unknown");
+    expect(storedProfilePlanOverage(plan("off", "anthropic"), ID)).toBeUndefined();
+    expect(storedProfilePlanOverage(plan("on", "anthropic"), ID)).toBeUndefined();
+    expect(storedProfilePlanOverage(plan(undefined, "volcengine-plan"), ID)).toBeUndefined();
   });
 });

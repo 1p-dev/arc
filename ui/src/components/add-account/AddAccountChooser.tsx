@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { QuietScroller } from "@/components/QuietScroller";
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -23,6 +24,7 @@ import {
   PHONE_HEADER,
   PHONE_STRIP_TAB,
   RAIL,
+  RAIL_FRAME,
   RAIL_SECTION_TITLE,
   RESULTS,
 } from "./frame";
@@ -202,7 +204,9 @@ export function AddAccountChooser({
             {close}
           </div>
         </div>
-        <div className={wide ? BODY_DESKTOP : BODY_PHONE}>{results}</div>
+        <QuietScroller frameClassName="flex-1" className={wide ? BODY_DESKTOP : BODY_PHONE}>
+          {results}
+        </QuietScroller>
       </div>
     );
   }
@@ -220,7 +224,7 @@ export function AddAccountChooser({
       </p>
       {wide ? (
         <>
-          <div className={RAIL}>
+          <QuietScroller frameClassName={RAIL_FRAME} className={RAIL}>
             <div className="px-[9px]">
               <DialogTitle className="text-[15px] font-semibold leading-6 text-foreground">Add an account</DialogTitle>
               <DialogDescription className="mt-0.5 text-xs leading-4 text-muted-foreground">
@@ -235,7 +239,7 @@ export function AddAccountChooser({
                 {triggers}
               </TabsList>
             </div>
-          </div>
+          </QuietScroller>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-add-account-pane>
             <div className="shrink-0 space-y-4 pl-8 pr-6 pt-5">
               <div className="flex items-start justify-between gap-4">
@@ -249,8 +253,8 @@ export function AddAccountChooser({
               </div>
               <div className="pr-2">{search}</div>
             </div>
-            <TabsContent value={group} className={BODY_DESKTOP} tabIndex={-1}>
-              {results}
+            <TabsContent asChild value={group} className={BODY_DESKTOP} tabIndex={-1}>
+              <QuietScroller frameClassName="flex-1">{results}</QuietScroller>
             </TabsContent>
           </div>
         </>
@@ -271,8 +275,8 @@ export function AddAccountChooser({
               {triggers}
             </TabsList>
           </div>
-          <TabsContent value={group} className={BODY_PHONE} tabIndex={-1}>
-            {results}
+          <TabsContent asChild value={group} className={BODY_PHONE} tabIndex={-1}>
+            <QuietScroller frameClassName="flex-1">{results}</QuietScroller>
           </TabsContent>
         </>
       )}

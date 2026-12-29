@@ -39,7 +39,7 @@ export function RouterReplaceConfirm({
         </p>
       </div>
 
-      <dl className="space-y-2 rounded-xl border border-border bg-card p-4 text-sm">
+      <dl className="space-y-2 border-y border-[hsl(var(--divider))] py-4 text-sm">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <dt className="text-muted-foreground">Connected router</dt>
           <dd className="font-mono text-xs text-foreground" data-router-replace-address>

@@ -151,8 +151,8 @@ describe("agentCommand account-walk pool fence", () => {
       const cfg = {
         agents: {
           defaults: {
-            model: { primary: "anthropic/claude-opus-5-5" },
-            models: { "anthropic/claude-opus-5-5": {} },
+            model: { primary: "anthropic/claude-opus-5-6" },
+            models: { "anthropic/claude-opus-5-6": {} },
             workspace: path.join(home, "player-one"),
           },
         },
@@ -174,7 +174,7 @@ describe("agentCommand account-walk pool fence", () => {
         strategy: { kind: "inherit" },
       });
       writeRoutingTable({
-        default: { models: ["anthropic/claude-opus-5-5"] },
+        default: { models: ["anthropic/claude-opus-5-6"] },
       });
       flushRouterCaches();
 
@@ -187,7 +187,7 @@ describe("agentCommand account-walk pool fence", () => {
           payloads: [{ text: "ok" }],
           meta: {
             durationMs: 5,
-            agentMeta: { sessionId: "s-disallowed-pool", provider: "anthropic", model: "claude-opus-5-5" },
+            agentMeta: { sessionId: "s-disallowed-pool", provider: "anthropic", model: "claude-opus-5-6" },
           },
         };
       });
@@ -224,7 +224,7 @@ describe("agentCommand account-walk pool fence", () => {
           sessionId: "s-model-outside-pool",
           updatedAt: Date.now(),
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-5-5",
+          modelOverride: "claude-opus-5-6",
         },
       };
       fs.writeFileSync(storePath, JSON.stringify(seed, null, 2));
@@ -249,7 +249,7 @@ describe("agentCommand account-walk pool fence", () => {
         accountOrder: ["anthropic:work"],
         strategy: { kind: "inherit" },
       });
-      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5"] } });
+      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-6"] } });
       flushRouterCaches();
 
       await agentCommand({ message: "/model kimi/kimi-for-coding", sessionKey }, runtime);
@@ -257,7 +257,7 @@ describe("agentCommand account-walk pool fence", () => {
       expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
       expect(loadSessionStore(storePath, "test")[sessionKey]).toMatchObject({
         providerOverride: "anthropic",
-        modelOverride: "claude-opus-5-5",
+        modelOverride: "claude-opus-5-6",
       });
     });
   });
@@ -307,8 +307,8 @@ describe("agentCommand account-walk pool fence", () => {
       const cfg = {
         agents: {
           defaults: {
-            model: { primary: "anthropic/claude-opus-5-5" },
-            models: { "anthropic/claude-opus-5-5": {} },
+            model: { primary: "anthropic/claude-opus-5-6" },
+            models: { "anthropic/claude-opus-5-6": {} },
             workspace: path.join(home, "player-one"),
           },
         },
@@ -320,13 +320,13 @@ describe("agentCommand account-walk pool fence", () => {
       }
       authProfilesModule.saveAuthProfileStore(authStore);
       authProfilesModule.saveAuthProfileStore(authStore, resolveAgentDir(cfg, "main"));
-      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5"] } });
+      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-6"] } });
       params.prepare();
       flushRouterCaches();
       if (runs) {
         vi.mocked(runEmbeddedPiAgent).mockResolvedValueOnce({
           payloads: [{ text: "ok" }],
-          meta: { durationMs: 5, agentMeta: { sessionId, provider: "anthropic", model: "claude-opus-5-5" } },
+          meta: { durationMs: 5, agentMeta: { sessionId, provider: "anthropic", model: "claude-opus-5-6" } },
         });
       }
 
@@ -345,7 +345,7 @@ describe("agentCommand account-walk pool fence", () => {
         await withTempHome(async (home) => {
           const kept = {
             providerOverride: "anthropic",
-            modelOverride: "claude-opus-5-5",
+            modelOverride: "claude-opus-5-6",
             authProfileOverride: account,
             authProfileOverrideSource: "user",
           } as const;
@@ -357,7 +357,7 @@ describe("agentCommand account-walk pool fence", () => {
           if (runs) {
             expect(vi.mocked(runEmbeddedPiAgent).mock.calls[0]?.[0]).toMatchObject({
               provider: "anthropic",
-              model: "claude-opus-5-5",
+              model: "claude-opus-5-6",
               authProfileId: account,
             });
           }
@@ -404,8 +404,8 @@ describe("agentCommand account-walk pool fence", () => {
       const cfg = {
         agents: {
           defaults: {
-            model: { primary: "anthropic/claude-opus-5-5" },
-            models: { "anthropic/claude-opus-5-5": {} },
+            model: { primary: "anthropic/claude-opus-5-6" },
+            models: { "anthropic/claude-opus-5-6": {} },
             workspace: path.join(home, "player-one"),
             sandbox: { mode },
           },
@@ -417,7 +417,7 @@ describe("agentCommand account-walk pool fence", () => {
       }
       vi.spyOn(configModule, "loadConfig").mockReturnValue(cfg);
       authProfilesModule.saveAuthProfileStore(authStore);
-      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5"] } });
+      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-6"] } });
       flushRouterCaches();
       const fallbackSpy = vi.spyOn(modelFallbackModule, "runWithModelFallback");
       fallbackSpy.mockClear();
@@ -425,7 +425,7 @@ describe("agentCommand account-walk pool fence", () => {
         payloads: [{ text: "ok" }],
         meta: {
           durationMs: 5,
-          agentMeta: { sessionId: "s-walk", provider: "anthropic", model: "claude-opus-5-5" },
+          agentMeta: { sessionId: "s-walk", provider: "anthropic", model: "claude-opus-5-6" },
         },
       });
 
@@ -482,8 +482,8 @@ describe("agentCommand account-walk pool fence", () => {
       const cfg = {
         agents: {
           defaults: {
-            model: { primary: "anthropic/claude-opus-5-5" },
-            models: { "anthropic/claude-opus-5-5": {} },
+            model: { primary: "anthropic/claude-opus-5-6" },
+            models: { "anthropic/claude-opus-5-6": {} },
             workspace: path.join(home, "player-one"),
           },
         },
@@ -509,7 +509,7 @@ describe("agentCommand account-walk pool fence", () => {
         accountOrder: [defaultAccount],
         strategy: { kind: "inherit" },
       });
-      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5"] } });
+      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-6"] } });
       flushRouterCaches();
 
       // The gateway's prover, reading the real store; the chat is dated as made before the upgrade.
@@ -547,7 +547,7 @@ describe("agentCommand account-walk pool fence", () => {
         payloads: [{ text: "ok" }],
         meta: {
           durationMs: 5,
-          agentMeta: { sessionId: "s-old-child", provider: "anthropic", model: "claude-opus-5-5" },
+          agentMeta: { sessionId: "s-old-child", provider: "anthropic", model: "claude-opus-5-6" },
         },
       }));
 
@@ -638,9 +638,9 @@ describe("agentCommand stored pin the pool fence passes over", () => {
     const cfg = {
       agents: {
         defaults: {
-          model: { primary: "anthropic/claude-opus-5-5" },
+          model: { primary: "anthropic/claude-opus-5-6" },
           models: {
-            "anthropic/claude-opus-5-5": {},
+            "anthropic/claude-opus-5-6": {},
             "openai/gpt-5": {},
             "player-one-dev-fake/echo-error": {},
             "local-llm/small-model": {},
@@ -669,12 +669,12 @@ describe("agentCommand stored pin the pool fence passes over", () => {
       const name = isDefault ? "Default Pool" : "Pool X";
       writeAccountPool({ id, name, isDefault, accountOrder, strategy: { kind: "inherit" } });
     }
-    writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5"] } });
+    writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-6"] } });
     flushRouterCaches();
     // The pin is a catalogue model the agent may use: only the pool keeps it from running.
     vi.mocked(loadModelCatalog).mockResolvedValue([
-      { id: "claude-opus-5-5", name: "Claude Opus 5.5", provider: "anthropic", reasoning: true },
-      ...(pin.model === "claude-opus-5-5" ? [] : [{ id: pin.model, name: pin.model, provider: pin.provider }]),
+      { id: "claude-opus-5-6", name: "Claude Opus 5.5", provider: "anthropic", reasoning: true },
+      ...(pin.model === "claude-opus-5-6" ? [] : [{ id: pin.model, name: pin.model, provider: pin.provider }]),
     ]);
 
     // The row as stored while the turn runs: what chat.activity and a reply's delivery read.
@@ -716,13 +716,13 @@ describe("agentCommand stored pin the pool fence passes over", () => {
 
       // The fence is unchanged: the pin does not run.
       expect(call?.provider).toBe("anthropic");
-      expect(call?.model).toBe("claude-opus-5-5");
+      expect(call?.model).toBe("claude-opus-5-6");
       // The transition card names the pin, the route model and the pool (ruling 24: every turn).
       expect(call?.preDispatchFallbackTransition).toMatchObject({
         fromProvider: "openai",
         fromModel: "gpt-5",
         toProvider: "anthropic",
-        toModel: "claude-opus-5-5",
+        toModel: "claude-opus-5-6",
         detail: "No account for openai/gpt-5 is in Pool X",
       });
       // The pin stays stored; the record a channel or API reply carries once is kept beside it.
@@ -731,7 +731,7 @@ describe("agentCommand stored pin the pool fence passes over", () => {
       expect(stored?.temporaryFallback).toEqual({
         active: true,
         pinnedModel: "openai/gpt-5",
-        fallbackModel: "anthropic/claude-opus-5-5",
+        fallbackModel: "anthropic/claude-opus-5-6",
         reason: "No account for openai/gpt-5 is in Pool X.",
         poolFence: true,
       });
@@ -743,7 +743,7 @@ describe("agentCommand stored pin the pool fence passes over", () => {
     const turn = (home: string, other: "routable" | "not_routable", runModel?: string) =>
       runPinnedTurn(
         home,
-        { provider: "anthropic", model: "claude-opus-5-5" },
+        { provider: "anthropic", model: "claude-opus-5-6" },
         { authProfileOverride: picked, authProfileOverrideSource: "user" },
         {
           profiles: {
@@ -758,7 +758,7 @@ describe("agentCommand stored pin the pool fence passes over", () => {
 
     it("asks the account named for the run, and the chat keeps its pick", async () => {
       await withTempHome(async (home) => {
-        const { call, refused, after } = await turn(home, "not_routable", `anthropic/claude-opus-5-5@${poolAccount}`);
+        const { call, refused, after } = await turn(home, "not_routable", `anthropic/claude-opus-5-6@${poolAccount}`);
 
         expect(refused).toBeUndefined();
         expect(call?.authProfileId).toBe(poolAccount);
@@ -775,7 +775,7 @@ describe("agentCommand stored pin the pool fence passes over", () => {
         expect(refused?.attempts?.map((attempt) => attempt.code)).toEqual(["not_used_in_arc"]);
         expect(after?.authProfileOverride).toBe(picked);
         expect(after?.authProfileOverrideSource).toBe("user");
-        expect(after?.modelOverride).toBe("claude-opus-5-5");
+        expect(after?.modelOverride).toBe("claude-opus-5-6");
       });
     });
 
@@ -784,14 +784,14 @@ describe("agentCommand stored pin the pool fence passes over", () => {
         const { call, refused } = await turn(home, "routable");
 
         expect(refused).toBeUndefined();
-        expect(`${call?.provider}/${call?.model}`).toBe("anthropic/claude-opus-5-5");
+        expect(`${call?.provider}/${call?.model}`).toBe("anthropic/claude-opus-5-6");
         expect(call?.authProfileId).not.toBe(picked);
       });
     });
   });
 
   it("runs the route model at its own effort, not the level the chat set against the pin", async () => {
-    const opus = { provider: "anthropic", model: "claude-opus-5-5" };
+    const opus = { provider: "anthropic", model: "claude-opus-5-6" };
     const turn = async (pin: { provider: string; model: string }, entryPatch: Partial<SessionEntry>) => {
       vi.mocked(runEmbeddedPiAgent).mockClear();
       clearSessionStoreCacheForTest();
@@ -806,7 +806,7 @@ describe("agentCommand stored pin the pool fence passes over", () => {
 
     // Fenced: the route model serving in the pin's place resolves its own effort, as any substitute does.
     const fenced = await turn({ provider: "openai", model: "gpt-5" }, { thinkingLevel: "low" });
-    expect(fenced.call?.model).toBe("claude-opus-5-5");
+    expect(fenced.call?.model).toBe("claude-opus-5-6");
     expect(fenced.call?.thinkLevel).toBe(ownDefault);
   });
 
@@ -838,7 +838,7 @@ describe("agentCommand stored pin the pool fence passes over", () => {
         const earlier = {
           active: true,
           pinnedModel: "local-llm/small-model",
-          fallbackModel: "anthropic/claude-opus-5-5",
+          fallbackModel: "anthropic/claude-opus-5-6",
           reason: "No account for local-llm/small-model is in Default Pool.",
           poolFence: true,
         } as const;
@@ -868,7 +868,7 @@ describe("agentCommand stored pin the pool fence passes over", () => {
           pools: { default: [poolAccount], "pool-x": [poolAccount, "local-llm:config"] },
         });
 
-        expect(`${call?.provider}/${call?.model}`).toBe("anthropic/claude-opus-5-5");
+        expect(`${call?.provider}/${call?.model}`).toBe("anthropic/claude-opus-5-6");
         expect(stored?.modelOverride).toBe("small-model");
         expect(stored?.temporaryFallback?.reason).toBe(`No account for local-llm/small-model is in ${poolName}.`);
       });

@@ -29,8 +29,8 @@ export function flowRunHref(runId: string): string {
 }
 
 /** The Files page opened at the folder holding the flow's FLOW.md. */
-export function flowFolderHref(workspaceId: string, flowPath: string): string {
-  const rel = toWorkspaceRelative(flowPath).replace(/\\/g, "/");
+export function flowFolderHref(workspaceId: string, flowPath: string, workspaceRoot?: string): string {
+  const rel = toWorkspaceRelative(flowPath, workspaceRoot);
   const i = rel.lastIndexOf("/");
   const dir = i > 0 ? rel.slice(0, i) : "";
   const params = dir ? `?path=${encodeURIComponent(dir)}` : "";
@@ -46,9 +46,9 @@ export function flowFolderHref(workspaceId: string, flowPath: string): string {
  */
 export function flowEditorHref(
   flow: { workspaceId: string; name: string; path: string },
-  opts: { autoStart?: boolean } = {},
+  opts: { autoStart?: boolean; workspaceRoot?: string } = {},
 ): string {
-  const rel = toWorkspaceRelative(flow.path);
+  const rel = toWorkspaceRelative(flow.path, opts.workspaceRoot);
   const slug = `${flow.workspaceId}::${rel}`
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")

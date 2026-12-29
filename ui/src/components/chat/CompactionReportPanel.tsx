@@ -105,7 +105,7 @@ export function CompactionReportBody({
         </div>
       )}
       {error && !loading && (
-        <div className="text-xs text-[hsl(var(--status-warn))]">{error}</div>
+        <div className="text-xs text-[hsl(var(--tone-warning-fg))]">{error}</div>
       )}
       {data && !loading && !error && (
         <section

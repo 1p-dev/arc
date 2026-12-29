@@ -28,6 +28,8 @@ export interface ResponsivePopoverProps {
   sheetClassName?: string;
   /** The sheet's height on a phone (`content` unless a small page). */
   height?: DrawerHeight;
+  /** Runs when either surface closes and is about to return focus to the trigger. */
+  onCloseAutoFocus?: ComponentPropsWithoutRef<typeof PopoverContent>["onCloseAutoFocus"];
   /** What it holds, written once; a function is told which surface it is drawn in, to size its list to it. */
   children: ReactNode | ((surface: ResponsiveSurface) => ReactNode);
 }
@@ -50,11 +52,13 @@ export function ResponsivePopover({
   popover,
   sheetClassName,
   height,
+  onCloseAutoFocus,
   children,
 }: ResponsivePopoverProps) {
   const phone = useIsMobile();
   const surface: ResponsiveSurface = phone ? "sheet" : "popover";
   const body = typeof children === "function" ? children(surface) : children;
+  const closeAutoFocus = onCloseAutoFocus ?? popover?.onCloseAutoFocus;
 
   if (phone) {
     return (
@@ -64,6 +68,7 @@ export function ResponsivePopover({
           data-responsive-sheet
           height={height}
           className={sheetClassName}
+          onCloseAutoFocus={closeAutoFocus}
           {...(description ? {} : { "aria-describedby": undefined })}
         >
           <DrawerHeader className={titleHidden ? "sr-only" : "pb-2 text-left"}>
@@ -80,7 +85,7 @@ export function ResponsivePopover({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       {wrapTrigger(<PopoverTrigger asChild>{trigger}</PopoverTrigger>)}
-      <PopoverContent {...popover} className={cn(popover?.className)}>
+      <PopoverContent {...popover} onCloseAutoFocus={closeAutoFocus} className={cn(popover?.className)}>
         {body}
       </PopoverContent>
     </Popover>

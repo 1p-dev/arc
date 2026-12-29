@@ -11,6 +11,13 @@
 import type { ConnectableProvider } from "@/lib/providerConnectCards";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "[::1]", "[::ffff:7f00:1]", "[::ffff:127.0.0.1]"]);
+const HOST_GOOGLE_CREDENTIAL_PROVIDERS = new Set(["google-vertex", "anthropic-vertex"]);
+
+function isLoopbackHostname(host: string): boolean {
+  const bare = host.endsWith(".") ? host.slice(0, -1) : host;
+  if (LOOPBACK_HOSTS.has(bare) || bare === "::1") return true;
+  return /^127\.(?:[0-9]{1,3}\.){2}[0-9]{1,3}$/.test(bare) || /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(bare);
+}
 
 function isLoopbackUrl(value: unknown): boolean {
   if (typeof value !== "string" || !value.trim()) return false;
@@ -18,6 +25,30 @@ function isLoopbackUrl(value: unknown): boolean {
     return LOOPBACK_HOSTS.has(new URL(value.trim()).hostname.toLowerCase());
   } catch {
     return false;
+  }
+}
+
+/**
+ * Derive `endpointLocation` (`"this machine"` or the host name alone) from a keyless `models.providers` config entry,
+ * matching the runtime's `displayableEndpointLocation` rule without ever exposing a URL, path, port or credentials.
+ */
+export function endpointLocationFromConfigEntry(id: string, entry: unknown): string | undefined {
+  if (!entry || typeof entry !== "object") return undefined;
+  const provider = id.trim().toLowerCase();
+  if (HOST_GOOGLE_CREDENTIAL_PROVIDERS.has(provider)) return undefined;
+  const raw = (entry as { baseUrl?: unknown }).baseUrl;
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
+    const rawHost = url.hostname.trim().toLowerCase();
+    const host = rawHost.endsWith(".") ? rawHost.slice(0, -1) : rawHost;
+    if (!host) return undefined;
+    return isLoopbackHostname(host) ? "this machine" : host;
+  } catch {
+    return undefined;
   }
 }
 

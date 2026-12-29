@@ -42,6 +42,8 @@ export interface FlowBuildSummary {
   /** Evidence from every acceptance case run for this build. */
   acceptance?: { status?: string; runs?: FlowAcceptanceRun[] } | null;
   acceptedAt?: string | null;
+  /** Set when the flow was deleted: no run starts from this build any more. */
+  retiredAt?: string | null;
   status: "built" | "failed";
   createdAt: string;
 }
@@ -72,9 +74,72 @@ export function flowKey(flow: Pick<FlowSummary, "workspaceId" | "name">): string
   return flowKeyOf(flow.workspaceId, flow.name);
 }
 
-export function toWorkspaceRelative(flowPath: string): string {
-  const m = flowPath.match(/\/workspaces\/[^/]+\/(.+)$/i);
-  return m ? m[1] : flowPath;
+const WORKSPACE_CONTENT_ROOTS = new Set(["flows", "trigger-providers", "providers"]);
+const PROJECT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** True when a path (POSIX or Windows, with `/` or `\`) still carries an absolute host root. */
+export function isAbsoluteWorkspacePath(filePath: string): boolean {
+  const normalised = filePath.replace(/\\/g, "/");
+  return normalised.startsWith("/") || /^[a-zA-Z]:\//.test(normalised);
+}
+
+/**
+ * Strip a workspace's host prefix from an absolute flow, provider or config
+ * path so it can be passed to `workspace.files.*` and shown in the UI.
+ *
+ * When `workspaceRoot` is known, strips that exact root prefix. Otherwise:
+ * - under `/workspaces/`: strips one segment for an ordinary or agent workspace
+ *   (`workspaces/<name>/<rel>`), and two for a project's default workspace
+ *   (`workspaces/projects/<project>/<rel>`), while leaving a workspace that is
+ *   itself named `projects` (`workspaces/projects/flows/...`,
+ *   `trigger-providers/...`, `providers/...`, or non-UUID subfolders) intact;
+ * - outside `/workspaces/`: strips an absolute host prefix up to
+ *   `flows/<dir>/<file>` or `trigger-providers/<dir>/<file>` so custom
+ *   workspace locations produce the same relative path on every page.
+ * Backslashes are normalised to `/` so Windows paths stay valid.
+ */
+export function toWorkspaceRelative(flowPath: string, workspaceRoot?: string): string {
+  const normalised = flowPath.replace(/\\/g, "/");
+
+  if (workspaceRoot) {
+    const normRoot = workspaceRoot.replace(/\\/g, "/").replace(/\/+$/, "");
+    if (normRoot) {
+      const isWindows = /^[a-zA-Z]:\//.test(normRoot) || normRoot.startsWith("//");
+      const cmpPath = isWindows ? normalised.toLowerCase() : normalised;
+      const cmpRoot = isWindows ? normRoot.toLowerCase() : normRoot;
+      if (cmpPath.startsWith(`${cmpRoot}/`)) {
+        return normalised.slice(normRoot.length + 1);
+      }
+    }
+  }
+
+  const m = normalised.match(/\/workspaces\/(.+)$/i);
+  if (m) {
+    const parts = m[1].split("/");
+    if (parts.length <= 1) return normalised;
+
+    if (parts[0].toLowerCase() === "projects" && parts.length >= 3) {
+      const second = parts[1].toLowerCase();
+      const third = parts[2].toLowerCase();
+      if (
+        !WORKSPACE_CONTENT_ROOTS.has(second)
+        && (WORKSPACE_CONTENT_ROOTS.has(third) || PROJECT_UUID.test(parts[1]))
+      ) {
+        return parts.slice(2).join("/");
+      }
+    }
+
+    return parts.slice(1).join("/");
+  }
+
+  if (isAbsoluteWorkspacePath(normalised)) {
+    const outsideMatch = normalised.match(/^.*\/((?:flows|trigger-providers)\/.+\/[^/]+)$/i);
+    if (outsideMatch) {
+      return outsideMatch[1];
+    }
+  }
+
+  return normalised;
 }
 
 const LIVE_STATUSES = new Set<FlowRun["status"]>(["running", "suspended", "awaiting_child"]);
@@ -116,16 +181,32 @@ export function runStartedBy(run: Pick<FlowRun, "triggeredBy">): string {
 // Builds and runs, per flow
 // ---------------------------------------------------------------------------
 
+/** Whether a `flow.builds.list` row is an active accepted build that a run can start from. */
+export function isActiveAcceptedBuild(build: { status: string; retiredAt?: string | null }): boolean {
+  return build.status === "built" && !build.retiredAt;
+}
+
+/**
+ * The build a run of a flow starts from, out of that flow's own list. The list
+ * comes in the order `getLatestSuccessfulFlowBuild` picks (accepted revision,
+ * newest first), and a run skips a deleted flow's retired builds.
+ */
+export function buildForNextRun<T extends { status: string; retiredAt?: string | null }>(
+  builds: readonly T[],
+): T | undefined {
+  return builds.find(isActiveAcceptedBuild);
+}
+
 /**
  * The accepted build per flow. `flow.builds.list` orders rows by accepted
  * revision, then creation, which is the order `getLatestSuccessfulFlowBuild`
- * picks the build a run starts from; so the first `built` row seen for a flow
- * is the one its runs use.
+ * picks the build a run starts from; so the first non-retired `built` row seen
+ * for a flow is the one its runs use.
  */
 export function acceptedBuildsByFlow(builds: FlowBuildSummary[]): Map<string, FlowBuildSummary> {
   const out = new Map<string, FlowBuildSummary>();
   for (const build of builds) {
-    if (build.status !== "built") continue;
+    if (!isActiveAcceptedBuild(build)) continue;
     const key = flowKeyOf(build.workspaceId, build.flowName);
     if (!out.has(key)) out.set(key, build);
   }

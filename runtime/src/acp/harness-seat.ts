@@ -10,6 +10,10 @@
  * are cleared on gateway boot before restart recovery runs.
  */
 
+import {
+  registerAgentHarnessSeatChangeListener,
+  type AgentHarnessSeatChangeEvent,
+} from "../agents/agent-harness/seat-events.js";
 import { type AgentHarnessSeat, getAgentHarness, listAgentHarnesses } from "../agents/agent-harness/store.js";
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
 import type { LockBoardEntry } from "../locks/board.js";
@@ -68,6 +72,11 @@ export type HarnessSeatLockBackend = {
     | { status: "kind-mismatch"; board: LockBoardEntry[] }
   >;
   releaseLock: (sessionKey: string, resource: string) => Promise<{ status: string }>;
+  updateSharedLockSeats: (params: {
+    resource: string;
+    seats: number | undefined;
+    match: (row: LockRow) => boolean;
+  }) => Promise<number>;
   listActiveLocksForResource: (resource?: string) => LockRow[];
   sweepDueLocks: () => Promise<unknown>;
   registerLockNoticeSuppressor: (suppressor: (row: LockRow, notice: LockNotice) => boolean) => () => void;
@@ -82,6 +91,7 @@ type HarnessSeatRegistry = {
   sessionGen: Map<string, number>;
   nextGen: number;
   suppressorInstalled: boolean;
+  seatChangeListenerInstalled: boolean;
   doneIdleMarker?: (sessionKey: string) => boolean;
   locks?: HarnessSeatLockBackend;
 };
@@ -95,6 +105,7 @@ const seatRegistry = resolveGlobalSingleton<HarnessSeatRegistry>(
     sessionGen: new Map(),
     nextGen: 0,
     suppressorInstalled: false,
+    seatChangeListenerInstalled: false,
   }),
 );
 
@@ -140,7 +151,132 @@ export function resolveAgentHarnessSeatWaitMs(sessionKey: string, fallbackMs?: n
  */
 export function registerHarnessSeatLockBackend(backend: HarnessSeatLockBackend): void {
   seatRegistry.locks = backend;
+  ensureHarnessSeatChangeListener();
 }
+
+/** The reason on a seat Arc claims for a harness session, which tells it from a claim the session makes itself. */
+function harnessSeatReason(agentId: string): string {
+  return `harness session (${agentId})`;
+}
+
+/** A seat Arc claimed. A shared lock the session took with its own `lock` tool keeps the limit it stated. */
+function isManagedHarnessRow(row: LockRow): boolean {
+  return row.kind === "shared" && isAcpSessionKey(row.sessionKey) && row.reason === harnessSeatReason(row.agentId);
+}
+
+function isManagedHarnessRowForAgent(row: LockRow, agentId: string): boolean {
+  return isManagedHarnessRow(row) && row.agentId.toLowerCase() === agentId.toLowerCase();
+}
+
+function updateTrackedHeldSeats(agentId: string, resource: string, seats: number): void {
+  const targetAgent = agentId.toLowerCase();
+  for (const entry of seatRegistry.held.values()) {
+    if (entry.resource !== resource) {
+      continue;
+    }
+    const entryAgent = parseAgentSessionKey(entry.sessionKey)?.agentId?.toLowerCase();
+    if (entryAgent === targetAgent) {
+      entry.seats = seats;
+    }
+  }
+}
+
+/**
+ * Push a harness agent's updated machine-seat count to all active (held and
+ * waiting) lock rows for that agent so newly available seats promote queued
+ * sessions immediately instead of waiting for renewals.
+ */
+export async function syncHarnessAgentSeatClaims(event: AgentHarnessSeatChangeEvent): Promise<number> {
+  const locks = getLockBackend();
+  if (!locks) {
+    return 0;
+  }
+  let changed = 0;
+  if (event.nextSeat) {
+    updateTrackedHeldSeats(event.agentId, event.nextSeat.resource, event.nextSeat.seats);
+    changed += await locks.updateSharedLockSeats({
+      resource: event.nextSeat.resource,
+      seats: event.nextSeat.seats,
+      match: (row) => isManagedHarnessRowForAgent(row, event.agentId),
+    });
+  }
+  if (event.previousSeat && event.previousSeat.resource !== event.nextSeat?.resource) {
+    changed += await locks.updateSharedLockSeats({
+      resource: event.previousSeat.resource,
+      seats: undefined,
+      match: (row) => isManagedHarnessRowForAgent(row, event.agentId),
+    });
+  }
+  return changed;
+}
+
+/**
+ * Reconcile active shared ACP lock rows on `resource` against current
+ * `agent_harness.seat` rows in storage so even an out-of-band config change
+ * reaches running and queued sessions promptly.
+ */
+export async function reconcileHarnessSeatsForResource(resource: string): Promise<number> {
+  const locks = getLockBackend();
+  if (!locks) {
+    return 0;
+  }
+  let active: LockRow[];
+  try {
+    active = locks.listActiveLocksForResource(resource);
+  } catch {
+    return 0;
+  }
+  const rowsByAgent = new Map<string, LockRow[]>();
+  for (const row of active) {
+    if (!isManagedHarnessRow(row)) {
+      continue;
+    }
+    const agentId = row.agentId.toLowerCase();
+    const list = rowsByAgent.get(agentId);
+    if (list) {
+      list.push(row);
+    } else {
+      rowsByAgent.set(agentId, [row]);
+    }
+  }
+  let changed = 0;
+  for (const [agentId, rows] of rowsByAgent) {
+    let harness: ReturnType<typeof getAgentHarness>;
+    try {
+      harness = getAgentHarness(agentId);
+    } catch {
+      continue;
+    }
+    if (!harness) {
+      continue;
+    }
+    const expectedSeats = harness.seat?.resource === resource ? harness.seat.seats : undefined;
+    if (!rows.some((row) => row.seats !== expectedSeats)) {
+      continue;
+    }
+    if (expectedSeats !== undefined) {
+      updateTrackedHeldSeats(agentId, resource, expectedSeats);
+    }
+    changed += await locks.updateSharedLockSeats({
+      resource,
+      seats: expectedSeats,
+      match: (row) => isManagedHarnessRowForAgent(row, agentId),
+    });
+  }
+  return changed;
+}
+
+function ensureHarnessSeatChangeListener(): void {
+  if (seatRegistry.seatChangeListenerInstalled) {
+    return;
+  }
+  seatRegistry.seatChangeListenerInstalled = true;
+  registerAgentHarnessSeatChangeListener(async (event) => {
+    await syncHarnessAgentSeatClaims(event);
+  });
+}
+
+ensureHarnessSeatChangeListener();
 
 function getLockBackend(): HarnessSeatLockBackend | undefined {
   return seatRegistry.locks;
@@ -325,7 +461,7 @@ function seatClaimInput(seat: AgentHarnessSeat, agentId: string) {
     resource: seat.resource,
     kind: "shared" as const,
     seats: seat.seats,
-    reason: `harness session (${agentId})`,
+    reason: harnessSeatReason(agentId),
     ttlMs: HARNESS_SEAT_TTL_MS,
     waitMs: Math.max(1_000, Math.round(waitMinutes * 60_000)),
     wakeMode: "wake" as const,
@@ -347,6 +483,9 @@ export async function claimHarnessSeatForStart(params: {
     return { status: "none" };
   }
   ensureHarnessSeatNoticeSuppressor();
+  if (params.seat === undefined) {
+    await reconcileHarnessSeatsForResource(seat.resource).catch(() => 0);
+  }
   const locks = requireLockBackend();
   const holder = buildHarnessSeatHolder(params.sessionKey);
   const outcome = await locks.claimLock(holder, seatClaimInput(seat, holder.agentId), {
@@ -437,6 +576,7 @@ export async function acquireHarnessSeatForProcess(params: {
     await waitForSeatGrant({
       sessionKey: params.sessionKey,
       seat,
+      explicitSeat: params.seat !== undefined,
       signal: params.signal,
       onPositionChange: (wait) => {
         if (wait.message !== lastMessage) {
@@ -446,17 +586,19 @@ export async function acquireHarnessSeatForProcess(params: {
       },
     });
     const now = (params.now ?? Date.now)();
+    const grantedSeats =
+      (params.seat !== undefined ? params.seat : resolveAgentHarnessSeat(params.sessionKey))?.seats ?? seat.seats;
     const generation = bumpSeatGeneration(key);
     seatRegistry.waiting.delete(key);
     seatRegistry.held.set(key, {
       sessionKey: params.sessionKey,
       resource: seat.resource,
-      seats: seat.seats,
+      seats: grantedSeats,
       claimedAt: now,
       renewedAt: now,
       generation,
     });
-    log.info(`evt=harness-seat-granted session=${params.sessionKey} resource=${seat.resource} seats=${seat.seats}`);
+    log.info(`evt=harness-seat-granted session=${params.sessionKey} resource=${seat.resource} seats=${grantedSeats}`);
     await params.onGranted?.();
     return { acquired: true, resource: seat.resource, generation };
   } catch (error) {
@@ -478,10 +620,11 @@ export async function acquireHarnessSeatForProcess(params: {
 async function waitForSeatGrant(params: {
   sessionKey: string;
   seat: AgentHarnessSeat;
+  explicitSeat?: boolean;
   signal?: AbortSignal;
   onPositionChange?: (wait: HarnessSeatWaitInfo) => void;
 }): Promise<void> {
-  const { sessionKey, seat, signal } = params;
+  const { sessionKey, seat, explicitSeat, signal } = params;
   await new Promise<void>((resolve, reject) => {
     let settled = false;
     let unsub: (() => void) | undefined;
@@ -526,10 +669,11 @@ async function waitForSeatGrant(params: {
       } catch {
         return;
       }
+      const liveSeats = (!explicitSeat ? resolveAgentHarnessSeat(sessionKey)?.seats : undefined) ?? seat.seats;
       const status = seatWaitInfoFromRows({
         sessionKey,
         resource: seat.resource,
-        seats: seat.seats,
+        seats: liveSeats,
         rows,
       });
       if (status.state === "held") {
@@ -566,9 +710,8 @@ async function waitForSeatGrant(params: {
       }
     });
     pollTimer = setInterval(() => {
-      void locks
-        .sweepDueLocks()
-        .catch(() => 0)
+      void (explicitSeat ? Promise.resolve(0) : reconcileHarnessSeatsForResource(seat.resource).catch(() => 0))
+        .then(() => locks.sweepDueLocks().catch(() => 0))
         .finally(() => check());
     }, QUEUED_SEAT_CHECK_INTERVAL_MS);
     pollTimer.unref?.();
@@ -672,8 +815,17 @@ export async function sweepTrackedHarnessSeats(params: {
       }
       continue;
     }
+    const configuredSeat = resolveAgentHarnessSeat(entry.sessionKey);
+    if (
+      (state?.alive || inUse) &&
+      configuredSeat &&
+      configuredSeat.resource === entry.resource &&
+      configuredSeat.seats !== entry.seats
+    ) {
+      await reconcileHarnessSeatsForResource(entry.resource).catch(() => 0);
+    }
     if ((state?.alive || inUse) && now - entry.renewedAt >= HARNESS_SEAT_RENEW_INTERVAL_MS) {
-      const seat = resolveAgentHarnessSeat(entry.sessionKey) ?? {
+      const seat = configuredSeat ?? {
         resource: entry.resource,
         seats: entry.seats,
         onFull: "queue" as const,
@@ -688,6 +840,7 @@ export async function sweepTrackedHarnessSeats(params: {
         if (outcome.status === "held") {
           const current = seatRegistry.held.get(key);
           if (current) {
+            current.seats = seat.seats;
             current.renewedAt = now;
           }
           renewed += 1;

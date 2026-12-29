@@ -18,9 +18,14 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { REQUIRED_SYSTEM_AGENT_IDS, SYSTEM_AGENT_TAG } from "../agents/policy/system-agents.js";
 import { INBOX_ENTRY_FIELD_SPECS } from "../channels/operator/entry-fields.js";
-import { isPreRingStockSleepRouting, STOCK_SLEEP_ROUTING } from "../notifications/modes-contract.js";
+import {
+  isPreRingStockSleepRouting,
+  STOCK_AWAY_ROUTING,
+  STOCK_SLEEP_ROUTING,
+} from "../notifications/modes-contract.js";
 import { buildNotificationTags } from "../notifications/tags.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
+import { compareSemver } from "../update-gate/semver.js";
 
 export const MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES = 15;
 export const MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES = 48 * 60;
@@ -2063,9 +2068,11 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   seedDefaultTags(db);
   repairRequiredSystemAgentTagsInDb(db);
   migrateStockSleepModeNoRing(db);
+  migrateBuiltInAwayMode(db);
 }
 
 const SLEEP_NO_RING_MIGRATION_META_KEY = "sleep_mode_urgent_no_ring_migrated";
+const BUILT_IN_AWAY_MODE_MIGRATION_META_KEY = "built_in_away_mode_migrated";
 
 /**
  * One-shot upgrade for existing installs seeded before T-1204: sets `urgent.ring = false`
@@ -2109,6 +2116,89 @@ export function migrateStockSleepModeNoRing(db: DatabaseSync): number {
   }
   db.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)`).run(SLEEP_NO_RING_MIGRATION_META_KEY, "1");
   return updated;
+}
+
+/**
+ * One-shot upgrade for existing seeded installs: adds the built-in Away mode
+ * (`id = 'away'`, `name = 'Away'`, `builtIn = 1`) for the primary operator
+ * contact when they already have seeded modes and do not already have a mode
+ * with id `'away'` or named `'Away'` (any capitalization). Unseeded installs
+ * are skipped so initial seeding creates all six built-in modes. Safe to run
+ * twice, changes no other mode, and never changes `contact_active_modes`.
+ */
+export function migrateBuiltInAwayMode(db: DatabaseSync): number {
+  const marker = db.prepare("SELECT value FROM meta WHERE key = ?").get(BUILT_IN_AWAY_MODE_MIGRATION_META_KEY) as
+    | { value: string }
+    | undefined;
+  if (marker) {
+    return 0;
+  }
+
+  const nowIso = new Date().toISOString();
+  const routingJson = JSON.stringify(STOCK_AWAY_ROUTING);
+  let inserted = 0;
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const again = db.prepare("SELECT value FROM meta WHERE key = ?").get(BUILT_IN_AWAY_MODE_MIGRATION_META_KEY) as
+      | { value: string }
+      | undefined;
+    if (again) {
+      db.exec("COMMIT");
+      return 0;
+    }
+
+    const operators = db
+      .prepare(
+        `SELECT id
+           FROM contacts
+          WHERE listId = 'list_main'
+            AND kind = 'operator'
+            AND isPrimary = 1
+            AND mergedInto IS NULL`,
+      )
+      .all() as Array<{ id: string }>;
+
+    const hasSeededMode = db.prepare("SELECT 1 FROM contact_modes WHERE contactId = ? LIMIT 1");
+    const hasActiveMode = db.prepare("SELECT 1 FROM contact_active_modes WHERE contactId = ? LIMIT 1");
+    const hasAwayMode = db.prepare(
+      `SELECT 1
+         FROM contact_modes
+        WHERE contactId = ?
+          AND (id = 'away' OR LOWER(TRIM(name)) = 'away')
+        LIMIT 1`,
+    );
+    const insertAway = db.prepare(
+      `INSERT OR IGNORE INTO contact_modes (
+         id, contactId, name, builtIn, routing, instructions, createdAt, updatedAt
+       ) VALUES ('away', ?, 'Away', 1, ?, '', ?, ?)`,
+    );
+
+    for (const operator of operators) {
+      if (!hasSeededMode.get(operator.id) && !hasActiveMode.get(operator.id)) {
+        continue;
+      }
+      if (hasAwayMode.get(operator.id)) {
+        continue;
+      }
+      const res = insertAway.run(operator.id, routingJson, nowIso, nowIso);
+      inserted += Number(res.changes);
+    }
+
+    db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(
+      BUILT_IN_AWAY_MODE_MIGRATION_META_KEY,
+      "1",
+    );
+    db.exec("COMMIT");
+    return inserted;
+  } catch (err) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      /* ignore rollback failure */
+    }
+    throw err;
+  }
 }
 
 function seedDefaultTags(db: DatabaseSync): void {
@@ -2541,4 +2631,85 @@ export function resetInterruptedSemanticLints(db: DatabaseSync, now: number = Da
             completedAt = COALESCE(completedAt, ?)
       WHERE status = 'pending'`,
   ).run(now);
+}
+
+/**
+ * Permanent `orchestration.db` `meta` keys that are not one-time data migrations:
+ * schema/format stamps, forensic stamps, and the fresh-install default-tag seed
+ * (whose marker ensures operator-deleted tag groupings stay deleted).
+ */
+export const ORCHESTRATION_NON_MIGRATION_META_KEYS: ReadonlySet<string> = new Set([
+  "agent_tags_seeded",
+  "flowdown_schema_version",
+  "store_version",
+  "sync_baselines_authoritative",
+]);
+
+/** One-time data migration whose completion marker lives in `orchestration.db`'s `meta` table. */
+export interface OrchestrationOneTimeMigration {
+  /** Key in `orchestration.db` `meta` that marks this migration done. */
+  readonly markerKey: string;
+  /** Release version that first shipped this migration. */
+  readonly introducedIn: string;
+  /** Runs the migration against `db` and re-stamps `markerKey` when finished. */
+  readonly run: (db: DatabaseSync) => number;
+}
+
+/**
+ * Every one-time data migration marked in `orchestration.db`'s `meta` table.
+ * Full restore (`backup/boot-restore.ts`) clears and re-runs only entries introduced
+ * after the backup's `sourceRuntimeVersion`, so restored rows get newer one-time
+ * upgrades on the same boot without undoing edits or deletions from newer backups.
+ */
+export const ORCHESTRATION_ONE_TIME_MIGRATIONS: readonly OrchestrationOneTimeMigration[] = [
+  {
+    markerKey: SLEEP_NO_RING_MIGRATION_META_KEY,
+    introducedIn: "4.0.50",
+    run: migrateStockSleepModeNoRing,
+  },
+  {
+    markerKey: BUILT_IN_AWAY_MODE_MIGRATION_META_KEY,
+    introducedIn: "4.2.0",
+    run: migrateBuiltInAwayMode,
+  },
+];
+
+/**
+ * Clears the `meta` marker and re-runs every registered `orchestration.db` one-time
+ * migration introduced after `release`. Because `boot-restore.ts` opens `orchestration.db`
+ * (running `ensureOrchestrationSchema`) before inserting the backup's row dumps and keeps
+ * that singleton connection open for the rest of the boot, re-running here guarantees the
+ * upgrades reach restored rows on the same boot. Returns the marker keys that were cleared.
+ */
+export function reapplyOrchestrationMigrationsIntroducedAfter(
+  db: DatabaseSync,
+  release: string,
+  migrations: readonly OrchestrationOneTimeMigration[] = ORCHESTRATION_ONE_TIME_MIGRATIONS,
+): string[] {
+  const hasMeta = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").get();
+  if (!hasMeta) {
+    return [];
+  }
+  const cleared: string[] = [];
+  const read = db.prepare("SELECT value FROM meta WHERE key = ?");
+  const remove = db.prepare("DELETE FROM meta WHERE key = ?");
+  const restore = db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)");
+  for (const migration of migrations) {
+    if (compareSemver(migration.introducedIn, release) <= 0) {
+      continue;
+    }
+    const previous = read.get(migration.markerKey) as { value: string } | undefined;
+    if (Number(remove.run(migration.markerKey).changes ?? 0) > 0) {
+      cleared.push(migration.markerKey);
+    }
+    try {
+      migration.run(db);
+    } catch (error) {
+      if (previous !== undefined) {
+        restore.run(migration.markerKey, previous.value);
+      }
+      throw error;
+    }
+  }
+  return cleared;
 }

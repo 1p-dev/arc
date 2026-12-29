@@ -799,7 +799,7 @@ function ManageProvidersModal({ onClose }: { onClose: () => void }) {
         </div>
         <div className="px-6 py-5 overflow-y-auto">
           <Suspense fallback={null}>
-            <ProvidersSection embedded />
+            <ProvidersSection embedded flat />
           </Suspense>
         </div>
       </div>

@@ -15,8 +15,10 @@ export function useTextEditorAnchor(scrollerRef: RefObject<HTMLDivElement | null
     const field = scroller?.querySelector("textarea");
     if (!scroller || !field) return;
     const caret = scrollToAnchor(scroller, textSegments(scroller, field, field.value), handoff?.take() ?? null);
-    field.setSelectionRange(caret, caret);
-    field.focus({ preventScroll: true });
+    if (!handoff || handoff.takeFocus()) {
+      field.setSelectionRange(caret, caret);
+      field.focus({ preventScroll: true });
+    }
     return handoff?.register({
       capture: () => captureIn(scroller, textSegments(scroller, field, field.value), field.selectionStart),
     });

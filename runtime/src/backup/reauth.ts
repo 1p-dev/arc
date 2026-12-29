@@ -32,6 +32,7 @@
 
 import { isAppClient, type AppMarkedClient } from "../apps/permissions/index.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "../gateway/auth-rate-limit.js";
+import { ADMIN_SCOPE } from "../gateway/method-scopes.js";
 import { spendPlatformReauth, type PlatformReauthProof } from "../gateway/platform-reauth.js";
 import { peekProcessPlayerOneAuthService } from "../gateway/player-one-auth-process.js";
 import type { PlayerOneAuthService, PlayerOneAuthUser } from "../gateway/player-one-auth-service.js";
@@ -113,13 +114,16 @@ function readProof(proof: unknown): ReadProof | null {
  */
 export async function verifyReauthProof(params: {
   proof: unknown;
-  client: ReauthClient | null | undefined;
+  client: BrowserRevealClient | null | undefined;
   /** The auth service; the process's own by default. */
   service?: PlayerOneAuthService;
 }): Promise<{ ok: true; userId: string } | { ok: false; refusal: ReauthRefusalCode }> {
   const proof = readProof(params.proof); // secret-scan-ok: reads the request field, holds no credential
   if (!proof) {
     return { ok: false, refusal: "reauth_required" };
+  }
+  if (hasNonBrowserInternalMark(params.client)) {
+    return { ok: false, refusal: "reauth_unavailable" };
   }
   const deviceId = params.client?.connect?.device?.id?.trim();
   const service = params.service ?? peekProcessPlayerOneAuthService();
@@ -155,8 +159,21 @@ export async function verifyReauthProof(params: {
 }
 
 /** An administrator: the `admin` role, or the seed user the instance was created with. */
-function isAdministrator(user: Pick<PlayerOneAuthUser, "role" | "isSeedUser">): boolean {
+export function isAdministrator(user: Pick<PlayerOneAuthUser, "role" | "isSeedUser">): boolean {
   return user.role === "admin" || user.isSeedUser;
+}
+
+/** True when a gateway client carries an internal non-browser, local, or M2M mark. */
+function hasNonBrowserInternalMark(client: BrowserRevealClient | null | undefined): boolean {
+  const internal = client?.internal;
+  return Boolean(
+    internal?.localHostOperator === true ||
+    internal?.localRuntimeCapability ||
+    isAppClient(client as AppMarkedClient) ||
+    internal?.apiKeyCaller ||
+    internal?.platformToken ||
+    internal?.platformCaller,
+  );
 }
 
 /** Plain refusal when an Arc has no sign-in configured at all. */
@@ -238,6 +255,18 @@ export function describeRevealActor(
   return { principalType: "integration", principalId: "unsigned-device" };
 }
 
+/** Plain refusal when an Arc has no sign-in configured at all for restore operations. */
+export const NO_SIGN_IN_RESTORE_MESSAGE =
+  "This Arc has no sign-in; restore operations require sign-in as an administrator in the browser.";
+
+/** Plain refusal when an Arc has sign-in, but the calling connection has no signed-in user session. */
+export const SIGN_IN_REQUIRED_RESTORE_MESSAGE =
+  "Sign in as an administrator in the browser to view or manage a restore.";
+
+/** Plain refusal when a non-browser, non-admin, or marked internal connection calls a restore or audit method. */
+export const BROWSER_ADMIN_RESTORE_REQUIRED_MESSAGE =
+  "Use a signed-in administrator browser session to view or manage a restore.";
+
 /**
  * Verifies that `client` is a signed-in administrator's browser session bound
  * to its cryptographically verified device identity (`getUserByDeviceId`),
@@ -251,15 +280,7 @@ export function verifySignedInAdminBrowser(params: {
 }):
   | { ok: true; userId: string }
   | { ok: false; code: "sign_in_required" | "browser_operator_required"; message: string } {
-  const internal = params.client?.internal;
-  if (
-    internal?.localHostOperator === true ||
-    Boolean(internal?.localRuntimeCapability) ||
-    isAppClient(params.client as AppMarkedClient) ||
-    Boolean(internal?.apiKeyCaller) ||
-    Boolean(internal?.platformToken) ||
-    Boolean(internal?.platformCaller)
-  ) {
+  if (hasNonBrowserInternalMark(params.client)) {
     return { ok: false, code: "browser_operator_required", message: BROWSER_OPERATOR_REQUIRED_MESSAGE };
   }
   const service = params.service === undefined ? peekProcessPlayerOneAuthService() : params.service;
@@ -278,6 +299,34 @@ export function verifySignedInAdminBrowser(params: {
     return { ok: false, code: "browser_operator_required", message: BROWSER_OPERATOR_REQUIRED_MESSAGE };
   }
   return { ok: true, userId: user.id };
+}
+
+/**
+ * Verifies that `client` holds `operator.admin` and is a signed-in
+ * administrator's browser session bound to its verified device identity,
+ * carrying none of the non-browser / local / M2M internal marks.
+ */
+export function verifySignedInAdminRestoreCaller(params: {
+  client: BrowserRevealClient | null | undefined;
+  /** Test seam for the auth service; uses the process auth service when omitted. */
+  service?: PlayerOneAuthService | null;
+}):
+  | { ok: true; userId: string }
+  | { ok: false; code: "INVALID_REQUEST" | "sign_in_required" | "browser_operator_required"; message: string } {
+  const scopes = params.client?.connect?.scopes;
+  if (!Array.isArray(scopes) || !scopes.includes(ADMIN_SCOPE)) {
+    return { ok: false, code: "INVALID_REQUEST", message: `missing scope: ${ADMIN_SCOPE}` };
+  }
+  const browser = verifySignedInAdminBrowser(params);
+  if (browser.ok) {
+    return browser;
+  }
+  if (browser.code === "sign_in_required") {
+    const message =
+      browser.message === NO_SIGN_IN_REVEAL_MESSAGE ? NO_SIGN_IN_RESTORE_MESSAGE : SIGN_IN_REQUIRED_RESTORE_MESSAGE;
+    return { ok: false, code: "sign_in_required", message };
+  }
+  return { ok: false, code: "browser_operator_required", message: BROWSER_ADMIN_RESTORE_REQUIRED_MESSAGE };
 }
 
 /**

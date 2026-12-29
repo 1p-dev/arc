@@ -99,10 +99,15 @@ export function useRestoreFlow({
   const creatingImport = useRef(false);
   const previewRequested = useRef<string | null>(null);
 
-  // The route decides the intent; "Import chosen items" never restores the instance.
+  // The route decides the intent; sync only when the route's intent prop changes
+  // so `merge/open` stays open rather than snapping back to `"restore"`, while
+  // moving between `/restore` and `/restore/chosen` still follows the route.
+  const prevIntent = useRef(intent);
   useEffect(() => {
-    if (state.intent !== intent) dispatch({ type: "intent", intent });
-  }, [intent, state.intent]);
+    if (prevIntent.current === intent) return;
+    prevIntent.current = intent;
+    dispatch({ type: "intent", intent });
+  }, [intent]);
 
   // `?import=<id>` lands on that import's current state.
   useEffect(() => {
@@ -358,7 +363,11 @@ export function useRestoreFlow({
       dispatch({ type: "golive/failed", message: describeBackupError(err) });
       throw err;
     }
-  }, [api]);
+    // Pull the runtime's updated checklist and hold right away, without waiting
+    // for the next poll. Kept outside the try so a refresh error (e.g. while
+    // restarting) never undoes a Go live that already succeeded.
+    await refreshStatus();
+  }, [api, refreshStatus]);
 
   const close = useCallback(() => {
     const current = stateRef.current;

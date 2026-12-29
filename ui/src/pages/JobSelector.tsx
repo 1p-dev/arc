@@ -18,6 +18,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
 import { JOBS_READ_LIMIT, jobsKind } from "@/components/projects/add-existing-kinds";
 import { useAddExisting } from "@/components/projects/AddExistingSheet";
+import { relativeTime } from "@/lib/relativeTime";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 
 /*
@@ -68,17 +69,6 @@ function isFilterKey(value: string | null | undefined): value is FilterKey {
 }
 
 
-function relativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const secs = Math.floor(diff / 1000);
-  if (secs < 60) return "just now";
-  const mins = Math.floor(secs / 60);
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
-}
 
 // Job state derivation (working / needs_input / paused / completed / archived)
 // is computed server-side now (job.list `view` + `counts`) and shared with the
@@ -139,7 +129,7 @@ function statusChip(label: string, tone: "idle" | "running" | "done" | "active" 
   const styles: Record<typeof tone, string> = {
     idle:    "bg-[hsl(var(--status-idle)/0.12)] text-[hsl(var(--status-idle))]",
     running: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]",
-    done:    "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]",
+    done:    "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--tone-success-fg))]",
     active:  "bg-[hsl(var(--status-active)/0.12)] text-[hsl(var(--status-active))]",
     failed:  "bg-destructive/15 text-destructive",
   };

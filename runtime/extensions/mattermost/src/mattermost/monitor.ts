@@ -48,6 +48,7 @@ import {
 } from "./interactions.js";
 import {
   buildMattermostAllowedModelRefs,
+  canShowAccountInMattermostModelPicker,
   parseMattermostModelPickerContext,
   renderMattermostModelsPickerView,
   renderMattermostProviderPickerView,
@@ -830,16 +831,28 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
       });
     }
 
+    const preserveAccount = canShowAccountInMattermostModelPicker({
+      cfg,
+      accountId: account.accountId,
+      senderId: params.payload.user_id,
+      kind,
+      chatType,
+      agentId: route.agentId,
+      sessionKey: threadContext.sessionKey,
+    });
+
     if (pickerState.action === "providers" || pickerState.action === "back") {
       const currentModel = resolveMattermostModelPickerCurrentModel({
         cfg,
         route: modelSessionRoute,
         data,
+        preserveAccount,
       });
       const view = renderMattermostProviderPickerView({
         ownerUserId: pickerState.ownerUserId,
         data,
         currentModel,
+        preserveAccount,
       });
       return await updateModelPickerPost({
         channelId: params.payload.channel_id,
@@ -854,6 +867,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
         cfg,
         route: modelSessionRoute,
         data,
+        preserveAccount,
       });
       const view = renderMattermostModelsPickerView({
         ownerUserId: pickerState.ownerUserId,
@@ -861,6 +875,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
         provider: pickerState.provider,
         page: pickerState.page,
         currentModel,
+        preserveAccount,
       });
       return await updateModelPickerPost({
         channelId: params.payload.channel_id,
@@ -903,6 +918,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
           route: modelSessionRoute,
           data,
           skipCache: true,
+          preserveAccount,
         });
         const view = renderMattermostModelsPickerView({
           ownerUserId: pickerState.ownerUserId,
@@ -910,6 +926,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
           provider: pickerState.provider,
           page: pickerState.page,
           currentModel: updatedModel,
+          preserveAccount,
         });
 
         await updateModelPickerPost({

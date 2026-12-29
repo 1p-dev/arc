@@ -27,6 +27,7 @@ import { PENDING_RESTORE_JOURNAL_PATH, type ImportGoLiveResponse } from "./full-
 import { emitImportEvent } from "./job-events.js";
 import { notifyBackupJobEnded } from "./job-notice.js";
 import type { ImportPlan } from "./planner.js";
+import { formatGoLiveFailure } from "./progress.js";
 import { getImport, listImportsByStatus, updateImportStatus } from "./registry.js";
 import { goLive, type GoLiveDeps } from "./restore-golive.js";
 import { armRestoreReconcileGate, whenRestoreReconcileSettled } from "./restore-reconcile-gate.js";
@@ -289,7 +290,7 @@ export async function runPendingAutoGoLive(
       const result = await runGoLive(rec.id, actor, deps, options.now);
       ran.push({ importId: rec.id, result });
       if (result.failed.length > 0) {
-        const failedSummary = result.failed.join("; ");
+        const failedSummary = result.failed.map(formatGoLiveFailure).join("; ");
         const refreshed = getImport(rec.id);
         const stillHeld = Boolean(refreshed && unreleasedHold(refreshed));
         await notifyBackupJobEnded({

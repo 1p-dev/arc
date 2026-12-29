@@ -885,7 +885,7 @@ export default function Devices() {
             <h2 className="text-sm font-semibold text-foreground">
               Pending requests ({pending.length})
             </h2>
-            <ul className="space-y-3">
+            <ul className="divide-y divide-[hsl(var(--divider))]">
               {pending.map((p) => {
                 const name = pendingName(p);
                 const sameMachine = (p.sameMachineAs ?? []).length > 0;
@@ -893,7 +893,7 @@ export default function Devices() {
                 const detail = [p.platform, p.hardware].filter(Boolean).join(" · ");
                 const busyRequest = deciding === p.requestId;
                 return (
-                  <li key={p.requestId} className="rounded-lg bg-card p-3">
+                  <li key={p.requestId} className="py-3 first:pt-0 last:pb-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <MonitorSmartphone className="w-4 h-4 text-muted-foreground shrink-0" />
                       <span className="text-sm font-medium text-foreground truncate">{name}</span>
@@ -980,7 +980,7 @@ export default function Devices() {
                   <span className="text-[10px] font-semibold px-1.5 py-px rounded bg-primary text-primary-foreground shrink-0">
                     THIS DEVICE
                   </span>
-                  <span className="text-[10px] font-medium px-1.5 py-px rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
+                  <span className="text-[10px] font-medium px-1.5 py-px rounded bg-emerald-500/10 text-[hsl(var(--tone-success-fg))] shrink-0">
                     Connected
                   </span>
                   {currentDevice.pushStatus === "not-configured" && (
@@ -1178,7 +1178,7 @@ export default function Devices() {
                             {live && (
                               <span
                                 title="Connected now"
-                                className="text-[10px] font-medium px-1.5 py-px rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0"
+                                className="text-[10px] font-medium px-1.5 py-px rounded bg-emerald-500/10 text-[hsl(var(--tone-success-fg))] shrink-0"
                               >
                                 Connected
                               </span>

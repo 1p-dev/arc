@@ -23,17 +23,17 @@ function statusLabel(status: Task["status"]): { text: string; cls: string } {
     case "planning":
       return { text: "Plan submitted", cls: "bg-info/20 text-info" };
     case "approved":
-      return { text: "Approved", cls: "bg-success/20 text-success" };
+      return { text: "Approved", cls: "bg-success/15 text-success" };
     case "claimed":
-      return { text: "Working", cls: "bg-warning/20 text-warning" };
+      return { text: "Working", cls: "bg-warning/15 text-warning" };
     case "done":
-      return { text: "Done", cls: "bg-success/20 text-success" };
+      return { text: "Done", cls: "bg-success/15 text-success" };
     case "failed":
-      return { text: "Failed", cls: "bg-destructive/20 text-destructive" };
+      return { text: "Failed", cls: "bg-destructive/15 text-destructive" };
     case "dropped":
       return { text: "Dropped", cls: "bg-muted text-muted-foreground" };
     case "cancelled":
-      return { text: "Cancelled", cls: "bg-destructive/20 text-destructive" };
+      return { text: "Cancelled", cls: "bg-destructive/15 text-destructive" };
     default:
       return { text: status, cls: "bg-muted text-muted-foreground" };
   }

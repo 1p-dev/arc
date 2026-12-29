@@ -593,4 +593,66 @@ describe("chat.queue.* RPCs", () => {
       drainingService.stop();
     }
   });
+
+  it("chat.queue.resume retries one failed message when idempotencyKey is given and all failed messages when omitted", async () => {
+    const store = createSessionInputQueueStore(db);
+    await callHandler("chat.queue.enqueue", {
+      sessionKey,
+      idempotencyKey: "failed-1",
+      kind: "message",
+      text: "First failed",
+    });
+    await callHandler("chat.queue.enqueue", {
+      sessionKey,
+      idempotencyKey: "failed-2",
+      kind: "message",
+      text: "Second failed",
+    });
+    const row1 = store.findComposerItemByKey(sessionKey, "failed-1");
+    const row2 = store.findComposerItemByKey(sessionKey, "failed-2");
+    expect(row1).toBeDefined();
+    expect(row2).toBeDefined();
+    store.updateComposerItemFields({
+      deliveryId: row1!.deliveryId,
+      sessionKey,
+      deliveryIssue: "Rate limit reached",
+    });
+    store.updateComposerItemFields({
+      deliveryId: row2!.deliveryId,
+      sessionKey,
+      deliveryIssue: "Rate limit reached",
+    });
+
+    const invalid = await callHandler("chat.queue.resume", { sessionKey, idempotencyKey: "" });
+    expect(invalid.ok).toBe(false);
+
+    const retryOne = await callHandler("chat.queue.resume", {
+      sessionKey,
+      idempotencyKey: "failed-2",
+    });
+    expect(retryOne.ok).toBe(true);
+    expect(
+      (retryOne.payload?.queue as QueueSnapshot | undefined)?.items.map((item) => [
+        item.idempotencyKey,
+        item.state,
+        item.deliveryIssue,
+      ]),
+    ).toEqual([
+      ["failed-1", "failed", "Rate limit reached"],
+      ["failed-2", "queued", undefined],
+    ]);
+
+    const resumeAll = await callHandler("chat.queue.resume", { sessionKey });
+    expect(resumeAll.ok).toBe(true);
+    expect(
+      (resumeAll.payload?.queue as QueueSnapshot | undefined)?.items.map((item) => [
+        item.idempotencyKey,
+        item.state,
+        item.deliveryIssue,
+      ]),
+    ).toEqual([
+      ["failed-1", "queued", undefined],
+      ["failed-2", "queued", undefined],
+    ]);
+  });
 });

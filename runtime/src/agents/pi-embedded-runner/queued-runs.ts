@@ -33,7 +33,7 @@ type QueuedRunRecord = QueuedRunState & {
   current: LaneQueuedInfo["current"];
 };
 
-const QUEUED_RUNS = resolveGlobalSingleton(
+export const QUEUED_RUNS = resolveGlobalSingleton(
   Symbol.for("player-one.queuedEmbeddedRuns"),
   () => new Map<string, QueuedRunRecord>(),
 );

@@ -32,10 +32,13 @@ import { SharedChatComposerNotice } from "@/components/chat/SharedChatComposerNo
 import { cn } from "@/lib/utils";
 
 export function BelowComposerRow({
+  leading,
   externalAudienceAgentName,
   footnote,
   inBand,
 }: {
+  /** Optional left-hand line owned by the page (e.g. which project a new chat lands in). */
+  leading?: ReactNode;
   /** The imported agent's display name, or null in a chat that stays on this instance. */
   externalAudienceAgentName: string | null;
   /** The page's right-hand footnote to the composer, if it has one. */
@@ -44,7 +47,7 @@ export function BelowComposerRow({
   inBand: boolean;
 }) {
   const hosted = useHostedChat();
-  if (!externalAudienceAgentName && !footnote && !hosted) return null;
+  if (!leading && !externalAudienceAgentName && !footnote && !hosted) return null;
   return (
     <div
       className={cn(
@@ -57,7 +60,9 @@ export function BelowComposerRow({
       )}
       data-below-composer-row="true"
     >
-      {externalAudienceAgentName ? (
+      {leading ? (
+        <div className="min-w-0 flex-1">{leading}</div>
+      ) : externalAudienceAgentName ? (
         <ExternalAudienceNotice agentDisplayName={externalAudienceAgentName} className="min-w-0 flex-1 basis-64" />
       ) : (
         <SharedChatComposerNotice className="min-w-0 flex-1 basis-64" />

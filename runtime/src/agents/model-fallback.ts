@@ -6,6 +6,7 @@ import {
   formatSelectedModelDisplacementReason,
   type TraceStep,
 } from "../canon/displacement.js";
+import { isPlayerOneTrialAccount, isPlayerOneTrialProvider } from "../canon/player-one-plans.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
 import { doesReasonStopWalk, isModelRefusalReason, isPersistentProviderAuthReason } from "../canon/reason-policy.js";
 import { capabilitiesDeclareNoToolUse } from "../catalog/curated-models.js";
@@ -13,6 +14,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { ModelCapabilityGrade } from "../config/types.models.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
+import { computeUsageRateLimitBackoffMs, PROVIDER_USAGE_POLICIES } from "../infra/provider-usage.orchestrator.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getGatewayDrainCause, isCommandLaneCancelled, isGatewayDrainingError } from "../process/command-queue.js";
 import { holdLaneForTurn } from "../process/lane-hold.js";
@@ -58,7 +60,13 @@ import {
   mayCredentialExtensionServe,
 } from "./auth-profiles/extension-ready.js";
 import { asksHeldAccountAtRest, type HeldAccount } from "./auth-profiles/held-account.js";
-import { isProfileModelInCooldown } from "./auth-profiles/model-cooldowns.js";
+import { storedProfileBill } from "./auth-profiles/may-bill.js";
+import {
+  getActiveModelCooldown,
+  isNoLimitReason,
+  isProfileModelInCooldown,
+  normalizeModelCooldownKey,
+} from "./auth-profiles/model-cooldowns.js";
 import { accountOffMessage, namedAccountOff } from "./auth-profiles/named-account-off.js";
 import { isProfileUnavailableForModel, isVirtualConnectionUnreachable } from "./auth-profiles/order.js";
 import {
@@ -72,9 +80,14 @@ import {
 } from "./auth-profiles/picked-account-extension-failure.js";
 import { AccountKeptOutError, type OnlyWhenPickedRefusal, onlyWhenPickedMessage } from "./auth-profiles/routability.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
-import type { AuthProfileStore } from "./auth-profiles/types.js";
+import type { AuthProfileStore, ProfileModelCooldown } from "./auth-profiles/types.js";
 import { describeUnavailableAccounts } from "./auth-profiles/unavailable-accounts.js";
-import { isProfileInUsageCooldown, usageAccountLabel } from "./auth-profiles/usage.js";
+import {
+  clearProfileModelCooldown,
+  isProfileInUsageCooldown,
+  restoreProfileModelCooldown,
+  usageAccountLabel,
+} from "./auth-profiles/usage.js";
 import { isVirtualAccountCredential } from "./auth-profiles/virtual-account-fields.js";
 import { resolveContextTokensForModel } from "./context.js";
 import { createProviderAccountFailureReporter } from "./cooldown/provider-account-failure.js";
@@ -101,6 +114,7 @@ import {
   createModelFallbackFailureError,
   formatTerminalModelFailureForUser,
   resolveCooldownWaitResetAt,
+  sanitizeAttemptsForSandboxedDetails,
   serializeTerminalModelFailure,
   toFallbackTraceSteps,
 } from "./model-fallback-failure.js";
@@ -130,7 +144,7 @@ import { describeNoAnswer } from "./no-answer/index.js";
 import { forgetTurnActed, noteTurnActed, turnMayHaveActed } from "./no-answer/turn-acted.js";
 import { noModelToRunOnFailure } from "./no-model-failure.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
-import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
+import { didAgentRunAnswerSuccessfully, isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { isModelSwitchRequest } from "./pi-embedded-runner/run/model-switch-seam.js";
 import { playerOnePlanUsedUpWhileResting } from "./player-one-plan-resting.js";
 import { describeProviderNotInPool } from "./providers/provider-access-message.js";
@@ -1110,6 +1124,16 @@ function resolveFallbackCandidates(params: {
 }
 
 const lastProbeAttempt = new Map<string, number>();
+type TrialModelCooldownProbeEntry = {
+  /** Consecutive probe failures during the current pause (0 while initial probe is in flight). */
+  failures: number;
+  /** Earliest epoch ms when the next probe may run (bounded by usage refresh's floor & backoff ladder). */
+  nextProbeAt: number;
+  /** Last update time for TTL pruning. */
+  updatedAt: number;
+};
+const trialModelCooldownProbes = new Map<string, TrialModelCooldownProbeEntry>();
+const TRIAL_USAGE_POLICY = PROVIDER_USAGE_POLICIES["player-one-provider"];
 const MIN_PROBE_INTERVAL_MS = 30_000; // 30 seconds between probes per key
 const PROBE_MARGIN_MS = 2 * 60 * 1000;
 const PROBE_SCOPE_DELIMITER = "::";
@@ -1119,6 +1143,118 @@ const MAX_PROBE_KEYS = 256;
 function resolveProbeThrottleKey(provider: string, agentDir?: string): string {
   const scope = (agentDir ?? "").trim();
   return scope ? `${scope}${PROBE_SCOPE_DELIMITER}${provider}` : provider;
+}
+
+function resolveTrialProbeKey(profileId: string, modelId: string): string {
+  const modelKey = normalizeModelCooldownKey(modelId);
+  return `${profileId}${PROBE_SCOPE_DELIMITER}${modelKey}`;
+}
+
+function isTrialProbeSuccessfulResult(result: unknown): boolean {
+  if (typeof result !== "object" || result === null) {
+    return true;
+  }
+  if (
+    "meta" in result &&
+    typeof (result as { meta?: unknown }).meta === "object" &&
+    (result as { meta?: unknown }).meta !== null
+  ) {
+    return didAgentRunAnswerSuccessfully(result as Parameters<typeof didAgentRunAnswerSuccessfully>[0]);
+  }
+  if ("payloads" in result && Array.isArray((result as { payloads?: unknown }).payloads)) {
+    return didAgentRunAnswerSuccessfully({
+      payloads: (result as { payloads: readonly unknown[] }).payloads,
+      meta: {},
+    });
+  }
+  return true;
+}
+
+function pruneTrialProbeState(now: number): void {
+  for (const [key, entry] of trialModelCooldownProbes) {
+    if (!Number.isFinite(entry.updatedAt) || now - entry.updatedAt > PROBE_STATE_TTL_MS) {
+      trialModelCooldownProbes.delete(key);
+    }
+  }
+  while (trialModelCooldownProbes.size > MAX_PROBE_KEYS) {
+    let oldestKey: string | null = null;
+    let oldestTs = Number.POSITIVE_INFINITY;
+    for (const [key, entry] of trialModelCooldownProbes) {
+      if (entry.updatedAt < oldestTs) {
+        oldestTs = entry.updatedAt;
+        oldestKey = key;
+      }
+    }
+    if (!oldestKey) {
+      break;
+    }
+    trialModelCooldownProbes.delete(oldestKey);
+  }
+}
+
+/**
+ * Free-trial long-pause probe gate (allows one probe of one resting account):
+ * - free-trial provider only, primary candidate only, no fallback candidates (never by switching model or provider);
+ * - attended turns only (`!turnContext?.unattended` — excludes scheduled jobs, crons, heartbeats, and runtime system
+ *   entries; non-unattended agent and contact turns share the same per-account+model backoff);
+ * - every account that could answer is resting (caller already checked `!isAnyProfileAvailable`);
+ * - one non-billing trial account resting strictly on an active busy `modelCooldown` (never used-up, disabled,
+ *   auth-failed, or billable);
+ * - keyed per `(profileId, modelId)` across all agents and bounded by `PROVIDER_USAGE_POLICIES["player-one-provider"]`
+ *   (`5m -> 10m -> 20m -> 40m -> 60m` cap).
+ */
+function pickTrialModelCooldownProbeProfile(params: {
+  candidate: ModelCandidate;
+  isPrimary: boolean;
+  hasFallbackCandidates: boolean;
+  now: number;
+  authStore: ReturnType<typeof ensureAuthProfileStore>;
+  profileIds: string[];
+  turnContext?: TurnUseContext;
+}): string | undefined {
+  if (
+    !params.isPrimary ||
+    params.hasFallbackCandidates ||
+    params.turnContext?.unattended === true ||
+    !isPlayerOneTrialProvider(params.candidate.provider)
+  ) {
+    return undefined;
+  }
+  pruneTrialProbeState(params.now);
+  const initialFloorMs = computeUsageRateLimitBackoffMs(TRIAL_USAGE_POLICY, 1);
+  for (const profileId of params.profileIds) {
+    if (
+      !isPlayerOneTrialAccount(profileId) ||
+      storedProfileBill(params.authStore, profileId, params.candidate.model, params.candidate.provider) !==
+        "cannot_bill" ||
+      isProfileInCooldown(params.authStore, profileId, params.now) ||
+      isProfileInUsageCooldown(params.authStore, profileId, params.now)
+    ) {
+      continue;
+    }
+    const cooldown = getActiveModelCooldown(params.authStore, profileId, params.candidate.model, params.now);
+    if (!cooldown || isNoLimitReason(cooldown.reason)) {
+      continue;
+    }
+    const key = resolveTrialProbeKey(profileId, params.candidate.model);
+    const entry = trialModelCooldownProbes.get(key);
+    if (entry) {
+      if (params.now < entry.nextProbeAt) {
+        continue;
+      }
+    } else {
+      const lastFailureAt = params.authStore.usageStats?.[profileId]?.lastFailureAt;
+      if (
+        typeof lastFailureAt === "number" &&
+        Number.isFinite(lastFailureAt) &&
+        params.now < lastFailureAt + initialFloorMs
+      ) {
+        continue;
+      }
+    }
+    return profileId;
+  }
+  return undefined;
 }
 
 function pruneProbeState(now: number): void {
@@ -1223,6 +1359,7 @@ function resolveTerminalRetryAfterMs(params: {
 /** @internal – exposed for unit tests only */
 export const _probeThrottleInternals = {
   lastProbeAttempt,
+  trialModelCooldownProbes,
   MIN_PROBE_INTERVAL_MS,
   PROBE_MARGIN_MS,
   PROBE_STATE_TTL_MS,
@@ -1245,6 +1382,7 @@ type CooldownDecision =
       type: "attempt";
       reason: FailoverReason;
       markProbe: boolean;
+      trialModelCooldownProbeProfileId?: string;
     };
 
 function keyRejectedField(routers: string[]): { keyRejectedBy?: string[] } {
@@ -1325,6 +1463,7 @@ function namedAccountMeta(params: {
   reason: string | null | undefined;
   error?: unknown;
   turnContext?: TurnUseContext;
+  sandboxed?: boolean;
 }): Pick<FallbackAttempt, "namedAccount" | "namedAccountReason"> {
   const { authStore, profileId, candidate, reason, error } = params;
   const credential = profileId ? authStore?.profiles?.[profileId] : undefined; // secret-scan-ok -- typed runtime value
@@ -1334,6 +1473,7 @@ function namedAccountMeta(params: {
     !credential ||
     !ACCOUNT_FAULT_REASONS.has(reason ?? "") ||
     normalizeProviderIdForAuth(credential.provider) !== normalizeProviderIdForAuth(candidate.provider) ||
+    params.sandboxed === true ||
     effectiveTurnUseContext(params.turnContext).outside
   ) {
     return {};
@@ -1477,6 +1617,26 @@ function resolveCooldownDecision(params: {
   // and a same-provider sibling still dispatched, costing
   // 213.7 s of provider calls before failing with the message the primary had
   // already produced in 195 ms.
+  const trialModelCooldownProbeProfileId = pickTrialModelCooldownProbeProfile({
+    candidate: params.candidate,
+    isPrimary: params.isPrimary,
+    hasFallbackCandidates: params.hasFallbackCandidates,
+    now: params.now,
+    authStore: params.authStore,
+    profileIds: params.profileIds,
+    turnContext: params.turnContext,
+  });
+  if (trialModelCooldownProbeProfileId) {
+    return probeFloorClosed
+      ? declineForProbeFloor(inferredReason)
+      : {
+          type: "attempt",
+          reason: inferredReason,
+          markProbe: false,
+          trialModelCooldownProbeProfileId,
+        };
+  }
+
   const siblingCannotEscapeAccountWideCeiling =
     !params.isPrimary &&
     (everyProfileUnderProviderStatedUsageWindow(params.authStore, params.profileIds, params.now) ||
@@ -2213,6 +2373,14 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
     let dispatchProvider = candidate.provider;
     let attemptedDuringCooldown = false;
     let transientProbeProviderForAttempt: string | null = null;
+    let activeTrialProbe:
+      | {
+          key: string;
+          profileId: string;
+          prevFailures: number;
+          previousCooldown: ProfileModelCooldown | undefined;
+        }
+      | undefined;
     let activeCandidateProfileIds: string[] = [];
     const explicitModelUse =
       isRequestedCandidate && params.pickedModel === true && params.operatorPickedModel === true
@@ -2650,6 +2818,10 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
                   ...(params.sandboxed ? { sandboxed: true } : {}),
                 })
               : {};
+          const hideRouterKeyRejection =
+            params.sandboxed === true ||
+            params.turnContext?.outside === true ||
+            currentTurnUseScope()?.outside === true;
           attempts.push({
             provider: candidate.provider,
             model: candidate.model,
@@ -2657,7 +2829,7 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
             reason: decision.reason,
             ...(planUsedUp?.code ? { code: planUsedUp.code } : {}),
             ...(attemptUntil !== undefined ? { until: attemptUntil } : {}),
-            ...(decision.keyRejectedBy ? { keyRejectedBy: decision.keyRejectedBy } : {}),
+            ...(!hideRouterKeyRejection && decision.keyRejectedBy ? { keyRejectedBy: decision.keyRejectedBy } : {}),
             ...limitMeta,
             ...namedAccountMeta({
               authStore,
@@ -2665,6 +2837,7 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
               candidate,
               reason: decision.reason,
               turnContext: params.turnContext,
+              ...(params.sandboxed ? { sandboxed: true } : {}),
             }),
           });
           logModelFallbackDecision({
@@ -2689,7 +2862,24 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
         if (decision.markProbe) {
           markProbeAttempt(now, probeThrottleKey);
         }
-        if (asksAtRest || shouldAllowCooldownProbeForReason(decision.reason)) {
+        if (decision.trialModelCooldownProbeProfileId) {
+          const probeProfileId = decision.trialModelCooldownProbeProfileId;
+          const trialProbeKey = resolveTrialProbeKey(probeProfileId, candidate.model);
+          const prevFailures = trialModelCooldownProbes.get(trialProbeKey)?.failures ?? 0;
+          const previousCooldown = getActiveModelCooldown(authStore, probeProfileId, candidate.model, now);
+          // Arm the current floor immediately before dispatch so concurrent turns cannot launch a second probe.
+          trialModelCooldownProbes.set(trialProbeKey, {
+            failures: prevFailures,
+            nextProbeAt: now + computeUsageRateLimitBackoffMs(TRIAL_USAGE_POLICY, prevFailures + 1),
+            updatedAt: now,
+          });
+          activeTrialProbe = { key: trialProbeKey, profileId: probeProfileId, prevFailures, previousCooldown };
+          runOptions = {
+            ...runOptions,
+            allowTransientCooldownProbe: true,
+            allowedProfileIds: [probeProfileId],
+          };
+        } else if (asksAtRest || shouldAllowCooldownProbeForReason(decision.reason)) {
           // Probe at most once per provider per fallback run when all profiles
           // are cooldowned. Re-probing every same-provider candidate can stall
           // cross-provider fallback on providers with long internal retries.
@@ -2820,9 +3010,11 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
       if (!fits) {
         const fitText = formatContextFit(requiredTokens, candidateContextWindow ?? 0);
         const error = compactionError
-          ? `Skipped: ${fitText}; compaction failed: ${
-              compactionError instanceof Error ? compactionError.message : textFromUnknown(compactionError)
-            }`
+          ? params.sandboxed
+            ? `Skipped: ${fitText}; compaction failed.`
+            : `Skipped: ${fitText}; compaction failed: ${
+                compactionError instanceof Error ? compactionError.message : textFromUnknown(compactionError)
+              }`
           : `Skipped: ${fitText}`;
         attempts.push({
           provider: candidate.provider,
@@ -2975,6 +3167,25 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
       clearTimeout(candidateTimer);
     }
     if (candidateTimedOut) {
+      if (activeTrialProbe) {
+        const failNow = Date.now();
+        const nextFailures = activeTrialProbe.prevFailures + 1;
+        trialModelCooldownProbes.set(activeTrialProbe.key, {
+          failures: nextFailures,
+          nextProbeAt: failNow + computeUsageRateLimitBackoffMs(TRIAL_USAGE_POLICY, nextFailures + 1),
+          updatedAt: failNow,
+        });
+        if (activeTrialProbe.previousCooldown && authStore) {
+          await restoreProfileModelCooldown({
+            store: authStore,
+            profileId: activeTrialProbe.profileId,
+            modelId: candidate.model,
+            cooldown: activeTrialProbe.previousCooldown,
+            now: failNow,
+            agentDir: params.agentDir,
+          }).catch(() => {});
+        }
+      }
       // The abort can settle as either a rejection or a resolved timeout
       // result. Check our timer before treating a resolved value as candidate
       // success, otherwise the opt-in bound silently stops the fallback chain.
@@ -3015,6 +3226,46 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
       continue;
     }
     if ("success" in attemptRun) {
+      if (activeTrialProbe && authStore) {
+        if (isTrialProbeSuccessfulResult(attemptRun.success.result)) {
+          trialModelCooldownProbes.delete(activeTrialProbe.key);
+          await clearProfileModelCooldown({
+            store: authStore,
+            profileId: activeTrialProbe.profileId,
+            modelId: candidate.model,
+            agentDir: params.agentDir,
+          }).catch(() => {});
+        } else {
+          // A single-model run resolves with an error reply rather than throwing; treat it as a failed re-check.
+          const failNow = Date.now();
+          const nextFailures = activeTrialProbe.prevFailures + 1;
+          trialModelCooldownProbes.set(activeTrialProbe.key, {
+            failures: nextFailures,
+            nextProbeAt: failNow + computeUsageRateLimitBackoffMs(TRIAL_USAGE_POLICY, nextFailures + 1),
+            updatedAt: failNow,
+          });
+          let disabledReason = authStore.usageStats?.[activeTrialProbe.profileId]?.disabledReason;
+          try {
+            // whole-scan: allowed because this refresh runs at most once on a failed trial probe before returning
+            const latestStore = ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false });
+            disabledReason = latestStore.usageStats?.[activeTrialProbe.profileId]?.disabledReason ?? disabledReason;
+          } catch {
+            // Fall back to the in-hand store's disabledReason.
+          }
+          const isAuthFail =
+            disabledReason === "auth" || disabledReason === "auth_permanent" || disabledReason === "session_expired";
+          if (!isAuthFail && activeTrialProbe.previousCooldown) {
+            await restoreProfileModelCooldown({
+              store: authStore,
+              profileId: activeTrialProbe.profileId,
+              modelId: candidate.model,
+              cooldown: activeTrialProbe.previousCooldown,
+              now: failNow,
+              agentDir: params.agentDir,
+            }).catch(() => {});
+          }
+        }
+      }
       if (i > 0 || attempts.length > 0 || attemptedDuringCooldown) {
         // On candidate_succeeded, `reason` answers the operator's actual
         // question -- why did THIS model serve instead of the one requested --
@@ -3097,6 +3348,28 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
     const wasSwitchTarget = candidate === switchTarget;
     if (wasSwitchTarget) {
       switchTarget = undefined;
+    }
+    if (activeTrialProbe) {
+      const failNow = Date.now();
+      const nextFailures = activeTrialProbe.prevFailures + 1;
+      // Original refusal was failure 1 (5m); failed probe 1 is failure 2 (10m), then 20m, 40m, 60m cap.
+      trialModelCooldownProbes.set(activeTrialProbe.key, {
+        failures: nextFailures,
+        nextProbeAt: failNow + computeUsageRateLimitBackoffMs(TRIAL_USAGE_POLICY, nextFailures + 1),
+        updatedAt: failNow,
+      });
+      const failReason = describeFailoverError(err).reason;
+      const isAuthFail = failReason === "auth" || failReason === "auth_permanent" || failReason === "session_expired";
+      if (!isAuthFail && activeTrialProbe.previousCooldown && authStore) {
+        await restoreProfileModelCooldown({
+          store: authStore,
+          profileId: activeTrialProbe.profileId,
+          modelId: candidate.model,
+          cooldown: activeTrialProbe.previousCooldown,
+          now: failNow,
+          agentDir: params.agentDir,
+        }).catch(() => {});
+      }
     }
     spentEntries.push({ candidate, profileIds: activeCandidateProfileIds });
     {
@@ -3348,6 +3621,7 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
           reason: described.reason,
           error: normalized,
           turnContext: params.turnContext,
+          ...(params.sandboxed ? { sandboxed: true } : {}),
         }),
       };
       attempts.push(failedAttempt);
@@ -3386,16 +3660,19 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
   // persist the input or retry a complete fallback cycle.
   const formatModelAttempt = (attempt: FallbackAttempt) =>
     `${attempt.provider}/${attempt.model}: ${attempt.error}${attempt.reason ? ` (${attempt.reason})` : ""}`;
-  const rawError = buildFallbackFailureSummaryText({
-    attempts,
-    candidates,
-    label: "models",
-    formatAttempt: formatModelAttempt,
-  });
   const isExplicitlyOutside = params.turnContext?.outside === true || currentTurnUseScope()?.outside === true;
   const hideOperatorPoolContext = isExplicitlyOutside || params.sandboxed === true;
   const turnUse = effectiveTurnUseContext(params.turnContext);
   const chatAccount = activeNamedProfileId ?? activePickedProfileId;
+  // In a sandboxed turn, raw provider error strings can name accounts or emails,
+  // so Details and stored rawError keep generic provider-level text only.
+  const sanitizeSandboxedAttemptErrors = params.sandboxed === true;
+  const rawError = buildFallbackFailureSummaryText({
+    attempts: sanitizeSandboxedAttemptErrors ? sanitizeAttemptsForSandboxedDetails(attempts) : attempts,
+    candidates,
+    label: "models",
+    formatAttempt: formatModelAttempt,
+  });
   // Said to the owner alone. On a turn from outside, for the card only the owner sees; its error keeps the neutral words.
   const described = describeNoAnswer({
     cfg: params.cfg,
@@ -3427,11 +3704,15 @@ async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Prom
     ownMessage: params.ownMessage === true && !turnUse.outside,
   });
   // Nobody watches a scheduled job or a heartbeat, and its words can be delivered to a contact: names stay in the card.
-  const noAnswer = described && turnUse.unattended ? { card: described.card } : described;
+  // Trial busy/unknown words already omit account names, route names, and Accounts links when unattended.
+  const isTrialCard =
+    described?.card.cause?.reason === "trial_busy" || described?.card.cause?.reason === "trial_unknown";
+  const noAnswer = described && turnUse.unattended && !isTrialCard ? { card: described.card } : described;
   const terminalFailure = createModelFallbackFailureError({
     message: rawError,
     ...(noAnswer ? (turnUse.outside ? { ownersNoAnswer: noAnswer } : { noAnswer }) : {}),
     attempts,
+    ...(sanitizeSandboxedAttemptErrors ? { sanitizeAttemptErrors: true } : {}),
     // A fallback that was configured but is kept out of automatic use is still configured.
     fallbackConfigured: hasFallbackCandidates || notRoutableCandidates.length > 0,
     requestedRef: `${params.provider}/${params.model}`,

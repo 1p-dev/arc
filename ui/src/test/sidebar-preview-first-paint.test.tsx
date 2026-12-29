@@ -6,16 +6,22 @@
 // sidebar back before the next one takes it, in one commit. The operator's own aa:sidebarHidden is never written.
 
 import { useLayoutEffect, type ReactNode } from "react";
-import { act, render } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
+import { PageWithTabs } from "@/components/panels/PageWithTabs";
+import { openLocalTab, resetLocalPanelsForTest } from "@/components/panels/local-panels";
+import { PanelsToggle } from "@/components/panels/PanelsToggle";
 import {
   SIDEBAR_HIDDEN_STORAGE_KEY,
   SidebarCollapseProvider,
   useSidebarCollapse,
 } from "@/contexts/SidebarCollapseContext";
 import { chatShowsTabsAtFirstPaint } from "@/lib/chat-panels-memory";
+import { setPanelsOpen } from "@/lib/panels-open-store";
+import { setPanelsToggle } from "@/lib/panels-toggle-store";
+import { SiteAssistSidebarFloat } from "@/site-assist/SiteAssistSidebarFloat";
 
 type PanelsState = { tabs: Array<Record<string, unknown>>; activeTabId: string | null; rev: number };
 
@@ -46,6 +52,7 @@ const mocks = vi.hoisted(() => ({
     forgeSelectedTemplateId: null,
   },
   voice: { voiceMode: false, onVoiceCall: vi.fn(), onVoiceEnd: vi.fn() },
+  siteAssist: { isOpen: false },
   panelsBySession: {} as Record<string, PanelsState>,
 }));
 
@@ -69,6 +76,10 @@ vi.mock("@/contexts/ChatModelContext", () => ({
 }));
 vi.mock("@/contexts/SessionContext", () => ({ useSession: () => mocks.session }));
 vi.mock("@/contexts/VoiceSessionContext", () => ({ useGlobalVoiceSession: () => mocks.voice }));
+vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useSiteAssist: () => mocks.siteAssist,
+  useOptionalSiteAssist: () => null,
+}));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/components/right-panel", () => ({
   RightPanel: () => null,
@@ -125,9 +136,19 @@ function SidebarProbe({ renders, commits }: { renders: boolean[]; commits: boole
 
 beforeEach(() => {
   localStorage.clear();
+  resetLocalPanelsForTest();
   mocks.panelsBySession = {};
+  mocks.siteAssist.isOpen = false;
+  setPanelsOpen(false);
+  setPanelsToggle(null);
   // The operator's own choice: the sidebar pinned.
   localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, "0");
+});
+
+afterEach(() => {
+  cleanup();
+  setPanelsOpen(false);
+  setPanelsToggle(null);
 });
 
 describe("the hint read from the path", () => {
@@ -247,5 +268,157 @@ describe("moving from chat to chat", () => {
     expect(commits.slice(before).every(Boolean)).toBe(true);
     expect(commits.at(-1)).toBe(true);
     expect(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY)).toBe("0");
+  });
+
+  it("releases previewActive and overrideHidden when leaving a drawn chat with tabs to Dashboard", async () => {
+    mocks.panelsBySession[PREVIEW_CHAT] = withTabs();
+    const state = { hidden: false, overrideHidden: false, previewActive: false };
+    function StateProbe() {
+      const ctx = useSidebarCollapse();
+      state.hidden = ctx.hidden;
+      state.overrideHidden = ctx.overrideHidden;
+      state.previewActive = ctx.previewActive;
+      return null;
+    }
+    const renderAt = (path: string, chat: ReactNode) => (
+      <MemoryRouter initialEntries={[path]}>
+        <SidebarCollapseProvider previewExpected={chatShowsTabsAtFirstPaint(path)}>
+          <StateProbe />
+          <PanelsToggle />
+          {chat}
+        </SidebarCollapseProvider>
+      </MemoryRouter>
+    );
+    const view = render(
+      renderAt(PREVIEW_PATH, <ChatArtifactWorkspace key={PREVIEW_CHAT} agentName="main" sessionKey={PREVIEW_CHAT} />),
+    );
+    await act(async () => {});
+    expect(state.overrideHidden).toBe(true);
+    expect(state.previewActive).toBe(true);
+
+    view.rerender(renderAt("/dashboard", null));
+    await act(async () => {});
+    expect(state.overrideHidden).toBe(false);
+    expect(state.previewActive).toBe(false);
+    expect(document.querySelector("[data-panels-toggle]")).toBeNull();
+  });
+});
+
+describe("leaving before the chat is drawn", () => {
+  function HoldProbe() {
+    const { hidden, overrideHidden, previewActive } = useSidebarCollapse();
+    return (
+      <output data-testid="hold-probe">
+        {`${hidden ? "hidden" : "shown"}|${overrideHidden ? "override" : "free"}|${previewActive ? "preview" : "plain"}`}
+      </output>
+    );
+  }
+
+  it.each(["0", "1"] as const)(
+    "gives back previewActive, overrideHidden and the tabs button on Dashboard while keeping the person's sidebar choice (%s)",
+    (stored) => {
+      localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, stored);
+      localStorage.setItem(`player-one:panels-seen:${PREVIEW_CHAT}`, "1");
+      const shell = (path: string) => (
+        <MemoryRouter initialEntries={[path]}>
+          <SidebarCollapseProvider previewExpected={chatShowsTabsAtFirstPaint(path)}>
+            <HoldProbe />
+            <PanelsToggle />
+          </SidebarCollapseProvider>
+        </MemoryRouter>
+      );
+      const view = render(shell(PREVIEW_PATH));
+      expect(screen.getByTestId("hold-probe").textContent).toBe(
+        `${stored === "1" ? "hidden" : "shown"}|override|preview`,
+      );
+      expect(screen.getByRole("button", { name: "Hide the tabs" })).toBeDisabled();
+
+      view.rerender(shell("/dashboard"));
+      expect(screen.getByTestId("hold-probe").textContent).toBe(
+        `${stored === "1" ? "hidden" : "shown"}|free|plain`,
+      );
+      expect(document.querySelector("[data-panels-toggle]")).toBeNull();
+      expect(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY)).toBe(stored);
+    },
+  );
+
+  it("keeps the side chat's hold on the sidebar when leaving a loading chat early", () => {
+    localStorage.setItem(`player-one:panels-seen:${PREVIEW_CHAT}`, "1");
+    mocks.siteAssist.isOpen = true;
+    function RouteShell() {
+      const location = useLocation();
+      const navigate = useNavigate();
+      return (
+        <SidebarCollapseProvider previewExpected={chatShowsTabsAtFirstPaint(location.pathname)}>
+          <SiteAssistSidebarFloat />
+          <HoldProbe />
+          <PanelsToggle />
+          <button type="button" onClick={() => navigate(PREVIEW_PATH)}>to preview</button>
+          <button type="button" onClick={() => navigate("/dashboard")}>to dashboard</button>
+        </SidebarCollapseProvider>
+      );
+    }
+    const view = render(
+      <MemoryRouter initialEntries={["/jobs"]}>
+        <RouteShell />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("hold-probe").textContent).toBe("shown|override|plain");
+
+    // Move onto a chat expecting tabs, then leave for Dashboard before it mounts.
+    fireEvent.click(screen.getByRole("button", { name: "to preview" }));
+    expect(screen.getByTestId("hold-probe").textContent).toBe("shown|override|preview");
+
+    fireEvent.click(screen.getByRole("button", { name: "to dashboard" }));
+    expect(screen.getByTestId("hold-probe").textContent).toBe("shown|override|plain");
+    expect(document.querySelector("[data-panels-toggle]")).toBeNull();
+
+    // Closing the side chat then gives the sidebar back.
+    mocks.siteAssist.isOpen = false;
+    act(() => {
+      view.rerender(
+        <MemoryRouter initialEntries={["/jobs"]}>
+          <RouteShell />
+        </MemoryRouter>,
+      );
+    });
+    expect(screen.getByTestId("hold-probe").textContent).toBe("shown|free|plain");
+  });
+
+  it("keeps a page's own tabs hold when leaving a loading chat early to a PageWithTabs page", async () => {
+    localStorage.setItem(`player-one:panels-seen:${PREVIEW_CHAT}`, "1");
+    openLocalTab("workspace:ws1", {
+      kind: "file",
+      title: "notes.md",
+      source: { workspaceId: "ws1", path: "notes.md" },
+    });
+    const shell = (path: string, content: ReactNode) => (
+      <MemoryRouter initialEntries={[path]}>
+        <SidebarCollapseProvider previewExpected={chatShowsTabsAtFirstPaint(path)}>
+          <HoldProbe />
+          <PanelsToggle />
+          {content}
+        </SidebarCollapseProvider>
+      </MemoryRouter>
+    );
+    const view = render(shell(PREVIEW_PATH, null));
+    expect(screen.getByRole("button", { name: "Hide the tabs" })).toBeDisabled();
+
+    view.rerender(
+      shell(
+        "/workspaces/ws1",
+        <PageWithTabs scope="workspace:ws1">
+          <div>Workspace</div>
+        </PageWithTabs>,
+      ),
+    );
+    await act(async () => {});
+    expect(screen.getByTestId("hold-probe").textContent).toBe("shown|override|preview");
+    expect(screen.getByRole("button", { name: "Hide the tabs" })).toBeEnabled();
+
+    view.rerender(shell("/dashboard", null));
+    await act(async () => {});
+    expect(screen.getByTestId("hold-probe").textContent).toBe("shown|free|plain");
+    expect(document.querySelector("[data-panels-toggle]")).toBeNull();
   });
 });

@@ -112,6 +112,7 @@ const SIDEKICK_PRESENTATION = {
   compact: true,
   sidebar: false,
   viewer: false,
+  desktop: false,
   surface: "sidekick-desktop",
   env: { os: "Windows", osVersion: "11", device: "WORKSTATION-1" },
 };
@@ -197,6 +198,7 @@ describe("a compact window's own URL rewrites", () => {
       compact: false,
       sidebar: false,
       viewer: false,
+      desktop: false,
       surface: null,
       env: null,
     });

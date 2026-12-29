@@ -8,7 +8,7 @@
  */
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { useLayoutEffect, type ReactElement } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import FormFlow from "./FormFlow";
@@ -86,6 +86,14 @@ async function show(ui: ReactElement) {
   return result;
 }
 
+/** Pastes in the commit that draws the form, while the passive effects of that draw are still to run. */
+function PasteAsDrawn({ text, children }: { text: string; children: ReactElement }) {
+  useLayoutEffect(() => {
+    paste(target(), text);
+  }, [text]);
+  return children;
+}
+
 const target = () => screen.getByLabelText("Private key") as HTMLTextAreaElement;
 const submit = () => fireEvent.click(screen.getByRole("button", { name: "Connect" }));
 const summaryText = () => document.querySelector(".uc-vault-held-text")?.textContent;
@@ -123,6 +131,20 @@ describe("the long vault field takes a pasted secret", () => {
     expectNotOnPage(pkcs8);
     submit();
     expect(capture).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves focus to Clear for a paste that arrives before the effects of the field's first draw have run", async () => {
+    // Loads the field's module, so the next form draws the field in its first commit.
+    const { unmount } = await show(<Form capture={vi.fn()} />);
+    unmount();
+    render(
+      <PasteAsDrawn text={pkcs8}>
+        <Form capture={vi.fn()} />
+      </PasteAsDrawn>,
+    );
+    expect(summaryText()).toBe(summaryOf(pkcs8, "PRIVATE KEY"));
+    expect(screen.getByRole("button", { name: "Clear" })).toHaveFocus();
+    expectNotOnPage(pkcs8);
   });
 
   it("keeps CRLF endings, inner spaces and a JSON credential file's indentation as pasted", async () => {

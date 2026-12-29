@@ -53,6 +53,7 @@ export const PROJECT_SCOPED_METHODS: Readonly<Record<string, ProjectScope>> = {
   "job.taskAdd": job(),
   "job.taskDetail": job(),
   "job.tasks": job(),
+  "journal.board": pin("project", "keys"),
   // Entries carry `managerKey` and `rootKey`, which name another project's chat after a move.
   "journal.query": pin("project", "keys"),
   // Project-scoped inbox read for Live arc and the operator UI (`waiting` and `history`).
@@ -95,7 +96,10 @@ export const PROJECT_SCOPED_METHODS: Readonly<Record<string, ProjectScope>> = {
   "sessions.subscribe": chat(["key", "sessionKey", "keys"]),
   "sessions.title.set": chat(["key", "sessionKey", "keys"]),
   "sessions.unsubscribe": chat(["key", "sessionKey", "keys"]),
+  "sidebar.chats.get": chat(["sessionKey"]),
   "sidebar.chats.list": pin("projectId"),
+  "sidebar.chats.set_picture": chat(["sessionKey"]),
+  "sidebar.chats.unread_summary": pin("projectId"),
   // Project-scoped relative file URL signing for app frames (own project's workspaces only).
   "workspace.files.signUrl": pin("projectId"),
 };
@@ -113,6 +117,8 @@ export const INSTANCE_WIDE_METHODS: ReadonlySet<string> = new Set([
   "apps.pages.update",
   "apps.place",
   "apps.placements",
+  "apps.rail.get",
+  "apps.rail.update",
   "apps.remove",
   "apps.session.mint",
   "apps.session.renew",
@@ -153,6 +159,7 @@ export const INSTANCE_WIDE_METHODS: ReadonlySet<string> = new Set([
   "operator.ask",
   "operator.cancelRequest",
   "operator.claimAction",
+  "operator.discardHeldReply",
   "operator.dismissRequest",
   "operator.explainRequest",
   "operator.finaliseAction",
@@ -166,6 +173,7 @@ export const INSTANCE_WIDE_METHODS: ReadonlySet<string> = new Set([
   "operator.releaseAction",
   "operator.replyToRequest",
   "operator.respondToRequest",
+  "operator.retryHeldReply",
   "operator.setConfig",
   "operator.testChannel",
   "operator.undoDismiss",

@@ -70,6 +70,29 @@ function formatAnswerNoticeText(question: string | undefined, answer: string | u
   return answer ? `${lead}\n\nAnswer: ${answer}` : lead;
 }
 
+/** Whether a queued row is an Inbox reply or an Inbox answer, regardless of whether it stopped partway. */
+export function inboxKindOf(item: QueuedSessionInput): InboxFailureNoticeKind | undefined {
+  const input = item.payload.input;
+  if (
+    input.kind === "system" &&
+    input.type === OPERATOR_REQUEST_ENTRY_TYPE &&
+    isPlainObject(input.data) &&
+    input.data.source === OPERATOR_REQUEST_ENTRY_TYPE
+  ) {
+    if (input.data.event === "reply") {
+      return "reply";
+    }
+    if (input.data.event === "answered") {
+      return "answer";
+    }
+    return undefined;
+  }
+  if (input.kind === "user" && nonEmptyString(input.inboxThread?.requestId)) {
+    return "reply";
+  }
+  return undefined;
+}
+
 /**
  * When a dropped queue row is an Inbox reply (words-only, with files, or
  * relayed from a channel) or an Inbox answer (pressed choice or typed text),

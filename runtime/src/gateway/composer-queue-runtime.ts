@@ -114,12 +114,17 @@ export type GatewayComposerQueueService = {
     sessionKey: string;
     /** A message that failed stays held: a Stop is no *Try again*. */
     keepFailed?: boolean;
+    /** Only an operator Stop withdraws a waiting non-composer turn ahead of waiting operator messages. */
+    withdrawWaitingTurn?: boolean;
+    /** Retry this one failed message only, leaving any other failed rows held. */
+    idempotencyKey?: string;
   }): { ok: true; queue: QueueSnapshot };
   reorderComposerQueue(params: { sessionKey: string; orderedIds: readonly string[]; editor: ComposerRowEditor }): {
     ok: true;
     queue: QueueSnapshot;
   };
   notifySessionTurnEnded(sessionKey: string): void;
+  withdrawWaitingTurnForOperator?(sessionKey: string): boolean;
   releaseCooldownWait?(sessionKey: string): number;
   clearCooldownWaitOnStop?(sessionKey: string): ClearCooldownWaitOnStopResult;
 };

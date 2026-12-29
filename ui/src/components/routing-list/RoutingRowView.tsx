@@ -32,6 +32,8 @@ export interface RoutingRowViewProps {
   bare?: boolean;
   /** Part of a surface (`RoutingListProps.flush`): on a phone its controls share one line, a long model name shortened. */
   flush?: boolean;
+  /** Between lines on a surface of a card's own colour (`RoutingListProps.flat`). */
+  flat?: boolean;
   dragging: boolean;
   dragOffsetY: number;
   /** A line drawn over the row's top or bottom edge: where a dragged row would land. */
@@ -82,6 +84,7 @@ export function RoutingRowView(props: RoutingRowViewProps) {
       className={cn(
         "group relative transition-colors first:rounded-t-2xl last:rounded-b-2xl",
         MODEL_ROW_DIVIDER,
+        (props.flush || props.flat) && "border-[hsl(var(--divider))]",
         dragging
           ? "pointer-events-none z-30 rounded-xl bg-card shadow-raised ring-1 ring-border"
           : cn(MODEL_ROW_HOVER_FILL, greyed && UNAVAILABLE_CONFIG_ROW_CLASSES, row.surfaceClassName),
@@ -164,6 +167,7 @@ export function RoutingRowView(props: RoutingRowViewProps) {
           }
           className={cn(
             "flex min-w-[min(100%,11rem)] flex-1 items-center gap-2.5 rounded-lg outline-none",
+            row.accountWraps && "sm:min-w-[min(100%,19rem)]",
             open && "cursor-pointer focus-visible:ring-2 focus-visible:ring-brand-icon/50",
           )}
         >
@@ -174,12 +178,17 @@ export function RoutingRowView(props: RoutingRowViewProps) {
           )}
           <ProviderLogo providerId={row.provider} name={row.name} className="size-9 rounded-lg border border-border" />
           <div className="min-w-0 flex-1">
-            {row.title ?? <p className="truncate text-sm font-medium text-foreground">{row.name}</p>}
+            {row.title ?? (
+              <p className={cn("text-sm font-medium text-foreground", row.accountWraps ? "break-words" : "truncate")}>
+                {row.name}
+              </p>
+            )}
             <AccountLine row={row} />
           </div>
         </div>
 
         <div
+          data-row-controls
           className={cn(
             "ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-1.5 gap-y-1",
             props.flush && "max-sm:flex-nowrap max-sm:gap-x-1",

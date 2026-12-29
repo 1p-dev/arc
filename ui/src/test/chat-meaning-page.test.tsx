@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMeaningStatus } from "@/gateway/chatMeaningApi";
+import type { PurposeLists } from "@/gateway/modelPurposesApi";
 import { kindLists, listRow } from "@/test/helpers/model-purposes";
 
 /**
@@ -33,6 +34,7 @@ const state = vi.hoisted(() => ({
     onStatus: vi.fn(() => () => {}),
   },
   status: null as unknown,
+  lists: null as PurposeLists | null,
   /** What a write answers: the new status, or a refusal. */
   write: null as unknown,
 }));
@@ -76,13 +78,14 @@ const stateLine = () => document.querySelector<HTMLElement>("[data-chat-meaning-
 
 beforeEach(() => {
   state.write = null;
+  state.lists = LISTS;
   state.gateway.request.mockReset();
   state.gateway.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
     switch (method) {
       case "chatMeaning.status":
         return { ok: true, payload: { status: state.status } };
       case "models.purposes":
-        return { ok: true, payload: { purposes: { embedding: { lists: LISTS, providers: [] } } } };
+        return { ok: true, payload: { purposes: { embedding: { lists: state.lists, providers: [] } } } };
       case "chatMeaning.set":
       case "chatMeaning.rebuild":
         return state.write ?? { ok: true, payload: { ok: true, status: { ...(state.status as object), on: params.on ?? true } } };
@@ -171,7 +174,7 @@ describe("Search chats by meaning", () => {
     expect(within(progress()!).getByRole("status").textContent).toBe("Paused");
     expect(progress()?.textContent).toContain(reason);
     expect(progress()?.textContent).toContain("Chat searches use words only until it can embed again.");
-    expect(within(progress()!).getByRole("link", { name: /Open Accounts/ }).getAttribute("href")).toBe("/admin/accounts");
+    expect(within(progress()!).getByRole("link", { name: "Open Accounts & Pools" }).getAttribute("href")).toBe("/admin/accounts");
     expect(stateLine()?.textContent).not.toMatch(/left/);
   });
 
@@ -273,7 +276,7 @@ describe("Search chats by meaning", () => {
     await renderPage(on({ problem: "Embedding failed on gemini-embedding-001: 429 Resource exhausted", ratePerMinute: 64 }));
     expect(progress()?.querySelector("[data-chat-meaning-paused]")?.getAttribute("data-chat-meaning-paused")).toBe("failed");
     expect(progress()?.textContent).toContain("429 Resource exhausted");
-    expect(progress()?.textContent).toContain("It tries again by itself in about a minute. If it keeps failing, check Gemini on the Accounts page.");
+    expect(progress()?.textContent).toContain("It tries again by itself in about a minute. If it keeps failing, check Gemini on Accounts & Pools.");
   });
 
   it("says Paused when the chat index is not answering, with no bar to draw", async () => {
@@ -298,9 +301,35 @@ describe("Search chats by meaning", () => {
     await waitFor(() => expect(calls("chatMeaning.rebuild")).toEqual([{ to: GEMINI.key }]));
   });
 
+  it("shows It bills your only when the model's row can bill", async () => {
+    const modelText = () => document.querySelector("[data-chat-meaning-model]")?.textContent ?? "";
+    for (const billing of ["pay_per_use", "plan_can_cost_extra"] as const) {
+      state.lists = kindLists([listRow({ provider: "google", key: GEMINI.key, id: GEMINI.model, name: "Gemini Embedding", billing })]);
+      await renderPage(on());
+      await waitFor(() => expect(modelText()).toContain("It bills your Gemini account (API), for embeddings only."));
+      cleanup();
+    }
+    for (const billing of ["free", "in_your_plan", "included", undefined] as const) {
+      state.lists = kindLists([listRow({ provider: "google", key: GEMINI.key, id: GEMINI.model, name: "Gemini Embedding", billing })]);
+      await renderPage(on());
+      await waitFor(() => expect(modelText()).not.toContain("It bills your"));
+      cleanup();
+    }
+    state.lists = kindLists([
+      listRow({ provider: "google", key: GEMINI.key, id: GEMINI.model, name: "Gemini Embedding", billing: "pay_per_use" }),
+    ]);
+    await renderPage(on({ serving: false, modelOff: "turned-off", reason: "x", account: undefined }));
+    await waitFor(() => expect(modelText()).toContain("Turned off for Memory search, so it isn't used now."));
+    expect(modelText()).not.toContain("It bills your");
+  });
+
   it("shows the runtime's words when the switch is refused, and stays where the runtime has it", async () => {
     state.write = { ok: true, payload: { ok: false, error: "No embedding provider is connected." } };
     await renderPage(status({ first: null, serving: false }));
+    expect(document.querySelector("[data-chat-meaning-model]")?.textContent).toContain(
+      "Connect a provider that embeds on Accounts & Pools, then switch this on.",
+    );
+    expect(screen.getByRole("link", { name: "Open Accounts & Pools" }).getAttribute("href")).toBe("/admin/accounts");
     fireEvent.click(screen.getByRole("switch", { name: "Search chats by meaning" }));
     expect((await screen.findByRole("alert")).textContent).toBe("No embedding provider is connected.");
     expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");

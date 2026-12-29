@@ -115,6 +115,14 @@ export interface ConnectCardCopy {
 export interface NewAccountPreview {
   serves: RoutingKind[];
   phrase?: BillingPhrase;
+  /** Connecting this way ends the operator's stored free Player One AI trial at once. */
+  endsTrialOnConnect?: true;
+  /** Connecting with the card's "on a plan" switch on ends the operator's stored free Player One AI trial. */
+  endsTrialIfOnPlan?: true;
+  /** Arc could not read its account store to tell whether connecting this way ends a free Player One AI trial. */
+  endsTrialUnknown?: true;
+  /** Arc could not read its account store to tell whether connecting with "on a plan" on ends a free Player One AI trial. */
+  endsTrialUnknownIfOnPlan?: true;
 }
 
 /** One `providers.available` row, as far as the connect flow reads it. */
@@ -242,7 +250,14 @@ function parsePreview(value: unknown): NewAccountPreview | undefined {
   if (!isRecord(value) || !Array.isArray(value.serves)) return undefined;
   const named = new Set(value.serves.filter(isRoutingKind));
   const phrase = billingPhraseFromWire(value.phrase);
-  return { serves: ROUTING_KINDS.filter((kind) => named.has(kind)), ...(phrase ? { phrase } : {}) };
+  return {
+    serves: ROUTING_KINDS.filter((kind) => named.has(kind)),
+    ...(phrase ? { phrase } : {}),
+    ...(value.endsTrialOnConnect === true ? { endsTrialOnConnect: true as const } : {}),
+    ...(value.endsTrialIfOnPlan === true ? { endsTrialIfOnPlan: true as const } : {}),
+    ...(value.endsTrialUnknown === true ? { endsTrialUnknown: true as const } : {}),
+    ...(value.endsTrialUnknownIfOnPlan === true ? { endsTrialUnknownIfOnPlan: true as const } : {}),
+  };
 }
 
 function parseNewAccount(value: unknown): ConnectableProvider["newAccount"] {

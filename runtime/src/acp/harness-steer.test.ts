@@ -383,7 +383,11 @@ describe("steerIntoHarnessTurn", () => {
   });
 
   it("refuses to steer a passive system notice (such as api-error) as unsupported (T-1201)", async () => {
-    const systemEntry = { type: "api-error" as const, idempotencyKey: "api-error:1", text: "the provider failed" };
+    const systemEntry = {
+      type: "api-error" as const,
+      idempotencyKey: "api-error:1",
+      text: "the provider failed",
+    };
     await expect(steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: systemEntry.text, systemEntry })).resolves.toBe(
       "unsupported",
     );
@@ -392,7 +396,11 @@ describe("steerIntoHarnessTurn", () => {
 
   it("refuses a system notice when scheduledHarnessTurnRefusal rejects it (T-1201)", async () => {
     hoisted.scheduledHarnessTurnRefusal.mockResolvedValue("scheduled turn refused");
-    const systemEntry = { type: "run-result" as const, idempotencyKey: "run-result:2", text: "Run passed." };
+    const systemEntry = {
+      type: "run-result" as const,
+      idempotencyKey: "run-result:2",
+      text: "Run passed.",
+    };
     await expect(steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: systemEntry.text, systemEntry })).resolves.toBe(
       "origin-differs",
     );
@@ -712,5 +720,38 @@ describe("steerIntoHarnessTurnWhenItStarts", () => {
       "unsupported",
     );
     expect(time.slept).toEqual([]);
+  });
+
+  it("drops immediately and never steers when shouldDrop flips to drop while armed", async () => {
+    const time = clock();
+    hoisted.hasRunningTurn.mockImplementation(() => time.now() >= 400);
+    await expect(
+      steerIntoHarnessTurnWhenItStarts(
+        { ...steerInput(), shouldDrop: () => (time.now() >= 200 ? "drop" : "keep") },
+        { turnComing: () => true, ...time },
+      ),
+    ).resolves.toBe("dropped");
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+
+  it("returns dropped when shouldDrop flips to drop after async checks or inside steerTurn withdrawn", async () => {
+    let verdict: "keep" | "drop" | "defer" = "keep";
+    hoisted.harnessAgentUseRefusal.mockImplementationOnce(async () => {
+      verdict = "drop";
+      return undefined;
+    });
+    await expect(steerIntoHarnessTurn({ ...steerInput(), shouldDrop: () => verdict })).resolves.toBe("dropped");
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+
+    // Claim ends while steerTurn waits for its place: withdrawn reports true and steer returns dropped.
+    verdict = "keep";
+    hoisted.steerTurn.mockImplementationOnce(async (params: { withdrawn?: () => boolean }) => {
+      verdict = "drop";
+      return params.withdrawn?.() ? "no-turn" : "injected";
+    });
+    await expect(steerIntoHarnessTurn({ ...steerInput(), shouldDrop: () => verdict })).resolves.toBe("dropped");
+
+    // Uncertain check (defer) falls back to the queue as no-turn without steering.
+    await expect(steerIntoHarnessTurn({ ...steerInput(), shouldDrop: () => "defer" })).resolves.toBe("no-turn");
   });
 });

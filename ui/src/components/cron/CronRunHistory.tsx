@@ -8,6 +8,8 @@ import { ChevronDown, ChevronRight, Clock, MessageSquare } from "lucide-react";
 
 import type { RunOutcome } from "@/components/dashboard/run-rows";
 import { Button } from "@/components/ui/button";
+import { afterAnimations } from "@/components/ui-cards/components/motion";
+import { ExpandingBody } from "@/components/ui/ExpandingBody";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatRelative, formatRuntime } from "@/lib/automations";
@@ -226,12 +228,16 @@ function RunRow({
           )}
         </div>
       </div>
-      {jobView && expanded ? <RunDetails entry={entry} id={detailsId} /> : null}
+      {jobView ? (
+        <ExpandingBody open={expanded}>
+          <RunDetails entry={entry} id={detailsId} />
+        </ExpandingBody>
+      ) : null}
     </li>
   );
 }
 
-const runKey = (entry: CronRunLogEntry) => `${entry.jobId}:${entry.ts}`;
+const runKey = (entry: Pick<CronRunLogEntry, "jobId" | "ts">) => `${entry.jobId}:${entry.ts}`;
 
 /**
  * A scheduled job's runs, newest first, on the Scheduled surface. On a job's
@@ -254,10 +260,14 @@ export default function CronRunHistory({
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
-  const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  // The deep-linked run is there open from its first paint, so the scroll to it below measures its whole height.
+  const [expandedKey, setExpandedKey] = useState<string | null>(
+    jobId !== null && highlightTs != null ? runKey({ jobId, ts: highlightTs }) : null,
+  );
   const [renderedQuery, setRenderedQuery] = useState({ jobId, loadRuns, statusFilter });
   const highlightRef = useRef<HTMLLIElement | null>(null);
-  const scrolledToRef = useRef<number | null>(null);
+  // The deep-linked run (its `ts`) that has been opened, to scroll to once.
+  const [openedTs, setOpenedTs] = useState<number | null>(null);
   const requestGenerationRef = useRef(0);
   const currentQueryRef = useRef({ jobId, loadRuns, statusFilter });
   currentQueryRef.current = { jobId, loadRuns, statusFilter };
@@ -331,11 +341,32 @@ export default function CronRunHistory({
       if (hasMore && !loading) void fetchRuns(entries.length, true);
       return;
     }
-    if (scrolledToRef.current === highlightTs) return;
-    scrolledToRef.current = highlightTs;
+    if (openedTs === highlightTs) return;
     setExpandedKey(runKey(entry));
-    requestAnimationFrame(() => highlightRef.current?.scrollIntoView({ block: "center" }));
-  }, [entries, highlightTs, hasMore, loading, fetchRuns, jobView]);
+    setOpenedTs(highlightTs);
+  }, [entries, highlightTs, openedTs, hasMore, loading, fetchRuns, jobView]);
+
+  // A link followed on this page opens the run with a slide, and at its start there is no height to centre: scroll once
+  // its details stand open. With no slide (open from its first paint, or motion off) that is in the next frame. The
+  // wait starts a frame late because Radix measures the details as they open, which starts their slide over.
+  useEffect(() => {
+    const row = highlightRef.current;
+    if (openedTs === null || !row) return;
+    let current = true;
+    const frame = requestAnimationFrame(() =>
+      afterAnimations(
+        row.querySelector("[data-state]"),
+        () => {
+          if (current) row.scrollIntoView({ block: "center" });
+        },
+        { subtree: true },
+      ),
+    );
+    return () => {
+      current = false;
+      cancelAnimationFrame(frame);
+    };
+  }, [openedTs]);
 
   const footer = hasMore ? (
     <div className={SCHEDULED_FOOTER}>

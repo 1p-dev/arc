@@ -338,6 +338,227 @@ describe("providers: the provider-level switch", () => {
     });
   });
 
+  it.each([
+    {
+      name: "an Ollama under a name of its own",
+      row: { id: "my-ollama:config", provider: "my-ollama", source: "config", type: "api_key", keyless: true, switchOnCanBill: "ollama_cloud" },
+      button: /^Switch my-ollama on$/,
+      id: "my-ollama",
+      line: "Ollama Cloud models on it can add to your bill.",
+    },
+    {
+      name: "a custom endpoint on this machine",
+      row: { id: "my-llm:config", provider: "my-llm", source: "config", type: "api_key", keyless: true },
+      button: /^Switch my-llm on$/,
+      id: "my-llm",
+      line: undefined,
+    },
+    {
+      name: "a custom endpoint on another machine",
+      row: { id: "team-llm:config", provider: "team-llm", source: "config", type: "api_key", keyless: true, switchOnCanBill: "any_use" },
+      button: /^Switch team-llm on$/,
+      id: "team-llm",
+      line: "Can add to your bill once it's on.",
+    },
+    {
+      name: "an environment key, by the id its switch is saved under",
+      row: { id: "env:GEMINI_API_KEY", provider: "gemini", canonicalProvider: "google", source: "env" },
+      button: /^Switch Google Gemini on$/,
+      id: "google",
+      line: undefined,
+    },
+    {
+      name: "a router, on its card",
+      row: { id: "cliproxy:default", provider: "cliproxy", source: "profile", type: "api_key", routerType: "cliproxy", switchOnCanBill: "any_use" },
+      button: /^Switch CLIProxyAPI on$/,
+      id: "cliproxy",
+      line: "Can add to your bill once it's on.",
+    },
+  ])("switches $name back on, and says when that can bill", async ({ row, button, id, line }) => {
+    const answer = state.request.getMockImplementation();
+    state.request.mockImplementation(async (method: string, params?: unknown) =>
+      method === "onboard.status"
+        ? { ok: true, payload: { providers: [{ ...row, providerSwitchedOff: true }] } }
+        : answer?.(method, params),
+    );
+    render(<ProvidersSection />);
+
+    const switchOn = await screen.findByRole("button", { name: button });
+    expect(screen.queryAllByText(/can add to your bill/i).map((el) => el.textContent)).toEqual(line ? [line] : []);
+    fireEvent.click(switchOn);
+    await waitFor(() => {
+      expect(state.request).toHaveBeenCalledWith("providers.setEnabled", { id, enabled: true });
+    });
+    await waitFor(() => expect(screen.queryByRole("button", { name: button })).not.toBeInTheDocument());
+  });
+
+  it("says when turning a switched-off provider on ends the Player One free trial, on the row, router card and account window", async () => {
+    const answer = state.request.getMockImplementation();
+    state.request.mockImplementation(async (method: string, params?: unknown) =>
+      method === "onboard.status"
+        ? {
+            ok: true,
+            payload: {
+              providers: [
+                {
+                  id: "cloud-ollama:open",
+                  provider: "cloud-ollama",
+                  source: "profile",
+                  type: "api_key",
+                  billing: "in_your_plan",
+                  placeStepOpen: true,
+                  catalogueAccount: { planUnlessDeclined: true },
+                  providerSwitchedOff: true,
+                  switchOnCanBill: "any_use",
+                },
+                {
+                  id: "cloud-ollama:paid",
+                  provider: "cloud-ollama",
+                  source: "profile",
+                  type: "api_key",
+                  customName: "Ollama Paid",
+                  billing: "in_your_plan",
+                  accountPlan: true,
+                  providerSwitchedOff: true,
+                  switchOnCanBill: "any_use",
+                  switchOnEndsTrial: true,
+                },
+                {
+                  id: "minimax-portal:past-plan",
+                  provider: "minimax-portal",
+                  source: "profile",
+                  type: "oauth",
+                  billing: "in_your_plan",
+                  providerSwitchedOff: true,
+                  switchOnCanBill: "past_plan",
+                },
+                {
+                  id: "qianfan-token-plan:past-plan-trial",
+                  provider: "qianfan-token-plan",
+                  source: "profile",
+                  type: "api_key",
+                  billing: "in_your_plan",
+                  providerSwitchedOff: true,
+                  switchOnCanBill: "past_plan",
+                  switchOnEndsTrial: true,
+                },
+                {
+                  id: "synthetic:plan",
+                  provider: "synthetic",
+                  source: "profile",
+                  type: "api_key",
+                  billing: "in_your_plan",
+                  accountPlan: true,
+                  providerSwitchedOff: true,
+                  switchOnCanBill: "unknown_past_plan",
+                },
+                {
+                  id: "openai-codex:trial-only",
+                  provider: "openai-codex",
+                  source: "profile",
+                  type: "oauth",
+                  billing: "in_your_plan",
+                  providerSwitchedOff: true,
+                  switchOnEndsTrial: true,
+                },
+                {
+                  id: "anthropic:no-trial",
+                  provider: "anthropic",
+                  source: "profile",
+                  type: "oauth",
+                  billing: "in_your_plan",
+                  providerSwitchedOff: true,
+                },
+                {
+                  id: "kimi:unknown-only",
+                  provider: "kimi",
+                  source: "profile",
+                  type: "oauth",
+                  customName: "Kimi Code",
+                  billing: "in_your_plan",
+                  providerSwitchedOff: true,
+                  switchOnCanBill: "unknown_past_plan",
+                },
+                {
+                  id: "opencode-go:unknown-trial",
+                  provider: "opencode-go",
+                  source: "profile",
+                  type: "oauth",
+                  billing: "in_your_plan",
+                  providerSwitchedOff: true,
+                  switchOnCanBill: "unknown_past_plan",
+                  switchOnEndsTrial: true,
+                },
+                {
+                  id: "cliproxy:default",
+                  provider: "cliproxy",
+                  source: "profile",
+                  type: "api_key",
+                  routerType: "cliproxy",
+                  providerSwitchedOff: true,
+                  switchOnCanBill: "any_use",
+                  switchOnEndsTrial: true,
+                },
+              ],
+            },
+          }
+        : answer?.(method, params),
+    );
+    render(<ProvidersSection />);
+
+    await screen.findAllByRole("button", { name: /^Switch Ollama Cloud on$/ });
+    expect(screen.getByRole("button", { name: /^Switch OpenCode Go on$/ })).toBeInTheDocument();
+    expect(screen.getByText("OpenCode Go · Direct")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /opencode-go/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/opencode-go/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Switch MiniMax Token Plan on$/ })).toBeInTheDocument();
+    expect(screen.getByText("MiniMax Token Plan · Direct")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Switch Qianfan Token Plan on$/ })).toBeInTheDocument();
+    expect(screen.getByText("Qianfan Token Plan · Direct")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Switch Synthetic on$/ })).toBeInTheDocument();
+    expect(screen.getByText("Synthetic · Direct")).toBeInTheDocument();
+    expect(screen.getByText("Can add to your bill once it's on.")).toBeInTheDocument();
+    expect(screen.getByText("Can add to your bill beyond your plan once it's on.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Can add to your bill beyond your plan once it's on. Turning this on ends your Player One free trial.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByText("Can add to your bill once it's on. Turning this on ends your Player One free trial."),
+    ).toHaveLength(2);
+    expect(screen.getByText("Turning this on ends your Player One free trial.")).toBeInTheDocument();
+    expect(
+      screen.getAllByText("Arc doesn't know whether it charges extra beyond your plan."),
+    ).toHaveLength(2);
+    expect(
+      screen.getByText(
+        "Arc doesn't know whether it charges extra beyond your plan. Turning this on ends your Player One free trial.",
+      ),
+    ).toBeInTheDocument();
+
+    // Opening the account window also shows both lines beside its switch-on button.
+    fireEvent.click(screen.getByRole("button", { name: /^Qianfan Token Plan: details$/ }));
+    const pastPlanModal = document.querySelector("[data-test-modal]") as HTMLElement;
+    expect(pastPlanModal).toBeTruthy();
+    expect(pastPlanModal.textContent).toContain("Switch Qianfan Token Plan on");
+    expect(pastPlanModal.textContent).toContain("Can add to your bill beyond your plan once it's on.");
+    expect(pastPlanModal.textContent).toContain("Turning this on ends your Player One free trial.");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Ollama Paid: details$/ }));
+    const paidModal = document.querySelector("[data-test-modal]") as HTMLElement;
+    expect(paidModal).toBeTruthy();
+    expect(paidModal.textContent).toContain("Can add to your bill once it's on.");
+    expect(paidModal.textContent).toContain("Turning this on ends your Player One free trial.");
+
+    fireEvent.click(screen.getByRole("button", { name: /^OpenCode Go: details$/ }));
+    const modal = document.querySelector("[data-test-modal]") as HTMLElement;
+    expect(modal).toBeTruthy();
+    expect(modal.textContent).toContain("Switch OpenCode Go on");
+    expect(modal.textContent).toContain("Arc doesn't know whether it charges extra beyond your plan.");
+    expect(modal.textContent).toContain("Turning this on ends your Player One free trial.");
+  });
+
   it("restores an account's own Off tag when the provider comes back on", async () => {
     state.accountLabels = [PROFILE_ID, SECOND_ID];
     state.providerOff = false;

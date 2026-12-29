@@ -122,10 +122,16 @@ export function ProjectHarnessAvailability({
     checkingCoders || available.some((row) => row.harness === COMPUTER_SIGN_IN_HARNESS)
       ? []
       : coderRefusals(coders).filter(({ reason }) => !said.has(reason));
-  // The row below of a coder that can't start says why too: then the word alone is enough here.
+  // The row below of a coder that can't start says why too: then the chip alone is enough here.
+  // Only coders linked to this project have a row below; an unlinked coder in the Default Project does not.
   const saidOnRow = (agentId: string, reason: string) =>
+    Boolean(reason) &&
     coders.some(
-      ({ coder }) => coder.agentId === agentId && coderRowStart(coder, projectId, coderStarts)?.reason === reason,
+      ({ coder }) =>
+        coder.agentId === agentId &&
+        asksAboutStart(coder) &&
+        coder.projects.some((project) => project.id === projectId) &&
+        coderRowStart(coder, projectId, coderStarts)?.reason === reason,
     );
   // What couldn't be checked, once for each different sentence.
   const unchecked = [...new Set(coders.flatMap(({ start }) => (start?.state === "unknown" ? [start.reason ?? ""] : [])))];
@@ -206,10 +212,17 @@ export function ProjectHarnessAvailability({
             {harnessName(COMPUTER_SIGN_IN_HARNESS)} ({name})
           </span>
         );
-        return refused && saidOnRow(agentId, reason) ? (
+        return saidOnRow(agentId, reason) ? (
           <li key={agentId} data-project-coder-refused={agentId} className="flex flex-wrap items-center gap-1.5">
             {who}
-            <span className={cn(HARNESS_PILL_BASE, availabilityToneClasses("automatic"))}>{PLACE_LABEL.unavailable}</span>
+            <span
+              className={cn(
+                HARNESS_PILL_BASE,
+                refused ? availabilityToneClasses("automatic") : QUIET_MARK_CLASS,
+              )}
+            >
+              {refused ? PLACE_LABEL.unavailable : PLACE_LABEL["depends-on-model"]}
+            </span>
           </li>
         ) : (
           <li key={agentId} data-project-coder-refused={agentId}>

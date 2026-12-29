@@ -40,7 +40,8 @@ import {
   readCursor,
 } from "./paging.js";
 import { exportNotesPage, preparedSetEncrypted } from "./prepared-set.js";
-import { readerAuditDetails, readerText } from "./reader-view.js";
+import { readerText } from "./reader-view.js";
+import { verifySignedInAdminRestoreCaller } from "./reauth.js";
 import { getImport, listExportsBefore, type ExportRecord } from "./registry.js";
 import { eligibleIdsByEntityType, scopeEligibleIds, validateExportScope, type ExportProjectGraph } from "./scope.js";
 
@@ -315,7 +316,12 @@ export function registerBackupPagingMethods(api: GatewayApi): void {
   });
 
   // The preview's entity rows, paged and filtered; the preview itself keeps only the summary.
-  api.registerGatewayMethod("backup.import.items", async ({ params, respond }) => {
+  api.registerGatewayMethod("backup.import.items", async ({ params, respond, client }) => {
+    const admin = verifySignedInAdminRestoreCaller({ client });
+    if (!admin.ok) {
+      respond(false, undefined, { code: admin.code, message: admin.message });
+      return;
+    }
     const importId = textFromUnknown(params?.importId ?? "");
     const record = getImport(importId);
     if (!record) {
@@ -351,6 +357,11 @@ export function registerBackupPagingMethods(api: GatewayApi): void {
   });
 
   api.registerGatewayMethod("backup.audit.list", async ({ params, respond, client }) => {
+    const admin = verifySignedInAdminRestoreCaller({ client });
+    if (!admin.ok) {
+      respond(false, undefined, { code: admin.code, message: admin.message });
+      return;
+    }
     try {
       const page: AuditListResponse = listAuditPage({
         cursor: params?.cursor,
@@ -358,15 +369,7 @@ export function registerBackupPagingMethods(api: GatewayApi): void {
         action: optionalText(params?.action),
         targetId: optionalText(params?.targetId),
       });
-      // A reader is told the stores and counts of the files that name a
-      // credential's, never their paths; exports made before notes were rows
-      // recorded them here.
-      respond(
-        true,
-        holdsAdmin(client)
-          ? page
-          : { ...page, items: page.items.map((entry) => ({ ...entry, details: readerAuditDetails(entry.details) })) },
-      );
+      respond(true, page);
     } catch (err) {
       respond(false, undefined, failure("audit_failed", err));
     }

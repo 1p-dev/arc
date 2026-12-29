@@ -5,12 +5,16 @@
  *
  * `FoldingNotice` is a notice with a label; `FoldingText` is the words of one that has none.
  */
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useHeightReveal } from "@/components/ui-cards/components/reveal";
 import { Notice, NoticeText, type NoticeProps } from "@/components/ui/notice";
+import { useIsBelowSmViewport } from "@/hooks/use-viewport";
 import { keepInPlace } from "@/lib/keep-in-place";
 import { cn } from "@/lib/utils";
+import { NowContext } from "./contexts";
+import { MessageTime } from "./message-parts";
+import { formatShortDate, isOtherDayMessageTime } from "./utils";
 
 const FOLD_S = 0.2;
 
@@ -44,19 +48,65 @@ interface FoldingLineProps {
   words?: string;
   /** What only the arrow shows. */
   more?: ReactNode;
+  /** When the notice arrived, shown quietly at the right end of the line before the arrow slot. */
+  time?: Date;
 }
 
-function FoldingLine({ label, name, words, more }: FoldingLineProps) {
+function FoldingLine({ label, name, words, more, time }: FoldingLineProps) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
+  const now = useContext(NowContext);
+  const belowSm = useIsBelowSmViewport();
   const beside = name || words;
+  const validTime = time && !Number.isNaN(time.getTime()) ? time : undefined;
+  // Below `sm`, an other-day notice with grey beside-text puts only the short
+  // date on the closed line and keeps its arrow (never gated on `cut`) so the
+  // full time is always reachable in the opened body.
+  const shortDateOnLine = Boolean(validTime && beside && belowSm && isOtherDayMessageTime(validTime, now));
   // Not measured while open: a line that comes to fit must not empty what stands open.
   const { measured, cut } = useCut(beside, open);
-  const folds = open || cut || !!more || hasLines(words);
+  const folds = open || cut || !!more || hasLines(words) || shortDateOnLine;
   // Held both ways: at the end of a chat the thread would follow the growth and carry off what is read above.
   const { box, inner, collapsed } = useHeightReveal(open, FOLD_S, "both ways");
 
-  const line = (
+  const line = validTime ? (
+    <>
+      {/* Time never shrinks; beside (flex-basis 0) gives way first, and the label wraps last before anything can overflow. */}
+      <span className={beside ? "min-w-0 shrink" : "min-w-0 flex-1"}>{label}</span>
+      {beside && (
+        <span
+          ref={measured}
+          className={cn(
+            "min-w-0 flex-1 truncate font-normal text-muted-foreground",
+            name && "text-right pr-1",
+            // Open, the words stand whole below; their place on the line stays.
+            !name && open && "invisible",
+          )}
+        >
+          {beside}
+        </span>
+      )}
+      <time
+        dateTime={validTime.toISOString()}
+        title={validTime.toLocaleString()}
+        data-notice-time=""
+        className="shrink-0 whitespace-nowrap text-xs font-normal tabular-nums text-muted-foreground"
+      >
+        {shortDateOnLine ? (
+          <>
+            <span aria-hidden="true">{formatShortDate(validTime)}</span>
+            <span className="sr-only">
+              <MessageTime date={validTime} />
+            </span>
+          </>
+        ) : (
+          <MessageTime date={validTime} />
+        )}
+      </time>
+      {/* Its place is kept when there is no arrow, so times align down the stack and an arrow never cuts a text that fitted. */}
+      <span className="h-3 w-3 shrink-0 text-muted-foreground">{folds && <Arrow open={open} />}</span>
+    </>
+  ) : (
     <>
       {/* A long one (an account's name) wraps before it could push the arrow out. */}
       <span className={beside ? "max-w-[75%] shrink-0" : "min-w-0"}>{label}</span>
@@ -103,6 +153,11 @@ function FoldingLine({ label, name, words, more }: FoldingLineProps) {
               {name && cut && <div className="text-foreground">{name}</div>}
               {words && <div>{words}</div>}
               {more && <div>{more}</div>}
+              {shortDateOnLine && validTime && (
+                <div data-notice-full-time="" className="mt-1 first:mt-0 text-xs tabular-nums text-muted-foreground">
+                  <MessageTime date={validTime} />
+                </div>
+              )}
             </NoticeText>
           )}
         </div>
@@ -113,11 +168,11 @@ function FoldingLine({ label, name, words, more }: FoldingLineProps) {
 
 type FoldingNoticeProps = FoldingLineProps & Omit<NoticeProps, "children"> & { icon: ReactNode };
 
-export function FoldingNotice({ icon, label, name, words, more, ...notice }: FoldingNoticeProps) {
+export function FoldingNotice({ icon, label, name, words, more, time, ...notice }: FoldingNoticeProps) {
   return (
     <Notice thread {...notice}>
       {icon}
-      <FoldingLine label={label} name={name} words={words} more={more} />
+      <FoldingLine label={label} name={name} words={words} more={more} time={time} />
     </Notice>
   );
 }

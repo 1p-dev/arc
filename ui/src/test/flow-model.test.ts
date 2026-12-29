@@ -4,6 +4,7 @@ import type { FlowSummary, FlowTriggerSummary } from "@/hooks/useFlows";
 import {
   acceptedBuildsByFlow,
   attentionSummary,
+  buildForNextRun,
   compareFlowsInGroup,
   deriveFlowHealth,
   describeCron,
@@ -12,6 +13,7 @@ import {
   matchesFlowQuery,
   matchesTriggerFilter,
   runsByFlow,
+  toWorkspaceRelative,
   waitingAsksByRun,
   type FlowBuildSummary,
   type FlowPendingAsk,
@@ -253,6 +255,33 @@ describe("builds, runs and the list's filters", () => {
     expect(builds.get("ws-a::Other")?.id).toBe("other-flow");
   });
 
+  it("skips retired builds of a deleted flow, returning none when only retired builds exist and picking a live one after", () => {
+    const retiredOnly = acceptedBuildsByFlow([
+      { ...BUILD, id: "retired-1", retiredAt: "2026-10-03T00:00:00Z" },
+      { ...BUILD, id: "retired-2", retiredAt: "2026-10-02T12:00:00Z" },
+    ]);
+    expect(retiredOnly.get("ws-a::Daily report")).toBeUndefined();
+
+    const retiredBeforeLive = acceptedBuildsByFlow([
+      { ...BUILD, id: "retired-newer", retiredAt: "2026-10-03T00:00:00Z" },
+      { ...BUILD, id: "live-current", retiredAt: null },
+      { ...BUILD, id: "live-older" },
+    ]);
+    expect(retiredBeforeLive.get("ws-a::Daily report")?.id).toBe("live-current");
+
+    expect(
+      buildForNextRun([
+        { status: "built", retiredAt: "2026-10-03T00:00:00Z" },
+      ]),
+    ).toBeUndefined();
+    expect(
+      buildForNextRun([
+        { id: "retired", status: "built", retiredAt: "2026-10-03T00:00:00Z" },
+        { id: "live", status: "built", retiredAt: null },
+      ])?.id,
+    ).toBe("live");
+  });
+
   it("groups runs per flow in the order they came", () => {
     const grouped = runsByFlow([run({ id: "a" }), run({ id: "b", flowName: "Other" }), run({ id: "c" })]);
     expect(grouped.get("ws-a::Daily report")?.map((r) => r.id)).toEqual(["a", "c"]);
@@ -297,6 +326,88 @@ describe("links", () => {
     expect(href).toMatch(/^\/chat\/agent\/main\/aa\/flow-edit-ws-a-flows-daily-report-flow-md\?/);
     expect(new URL(href, "https://x").searchParams.get("flowEdit")).toBe("flows/daily-report/FLOW.md");
     expect(new URL(flowEditorHref(flow(), { autoStart: true }), "https://x").searchParams.get("autoStart")).toBe("1");
+  });
+
+  it("strips project workspace roots while keeping agent workspaces, a workspace named projects, and Windows paths intact", () => {
+    const projectUuid = "a1b2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c";
+    const projectFlow = `/home/u/workspaces/projects/${projectUuid}/flows/room-check/FLOW.md`;
+    const shortProjectFlow = "/home/u/workspaces/projects/alpha/flows/room-check/FLOW.md";
+    const projectProvider = `/home/u/workspaces/projects/${projectUuid}/trigger-providers/inbox-poller/PROVIDER.md`;
+    const projectRootConfig = `/home/u/workspaces/projects/${projectUuid}/settings/webhook.json`;
+    const agentFlow = "/home/u/workspaces/main/flows/daily-report/FLOW.md";
+    const agentFlowNamedProjects = "/home/u/workspaces/main/flows/projects/FLOW.md";
+    const projectsNamedWsFlow = "/home/u/workspaces/projects/flows/daily-report/FLOW.md";
+    const projectsNamedWsNestedFlow = "/home/u/workspaces/projects/flows/flows/FLOW.md";
+    const projectsNamedWsProvider = "/home/u/workspaces/projects/trigger-providers/inbox-poller/PROVIDER.md";
+    const projectsNamedWsLegacyProvider = "/home/u/workspaces/projects/providers/inbox-poller/config.json";
+    const projectsNamedWsCustomDir = "/home/u/workspaces/projects/settings/webhook.json";
+    const projectsNamedWsRootFile = "/home/u/workspaces/projects/bindings.json";
+    const winProjectFlow = `C:\\Users\\alice\\.arc\\workspaces\\projects\\${projectUuid}\\flows\\room-check\\FLOW.md`;
+    const winAgentFlow = "C:\\Users\\alice\\.arc\\workspaces\\main\\flows\\daily-report\\FLOW.md";
+    const winProjectsNamedWsFlow = "C:\\Users\\alice\\.arc\\workspaces\\projects\\flows\\daily-report\\FLOW.md";
+
+    expect(toWorkspaceRelative(projectFlow)).toBe("flows/room-check/FLOW.md");
+    expect(toWorkspaceRelative(shortProjectFlow)).toBe("flows/room-check/FLOW.md");
+    expect(toWorkspaceRelative(projectProvider)).toBe("trigger-providers/inbox-poller/PROVIDER.md");
+    expect(toWorkspaceRelative(projectRootConfig)).toBe("settings/webhook.json");
+    expect(toWorkspaceRelative(agentFlow)).toBe("flows/daily-report/FLOW.md");
+    expect(toWorkspaceRelative(agentFlowNamedProjects)).toBe("flows/projects/FLOW.md");
+    expect(toWorkspaceRelative(projectsNamedWsFlow)).toBe("flows/daily-report/FLOW.md");
+    expect(toWorkspaceRelative(projectsNamedWsNestedFlow)).toBe("flows/flows/FLOW.md");
+    expect(toWorkspaceRelative(projectsNamedWsProvider)).toBe("trigger-providers/inbox-poller/PROVIDER.md");
+    expect(toWorkspaceRelative(projectsNamedWsLegacyProvider)).toBe("providers/inbox-poller/config.json");
+    expect(toWorkspaceRelative(projectsNamedWsCustomDir)).toBe("settings/webhook.json");
+    expect(toWorkspaceRelative(projectsNamedWsRootFile)).toBe("bindings.json");
+    expect(toWorkspaceRelative(winProjectFlow)).toBe("flows/room-check/FLOW.md");
+    expect(toWorkspaceRelative(winAgentFlow)).toBe("flows/daily-report/FLOW.md");
+    expect(toWorkspaceRelative(winProjectsNamedWsFlow)).toBe("flows/daily-report/FLOW.md");
+    expect(toWorkspaceRelative("flows/room-check/FLOW.md")).toBe("flows/room-check/FLOW.md");
+    expect(toWorkspaceRelative("(channel-adapter: telegram/default)")).toBe("(channel-adapter: telegram/default)");
+
+    // Workspaces registered outside /workspaces/ still strip cleanly up to flows/ or trigger-providers/.
+    expect(toWorkspaceRelative("/srv/team/client-a/flows/room-check/FLOW.md"))
+      .toBe("flows/room-check/FLOW.md");
+    expect(toWorkspaceRelative("/srv/flows/client-a/flows/room-check/FLOW.md"))
+      .toBe("flows/room-check/FLOW.md");
+    expect(toWorkspaceRelative("/srv/team/client-a/flows/flows/FLOW.md"))
+      .toBe("flows/flows/FLOW.md");
+    expect(toWorkspaceRelative("D:\\Team\\ClientA\\flows\\room-check\\FLOW.md"))
+      .toBe("flows/room-check/FLOW.md");
+    expect(toWorkspaceRelative("/srv/team/client-a/trigger-providers/inbox-poller/PROVIDER.md"))
+      .toBe("trigger-providers/inbox-poller/PROVIDER.md");
+
+    // Explicit workspaceRoot wins over path-cutting, including roots outside workspaces/.
+    expect(toWorkspaceRelative("/srv/team/client-a/flows/room-check/FLOW.md", "/srv/team/client-a"))
+      .toBe("flows/room-check/FLOW.md");
+    expect(toWorkspaceRelative("/srv/team/client-a/custom-workflows/room-check.md", "/srv/team/client-a"))
+      .toBe("custom-workflows/room-check.md");
+    expect(toWorkspaceRelative("c:\\Team\\Ops\\flows\\room-check\\FLOW.md", "C:\\Team\\Ops\\"))
+      .toBe("flows/room-check/FLOW.md");
+    expect(toWorkspaceRelative(`/home/u/workspaces/projects/${projectUuid}/notes.md`, "/home/u/workspaces/projects"))
+      .toBe(`${projectUuid}/notes.md`);
+
+    // Links for project workspace flows (POSIX and Windows), a workspace named projects, and explicit root.
+    expect(flowFolderHref("ws-proj", projectFlow)).toBe("/workspaces/ws-proj?path=flows%2Froom-check");
+    expect(flowFolderHref("ws-proj", winProjectFlow)).toBe("/workspaces/ws-proj?path=flows%2Froom-check");
+    expect(flowFolderHref("ws-projects", projectsNamedWsFlow)).toBe("/workspaces/ws-projects?path=flows%2Fdaily-report");
+    expect(flowFolderHref("ws-custom", "/srv/team/client-a/flows/room-check/FLOW.md", "/srv/team/client-a"))
+      .toBe("/workspaces/ws-custom?path=flows%2Froom-check");
+
+    const projectEditor = flowEditorHref({ workspaceId: "ws-proj", name: "Room check", path: projectFlow });
+    expect(projectEditor).toMatch(/^\/chat\/agent\/main\/aa\/flow-edit-ws-proj-flows-room-check-flow-md\?/);
+    expect(new URL(projectEditor, "https://x").searchParams.get("flowEdit")).toBe("flows/room-check/FLOW.md");
+
+    const winEditor = flowEditorHref({ workspaceId: "ws-proj", name: "Room check", path: winProjectFlow });
+    expect(winEditor).toBe(projectEditor);
+
+    const namedProjectsEditor = flowEditorHref({ workspaceId: "ws-projects", name: "Daily report", path: projectsNamedWsFlow });
+    expect(new URL(namedProjectsEditor, "https://x").searchParams.get("flowEdit")).toBe("flows/daily-report/FLOW.md");
+
+    const customRootEditor = flowEditorHref(
+      { workspaceId: "ws-custom", name: "Room check", path: "/srv/team/client-a/flows/room-check/FLOW.md" },
+      { workspaceRoot: "/srv/team/client-a" },
+    );
+    expect(new URL(customRootEditor, "https://x").searchParams.get("flowEdit")).toBe("flows/room-check/FLOW.md");
   });
 
   it("links an event trigger to its provider", () => {

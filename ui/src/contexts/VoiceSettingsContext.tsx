@@ -42,6 +42,9 @@ export interface VoiceSettings {
 }
 
 const STORAGE_KEY = "aa:voice-settings";
+// Marks an explicit user toggle of Auto send so a later default-on rollout
+// leaves deliberate choices alone (unread in this version).
+const AUTO_SUBMIT_CHOSEN_KEY = "aa:voice-settings:auto-submit-chosen";
 
 // Until the runtime's voice models are in hand, a fresh browser starts on
 // this provider; once they are, a provider they do not list moves to the
@@ -211,7 +214,11 @@ function loadVoiceSettings(): VoiceSettings {
 }
 
 function saveVoiceSettings(settings: VoiceSettings): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(normaliseVoiceSettings(settings)));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(normaliseVoiceSettings(settings)));
+  } catch {
+    // Keep the settings in memory when storage is read-only/full.
+  }
 }
 
 interface VoiceSettingsContextValue {
@@ -255,6 +262,13 @@ export function VoiceSettingsProvider({ children }: { children: ReactNode }) {
       saveVoiceSettings(next);
       return next;
     });
+    if (typeof patch.autoSubmitEnabled === "boolean") {
+      try {
+        localStorage.setItem(AUTO_SUBMIT_CHOSEN_KEY, "1");
+      } catch {
+        // Keep the switch working when storage is read-only/full.
+      }
+    }
   }
 
   function reset() {

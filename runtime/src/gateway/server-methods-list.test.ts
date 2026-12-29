@@ -59,6 +59,8 @@ const ADVERTISED = [
   "apps.pages.update",
   "apps.place",
   "apps.placements",
+  "apps.rail.get",
+  "apps.rail.update",
   "apps.remove",
   // An Arc app opened as its own client: the operator's page mints and renews its credential.
   "apps.session.context",
@@ -281,6 +283,7 @@ const ADVERTISED = [
   "instructions.set",
   // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal").
   "journal.append",
+  "journal.board",
   "journal.query",
   "judge.probe",
   "last-sentry",
@@ -379,6 +382,7 @@ const ADVERTISED = [
   "operator.ask",
   "operator.cancelRequest",
   "operator.claimAction",
+  "operator.discardHeldReply",
   // Operator-only dismissal of any pending or unread info inbox entry.
   "operator.dismissRequest",
   // "Explain more" on a question: not an answer (Frank, 26 Nov 2026).
@@ -398,6 +402,7 @@ const ADVERTISED = [
   "operator.releaseAction",
   "operator.replyToRequest",
   "operator.respondToRequest",
+  "operator.retryHeldReply",
   "operator.setConfig",
   "operator.testChannel",
   "operator.undoDismiss",
@@ -634,7 +639,10 @@ const ADVERTISED = [
   "sessions.usage.logs",
   "sessions.usage.timeseries",
   "set-sentry",
+  "sidebar.chats.get",
   "sidebar.chats.list",
+  "sidebar.chats.set_picture",
+  "sidebar.chats.unread_summary",
   "signedRequests.destination.remove",
   "signedRequests.destination.set",
   "signedRequests.status",
@@ -712,6 +720,7 @@ const ADVERTISED = [
   "talk.mode",
   "talk.speak",
   "todo.get",
+  "todo.summary",
   "tools.catalog",
   "trash.cleanupAbsent",
   "trash.count",

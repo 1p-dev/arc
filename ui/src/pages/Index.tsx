@@ -1,6 +1,6 @@
 import { Search, ChevronDown, Users } from "lucide-react";
 import { ComposerActionTooltip, EXPANDING_CONTROL_TOOLTIP_DELAY_MS } from "@/components/chat/ComposerActionTooltip";
-import { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useChatRuntimeKey } from "@/hooks/useChatRuntimeKey";
 
@@ -38,11 +38,17 @@ import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 import { selectorTriggerOpen, selectorChevron, selectorPanelMotion } from "@/components/chat/selectorSource";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
+import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useJobsApi } from "@/gateway/jobsApi";
 import { useGatewayStatus } from "@/gateway/hooks";
 import { chatComposerDraftId } from "@/lib/composer-drafts";
+import {
+  resolveBlankChatAgentIndexAfterProjectSwitch,
+  type BlankChatDraftSnapshot,
+} from "@/lib/blank-chat-project-switch";
 import { parseChatRoute } from "@/lib/chat-routes";
+import { resolveSidebarAllProjects, useSidebarProjectScope } from "@/lib/sidebar-project-scope";
 // This page rewrites its own URL as you use it (canonicalising /chat/main,
 // moving to the session path on the first message, deep-linking the chosen
 // agent). Every one of those stays inside the same window, so each carries the
@@ -56,6 +62,7 @@ import {
 } from "@/lib/sidebar-agent-scope";
 import type { AgentEntry } from "@/monitors/agents";
 import { NewChatAgentNote } from "@/components/chat/NewChatAgentNote";
+import { NewChatProjectLine } from "@/components/chat/NewChatProjectLine";
 import { HomeNotices } from "@/components/chat-home/notices/HomeNotices";
 import { PlayerOneInlineMark } from "@/components/PlayerOneInlineMark";
 import { ChatPageLoadingState } from "@/components/chat/OpenedChatLoadingState";
@@ -634,17 +641,24 @@ function useHeroFontReady(): boolean {
 // ---------------------------------------------------------------------------
 
 export default function Dashboard() {
-  const { data: agentsData, loading: agentsLoading } = useAgentsMonitor();
+  const { data: agentsData, loading: agentsLoading, error: agentsError } = useAgentsMonitor();
   const allAgents = useMemo(() => agentsData?.agents ?? [], [agentsData?.agents]);
   const { agents: projectAgents, ready: projectAgentsReady } = useProjectScopedAgentsState(allAgents);
-  const agents = useMemo(
+  const rawAgents = useMemo(
     () => filterChatCapableAgents(projectAgents),
     [projectAgents],
   );
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
   const location = useLocation();
-  const { lastProjectId, selectedProject } = useProject();
+  const {
+    enabled: projectsEnabled,
+    projects,
+    allProjects,
+    lastProjectId,
+    selectedProject,
+    setSelectedProjectId,
+  } = useProject();
   const isMobile = useIsMobile();
   const [searchParams] = useSearchParams();
   const isForgeBootstrap = searchParams.get("forge") === "gallery";
@@ -662,6 +676,13 @@ export default function Dashboard() {
   // rendering decisions keyed on the presentation, never a fork of the chat
   // (private-repo/1p/plans/sidekick/sections/24-side-panel.md).
   const presentation = usePresentation();
+  const sidebarProjectScope = useSidebarProjectScope();
+  const sidebarAllProjects = resolveSidebarAllProjects({
+    projectsEnabled,
+    contextAllProjects: allProjects,
+    sidebarScopeMode: sidebarProjectScope,
+    isSidekick: presentation.sidebar,
+  });
   // Cross-device agent usage (recency + frequency), recorded when a chat is
   // actually started. Ranks the quick-switch row + the agent selector.
   const { usage } = useAgentUsage();
@@ -729,6 +750,56 @@ export default function Dashboard() {
   // A chat carries its project with it, so opening one moves the whole UI scope
   // to that project rather than showing it under whichever was last selected.
   useAdoptChatProject(sessionKeyFromPath);
+  // Hold the last settled blank-chat roster across an in-flight project
+  // membership fetch so switching project from the new-chat line never
+  // unmounts ChatArtifactWorkspace or drops attached files.
+  const settledBlankChatAgentsRef = useRef<typeof rawAgents | null>(null);
+  if (sessionKeyFromPath || agentsLoading) {
+    settledBlankChatAgentsRef.current = null;
+  } else if (projectAgentsReady) {
+    settledBlankChatAgentsRef.current = rawAgents;
+  }
+  const agents =
+    !sessionKeyFromPath && !projectAgentsReady && settledBlankChatAgentsRef.current
+      ? settledBlankChatAgentsRef.current
+      : rawAgents;
+
+  const [projectLineSwitchKey, setProjectLineSwitchKey] = useState(0);
+  const [pinnedBlankChatAgent, setPinnedBlankChatAgent] = useState<{
+    agentId: string;
+    projectId: string;
+  } | null>(null);
+  const pinnedBaselineSidebarAgentRef = useRef<{
+    projectId: string;
+    agentId: string | null;
+  } | null>(null);
+  const liveComposerDraftRef = useRef<(() => BlankChatDraftSnapshot) | null>(null);
+  const blankChatDraftCarryOverRef = useRef<BlankChatDraftSnapshot | null>(null);
+  const pendingProjectLineSwitchRef = useRef<{
+    targetProjectId: string;
+    fromAgentId: string;
+    snapshot: BlankChatDraftSnapshot | null;
+  } | null>(null);
+
+  let activePinnedAgentId: string | null = null;
+  if (
+    pinnedBlankChatAgent &&
+    !sessionKeyFromPath &&
+    !newChatAgentId &&
+    !activeSession?.agentId &&
+    lastProjectId === pinnedBlankChatAgent.projectId
+  ) {
+    const baseline = pinnedBaselineSidebarAgentRef.current;
+    if (!baseline || baseline.projectId !== pinnedBlankChatAgent.projectId) {
+      pinnedBaselineSidebarAgentRef.current = {
+        projectId: pinnedBlankChatAgent.projectId,
+        agentId: selectedAgentId,
+      };
+      activePinnedAgentId = pinnedBlankChatAgent.agentId;
+    } else if (baseline.agentId === selectedAgentId) {
+      activePinnedAgentId = pinnedBlankChatAgent.agentId;
+    }
+  }
   const openedChatLoadClockRef = useRef({
     key: sessionKeyFromPath,
     startedAt: Date.now(),
@@ -836,11 +907,11 @@ export default function Dashboard() {
   useEffect(() => {
     if (agents.length === 0) return;
     if (sessionKeyFromPath || newChatAgentId || activeSession?.agentId) return;
-    const defaultAgentId = selectedAgentId ?? "main";
+    const defaultAgentId = activePinnedAgentId ?? selectedAgentId ?? "main";
     intendedAgentIdRef.current = defaultAgentId;
     const idx = agents.findIndex((a) => a.id === defaultAgentId);
     if (idx >= 0 && idx !== selectedIndex) setSelectedIndex(idx);
-  }, [agents, sessionKeyFromPath, newChatAgentId, activeSession?.agentId, selectedAgentId, selectedIndex]);
+  }, [agents, sessionKeyFromPath, newChatAgentId, activeSession?.agentId, activePinnedAgentId, selectedAgentId, selectedIndex]);
 
 
   // Sync dropdown when activeSession changes (e.g. loading a former session)
@@ -878,7 +949,7 @@ export default function Dashboard() {
     // (newChatAgentId is null on session paths, so the order is safe.)
     const targetId = newChatAgentId ?? (sessionKeyFromPath
       ? parseAgentIdFromKey(sessionKeyFromPath)
-      : activeSession?.agentId ?? selectedAgentId ?? intendedAgentIdRef.current ?? "main");
+      : activeSession?.agentId ?? activePinnedAgentId ?? selectedAgentId ?? intendedAgentIdRef.current ?? "main");
     const idx = targetId ? agents.findIndex((a) => a.id === targetId) : -1;
     if (idx >= 0) return idx;
     // A read-only transcript scope such as Engram belongs to the shared
@@ -886,6 +957,9 @@ export default function Dashboard() {
     if (!canChatWithAgent(targetId)) {
       const mainIndex = agents.findIndex((agent) => agent.id === "main");
       if (mainIndex >= 0) return mainIndex;
+    }
+    if (activePinnedAgentId && targetId === activePinnedAgentId) {
+      return resolveBlankChatAgentIndexAfterProjectSwitch(agents, activePinnedAgentId);
     }
     return Math.min(selectedIndex, agents.length - 1);
   })();
@@ -899,6 +973,62 @@ export default function Dashboard() {
     roster: filterChatCapableAgents(allAgents),
   });
   const selected = routeAgent ?? scopedSelected;
+  // When a project-line switch settles onto a fallback agent (because the new
+  // project does not list the previous agent on `/` or `/chat`), capture live
+  // text and attached files so the remounted composer carries them across.
+  const pendingProjectSwitch = pendingProjectLineSwitchRef.current;
+  if (
+    pendingProjectSwitch &&
+    lastProjectId === pendingProjectSwitch.targetProjectId &&
+    projectAgentsReady
+  ) {
+    pendingProjectLineSwitchRef.current = null;
+    if (selected && selected.id !== pendingProjectSwitch.fromAgentId) {
+      const latestSnap = liveComposerDraftRef.current?.() ?? pendingProjectSwitch.snapshot;
+      if (latestSnap && (latestSnap.text.length > 0 || latestSnap.files.length > 0)) {
+        blankChatDraftCarryOverRef.current = latestSnap;
+      }
+    }
+  }
+  useEffect(() => {
+    if (!pinnedBlankChatAgent) return;
+    const settledWithoutPinned =
+      projectAgentsReady &&
+      lastProjectId === pinnedBlankChatAgent.projectId &&
+      !agents.some((agent) => agent.id === pinnedBlankChatAgent.agentId);
+    if (!activePinnedAgentId || settledWithoutPinned) {
+      if (settledWithoutPinned && selected) {
+        intendedAgentIdRef.current = selected.id;
+        if (safeIndex >= 0 && safeIndex !== selectedIndex) setSelectedIndex(safeIndex);
+      }
+      pinnedBaselineSidebarAgentRef.current = null;
+      setPinnedBlankChatAgent(null);
+    }
+  }, [
+    activePinnedAgentId,
+    agents,
+    lastProjectId,
+    pinnedBlankChatAgent,
+    projectAgentsReady,
+    safeIndex,
+    selected,
+    selectedIndex,
+  ]);
+  const { setPreviewActive } = useSidebarCollapse();
+  // When the route held the corner and sidebar expecting tabs (Layout's
+  // previewExpected) but the page settles without an agent to draw the chat
+  // (agents.list failed, returned empty or the gateway closed), give back the
+  // speculative hold so no disabled tabs button stays on screen.
+  const chatUnavailable =
+    !selected &&
+    !agentsLoading &&
+    (agentsData !== null ||
+      agentsError !== null ||
+      gwStatus === "error" ||
+      gwStatus === "disconnected");
+  useLayoutEffect(() => {
+    if (chatUnavailable) setPreviewActive(false);
+  }, [chatUnavailable, setPreviewActive]);
   // The pickers list the scoped agents by position; none of them is current
   // while the route's agent is outside that list.
   const pickerIndex = routeAgent ? -1 : safeIndex;
@@ -924,7 +1054,7 @@ export default function Dashboard() {
   // usage figures as well, because the quick-switch agent row ranked by them;
   // that row is parked (components/chat-home/parked) and nothing left on the
   // first paint reads usage -- the pickers rank by it only once opened.
-  const newChatLandingReady = !agentsLoading && projectAgentsReady;
+  const newChatLandingReady = !agentsLoading && (projectAgentsReady || settledBlankChatAgentsRef.current !== null);
 
   // Build the runtime key -- changes when agent or session changes so the runtime remounts.
   // Include chatNonce so that resetChat() without an active session still remounts.
@@ -946,6 +1076,9 @@ export default function Dashboard() {
 
   // Helper: reset chat and clear session from URL
   const handleResetChat = useCallback(() => {
+    setPinnedBlankChatAgent(null);
+    pinnedBaselineSidebarAgentRef.current = null;
+    pendingProjectLineSwitchRef.current = null;
     clearFreeze();
     resetChat();
     // Through the helper like every other move this page makes: a Sidekick window
@@ -1191,7 +1324,43 @@ export default function Dashboard() {
     projectId: lastProjectId,
   });
 
+  const handleProjectLineSelect = useCallback((nextProjectId: string) => {
+    if (nextProjectId === lastProjectId) return;
+    const snapshot = liveComposerDraftRef.current?.() ?? null;
+    if (selected) {
+      pendingProjectLineSwitchRef.current = {
+        targetProjectId: nextProjectId,
+        fromAgentId: selected.id,
+        snapshot,
+      };
+    }
+    if (!newChatAgentId && selected) {
+      pinnedBaselineSidebarAgentRef.current = null;
+      setPinnedBlankChatAgent({ agentId: selected.id, projectId: nextProjectId });
+    }
+    setProjectLineSwitchKey((key) => key + 1);
+    // Picking a project on the new-chat line changes only where this chat
+    // lands: do not call writeSidebarProjectScope, so the ribbon stays on
+    // "All" and the chat list keeps spanning every project.
+    setSelectedProjectId(nextProjectId);
+  }, [lastProjectId, newChatAgentId, selected, setSelectedProjectId]);
+
+  const showNewChatProjectLine =
+    projectsEnabled &&
+    projects.length > 1 &&
+    sidebarAllProjects &&
+    !allProjects &&
+    selectedProject !== null &&
+    !sessionKeyFromPath &&
+    !activeSession &&
+    !startedSessionKey &&
+    !isForgeSession &&
+    !flowEditTarget;
+
   const handleAgentSelect = (index: number) => {
+    setPinnedBlankChatAgent(null);
+    pinnedBaselineSidebarAgentRef.current = null;
+    pendingProjectLineSwitchRef.current = null;
     const nextAgentId = agents[index]?.id ?? "main";
     intendedAgentIdRef.current = nextAgentId;
     setSelectedIndex(index);
@@ -1252,6 +1421,18 @@ export default function Dashboard() {
             ) : undefined
           }
           composerDraftId={composerDraftId}
+          composerDraftSwitchKey={projectLineSwitchKey}
+          composerDraftCarryOverRef={blankChatDraftCarryOverRef}
+          composerLiveDraftRef={liveComposerDraftRef}
+          composerBelowLeading={
+            showNewChatProjectLine && selectedProject ? (
+              <NewChatProjectLine
+                project={selectedProject}
+                projects={projects}
+                onSelectProject={handleProjectLineSelect}
+              />
+            ) : undefined
+          }
           // The preview pane does not fit a 460 px panel, so the side panel
           // never shows one beside the chat. A file the chat opens gets a
           // window of its own -- which the companion makes a native viewer

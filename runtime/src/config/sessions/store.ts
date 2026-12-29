@@ -62,6 +62,9 @@ import {
   dbReadEntriesBySessionIds,
   dbReadEntriesByKeys,
   dbReadEntriesByKeysCaseInsensitive,
+  dbReadSessionFieldsByKeys,
+  type SessionBatchField,
+  type SessionBatchFields,
   dbReadEntry,
   dbReadEntryStrict,
   dbReadEntryCaseInsensitive,
@@ -929,6 +932,49 @@ export function getManySessionEntries(storePath: string, sessionKeys: readonly s
   } catch {
     return out;
   }
+}
+
+/** Read selected fields for `(storePath, sessionKey)` pairs in one DB query; store errors propagate. */
+export function getManySessionFields(
+  targets: ReadonlyArray<{ storePath: string; sessionKey: string }>,
+  fields: readonly SessionBatchField[],
+): Map<string, SessionBatchFields> {
+  const out = new Map<string, SessionBatchFields>();
+  if (targets.length === 0 || fields.length === 0) {
+    return out;
+  }
+  const seenPaths = new Set<string>();
+  const dbLookups: Array<{ storePath: string; sessionKey: string }> = [];
+  const dbRes: Array<{ requested: string; ns: string; norm: string; trimmed: string }> = [];
+
+  for (const { storePath, sessionKey } of targets) {
+    const trimmed = sessionKey.trim();
+    if (!trimmed) {
+      continue;
+    }
+    if (!seenPaths.has(storePath)) {
+      seenPaths.add(storePath);
+      dbActiveFor(storePath);
+    }
+    const ns = sessionStoreNamespace(storePath);
+    const norm = normalizeStoreSessionKey(trimmed);
+    dbLookups.push({ storePath, sessionKey: norm });
+    if (trimmed !== norm) {
+      dbLookups.push({ storePath, sessionKey: trimmed });
+    }
+    dbRes.push({ requested: sessionKey, ns, norm, trimmed });
+  }
+
+  if (dbLookups.length > 0) {
+    const found = dbReadSessionFieldsByKeys(dbLookups, fields);
+    for (const { requested, ns, norm, trimmed } of dbRes) {
+      const row = found.get(`${ns}\0${norm}`) ?? found.get(`${ns}\0${trimmed}`);
+      if (row) {
+        out.set(requested, row);
+      }
+    }
+  }
+  return out;
 }
 
 export type SessionParentLookupTarget = {

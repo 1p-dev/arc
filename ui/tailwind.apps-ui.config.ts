@@ -16,10 +16,11 @@ export default {
     "./src/components/PanViewport.tsx",
     "./src/components/PanZoomControls.tsx",
     "./src/components/OverlayScrollbar.tsx",
+    "./src/components/QuietScroller.tsx",
     "./src/components/name-popup.tsx",
     "./src/components/warning-text.ts",
     "./src/components/panels/panel-controls-slot.tsx",
-    "./src/components/ui/{dialog,tooltip,modal-portal-layer}.tsx",
+    "./src/components/ui/{dialog,tooltip,modal-portal-layer,ScrollingWindow}.tsx",
   ],
   corePlugins: { preflight: false },
 } satisfies Config;

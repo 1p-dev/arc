@@ -5,7 +5,7 @@
  * 2026-11-15: "scrolling seems to be jerky and weird"); each scroller in the frame now paints the pane's tone and its
  * top fade is a sticky strip, not a mask (chat-settings/frame-layout.ts; ui-performance, "Scrollers").
  *
- * Gateway-agnostic: the Add an account and Chat settings galleries (ui/dev-cards/). From ui/:
+ * Gateway-agnostic: the Add an account, Chat settings and scrolling window galleries (ui/dev-cards/). From ui/:
  *
  *   npx playwright test --project=chromium dialog-scrollers.spec.ts
  */
@@ -95,4 +95,18 @@ test.describe("the large dialogs scroll on the compositor at 100 %", () => {
     const facts = await scrollerFacts(page, dialog.getByRole("tabpanel"));
     expectCompositedScroller(facts);
   });
+
+  // The windows that scroll as a whole: `scrolls` on a dialog and a sheet, one on the card tone, one with its own scroller.
+  for (const kind of ["dialog", "sheet", "storage", "reset"]) {
+    test(`A window that scrolls as a whole: ${kind}`, async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 600 });
+      await page.goto(`/dev-cards/gallery-scrolling-window.html?window=${kind}`);
+      await page.waitForSelector("body[data-gallery-ready]", { timeout: 60_000 });
+      const scroller = page.locator(".scrollbar-none");
+      await expect(scroller).toHaveCount(1);
+      // A sheet takes 500 ms to come in.
+      await page.waitForTimeout(700);
+      expectCompositedScroller(await scrollerFacts(page, scroller));
+    });
+  }
 });

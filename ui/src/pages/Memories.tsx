@@ -1097,7 +1097,7 @@ function AttachFoldProjectPanel({ slug }: { slug: string }) {
       )}
 
       {!loading && projects !== null && projects.length === 0 && (
-        <div className="rounded-md border bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground">
+        <div className="text-sm text-muted-foreground">
           No search indexes are available yet.
         </div>
       )}
@@ -1247,7 +1247,7 @@ function MemorySemanticSearch({ detail }: { detail: MemorySystemDetail }) {
           {/* Structured hits — clickable when the file can be resolved into a
               registered workspace; each opens at the hit's line range. */}
           {hits.filter((h) => h.file_path).length > 0 && (
-            <div className="space-y-1.5">
+            <div className="divide-y divide-[hsl(var(--divider))] border-y border-[hsl(var(--divider))]">
               {hits
                 .filter((h) => h.file_path)
                 .map((h, i) => {
@@ -1256,7 +1256,7 @@ function MemorySemanticSearch({ detail }: { detail: MemorySystemDetail }) {
                   return (
                     <div
                       key={`${h.path}-${i}`}
-                      className="border border-border rounded-xl px-3 py-2 hover:bg-muted/40 transition-colors"
+                      className="px-3 py-2 hover:bg-[color-mix(in_srgb,hsl(var(--button-hover))_50%,hsl(var(--card)))] transition-colors"
                     >
                       <button
                         type="button"
@@ -2170,8 +2170,8 @@ export function RemoveSpaceDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="rounded-md border bg-muted/40 px-3 py-2.5 mt-1">
-          <label className="flex items-start gap-3 cursor-pointer">
+        <div className="mt-1 divide-y divide-[hsl(var(--divider))] border-y border-[hsl(var(--divider))]">
+          <label className="flex items-start gap-3 py-3 cursor-pointer">
             <Checkbox
               checked={removeFiles}
               onCheckedChange={(v) => setRemoveFiles(v === true)}
@@ -2186,11 +2186,8 @@ export function RemoveSpaceDialog({
               </div>
             </div>
           </label>
-        </div>
-
-        {bound && (
-          <div className="rounded-md border bg-muted/40 px-3 py-2.5">
-            <label className="flex items-start gap-3 cursor-pointer">
+          {bound && (
+            <label className="flex items-start gap-3 py-3 cursor-pointer">
               <Checkbox
                 checked={removeFold}
                 onCheckedChange={(v) => setRemoveFold(v === true)}
@@ -2207,8 +2204,8 @@ export function RemoveSpaceDialog({
                 </div>
               </div>
             </label>
-          </div>
-        )}
+          )}
+        </div>
 
         {removeFiles && (
           <Notice tone="danger" accent>
@@ -2513,14 +2510,16 @@ export function SleepEditor({
 
   return (
     <Card className="rounded-2xl border-border shadow-sm p-6 mt-3">
-      <blockquote className="border-l-4 border-primary bg-primary/5 px-4 py-3 mb-5 text-sm text-foreground/80 rounded-r-lg">
-        Sleep tidies this memory. It reads new entries from the inbox and files them into the right places.
+      <blockquote className="border-l-4 border-primary pl-4 mb-5 flex flex-col items-start gap-2 text-sm text-foreground/80">
+        <p>
+          Sleep tidies this memory. It reads new entries from the inbox and files them into the right places.
+        </p>
         {/* Its own line rather than an inline link: the shared button is a pill,
             and a pill dropped mid-sentence breaks the line it sits on. */}
         <AssistExplainButton
           prompt={`Explain how sleep works for the ${slug} Memory Space, including when it runs and what its safety controls mean.`}
           title="Help with this Memory Space's sleep"
-          className="assist-shine mt-2 inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/30 bg-background px-3 text-xs font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="assist-shine inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/30 bg-background px-3 text-xs font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           How sleep works
         </AssistExplainButton>
@@ -2691,7 +2690,7 @@ function MarkdownCard({
     <Card className="rounded-2xl border-border shadow-sm p-6 mt-3">
       <div className="flex items-start justify-between gap-3 mb-4">
         <div>
-          <div className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-600">
+          <div className="inline-flex items-center gap-2 text-sm font-semibold text-[hsl(var(--tone-success-fg))]">
             <span className="w-2 h-2 rounded-full bg-emerald-500" />
             {label}
           </div>
@@ -2847,7 +2846,8 @@ export function FilesTab({ detail }: { detail: MemorySystemDetail }) {
   }
   if (!resolved) return null;
   return (
-    <Card className="rounded-2xl border-border shadow-sm p-4 mt-3">
+    // The explorer draws its own list box, so nothing is drawn round it: one container.
+    <div className="mt-3">
       <div className="flex items-center justify-between gap-3 px-1 pb-2">
         <p className="text-xs text-muted-foreground min-w-0 truncate">
           Browsing the <span className="font-medium text-foreground">{resolved.workspaceName}</span> workspace —
@@ -2873,7 +2873,7 @@ export function FilesTab({ detail }: { detail: MemorySystemDetail }) {
         hideToolbar
         initialPath={resolved.initialPath}
       />
-    </Card>
+    </div>
   );
 }
 
@@ -3036,7 +3036,13 @@ export function MemoryAccessPanel({
           </Notice>
         ) : globalDraft ? (
           <div className="space-y-4">
-            <div className="flex min-h-14 items-center justify-between gap-4 rounded-lg border px-4 py-2">
+            <div
+              className={cn(
+                "flex min-h-14 items-center justify-between gap-4 border-y border-[hsl(var(--divider))] py-2",
+                // Switched off, the save button's own line comes next: one line, not two.
+                !globalDraft.enabled && "border-b-transparent",
+              )}
+            >
               <Label htmlFor={`global-memory-enabled-${slug}`} className="flex min-h-11 cursor-pointer items-center text-sm font-medium">
                 Available to all agents
               </Label>
@@ -3070,12 +3076,13 @@ export function MemoryAccessPanel({
                     );
                     setConfirmGlobalWrite(false);
                   }}
-                  className="gap-3"
+                  className="gap-1"
                 >
+                  {/* Only the chosen row has an edge; the other keeps a clear one, so nothing moves when the choice does. */}
                   <Label
                     htmlFor={`global-memory-use-${slug}`}
                     className={cn(
-                      "flex min-h-20 cursor-pointer items-start gap-3 rounded-lg border p-4",
+                      "flex min-h-20 cursor-pointer items-start gap-3 rounded-lg border border-transparent p-4",
                       globalDraft.linkPolicy === "use" &&
                         "border-primary bg-primary/5",
                     )}
@@ -3098,7 +3105,7 @@ export function MemoryAccessPanel({
                   <Label
                     htmlFor={`global-memory-manage-${slug}`}
                     className={cn(
-                      "flex min-h-20 cursor-pointer items-start gap-3 rounded-lg border p-4",
+                      "flex min-h-20 cursor-pointer items-start gap-3 rounded-lg border border-transparent p-4",
                       globalDraft.linkPolicy === "manage" &&
                         "border-destructive bg-destructive/5",
                     )}
@@ -3144,7 +3151,7 @@ export function MemoryAccessPanel({
               </fieldset>
             ) : null}
 
-            <div className="flex justify-end border-t pt-4">
+            <div className="flex justify-end border-t border-[hsl(var(--divider))] pt-4">
               <Button
                 type="button"
                 className="min-h-11"
@@ -3180,7 +3187,7 @@ export function MemoryAccessPanel({
         </div>
 
         {legacyRows.length > 0 ? (
-          <div className="divide-y overflow-hidden rounded-lg border">
+          <div className="border-t border-[hsl(var(--divider))]">
             {legacyRows.map(([agent, entry]) => {
               const permissions = [
                 ...(entry.r ? ["Read"] : []),
@@ -3190,7 +3197,7 @@ export function MemoryAccessPanel({
               return (
                 <div
                   key={agent}
-                  className="flex min-h-14 flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center"
+                  className="flex min-h-14 flex-col gap-2 border-b border-[hsl(var(--divider))] py-3 sm:flex-row sm:items-center"
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">
@@ -3214,7 +3221,7 @@ export function MemoryAccessPanel({
             })}
           </div>
         ) : (
-          <p className="rounded-lg border border-dashed p-5 text-sm text-muted-foreground">
+          <p className="border-y border-[hsl(var(--divider))] py-5 text-sm text-muted-foreground">
             No legacy direct ACL rows are stored.
           </p>
         )}

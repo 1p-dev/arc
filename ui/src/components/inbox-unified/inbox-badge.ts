@@ -1,3 +1,4 @@
+import { COUNT_CIRCLE_FILL } from "@/lib/count-circle-tone";
 import type { InboxListItem } from "./inbox-items";
 
 /**
@@ -24,7 +25,7 @@ export type InboxBadge = {
 /** Opaque fills, so the digits keep their sharp text on Windows (ClearType). */
 export const INBOX_BADGE_FILL: Readonly<Record<InboxBadgeTone, string>> = {
   unread: "bg-destructive text-destructive-foreground",
-  waiting: "bg-primary text-primary-foreground",
+  waiting: COUNT_CIRCLE_FILL,
 };
 
 const MAX_SHOWN = 9;

@@ -10,7 +10,9 @@
  * it sits outside the app's entry graph and is served by `vite` from `ui/` at `/dev-cards/gallery-panels-side.html`;
  * `gallery-panels-side.shoot.mjs` shoots it.
  *
- * Query parameters: `side=left|right` (default right), `tabs=1..4` (default 3), `theme=dark`.
+ * Query parameters: `side=left|right` (default right), `tabs=1..4` (default 3), `theme=dark`; `wait=1`: a reload of a chat
+ * this browser last saw with its tabs open, where the chat is drawn only once the shooter calls `__drawChat()`, as the
+ * app draws it only after the agent list.
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -31,6 +33,7 @@ import { Toaster } from "../src/components/ui/sonner";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import { GatewayContext } from "../src/gateway/store";
 import { agentsMonitor } from "../src/monitors/instances";
+import { writeTabsSeen } from "../src/lib/chat-panels-memory";
 import { chatPathForSessionKey } from "../src/lib/chat-routes";
 import { cn } from "../src/lib/utils";
 import { setPanelsOpen } from "../src/lib/panels-open-store";
@@ -63,6 +66,9 @@ const count = Math.max(1, Math.min(4, Number(params.get("tabs") ?? "3") || 3));
 // For the shooter: the person's change of side, made live while the chat is open (what the setting, another browser or an
 // agent does), so the split's own handling of a flip is measured and not only a load on either side.
 (window as unknown as { __setPanelsSide: typeof showPanelsSide }).__setPanelsSide = showPanelsSide;
+
+const waits = params.get("wait") === "1";
+writeTabsSeen(GALLERY_SESSION_KEY, waits);
 
 const gateway = createShellGateway();
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -186,6 +192,15 @@ function Split() {
   );
 }
 
+/** The chat page: with `wait=1` empty until the shooter draws the chat. */
+function ChatPage() {
+  const [drawn, setDrawn] = useState(!waits);
+  useEffect(() => {
+    (window as unknown as { __drawChat: () => void }).__drawChat = () => setDrawn(true);
+  }, []);
+  return drawn ? <Split /> : null;
+}
+
 function Ready({ children }: { children: ReactNode }) {
   useEffect(() => {
     agentsMonitor.start(gateway);
@@ -226,8 +241,8 @@ function Gallery() {
                                     <Ready>
                                       <Routes>
                                         <Route element={<Layout />}>
-                                          <Route path="/chat/*" element={<Split />} />
-                                          <Route path="*" element={<Split />} />
+                                          <Route path="/chat/*" element={<ChatPage />} />
+                                          <Route path="*" element={<ChatPage />} />
                                         </Route>
                                       </Routes>
                                     </Ready>

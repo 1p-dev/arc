@@ -62,10 +62,12 @@ export function AccountPanelHead({
           type="button"
           aria-label="Close"
           data-account-panel-close
-          className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full [corner-shape:round] bg-[hsl(var(--tile-chip))] text-muted-foreground transition-colors duration-150 hover:bg-[hsl(var(--admin-surface-hover))] hover:text-foreground"
+          // It touches the top of what scrolls, which would cut off a ring standing outside it.
+          className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full [corner-shape:round] bg-[hsl(var(--tile-chip))] text-muted-foreground transition-colors duration-150 hover:bg-[hsl(var(--admin-surface-hover))] hover:text-foreground focus-visible:outline-offset-[-2px]"
         >
           <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-          <ShellTouchReach />
+          {/* What scrolls cuts it off at the top, so it reaches the whole 44px downwards. */}
+          <ShellTouchReach className="-bottom-3 top-0" />
         </button>
       </SheetClose>
     </div>

@@ -1,10 +1,13 @@
 import { useCallback, useMemo, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ARC_LIVE_APP_NAME, useArcTarget, type ArcTargetState } from "@/components/apps/useArcTarget";
+import { DashboardDataProvider } from "@/components/dashboard/board/DashboardDataProvider";
 import {
   dashboardHrefForLiveArcTab,
   inboxHrefForOldLink,
   liveArcHrefForDashboardSearch,
+  resolveDashboardItemId,
+  runningHrefForDashboardSearch,
 } from "@/components/dashboard/dashboard-links";
 import { EditablePageView } from "@/components/pages/EditablePageView";
 import {
@@ -36,9 +39,9 @@ const DASHBOARD_ASSIST_DEF = defineAssist({
       "An overview whose Memory sleep warning can start a guided repair and whose rows can stop a running agent or job; everything else opens its own page.",
   },
   summary:
-    "The Dashboard is the operator's overview: live status cards, health warnings such as Memory sleep, " +
-    "and one list of work: what is running now at the top (agents at work, jobs, flows and scheduled tasks), " +
-    "then the jobs, flows and scheduled tasks that finished in the last 24 hours.",
+    "The Dashboard opens on the Board tab (a live four-column Kanban board — Next, Working, Checking, Done today — " +
+    "with a compact Needs attention strip, Active agents panel, and 7-day activity bars), followed by the Running tab " +
+    "(live status cards, health warnings such as Memory sleep, and the running-and-recent work list) and Live arc's tabs.",
   context:
     "A row's bar says how far along the work is, from what its source reports: a job's tasks done over tasks " +
     "planned, or a scheduled task's elapsed time against its previous run (striped when it runs longer than that). " +
@@ -69,7 +72,7 @@ function targetHasArc(target: ArcTargetState, allProjects: boolean): boolean {
   return Boolean(target.chat);
 }
 
-function DashboardPageBody({ itemId }: { itemId?: string }) {
+function DashboardPageBody({ itemId, search }: { itemId?: string; search: string }) {
   const navigate = useNavigate();
   const { allProjects } = useProject();
   const arcTarget = useArcTarget();
@@ -89,8 +92,11 @@ function DashboardPageBody({ itemId }: { itemId?: string }) {
   );
   const eagerSlotKeys = useMemo(() => (hasArc ? liveArcSlotKeys(displayPage) : []), [displayPage, hasArc]);
 
+  // Old links with ?status= or ?kind= land on whichever tab holds arc/dashboard (Running).
+  const runningTarget = !itemId ? runningHrefForDashboardSearch(search, displayPage.items) : null;
+
   const firstId = displayPage.items[0]?.id ?? "dashboard";
-  const activeId = itemId && displayPage.items.some((item) => item.id === itemId) ? itemId : firstId;
+  const activeId = resolveDashboardItemId(itemId, displayPage.items);
 
   const handleSelectItem = useCallback(
     (nextId: string) => {
@@ -105,17 +111,23 @@ function DashboardPageBody({ itemId }: { itemId?: string }) {
     }
   }, []);
 
+  if (runningTarget) {
+    return <Navigate to={runningTarget} replace />;
+  }
+
   return (
-    <EditablePageView
-      displayPage={displayPage}
-      storedPage={storedPage}
-      activeItemId={activeId}
-      onSelectItem={handleSelectItem}
-      underCorner
-      arcTarget={arcTarget}
-      eagerSlotKeys={eagerSlotKeys}
-      onAppCount={handleAppCount}
-    />
+    <DashboardDataProvider dashboardItems={displayPage.items}>
+      <EditablePageView
+        displayPage={displayPage}
+        storedPage={storedPage}
+        activeItemId={activeId}
+        onSelectItem={handleSelectItem}
+        underCorner
+        arcTarget={arcTarget}
+        eagerSlotKeys={eagerSlotKeys}
+        onAppCount={handleAppCount}
+      />
+    </DashboardDataProvider>
   );
 }
 
@@ -133,5 +145,5 @@ export default function DashboardPage() {
   const liveArc = !itemId ? liveArcHrefForDashboardSearch(search) : null;
   if (liveArc) return <Navigate to={liveArc} replace />;
 
-  return <DashboardPageBody itemId={itemId} />;
+  return <DashboardPageBody itemId={itemId} search={search} />;
 }

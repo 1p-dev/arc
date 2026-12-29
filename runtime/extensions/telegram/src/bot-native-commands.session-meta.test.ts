@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import os from "node:os";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../../src/config/config.js";
 import type { ResolvedAgentRoute } from "../../../src/routing/resolve-route.js";
@@ -371,6 +374,8 @@ function expectUnauthorizedCommandBlocked(sendMessage: ReturnType<typeof vi.fn>)
   );
 }
 
+const TELEGRAM_TEST_STORE_PATH = path.join(os.tmpdir(), `player-one-telegram-sessions-${randomUUID()}.json`);
+
 describe("registerTelegramNativeCommands — session metadata", () => {
   beforeEach(async () => {
     vi.resetModules();
@@ -382,7 +387,7 @@ describe("registerTelegramNativeCommands — session metadata", () => {
     persistentBindingMocks.ensureConfiguredBindingRouteReady.mockClear();
     persistentBindingMocks.ensureConfiguredBindingRouteReady.mockResolvedValue({ ok: true });
     sessionMocks.recordSessionMetaFromInbound.mockClear().mockResolvedValue(undefined);
-    sessionMocks.resolveStorePath.mockClear().mockReturnValue("/tmp/player-one-sessions.json");
+    sessionMocks.resolveStorePath.mockClear().mockReturnValue(TELEGRAM_TEST_STORE_PATH);
     replyMocks.dispatchReplyWithBufferedBlockDispatcher.mockClear().mockResolvedValue(dispatchReplyResult);
     sessionBindingMocks.resolveByConversation.mockReset().mockReturnValue(null);
     sessionBindingMocks.touch.mockReset();

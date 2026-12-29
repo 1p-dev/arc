@@ -53,11 +53,12 @@ export type JournalUrgency = (typeof JOURNAL_URGENCIES)[number];
  * and can tell an open wait that names nothing (the plan repo,
  * open-work-surfaces plan; Frank, 1 Dec 2026: "the
  * stall recorder's report sat unread for hours"). `session`: a session key;
- * `task`: another session's journal task id; `run`: a run-notice endpoint id;
- * `question`: an operator question id; `lock`: a lock name; `time`: an ISO
- * time; `report`: a diagnostic report's name (`JOURNAL_WAIT_REPORTS`).
+ * `review`: the session key checking your work; `task`: another session's
+ * journal task id; `run`: a run-notice endpoint id; `question`: an operator
+ * question id; `lock`: a lock name; `time`: an ISO time; `report`: a
+ * diagnostic report's name (`JOURNAL_WAIT_REPORTS`).
  */
-export const JOURNAL_WAIT_KINDS = ["session", "task", "run", "question", "lock", "time", "report"] as const;
+export const JOURNAL_WAIT_KINDS = ["session", "review", "task", "run", "question", "lock", "time", "report"] as const;
 export type JournalWaitKind = (typeof JOURNAL_WAIT_KINDS)[number];
 export type JournalWait = { kind: JournalWaitKind; ref: string };
 
@@ -406,6 +407,7 @@ const ISO_TIME_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})
 /** What each kind's ref is, for a refusal that says what to send. */
 const WAIT_REF_SHAPES: Record<JournalWaitKind, string> = {
   session: "the session key you wait on",
+  review: "the session key checking your work",
   task: "the taskId of the other session's task you wait on",
   run: "the id run_notice gave you (never its URL)",
   question: "the id of the operator question you asked",

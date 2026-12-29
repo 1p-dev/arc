@@ -117,6 +117,7 @@ describe("sessions.send completed subagent follow-up status", () => {
       nextRunId: "run-new",
       fallback: completedRun,
       runTimeoutSeconds: 0,
+      preserveFrozenResultFallback: true,
     });
     expect(broadcastToConnIds).toHaveBeenCalledWith(
       "sessions.changed",

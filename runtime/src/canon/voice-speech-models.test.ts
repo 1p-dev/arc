@@ -144,7 +144,7 @@ describe("the socket a live call speaks over", () => {
     expect(speaksOnLiveCalls("elevenlabs", { sockets: [] })).toBe(false);
     // Unknown is sent as before.
     expect(speaksOnLiveCalls("elevenlabs", {})).toBe(true);
-    // OpenAI's live replies go to its HTTP speech endpoint: no socket bounds them.
+    // OpenAI's live replies go over its Realtime API with the voice-bot's own model: no socket bounds them.
     expect(speaksOnLiveCalls("openai", { sockets: [] })).toBe(true);
     expect(speaksOnLiveCalls("constructor", { sockets: [] })).toBe(true);
     // Another capability opens nothing.
@@ -440,6 +440,16 @@ describe("one owner", () => {
       "model=openai_realtime_input_transcription_model(session.stt_model),",
     );
     expect(constant("OPENAI_REALTIME")).toBe(realtimeModel("openai").id);
+    // What speaks OpenAI's replies on a call is a Realtime row, and each voice it speaks in place of one is that row's.
+    const replyRow = realCatalogue
+      .kindRows("realtime", "openai")
+      .find((row) => row.id === constant("OPENAI_REPLY_TTS"));
+    const replaced = source.match(/^OPENAI_REPLACED_VOICES = \{([^}]*)\}$/m)?.[1] ?? "";
+    const pairs = [...replaced.matchAll(/"([a-z]+)": "([a-z]+)"/g)].map((pair) => [pair[1], pair[2]]);
+    const speaks = replyRow?.row.voices ?? [];
+    const ended = (reply("openai").row.voices ?? []).filter((voice) => !speaks.includes(voice));
+    expect(pairs.map(([voice]) => voice)).toEqual(expect.arrayContaining(ended));
+    expect(speaks).toEqual(expect.arrayContaining(pairs.map(([, voice]) => voice)));
     // A chained call's server-VAD session takes exactly OpenAI's transcription
     // rows that stream.
     const set = source.match(/^OPENAI_STT_SERVER_VAD = frozenset\(\{([^}]*)\}\)$/m)?.[1];

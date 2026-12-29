@@ -78,6 +78,8 @@ export function isVisibleSystemNotice(system: EntryFacts | undefined): boolean {
   const event = typeof system.data?.event === "string" ? system.data.event : undefined;
   if (
     source === "project-assignment" ||
+    // The agent's type changed since this chat last ran (runtime agents/prompt/agent-type-line.ts).
+    source === "agent-type" ||
     // A new chat told that its coding harness runs unfenced on Arc's own computer.
     source === "harness-start" ||
     source === "tool-result-unmask" ||

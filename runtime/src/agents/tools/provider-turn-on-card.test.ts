@@ -616,7 +616,7 @@ describe("askOperatorToTurnOnAfterConnect", () => {
       r.deps,
     );
     expect(asked.ok).toBe(true);
-    expect(r.asks[0]?.line).toContain("Saying yes ends your Player One free trial.");
+    expect(r.asks[0]?.line).toContain("Saying yes ends your free Player One AI.");
   });
 
   it.each([

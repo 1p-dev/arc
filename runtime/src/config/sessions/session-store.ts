@@ -2,6 +2,8 @@ import type { MsgContext } from "../../auto-reply/templating.js";
 import type { DeliveryContext } from "../../utils/delivery-context.js";
 import type {
   DamagedKeysReadResult,
+  SessionBatchField,
+  SessionBatchFields,
   SessionDbEntryReadResult,
   SessionDbListPage,
   SessionDbRow,
@@ -17,6 +19,7 @@ import {
   findSessionEntriesByParents,
   forEachSessionEntry,
   getManySessionEntries,
+  getManySessionFields,
   getSessionEntry,
   getSessionEntryStrict,
   importSessionStoreTitleWithoutSource,
@@ -75,6 +78,14 @@ export const SessionStore = {
    */
   getMany(storePath: string, sessionKeys: readonly string[]): Map<string, SessionEntry> {
     return getManySessionEntries(storePath, sessionKeys);
+  },
+
+  /** Read selected JSON fields for a bounded set of `(storePath, sessionKey)` pairs in one SQLite query. */
+  getManyFields(
+    targets: ReadonlyArray<{ storePath: string; sessionKey: string }>,
+    fields: readonly SessionBatchField[],
+  ): Map<string, SessionBatchFields> {
+    return getManySessionFields(targets, fields);
   },
 
   /** Indexed reverse lookup of persisted child sessions across agent stores. */

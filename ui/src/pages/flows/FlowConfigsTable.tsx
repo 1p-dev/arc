@@ -23,6 +23,7 @@ import {
   REBUILD_FOR_INPUTS_MESSAGE,
   type EntryPointField,
 } from "./entry-point-input";
+import { buildForNextRun, toWorkspaceRelative } from "./flow-model";
 import { useJobsApi } from "@/gateway/jobsApi";
 import { useFlows, type FlowSummary } from "@/hooks/useFlows";
 import { useFlowProviders, type FlowProvider } from "@/hooks/useFlowProviders";
@@ -365,7 +366,7 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
       </div>
 
       {error && (
-        <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/8 px-3 py-2 text-sm text-rose-700">
+        <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/[0.08] px-3 py-2 text-sm text-[hsl(var(--tone-danger-fg))]">
           {error}
         </div>
       )}
@@ -503,7 +504,7 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
               </div>
 
               {editor.error && (
-                <div className="rounded-xl border border-[hsl(var(--status-warn))]/40 bg-[hsl(var(--status-warn)/0.12)] px-3 py-2 text-sm text-[hsl(var(--status-warn))]">
+                <div className="rounded-xl border border-[hsl(var(--status-warn))]/40 bg-[hsl(var(--status-warn)/0.12)] px-3 py-2 text-sm text-[hsl(var(--tone-warning-fg))]">
                   {editor.exists ? editor.error : "Config file does not exist yet."}
                 </div>
               )}
@@ -558,14 +559,6 @@ const SETTING_WAITS_FOR_BUILD =
   "Saved. This flow runs on the settings from its last build, so this change can't take effect until it's built again.";
 
 /**
- * The build a run of the flow starts from, out of that flow's own list. The list comes in the order a run picks its
- * build (accepted revision, newest first), and a run passes over a deleted flow's builds.
- */
-function buildForNextRun(builds: FlowConfigBuild[]): FlowConfigBuild | undefined {
-  return builds.find((candidate) => candidate.status === "built" && !candidate.retiredAt);
-}
-
-/**
  * Whether the flow's runs read the settings copied into its build, not the file in the flow's folder. The runtime
  * seals a build (`integrityHash`) as it stores its copy; one with no seal reads the folder, where a saved setting
  * reaches the next run.
@@ -575,7 +568,7 @@ function runsReadStoredCopy(build: FlowConfigBuild | undefined): boolean {
 }
 
 function flowToConfigRow(flow: FlowSummary): ConfigRow {
-  const flowPath = toWorkspaceRelative(flow.path);
+  const flowPath = normaliseWorkspacePath(flow.path);
   const dir = workspaceDirOf(flowPath);
   const path = dir ? `${dir}/bindings.json` : "bindings.json";
   return {
@@ -602,7 +595,7 @@ function providerToConfigRow(provider: FlowProvider): ConfigRow | null {
     workspaceId: provider.workspaceId,
     workspaceName: provider.workspaceId,
     path: configuredPath,
-    sourcePath: toWorkspaceRelative(provider.path),
+    sourcePath: normaliseWorkspacePath(provider.path),
     description,
   };
 }
@@ -681,19 +674,8 @@ function formatJsonText(text: string): string {
   }
 }
 
-function toWorkspaceRelative(path: string): string {
-  const normalised = path.replace(/\\/g, "/");
-  const marker = "/workspaces/";
-  const idx = normalised.indexOf(marker);
-  if (idx >= 0) {
-    const parts = normalised.slice(idx + marker.length).split("/");
-    if (parts.length > 1) return parts.slice(1).join("/");
-  }
-  return normalised.replace(/^\/+/, "");
-}
-
 function normaliseWorkspacePath(path: string): string {
-  return toWorkspaceRelative(path).replace(/^\.?\//, "");
+  return toWorkspaceRelative(path).replace(/^(?:\.\/|\/)+/, "");
 }
 
 function providerHref(workspaceId: string, providerId: string): string {

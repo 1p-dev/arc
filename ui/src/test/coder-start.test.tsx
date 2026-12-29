@@ -15,6 +15,7 @@ import {
 } from "@/gateway/harnessManager";
 import { forgetHarnessPools } from "@/gateway/harnessPool";
 import { localizeInstantsInText } from "@/lib/modelAvailability";
+import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
 
 const state = vi.hoisted(() => ({
   gateway: {
@@ -57,6 +58,7 @@ const project = (id: string, name: string, defaultPoolId: string | null = null):
   defaultPoolId,
   defaultPoolName: defaultPoolId,
 });
+const DEFAULT = project(DEFAULT_PROJECT_ID, "Default Project");
 const ONE = project("one", "Project One");
 const TWO = project("two", "Project Two", "team");
 
@@ -111,7 +113,11 @@ function answer(forCoder: (projectId: unknown) => Frame | Promise<Frame>) {
   });
 }
 
-function open(coders: HarnessCoderOverviewRow[] = [AGY], projectsUnreadable = false) {
+function open(
+  coders: HarnessCoderOverviewRow[] = [AGY],
+  projectsUnreadable = false,
+  projects: CoderProjectRef[] = [ONE, TWO],
+) {
   const no = async () => ({ supported: false as const });
   const source = {
     getMachines: no,
@@ -125,7 +131,7 @@ function open(coders: HarnessCoderOverviewRow[] = [AGY], projectsUnreadable = fa
       supported: true as const,
       data: {
         now: Date.UTC(2026, 11, 23, 10),
-        projects: [ONE, TWO],
+        projects,
         ...(projectsUnreadable ? { projectsUnreadable: true } : {}),
         availableMachines: [{ name: "studio", kind: "sidekick" as const, online: true, nodeId: "node-on" }],
         coders,
@@ -257,7 +263,7 @@ describe("a coder on a computer's own sign-in", () => {
     expect(container.querySelector("[data-project-harness-checking]")).toBeNull();
   });
 
-  it("depends on the model when only the quota of the coder's own model is held", async () => {
+  it("depends on the model when only the quota of the coder's own model is held, with the reason once on its row", async () => {
     const reason = "Gemini 5-hour quota is at 2% on studio.";
     const said = `${reason} A chat on another model may still start.`;
     answer(() => refusedWith(OWN_SIGN_IN_CODE.held, reason));
@@ -271,9 +277,35 @@ describe("a coder on a computer's own sign-in", () => {
       "Antigravity CLIDepends on the modelstudio",
     );
     expect(container.querySelector("[data-project-coder-refused='agy']")?.textContent).toBe(
-      `Antigravity CLI (Coder Two): ${said}`,
+      "Antigravity CLI (Coder Two)Depends on the model",
     );
+    expect(reasonIn(container)).toBe(said);
+    expect(container.textContent?.split(said)).toHaveLength(2);
   });
+
+  it.each<[string, string, string, string]>([
+    ["has expired", OWN_SIGN_IN_CODE.refused, EXPIRED, EXPIRED],
+    [
+      "is held by quota",
+      OWN_SIGN_IN_CODE.held,
+      "Gemini 5-hour quota is at 2% on studio.",
+      "Gemini 5-hour quota is at 2% on studio. A chat on another model may still start.",
+    ],
+  ])(
+    "keeps the reason in the Default Project strip when an unlinked coder has no row below (%s)",
+    async (_name, code, reason, expected) => {
+      answer(() => refusedWith(code, reason));
+      const container = open([{ ...AGY, projects: [] }], false, [DEFAULT, ONE, TWO]);
+      await pillSays(container, code === OWN_SIGN_IN_CODE.held ? "Depends on the model" : "Unavailable");
+      await pick(container, "Default Project");
+      expect(container.querySelector("[data-coder-row='agy']")).toBeNull();
+      await waitFor(() =>
+        expect(container.querySelector("[data-project-coder-refused='agy']")?.textContent).toBe(
+          `Antigravity CLI (Coder Two): ${expected}`,
+        ),
+      );
+    },
+  );
 
   describe("whose new chats a routing rule or its profile sends elsewhere", () => {
     const sent = (row: Frame, start: unknown): Frame => ({ ...row, payload: { ...(row.payload as object), start } });
@@ -291,6 +323,22 @@ describe("a coder on a computer's own sign-in", () => {
       await pick(container, "Project One");
       expect(await strip(container)).toBe("Can start a new chat: Arc");
       expect(container.querySelector("[data-project-coder-refused='agy']")?.textContent).toContain(EXPIRED);
+    });
+
+    it("keeps a quota-hold reason in the strip when the row says where a rule sends its chats instead", async () => {
+      const reason = "Gemini 5-hour quota is at 2% on studio.";
+      const said = `${reason} A chat on another model may still start.`;
+      answer(() => sent(refusedWith(OWN_SIGN_IN_CODE.held, reason), { harness: "codex" }));
+      const container = open();
+      await pillSays(container, "Available");
+      expect(reasonIn(container)).toBe(
+        "A routing rule or profile starts its new chats on Codex, so the sign-in shown here doesn't pay for them.",
+      );
+      await pick(container, "Project One");
+      expect(await strip(container)).toBe("Can start a new chat: Arc");
+      expect(container.querySelector("[data-project-coder-refused='agy']")?.textContent).toBe(
+        `Antigravity CLI (Coder Two): ${said}`,
+      );
     });
 
     it.each<[string, Frame, unknown, string, string]>([

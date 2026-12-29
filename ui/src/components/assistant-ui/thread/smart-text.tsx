@@ -5,7 +5,7 @@ import { memo, useContext } from "react";
 import type { MessageState } from "@assistant-ui/react";
 import { PhoneOff, AudioLines, MessageSquare } from "lucide-react";
 import { VoicePanel } from "@/components/chat/VoicePanel";
-import { MessageCallbacksContext, TelephonyCallsContext } from "./contexts";
+import { MessageCallbacksContext, NoticeTimeContext, TelephonyCallsContext } from "./contexts";
 import { maskSecrets } from "./utils";
 import {
   INTERNAL_EVENT_MARKER,
@@ -83,11 +83,12 @@ interface SmartTextProps {
 
 const SmartTextInner = ({ text, allowHtml = true, untrustedMedia = false, textPart }: SmartTextProps) => {
   const { onWorkspaceOpen, onPreviewUrlOpen } = useContext(MessageCallbacksContext);
+  const noticeTime = useContext(NoticeTimeContext);
   // A chat that has carried a telephone call marks spoken against chat-only
   // text (see VoiceQuote). Read before any early return: hooks are unconditional.
   const telephonyCalls = useContext(TelephonyCallsContext).index.calls;
   const masked = maskSecrets(text);
-  const eventCard = parseSystemEventCard(masked);
+  const eventCard = parseSystemEventCard(masked, noticeTime);
   if (eventCard) return eventCard;
   const subagent = parseSubagentContext(masked);
   if (subagent) {

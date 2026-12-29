@@ -38,6 +38,13 @@ import { SessionStore } from "../config/sessions/session-store.js";
 import type { SessionTranscriptHeader } from "../config/sessions/transcript-header.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
+import { dropPictureOfReplacedChat } from "../sidebar/chat-picture.js";
+import { refreshLastReply } from "../sidebar/last-reply-store.js";
+import {
+  createTranscriptParticipationCollector,
+  type OperatorTurnAttribution,
+} from "../sidebar/operator-participation-backfill.js";
+import { recordRestoredOperatorParticipation } from "../sidebar/operator-participation.js";
 import { projectSessionLineage, stampEntryLineage } from "./session-lineage-stamp.js";
 import { leadKeyOf, type SessionLineage } from "./session-lineage.js";
 import { createTranscriptReadStream } from "./transcript-file.js";
@@ -98,6 +105,16 @@ export type RestoreChatSessionInput = {
   transformLine?: (line: string) => string;
   /** Override the session store path. Tests and non-default stores only. */
   storePath?: string;
+  /**
+   * Derive and record `session_operator_last` from the streamed transcript (default true).
+   * Full restores whose `instance` part already carries `session_operator_last` pass false
+   * so the dump remains authoritative without duplicating or misattributing rows.
+   */
+  recordOperatorParticipation?: boolean;
+  /** Acting user id on this Arc for selective imports, when known. */
+  operatorActor?: string;
+  /** True when invoked as part of a full-instance restore rather than a chosen-chat import. */
+  isFullRestore?: boolean;
 };
 
 export type RestoreChatSessionResult = {
@@ -170,6 +187,8 @@ export async function copyTranscriptWithHeader(params: {
   cwd?: string;
   parentSession?: string | null;
   transformLine?: (line: string) => string;
+  /** Called once for each non-header entry line written to `targetPath`. */
+  onEntryLine?: (line: string) => void;
 }): Promise<number> {
   await mkdir(dirname(params.targetPath), { recursive: true });
   // A new transcript: never written through, or over, anything already at the path (#169). Opened before the
@@ -205,7 +224,9 @@ export async function copyTranscriptWithHeader(params: {
         continue;
       }
       lines += 1;
-      await write(`${params.transformLine ? params.transformLine(line) : line}\n`);
+      const outLine = params.transformLine ? params.transformLine(line) : line;
+      params.onEntryLine?.(outLine);
+      await write(`${outLine}\n`);
     }
   } finally {
     reader.close();
@@ -306,6 +327,14 @@ async function commitRestoredChatAuthorities(params: {
   catalogue?: Partial<Omit<ChatImportEntry, "sessionKey" | "sessionId" | "agentId">>;
   lineage: SessionLineage | null;
   messageCount: number;
+  /** When set, derives `lastReply` and `lastReplyAt` from the restored transcript before announcing the chat. */
+  transcriptPath?: string;
+  /** Operator turns extracted from the restored transcript to record in `session_operator_last`. */
+  operatorTurns?: readonly OperatorTurnAttribution[];
+  /** Acting user id on this Arc for selective imports, when known. */
+  operatorActor?: string;
+  /** True when invoked as part of a full-instance restore rather than a chosen-chat import. */
+  isFullRestore?: boolean;
 }): Promise<void> {
   const { storePath, agentId, sessionKey, sessionId, projectId, now, title, titleSource, catalogue, lineage } = params;
   if (title !== undefined) {
@@ -326,6 +355,7 @@ async function commitRestoredChatAuthorities(params: {
   await sessionIndexSetProjectIdsAsync([sessionKey], projectId);
 
   const timestamp = new Date(now).toISOString();
+  dropPictureOfReplacedChat(sessionKey, sessionId);
   importChats([
     {
       ...catalogue,
@@ -342,6 +372,25 @@ async function commitRestoredChatAuthorities(params: {
   // The team view reads the lead, the root and the depth off the catalogue
   // row, projected once that row exists (the stamp rule, 2026-09-15).
   projectSessionLineage(sessionKey, lineage);
+
+  // Record operator participation derived from the restored transcript before
+  // announcing the row (and before boot unread migrations on old full restores).
+  if (params.operatorTurns && params.operatorTurns.length > 0) {
+    await recordRestoredOperatorParticipation({
+      sessionKey,
+      agentId,
+      turns: params.operatorTurns,
+      actor: params.operatorActor,
+      isFullRestore: params.isFullRestore,
+    });
+  }
+
+  // Derive the chat's last reply from the restored transcript before announcing
+  // the row, so both full restores and chosen-chat imports show real replies
+  // immediately and never carry forward deleted, redacted or trashed words.
+  if (params.transcriptPath) {
+    await refreshLastReply({ sessionKey, agentId, transcriptPath: params.transcriptPath });
+  }
 
   // The sidebar, the search indexer and the history index all learn about a
   // chat from this event; without it a restored chat exists but is invisible.
@@ -392,6 +441,8 @@ export async function restoreChatSession(input: RestoreChatSessionInput): Promis
     mintedNewSessionId = true;
   }
 
+  const participationCollector =
+    input.recordOperatorParticipation === false ? null : createTranscriptParticipationCollector(sessionKey);
   const entryLines = await copyTranscriptWithHeader({
     sourcePath: input.sourceTranscriptPath,
     targetPath: transcriptPath,
@@ -399,7 +450,9 @@ export async function restoreChatSession(input: RestoreChatSessionInput): Promis
     cwd: input.cwd,
     parentSession: input.parentSession !== undefined ? input.parentSession : leadOf(input.lineage),
     transformLine: input.transformLine,
+    onEntryLine: participationCollector?.observeLine,
   });
+  const operatorTurns = participationCollector ? participationCollector.finish() : [];
 
   const storePath = input.storePath ?? sessionStorePathForAgent(agentId);
   const now = Date.now();
@@ -437,6 +490,10 @@ export async function restoreChatSession(input: RestoreChatSessionInput): Promis
     catalogue: input.catalogue,
     lineage,
     messageCount: input.catalogue?.messageCount ?? entryLines,
+    transcriptPath,
+    operatorTurns,
+    operatorActor: input.operatorActor,
+    isFullRestore: input.isFullRestore,
   });
 
   return {

@@ -9,6 +9,8 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import archiver from "archiver";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setProcessPlayerOneAuthServiceForTest } from "../gateway/player-one-auth-process.js";
+import type { PlayerOneAuthService } from "../gateway/player-one-auth-service.js";
 import { formatPartFileName } from "./full-contracts.js";
 import { registerBackupGatewayMethods } from "./gateway.js";
 import { openStagedPartZip, PartLockedError } from "./import-archive.js";
@@ -275,30 +277,44 @@ describe("unlocking an encrypted import", () => {
   });
 
   it("answers backup.import.unlock over the gateway with a code, never the passphrase", async () => {
-    await writeEncryptedPart(staging, 1);
-    const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void>>();
-    registerBackupGatewayMethods(
-      { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
-      { platformVersion: "test" },
-    );
-    const call = async (params: Record<string, unknown>) => {
-      const respond = vi.fn();
-      await handlers.get("backup.import.unlock")!({ params, respond, client: { connect: {} } });
-      return respond.mock.calls[0];
-    };
-    expect(await call({ importId, passphrase: "wrong wrong wrong" })).toEqual([
-      false,
-      undefined,
-      { code: "wrong_passphrase", message: "That passphrase does not open this backup." },
-    ]);
-    expect(await call({ importId, passphrase: PASSPHRASE })).toEqual([true, { unlocked: true }]);
-    expect(isImportUnlocked(importId)).toBe(true);
-    expect(await call({ importId: "unknown1", passphrase: PASSPHRASE })).toEqual([
-      false,
-      undefined,
-      { code: "not_found", message: "import not found" },
-    ]);
-    expect(JSON.stringify(writeAudit.mock.calls)).not.toContain(PASSPHRASE);
+    setProcessPlayerOneAuthServiceForTest({
+      getUserByDeviceId: (deviceId: string) =>
+        deviceId === "admin-browser"
+          ? { id: "admin-1", username: "admin", role: "admin", createdAt: "2026-01-01T00:00:00.000Z", isSeedUser: true }
+          : null,
+    } as unknown as PlayerOneAuthService);
+    try {
+      await writeEncryptedPart(staging, 1);
+      const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void>>();
+      registerBackupGatewayMethods(
+        { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
+        { platformVersion: "test" },
+      );
+      const adminClient = { connect: { scopes: ["operator.admin"], device: { id: "admin-browser" } } };
+      const call = async (params: Record<string, unknown>, client: Record<string, unknown> = adminClient) => {
+        const respond = vi.fn();
+        await handlers.get("backup.import.unlock")!({ params, respond, client });
+        return respond.mock.calls[0];
+      };
+      expect((await call({ importId, passphrase: PASSPHRASE }, { connect: { scopes: ["operator.admin"] } }))?.[0]).toBe(
+        false,
+      );
+      expect(await call({ importId, passphrase: "wrong wrong wrong" })).toEqual([
+        false,
+        undefined,
+        { code: "wrong_passphrase", message: "That passphrase does not open this backup." },
+      ]);
+      expect(await call({ importId, passphrase: PASSPHRASE })).toEqual([true, { unlocked: true }]);
+      expect(isImportUnlocked(importId)).toBe(true);
+      expect(await call({ importId: "unknown1", passphrase: PASSPHRASE })).toEqual([
+        false,
+        undefined,
+        { code: "not_found", message: "import not found" },
+      ]);
+      expect(JSON.stringify(writeAudit.mock.calls)).not.toContain(PASSPHRASE);
+    } finally {
+      setProcessPlayerOneAuthServiceForTest(undefined);
+    }
   });
 
   it("audits each attempt without the passphrase", async () => {

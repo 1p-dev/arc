@@ -55,7 +55,7 @@ function pressureBadgeVariant(state: PressureState | undefined) {
 
 function StatusMetric({ label, value, hint }: { label: string; value: ReactNode; hint: string }) {
   return (
-    <div className="rounded-lg bg-card shadow-surface p-4">
+    <div>
       <div className="text-xs font-medium text-muted-foreground">{label}</div>
       <div className="mt-1 text-base font-semibold text-foreground">{value}</div>
       <div className="mt-1 text-xs text-muted-foreground">{hint}</div>
@@ -190,7 +190,7 @@ export function DevelopmentTestingSection() {
               {resources.error}
             </p>
           ) : (
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-x-6 gap-y-4 sm:grid-cols-3">
               <StatusMetric
                 label="Real free space"
                 value={realFreePercent === null ? "Unknown" : formatPercent(realFreePercent)}

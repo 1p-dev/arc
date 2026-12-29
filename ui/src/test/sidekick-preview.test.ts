@@ -16,7 +16,7 @@ import {
   sidekickWorkspaceFileUrl,
 } from "@/lib/sidekick-preview";
 
-const BASE = "https://mai.1p.dev";
+const BASE = "https://instance.example.com";
 
 function workspaceFile(path: string, mimeType?: string) {
   return { kind: "workspace" as const, workspaceId: "ws-1", path, mimeType };

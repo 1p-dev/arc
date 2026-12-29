@@ -9,6 +9,16 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { requireNodeSqlite } from "../infra/node-sqlite.js";
+import {
+  foldEndpointCredentialId,
+  initialiseFoldEndpointCredentials,
+  resetFoldEndpointCredentialsForTests,
+  resolveDefaultFoldEndpointCredential,
+} from "../knowledge/fold-endpoint-credentials.js";
+import {
+  readFoldSourceCredential,
+  resetFoldSourceCredentialStoreForTests,
+} from "../knowledge/fold-source-credentials.js";
 import { StaticVaultKeyProvider } from "../vault/key-provider.js";
 import { MANAGED_INFRASTRUCTURE_SOURCE_TYPE } from "../vault/managed-items.js";
 import {
@@ -20,6 +30,7 @@ import {
 import { VaultService } from "../vault/service.js";
 import { VaultStore } from "../vault/store.js";
 import type { VaultAuthorizationContext, VaultItemMetadata } from "../vault/types.js";
+import { buildFinishChecklist } from "./import-background.js";
 import {
   exportVaultItems,
   importVaultItems,
@@ -298,5 +309,399 @@ describe("vault items through a full backup", () => {
     );
     expect(() => readVaultItemsJsonl(Buffer.from("not json\n"))).toThrow("line 1 is not JSON");
     expect(readVaultItemsJsonl(Buffer.from("\n"))).toEqual([]);
+  });
+});
+
+describe("target's own Fold environment key during full restore", () => {
+  const ENV_KEYS = [
+    "PLAYER_ONE_STATE_DIR",
+    "PLAYER_ONE_CONFIG_PATH",
+    "PLAYER_ONE_VAULT_INSTALLATION_PROFILE",
+    "FOLD_URL",
+    "FOLD_TOKEN",
+    "FOLD_ENDPOINTS",
+  ] as const;
+
+  let root: string;
+  let savedEnv: Record<string, string | undefined>;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "backup-vault-fold-"));
+    savedEnv = {};
+    for (const key of ENV_KEYS) {
+      savedEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+    resetFoldEndpointCredentialsForTests();
+    resetFoldSourceCredentialStoreForTests();
+    closeVaultRuntimeForTests();
+  });
+
+  afterEach(() => {
+    resetFoldEndpointCredentialsForTests();
+    resetFoldSourceCredentialStoreForTests();
+    closeVaultRuntimeForTests();
+    for (const key of ENV_KEYS) {
+      const value = savedEnv[key];
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  function activateInstall(name: string, foldUrl: string, foldToken: string, keyFill: number) {
+    const dir = path.join(root, name);
+    fs.mkdirSync(dir, { recursive: true });
+    const configPath = path.join(dir, "1p.json");
+    fs.writeFileSync(configPath, "{}\n", "utf8");
+    process.env.PLAYER_ONE_STATE_DIR = dir;
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+    process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = "vault-native";
+    process.env.FOLD_URL = foldUrl;
+    process.env.FOLD_TOKEN = foldToken;
+    resetFoldEndpointCredentialsForTests();
+    resetFoldSourceCredentialStoreForTests();
+    closeVaultRuntimeForTests();
+    setVaultRuntimeOptionsForTests({
+      dbPath: path.join(dir, "vault.db"),
+      keyProvider: keyProvider(`${name}-key`, keyFill),
+    });
+  }
+
+  it("keeps the target's own Fold key on same-address Docker restore without duplicating the source's", async () => {
+    const dockerUrl = "http://fold:3030";
+    const processId = foldEndpointCredentialId({ url: dockerUrl, source: "process-env", sourceName: "FOLD_TOKEN" });
+
+    // Source Docker install boots and migrates its own Fold key plus an operator secret.
+    activateInstall("source-docker", dockerUrl, "fold_11111111_source_docker_key", 11); // secret-scan-ok: test canary
+    expect((await initialiseFoldEndpointCredentials()).imported).toBe(1);
+    const sourceService = await getVaultService();
+    const operatorKey = await sourceService.createItem(operator, {
+      metadata: metadata("Operator API key"),
+      material: Buffer.from("operator-secret-canary"), // secret-scan-ok: test canary
+    });
+    const exported = await exportVaultItems({ includeSecrets: true, encrypted: true, service: sourceService });
+    const archivedItems = readVaultItemsJsonl(exported.data);
+    // Export still carries Fold keys; only restore protects this install's own Fold key.
+    expect(archivedItems).toHaveLength(2);
+    const sourceFoldItem = archivedItems.find((item) => item.id !== operatorKey.id)!;
+    expect(sourceFoldItem).toBeDefined();
+
+    // Target Docker install boots and migrates its own Fold key for the same URL.
+    activateInstall("target-docker", dockerUrl, "fold_22222222_target_docker_key", 12); // secret-scan-ok: test canary
+    expect((await initialiseFoldEndpointCredentials()).imported).toBe(1);
+    const targetService = await getVaultService();
+    const targetBefore = await targetService.listItems(operator);
+    expect(targetBefore).toHaveLength(1);
+    const targetFoldId = targetBefore[0].id;
+    expect(targetFoldId).not.toBe(sourceFoldItem.id);
+
+    const summary = await importVaultItems(archivedItems, { service: targetService });
+    expect(summary).toEqual({
+      imported: 1,
+      skipped: 1,
+      skippedItems: [{ id: sourceFoldItem.id, title: sourceFoldItem.metadata.title, reason: "managed" }],
+    });
+
+    const targetAfter = await targetService.listItems(operator);
+    expect(targetAfter.map((item) => item.id).toSorted()).toEqual([operatorKey.id, targetFoldId].toSorted());
+    expect(targetAfter.some((item) => item.id === sourceFoldItem.id)).toBe(false);
+
+    // Simulate restart: boot migration is already complete, then first Fold use resolves the target's own key.
+    resetFoldEndpointCredentialsForTests();
+    resetFoldSourceCredentialStoreForTests();
+    expect(await initialiseFoldEndpointCredentials()).toMatchObject({ imported: 0, rotated: 0 });
+    await expect(readFoldSourceCredential(processId)).resolves.toBe("fold_22222222_target_docker_key");
+    await expect(resolveDefaultFoldEndpointCredential()).resolves.toMatchObject({
+      url: dockerUrl,
+      credentialId: processId,
+      token: "fold_22222222_target_docker_key", // secret-scan-ok: test canary
+    });
+  });
+
+  it("stops a disabled source Fold key from breaking a hosted target before first use", async () => {
+    const hostedUrl = "http://localhost:3030";
+    const processId = foldEndpointCredentialId({ url: hostedUrl, source: "process-env", sourceName: "FOLD_TOKEN" });
+
+    // Source hosted install has a disabled Fold item under the same loopback URL.
+    activateInstall("source-hosted", hostedUrl, "fold_33333333_source_hosted_key", 21); // secret-scan-ok: test canary
+    expect((await initialiseFoldEndpointCredentials()).imported).toBe(1);
+    const sourceService = await getVaultService();
+    const [sourceFold] = await sourceService.listItems(operator);
+    await sourceService.setItemEnabled(operator, sourceFold.id, false);
+    const exported = await exportVaultItems({ includeSecrets: true, encrypted: true, service: sourceService });
+    const archivedItems = readVaultItemsJsonl(exported.data);
+
+    // Target hosted install restores before its own boot migration has written an item yet.
+    activateInstall("target-hosted", hostedUrl, "fold_44444444_target_hosted_key", 22); // secret-scan-ok: test canary
+    const targetService = await getVaultService();
+    const summary = await importVaultItems(archivedItems, { service: targetService });
+    expect(summary).toEqual({
+      imported: 0,
+      skipped: 1,
+      skippedItems: [{ id: sourceFold.id, title: sourceFold.metadata.title, reason: "managed" }],
+    });
+    expect(await targetService.listItems(operator)).toEqual([]);
+
+    // After restart, first Fold use creates and resolves the target's own key without failing verification.
+    resetFoldEndpointCredentialsForTests();
+    resetFoldSourceCredentialStoreForTests();
+    await expect(resolveDefaultFoldEndpointCredential()).resolves.toMatchObject({
+      url: hostedUrl,
+      credentialId: processId,
+      token: "fold_44444444_target_hosted_key", // secret-scan-ok: test canary
+    });
+  });
+
+  it("keeps the target's own Fold key when source and target use different Fold addresses", async () => {
+    const sourceUrl = "http://fold:3030";
+    const targetUrl = "http://localhost:3030";
+    const targetProcessId = foldEndpointCredentialId({
+      url: targetUrl,
+      source: "process-env",
+      sourceName: "FOLD_TOKEN",
+    });
+
+    activateInstall("source-other", sourceUrl, "fold_55555555_source_other_key", 31); // secret-scan-ok: test canary
+    expect((await initialiseFoldEndpointCredentials()).imported).toBe(1);
+    const sourceService = await getVaultService();
+    const exported = await exportVaultItems({ includeSecrets: true, encrypted: true, service: sourceService });
+    const archivedItems = readVaultItemsJsonl(exported.data);
+
+    activateInstall("target-other", targetUrl, "fold_66666666_target_other_key", 32); // secret-scan-ok: test canary
+    expect((await initialiseFoldEndpointCredentials()).imported).toBe(1);
+    const targetService = await getVaultService();
+    const summary = await importVaultItems(archivedItems, { service: targetService });
+    // Different Fold URL does not collide with target's own key, so other Fold keys are preserved.
+    expect(summary).toMatchObject({ imported: 1, skipped: 0 });
+
+    resetFoldEndpointCredentialsForTests();
+    resetFoldSourceCredentialStoreForTests();
+    await expect(resolveDefaultFoldEndpointCredential()).resolves.toMatchObject({
+      url: targetUrl,
+      credentialId: targetProcessId,
+      token: "fold_66666666_target_other_key", // secret-scan-ok: test canary
+    });
+  });
+
+  it("imports a Fold item carrying a second provenance source instead of skipping it as managed", async () => {
+    const dockerUrl = "http://fold:3030";
+    const processId = foldEndpointCredentialId({ url: dockerUrl, source: "process-env", sourceName: "FOLD_TOKEN" });
+    const ownSourceId = `fold-source:${processId}`;
+
+    activateInstall("source-dual", dockerUrl, "fold_77777777_source_dual_key", 41); // secret-scan-ok: test canary
+    expect((await initialiseFoldEndpointCredentials()).imported).toBe(1);
+    const sourceService = await getVaultService();
+    const exported = await exportVaultItems({ includeSecrets: true, encrypted: true, service: sourceService });
+    const [baseFoldItem] = readVaultItemsJsonl(exported.data);
+    expect(baseFoldItem).toBeDefined();
+
+    // Item has both this install's fold-source provenance AND a config source (e.g. fold.token set in config too).
+    const dualSourceFoldFirst = {
+      ...baseFoldItem,
+      id: "vault-dual-fold-first",
+      metadata: {
+        ...baseFoldItem.metadata,
+        provenance: {
+          ...baseFoldItem.metadata.provenance!,
+          sources: [
+            { sourceType: "fold-source", sourceId: ownSourceId, sourceName: processId },
+            { sourceType: "config", sourceId: "config:fold.token", sourceName: "fold.token" },
+          ],
+        },
+      },
+    };
+    const dualSourceConfigFirst = {
+      ...baseFoldItem,
+      id: "vault-dual-config-first",
+      metadata: {
+        ...baseFoldItem.metadata,
+        provenance: {
+          sourceType: "config",
+          sourceId: "config:fold.token",
+          sourceName: "fold.token",
+          provider: "fold",
+          sources: [
+            { sourceType: "config", sourceId: "config:fold.token", sourceName: "fold.token" },
+            { sourceType: "fold-source", sourceId: ownSourceId, sourceName: processId },
+          ],
+        },
+      },
+    };
+
+    activateInstall("target-dual", dockerUrl, "fold_88888888_target_dual_key", 42); // secret-scan-ok: test canary
+    expect((await initialiseFoldEndpointCredentials()).imported).toBe(1);
+    const targetService = await getVaultService();
+    const [targetFold] = await targetService.listItems(operator);
+
+    const summary = await importVaultItems([dualSourceFoldFirst, dualSourceConfigFirst], { service: targetService });
+    expect(summary).toEqual({ imported: 2, skipped: 0, skippedItems: [] });
+
+    const targetAfter = await targetService.listItems(operator);
+    expect(targetAfter.map((item) => item.id).toSorted()).toEqual(
+      [targetFold.id, "vault-dual-config-first", "vault-dual-fold-first"].toSorted(),
+    );
+  });
+});
+
+describe("own Fold endpoint key on backups without secrets", () => {
+  const ENV_KEYS = [
+    "PLAYER_ONE_STATE_DIR",
+    "PLAYER_ONE_CONFIG_PATH",
+    "PLAYER_ONE_VAULT_INSTALLATION_PROFILE",
+    "FOLD_URL",
+    "FOLD_TOKEN",
+    "FOLD_ENDPOINTS",
+  ] as const;
+
+  let root: string;
+  let savedEnv: Record<string, string | undefined>;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "backup-vault-own-fold-"));
+    savedEnv = {};
+    for (const key of ENV_KEYS) {
+      savedEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+    resetFoldEndpointCredentialsForTests();
+    resetFoldSourceCredentialStoreForTests();
+    closeVaultRuntimeForTests();
+  });
+
+  afterEach(() => {
+    resetFoldEndpointCredentialsForTests();
+    resetFoldSourceCredentialStoreForTests();
+    closeVaultRuntimeForTests();
+    for (const key of ENV_KEYS) {
+      const value = savedEnv[key];
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  function activateInstall(name: string, foldUrl: string, foldToken: string, keyFill: number) {
+    const dir = path.join(root, name);
+    fs.mkdirSync(dir, { recursive: true });
+    const configPath = path.join(dir, "1p.json");
+    fs.writeFileSync(configPath, "{}\n", "utf8");
+    process.env.PLAYER_ONE_STATE_DIR = dir;
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+    process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = "vault-native";
+    process.env.FOLD_URL = foldUrl;
+    process.env.FOLD_TOKEN = foldToken;
+    resetFoldEndpointCredentialsForTests();
+    resetFoldSourceCredentialStoreForTests();
+    closeVaultRuntimeForTests();
+    setVaultRuntimeOptionsForTests({
+      dbPath: path.join(dir, "vault.db"),
+      keyProvider: keyProvider(`${name}-key`, keyFill),
+    });
+  }
+
+  it("omits this install's own Fold env key from unticked backups and the finish checklist", async () => {
+    const dockerUrl = "http://fold:3030/";
+    activateInstall("source-docker", dockerUrl, "fold_11111111_source_docker_key", 11); // secret-scan-ok: test canary
+    expect((await initialiseFoldEndpointCredentials()).imported).toBe(1);
+
+    const service = await getVaultService();
+    const openai = await service.createItem(operator, {
+      metadata: metadata("OpenAI key"),
+      material: Buffer.from("openai-secret-canary"), // secret-scan-ok: test canary
+    });
+
+    const append = vi.fn(async () => undefined);
+    const unticked = await packVaultForBackup({
+      includeSecrets: false,
+      encrypted: false,
+      service,
+      append,
+    });
+    expect(unticked.vault).toBeNull();
+    expect(unticked.omittedVaultItems).toEqual([{ id: openai.id, title: "OpenAI key", kind: "api-key" }]);
+
+    const checklist = buildFinishChecklist({
+      importId: "import-no-secrets",
+      held: [],
+      includesSecrets: false,
+      omitted: { vaultItems: unticked.omittedVaultItems, secretStores: [] },
+    });
+    expect(checklist.filter((item) => item.kind === "reenterVaultItem").map((item) => item.label)).toEqual([
+      'Re-enter "OpenAI key" in the vault',
+    ]);
+  });
+
+  it("keeps other Fold credentials, dual-source items, spoofed titles, and fails closed when env is unset", async () => {
+    const dockerUrl = "http://fold:3030";
+    const ownId = foldEndpointCredentialId({ url: dockerUrl, source: "process-env", sourceName: "FOLD_TOKEN" });
+    const otherId = foldEndpointCredentialId({
+      url: "http://other-fold:3030",
+      source: "process-env",
+      sourceName: "OTHER_FOLD_TOKEN",
+    });
+    const configId = foldEndpointCredentialId({ url: dockerUrl, source: "config", sourceName: "fold.token" });
+
+    activateInstall("source-extra", dockerUrl, "fold_22222222_source_key", 12); // secret-scan-ok: test canary
+    expect((await initialiseFoldEndpointCredentials()).imported).toBe(1);
+
+    const service = await getVaultService();
+    const otherFold = await service.createItem(operator, {
+      metadata: metadata(`Fold source ${otherId}`, {
+        provenance: {
+          sourceType: "fold-source",
+          sourceId: `fold-source:${otherId}`,
+          sourceName: otherId,
+          provider: "fold",
+        },
+      }),
+      material: Buffer.from("other-fold-secret"), // secret-scan-ok: test canary
+    });
+    const configFold = await service.createItem(operator, {
+      metadata: metadata(`Fold source ${configId}`, {
+        provenance: {
+          sourceType: "fold-source",
+          sourceId: `fold-source:${configId}`,
+          sourceName: configId,
+          provider: "fold",
+        },
+      }),
+      material: Buffer.from("config-fold-secret"), // secret-scan-ok: test canary
+    });
+    const dualSource = await service.createItem(operator, {
+      metadata: metadata(`Fold source ${ownId} (dual)`, {
+        provenance: {
+          sourceType: "fold-source",
+          sourceId: `fold-source:${ownId}`,
+          sourceName: ownId,
+          provider: "fold",
+          sources: [
+            { sourceType: "fold-source", sourceId: `fold-source:${ownId}`, sourceName: ownId },
+            { sourceType: "config", sourceId: "config:fold.token", sourceName: "fold.token" },
+          ],
+        },
+      }),
+      material: Buffer.from("dual-fold-secret"), // secret-scan-ok: test canary
+    });
+    const spoofedTitle = await service.createItem(operator, {
+      metadata: metadata(`Fold source ${ownId}`),
+      material: Buffer.from("manual-secret"), // secret-scan-ok: test canary
+    });
+
+    const omittedWithEnv = await listOmittedVaultItems({ service });
+    expect(omittedWithEnv.map((item) => item.id).toSorted()).toEqual(
+      [otherFold.id, configFold.id, dualSource.id, spoofedTitle.id].toSorted(),
+    );
+
+    // Fail closed when FOLD_TOKEN is unset: nothing is omitted as this install's own key.
+    delete process.env.FOLD_TOKEN;
+    const omittedWithoutEnv = await listOmittedVaultItems({ service });
+    expect(omittedWithoutEnv).toHaveLength(5);
   });
 });

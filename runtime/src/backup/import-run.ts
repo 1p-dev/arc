@@ -16,6 +16,7 @@ import { resolveCronDeliveryPlan } from "../cron/delivery-plan.js";
 import type { CronJob } from "../cron/types.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 import { bringAllInstanceMemorySpacesLevel } from "../memory-space-registry/level.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { installImportedProjectAvatar } from "../projects/avatars.js";
 import { ensureProjectEntityLinked } from "../projects/entity-links.js";
@@ -26,6 +27,7 @@ import {
   type ProjectGraphDroppedMembership,
   exportProjectsBackupState,
   getProject,
+  listPinnedProjectIds,
   listProjects,
   restoreProjectsBackupState,
   setProjectDefaultWorkspace,
@@ -33,8 +35,9 @@ import {
 import type { TurnOrigin } from "../sessions/message-origin.js";
 import { chatKindOf } from "../sessions/session-key-utils.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { inspectOperatorParticipationDump } from "../sidebar/operator-participation.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
-import { canonicalAgentTargets } from "./agent-target-id.js";
+import { canonicalAgentTargets, isWritableAgentId } from "./agent-target-id.js";
 import {
   commitPreparedInstanceRestore,
   peekPreparedInstanceRestore,
@@ -42,7 +45,13 @@ import {
 } from "./apply-instance.js";
 import { getApplier, hasApplier } from "./apply.js";
 import { writeAudit } from "./audit.js";
-import { INSTANCE_ENTITY_TYPE, isSafeRelativePath, type ImportExistingProject } from "./full-contracts.js";
+import {
+  INSTANCE_ARCHIVE_PATHS,
+  INSTANCE_ENTITY_TYPE,
+  isSafeRelativePath,
+  type ImportExistingProject,
+  type InstanceBundle,
+} from "./full-contracts.js";
 import { MAX_MANIFEST_BYTES, StagedArchive, isStagingOwnName, safeStagingPath } from "./import-archive.js";
 import { withAdmittedConnectedMemories } from "./import-connected-memories.js";
 import {
@@ -173,7 +182,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
 
   // 4. Build diff. A boot-default Workspace is the target's own (the plan maps it).
   const bootDefaultTargets = bootDefaultWorkspaceTargets(master, extractDir);
-  const agentTargets = isMasterManifestV2(master) ? canonicalAgentTargets(master.entities) : {};
+  const agentTargets = canonicalAgentTargets(master.entities);
   // An item that cannot be restored is not in the archive as far as its
   // dependants are concerned: they need it from this instance or a mapping.
   const archivedKeys = new Set(master.entities.map((e) => `${e.type}:${e.id}`));
@@ -181,10 +190,13 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   const found = previewItemsHere({ master, extractDir, restorableKeys: presentIds, projectIdMap: previewProjectIdMap });
   const knownTargetAgentIds = knownTargetAgentIdsForManifest(master.entities);
   const diff: EntityDiff[] = [];
+  const seenDiffKeys = new Set<string>();
   for (const entity of master.entities) {
-    if (unrestorable.has(`${entity.type}:${entity.id}`)) {
+    const key = `${entity.type}:${entity.id}`;
+    if (seenDiffKeys.has(key) || unrestorable.has(key)) {
       continue;
     }
+    seenDiffKeys.add(key);
     const provenance = isMasterManifestV2(master)
       ? {
           addedBy: entity.addedBy,
@@ -677,6 +689,8 @@ export function reportDroppedMemberships(dropped: ProjectGraphDroppedMembership[
 export interface ApplyImportResult {
   applied: number;
   skipped: number;
+  /** Keys (`<type>:<id>`) of non-instance items whose applier returned `wrote = false`. */
+  unwrittenKeys?: string[];
   instanceRestore?: PreparedInstanceRestore;
 }
 
@@ -817,7 +831,7 @@ export async function applyImport(
     throw new Error("import target changed after review; rebuild the import plan");
   }
   const fullRestore = planAppliesInstance(plan, diff);
-  const projectInputs =
+  const { projectInputs, pinOnlyProjectInputs } =
     plan && v2Master
       ? (() => {
           const usedSourceProjectIds = new Set(plan.memberships.map((membership) => membership.sourceProjectId));
@@ -837,7 +851,7 @@ export async function applyImport(
               usedSourceProjectIds.add(project.sourceProjectId);
             }
           }
-          return v2Master.projects
+          const projects = v2Master.projects
             .filter((source) => usedSourceProjectIds.has(source.sourceId))
             .map((source) => {
               const targetId = plan.projectIdMap[source.sourceId];
@@ -868,10 +882,45 @@ export async function applyImport(
                 ...(carryPoolBindings && source.defaultPoolId !== undefined
                   ? { defaultPoolId: source.defaultPoolId }
                   : {}),
+                ...(fullRestore && source.isPinned !== undefined ? { isPinned: source.isPinned } : {}),
               };
             });
+          // When a full restore carries no items for Default Project itself but
+          // changes its pin state, pass only `isPinned` so we never overwrite
+          // target pool bindings or trigger default-workspace checks.
+          const pinOnly = fullRestore
+            ? (() => {
+                const pinnedHere = new Set(listPinnedProjectIds());
+                return v2Master.projects.flatMap((source) => {
+                  const targetId = plan.projectIdMap[source.sourceId];
+                  if (
+                    !source.isDefault ||
+                    source.isPinned === undefined ||
+                    !targetId ||
+                    usedSourceProjectIds.has(source.sourceId) ||
+                    source.isPinned === pinnedHere.has(targetId)
+                  ) {
+                    return [];
+                  }
+                  const existing = getProject(targetId);
+                  if (!existing) {
+                    return [];
+                  }
+                  return [
+                    {
+                      targetId,
+                      name: existing.name,
+                      description: existing.description,
+                      create: false as const,
+                      isPinned: source.isPinned,
+                    },
+                  ];
+                });
+              })()
+            : [];
+          return { projectInputs: projects, pinOnlyProjectInputs: pinOnly };
         })()
-      : [];
+      : { projectInputs: [], pinOnlyProjectInputs: [] };
   if (plan) {
     validateExistingProjectDefaultWorkspaceTargets(plan);
   }
@@ -911,6 +960,7 @@ export async function applyImport(
 
   let applied = 0;
   let skipped = 0;
+  const unwrittenKeys: string[] = [];
   let reader: InPlaceReader | null = null;
   const v1Memberships: Array<{
     targetProjectId: string;
@@ -923,7 +973,7 @@ export async function applyImport(
     // the catch and the import goes to "failed" rather than being stranded at
     // "applying".
     db.exec("BEGIN");
-    if (plan && v2Master && projectInputs.length > 0) {
+    if (plan && v2Master && (projectInputs.length > 0 || pinOnlyProjectInputs.length > 0)) {
       for (const projectInput of projectInputs) {
         if (!projectInput.create || projectInput.avatar.kind !== "image") {
           continue;
@@ -938,10 +988,13 @@ export async function applyImport(
       }
       // Create/map project containers before project-owned filesystem entities.
       const created = applyProjectGraph({
-        projects: projectInputs.map((project) => {
-          const parentTargetId = importedParents.parentTargets.get(project.targetId);
-          return parentTargetId === undefined ? project : { ...project, parentTargetId };
-        }),
+        projects: [
+          ...projectInputs.map((project) => {
+            const parentTargetId = importedParents.parentTargets.get(project.targetId);
+            return parentTargetId === undefined ? project : { ...project, parentTargetId };
+          }),
+          ...pinOnlyProjectInputs,
+        ],
         memberships: [],
       });
       reportDroppedParents([...importedParents.dropped, ...created.droppedParents]);
@@ -954,6 +1007,10 @@ export async function applyImport(
           return entity ? [entity] : [];
         })
       : restorableManifest(master, diff).entities;
+    // A V1 archive has no plan, which is what maps an agent id this instance
+    // would not write, or leaves that agent out (`import-plan.ts`).
+    const unplannedAgentTargets = plan ? {} : canonicalAgentTargets(inPlanOrder);
+    const unplannedEntityIdMap = Object.keys(unplannedAgentTargets).length > 0 ? unplannedAgentTargets : undefined;
     // The `instance` part goes last: it stages files for the boot step, and
     // its vault items follow the entities, as the plan orders a full restore.
     const isInstance = (entity: (typeof inPlanOrder)[number]) => (entity.type as string) === INSTANCE_ENTITY_TYPE;
@@ -969,14 +1026,27 @@ export async function applyImport(
         continue;
       }
       if (!hasApplier(entity.type)) {
-        skipped++;
+        if (!isInstance(entity)) {
+          skipped++;
+        }
         continue;
       }
-      if (
-        (plan && (planned!.operation === "skip" || planned!.operation === "keep")) ||
-        (resolution.missingDeps === "skip" && unresolvedMissingDepKeys.has(key))
-      ) {
+      if (plan && (planned!.operation === "skip" || planned!.operation === "keep")) {
+        if (!isInstance(entity)) {
+          skipped++;
+        }
+        continue;
+      }
+      if (!plan && entity.type === "agent" && !isWritableAgentId(unplannedAgentTargets[key] ?? entity.id)) {
         skipped++;
+        unwrittenKeys.push(key);
+        continue;
+      }
+      if (resolution.missingDeps === "skip" && unresolvedMissingDepKeys.has(key)) {
+        if (!isInstance(entity)) {
+          skipped++;
+          unwrittenKeys.push(key);
+        }
         continue;
       }
       work.push({ entity, key, planned });
@@ -992,6 +1062,33 @@ export async function applyImport(
     );
     // Parts holding nothing this apply writes go now.
     await reader.releaseConsumedParts();
+    const instanceWork = work.find((item) => (item.entity.type as string) === INSTANCE_ENTITY_TYPE);
+    const isFullRestore = Boolean(instanceWork);
+    let instanceOperatorParticipation:
+      | { mode: "skip-all" }
+      | { mode: "skip-keys"; coveredSessionKeys: ReadonlySet<string> }
+      | undefined;
+    if (instanceWork) {
+      // Read the instance bundle with the same size limit and failure rules as
+      // `apply-instance.ts` so a corrupted bundle never falls back silently and
+      // produces duplicate participation entries from both transcript and dump.
+      const instancePath = instanceWork.entity.path || INSTANCE_ARCHIVE_PATHS.primary;
+      const bundle = JSON.parse((await archive.readBuffer(instancePath)).toString("utf-8")) as Partial<InstanceBundle>;
+      const participationDump = bundle.rows?.find(
+        (row) => row.database === "1p.db" && row.table === "session_operator_last",
+      );
+      if (participationDump) {
+        const dumpRows = (await archive.readBuffer(participationDump.archivePath))
+          .toString("utf-8")
+          .split("\n")
+          .filter((line) => line.trim().length > 0)
+          .map((line) => JSON.parse(line) as Record<string, unknown>);
+        const inspected = inspectOperatorParticipationDump(dumpRows, getPlayerOneDb());
+        instanceOperatorParticipation = inspected.isMultiPerson
+          ? { mode: "skip-all" }
+          : { mode: "skip-keys", coveredSessionKeys: inspected.coveredSessionKeys };
+      }
+    }
     for (const { entity, key, planned } of work) {
       const chosen = plan ? "overwrite" : (resolution.perEntity[key] ?? "overwrite");
       const applier = getApplier(entity.type);
@@ -1000,9 +1097,10 @@ export async function applyImport(
         stagingDir: extractDir,
         resolution: chosen,
         includeSecrets: master.flags.includeSecrets,
-        entityIdMap: plan?.entityIdMap,
+        ...(plan ? {} : { unplanned: true }),
+        entityIdMap: plan?.entityIdMap ?? unplannedEntityIdMap,
         projectIdMap: plan?.projectIdMap,
-        targetId: planned?.targetId,
+        targetId: planned?.targetId ?? unplannedAgentTargets[key],
         ownerless: planned?.ownerless,
         workspaceFiles: planned?.workspaceFiles,
         onlyMissing: planned?.onlyMissing,
@@ -1018,21 +1116,29 @@ export async function applyImport(
         importId,
         ...(options.hold ? { hold: options.hold } : {}),
         ...(options.approvingTurn ? { approvingTurn: options.approvingTurn } : {}),
+        ...(options.actor ? { actor: options.actor } : {}),
+        ...(isFullRestore ? { isFullRestore: true } : {}),
+        ...(instanceOperatorParticipation ? { instanceOperatorParticipation } : {}),
       });
       await reader.after(entity);
-      if (wrote) {
-        applied++;
-      } else {
-        skipped++;
+      // The `instance` settings singleton is staged beside the items rather than
+      // counted as one of them, matching `summary.counts` without `instance`.
+      if (!isInstance(entity)) {
+        if (wrote) {
+          applied++;
+        } else {
+          skipped++;
+          unwrittenKeys.push(key);
+        }
+        options.onProgress?.(++handled);
       }
-      options.onProgress?.(++handled);
       if (!plan && resolution.targetProjectId) {
         const projectType = PROJECT_TYPE_BY_ENTITY_TYPE[entity.type];
         if (projectType && (wrote || resolution.linkExistingToProjects?.includes(key))) {
           v1Memberships.push({
             targetProjectId: resolution.targetProjectId,
             entityType: projectType,
-            targetEntityId: entity.id,
+            targetEntityId: unplannedAgentTargets[key] ?? entity.id,
             mode: wrote ? "set" : "add",
           });
         }
@@ -1202,5 +1308,10 @@ export async function applyImport(
   // restart; the applied-staging sweep deletes it once the restart has put
   // everything in place, never in the boot path (`applied-staging-sweep.ts`).
   await discardStagingOfApplied(importId);
-  return { applied, skipped, ...(instanceRestore ? { instanceRestore } : {}) };
+  return {
+    applied,
+    skipped,
+    ...(unwrittenKeys.length > 0 ? { unwrittenKeys } : {}),
+    ...(instanceRestore ? { instanceRestore } : {}),
+  };
 }

@@ -1592,6 +1592,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           // able to wait for this.
           const persisted: Promise<void> = writeConfigFile(cfgWithOwnerDisplaySecret, {
             expectedConfigPath: configPath,
+            writerLabel: "config/auto-owner-display-secret",
           })
             .then(() => {
               AUTO_OWNER_DISPLAY_SECRET_BY_PATH.delete(configPath);

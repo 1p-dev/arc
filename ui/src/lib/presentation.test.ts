@@ -106,6 +106,7 @@ describe("parsePresentation", () => {
       compact: false,
       sidebar: false,
       viewer: false,
+      desktop: false,
       surface: null,
       env: null,
     });
@@ -147,6 +148,7 @@ describe("parsePresentation, the side panel", () => {
       compact: false,
       sidebar: true,
       viewer: false,
+      desktop: false,
       surface: "sidekick-desktop",
       env: {
         os: "Windows",
@@ -205,6 +207,41 @@ describe("parsePresentation, the viewer window", () => {
 
   it("is not carried onto a next URL -- the window navigates nowhere", () => {
     expect(withPresentationSearch("/chat/main", "?presentation=viewer&os=macOS")).toBe("/chat/main");
+  });
+});
+
+describe("parsePresentation, the desktop window", () => {
+  it("reads presentation=desktop on every route with surface and env", () => {
+    for (const pathname of ["/", "/chat/main", "/chat/agent/main/aa/1f2e", "/inbox", "/dashboard", "/admin/gateway", "/search"]) {
+      const parsed = parsePresentation(
+        pathname,
+        "?presentation=desktop&surface=sidekick-desktop&os=macOS&osVersion=15&device=Studio&app=Sidekick%20desktop",
+      );
+      expect(parsed, pathname).toEqual({
+        compact: false,
+        sidebar: false,
+        viewer: false,
+        desktop: true,
+        surface: "sidekick-desktop",
+        env: {
+          os: "macOS",
+          osVersion: "15",
+          device: "Studio",
+          app: "Sidekick desktop",
+        },
+      });
+      expect(isSidekickPresentation(parsed)).toBe(true);
+    }
+  });
+
+  it("carries desktop presentation parameters across in-app chat rewrites without rebasing", () => {
+    const search = "?presentation=desktop&surface=sidekick-desktop&os=Windows";
+    expect(withPresentationSearch("/chat/agent/main/aa/1f2e", search)).toBe(
+      "/chat/agent/main/aa/1f2e?presentation=desktop&surface=sidekick-desktop&os=Windows",
+    );
+    expect(withPresentationSearch("/", search)).toBe(
+      "/?presentation=desktop&surface=sidekick-desktop&os=Windows",
+    );
   });
 });
 

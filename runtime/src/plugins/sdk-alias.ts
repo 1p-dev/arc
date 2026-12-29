@@ -225,7 +225,7 @@ export function listPluginSdkExportedSubpaths(params: { modulePath?: string } = 
  * depth (intended for trusted operator extensions; in-process plugins already
  * share the process, so this is hygiene rather than a security boundary).
  */
-export const OPERATOR_ONLY_PLUGIN_SDK_SUBPATHS: ReadonlySet<string> = new Set(["host-apps"]);
+export const OPERATOR_ONLY_PLUGIN_SDK_SUBPATHS: ReadonlySet<string> = new Set(["host-apps", "person-activity"]);
 
 export function resolvePluginSdkScopedAliasMap(
   params: { modulePath?: string; includeOperatorOnly?: boolean } = {},

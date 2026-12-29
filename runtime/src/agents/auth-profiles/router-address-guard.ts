@@ -17,7 +17,7 @@ import { routerPluginOutsideAllow } from "./router-plugin-allow.js";
 import { ensureAuthProfileStore, getAuthStoreLoadError } from "./store.js";
 
 export const ROUTER_MOVE_NEEDS_OPERATOR =
-  "a connected router's address is the operator's to change (Admin → Accounts, the router's address); an agent cannot change it. Nothing was changed";
+  "a connected router's address is the operator's to change (Admin → Accounts & Pools, the router's address); an agent cannot change it. Nothing was changed";
 
 const PLUGIN_ADDRESS_PATH = "plugins.entries.cliproxy.config.baseUrl";
 

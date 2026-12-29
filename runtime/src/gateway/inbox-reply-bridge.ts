@@ -17,12 +17,18 @@ import { isHarnessSessionRow } from "../acp/runtime/session-meta.js";
 import { resolveOwnAgentName } from "../agents/agent-name.js";
 import { harnessTurnOutsideRefusal } from "../agents/harness-permissions/index.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
+import { toInboxHeldReply } from "../agents/session-input/inbox-held.js";
 import { systemInputProvenance } from "../agents/session-input/system-input-provenance.js";
-import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../agents/session-input/types.js";
+import type {
+  DeliverSessionInputParams,
+  DeliverSessionInputResult,
+  QueuedSessionInput,
+} from "../agents/session-input/types.js";
 import { readTurnOrigin } from "../agents/turn-origin.js";
 import { harnessDefinitionOf } from "../canon/harnesses/index.js";
 import type { InboxBodyCardSnapshot } from "../channels/operator/card-lifting.js";
 import type {
+  InboxHeldReply,
   InboxThreadMessage,
   InboxThreadPointer,
   InboxThreadReplyTarget,
@@ -56,6 +62,7 @@ import {
   type PointedTurnPageSource,
 } from "./inbox-thread-turn-read.js";
 import { readChatHistoryPageAsync } from "./server-methods/chat-history-page.js";
+import { resolveCooldownAccountDisplayName } from "./session-cooldown-release.js";
 import { ensureAndBindSessionGeneration, resolveSessionGenerationIdentity } from "./session-generation-identity.js";
 import {
   loadSessionEntry,
@@ -69,6 +76,43 @@ export type InboxReplyBridgeDeps = {
     params: DeliverSessionInputParams,
   ) => DeliverSessionInputResult | Promise<DeliverSessionInputResult>;
   readRunDispatchId?: (deliveryId: string) => string | undefined;
+  listHeldReplies?: (options?: { requestIds?: readonly string[]; heldOnly?: boolean }) => QueuedSessionInput[];
+  retryHeldReply?: (params: { requestId: string; idempotencyKey?: string; deliveryId?: string }) =>
+    | Promise<
+        | {
+            retried: true;
+            previousState: "held" | "waiting";
+            deliveryId: string;
+            sessionKey: string;
+            idempotencyKey: string;
+            runDispatchId: string;
+            kind: "reply" | "answer";
+          }
+        | { retried: false }
+      >
+    | {
+        retried: true;
+        previousState: "held" | "waiting";
+        deliveryId: string;
+        sessionKey: string;
+        idempotencyKey: string;
+        runDispatchId: string;
+        kind: "reply" | "answer";
+      }
+    | { retried: false };
+  discardHeldReply?: (params: { requestId: string; idempotencyKey?: string; deliveryId?: string }) => Promise<
+    | {
+        discarded: true;
+        deliveryId: string;
+        sessionKey: string;
+        idempotencyKey: string;
+        kind: "reply" | "answer";
+        hasMoreHeld: boolean;
+      }
+    | { discarded: false }
+  >;
+  settleHeldRepliesForEntry?: (params: { requestId: string; includeAnswers?: boolean }) => Promise<number>;
+  now?: () => number;
   loadGatewayModelCatalog?: () => Promise<Array<{ id: string; name: string; provider: string }>>;
   emitSessionsChanged?: (sessionKey: string) => void;
   warn?: (message: string) => void;
@@ -307,6 +351,10 @@ export function createInboxReplyBridge(
   | "resolveReplySession"
   | "inspectReplyTarget"
   | "readThreadTurn"
+  | "listHeldReplies"
+  | "retryHeldReply"
+  | "discardHeldReply"
+  | "settleHeldRepliesForEntry"
   | "getBodyCard"
   | "recordCardResponse"
 > {
@@ -559,6 +607,63 @@ export function createInboxReplyBridge(
         spec: card.spec,
         data: card.data,
       };
+    },
+
+    listHeldReplies: (requestIds?: readonly string[]): ReadonlyMap<string, InboxHeldReply[]> => {
+      const grouped = new Map<string, InboxHeldReply[]>();
+      if (!deps.listHeldReplies) {
+        return grouped;
+      }
+      const nowMs = deps.now ? deps.now() : Date.now();
+      const rows = deps.listHeldReplies(requestIds ? { requestIds } : undefined);
+      const accountCache = new Map<string, string | undefined>();
+      const resolveAccount = (sessionKey: string): string | undefined => {
+        if (accountCache.has(sessionKey)) {
+          return accountCache.get(sessionKey);
+        }
+        let label: string | undefined;
+        try {
+          label = resolveCooldownAccountDisplayName({ entry: loadSessionEntry(sessionKey).entry });
+        } catch {
+          label = undefined;
+        }
+        accountCache.set(sessionKey, label);
+        return label;
+      };
+      for (const row of rows) {
+        const projected = toInboxHeldReply(row, { nowMs, resolveAccount });
+        if (!projected) {
+          continue;
+        }
+        const list = grouped.get(projected.requestId);
+        if (list) {
+          list.push(projected.reply);
+        } else {
+          grouped.set(projected.requestId, [projected.reply]);
+        }
+      }
+      return grouped;
+    },
+
+    retryHeldReply: async (params) => {
+      if (!deps.retryHeldReply) {
+        return { retried: false };
+      }
+      return await deps.retryHeldReply(params);
+    },
+
+    discardHeldReply: async (params) => {
+      if (!deps.discardHeldReply) {
+        return { discarded: false };
+      }
+      return await deps.discardHeldReply(params);
+    },
+
+    settleHeldRepliesForEntry: async (params) => {
+      if (!deps.settleHeldRepliesForEntry) {
+        return 0;
+      }
+      return await deps.settleHeldRepliesForEntry(params);
     },
 
     recordCardResponse: (params) => recordInboxCardResponse(params),

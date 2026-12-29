@@ -16,7 +16,7 @@
       "choiceLabel": "Synthetic API key",
       "groupId": "synthetic",
       "groupLabel": "Synthetic",
-      "groupHint": "Open-weight models, billed per token or by Subscription Pack",
+      "groupHint": "Open-weight models, billed per token or by subscription",
       "optionKey": "syntheticApiKey",
       "cliFlag": "--synthetic-api-key",
       "cliOption": "--synthetic-api-key <key>",

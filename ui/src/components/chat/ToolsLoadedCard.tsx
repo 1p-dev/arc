@@ -40,7 +40,7 @@ export function ToolsLoadedCard({
       <div className="space-y-0.5 text-xs leading-relaxed text-muted-foreground">
         {subline && <p>{subline}</p>}
         {typeof bumpsRemaining === "number" && bumpsRemaining <= 1 && (
-          <p className="text-[10px] text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]">
+          <p className="text-[10px] text-[hsl(var(--tone-warning-fg))]">
             {bumpsRemaining} bump{bumpsRemaining === 1 ? "" : "s"} left
           </p>
         )}

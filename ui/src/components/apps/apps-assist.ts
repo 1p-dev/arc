@@ -11,14 +11,14 @@ export const APPS_PAGE_ASSIST_DEF = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "The assistant lists apps with the `apps` tool and puts one on the menu or takes it off with `place` and `unplace`, " +
-      "on the operator's own turns only. Opening an app is the operator's: the assistant gives the link and does not open it.",
+      "The assistant lists apps with the `apps` tool and arranges pages and the ribbon with `place`/`unplace`, `pages`/`page_*` and `rail`/`rail_*`, " +
+      "on the operator's turns and work they passed on. Opening an app is the operator's: the assistant gives the link and does not open it.",
   },
   summary:
     "The Apps page: every Arc app, one row each, Arc's own first and then the apps of the project on screen (or of every " +
     "project in All projects). A row shows the app's title, one line on what it is and where it comes from, Arc or a " +
     "project's name. An app that opens as a page, Arc's own or a project's, has an Open link and an On the menu switch: " +
-    "on puts the app in the main menu, off takes it out, and the switch applies at once. A project's app opens as Arc's " +
+    "on puts the app on the ribbon, off takes it off, and the switch applies at once. A project's app opens as Arc's " +
     "own do, with no approval step, and stays with its own project. An app that does not read says what is wrong. The page updates by itself when an app is added, fixed or placed.",
   skills: ["arc-apps"],
   panel: { title: "Apps", placeholder: "Ask about your apps…" },

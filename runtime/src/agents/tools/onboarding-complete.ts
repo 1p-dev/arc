@@ -71,6 +71,7 @@ import {
   resolvePlayerOneWorkspacesDir as getWorkspacesDir,
   playerOneWorkspaceStatePath as workspaceStatePath,
 } from "../../canon/paths.js";
+import { curatedCatalogueRevision } from "../../catalog/curated-models.js";
 import {
   OPERATOR_AGENT_NOTES_MAX_BYTES,
   readOperatorCardNotes,
@@ -85,16 +86,20 @@ import { checkSpeechLanguage } from "../../infra/speech-language.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { FIRST_RUN_GUIDE_SKILL } from "../../platform/onboarding-constants.js";
 import { isOnlySignUpWelcomeNotes } from "../../platform/sign-up-welcome-section.js";
+import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
 import { loadSkill, unloadSkill } from "../../sessions/session-skill-state.js";
+import { updateUiPrefs } from "../../ui-prefs/store.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { WORKSPACE_BOOTSTRAP_FILENAME, removeWorkspaceBootstrapFile } from "../workspace-bootstrap-file.js";
 import { appendToNotes } from "./operator-notes.js";
 import { updateAgentFieldsSafely } from "./site-admin.js";
 
 const log = createSubsystemLogger("agents/onboarding-complete");
 
 const WORKSPACE_STATE_VERSION = 1;
-const BOOTSTRAP_FILENAME = "BOOTSTRAP.md";
+const BOOTSTRAP_FILENAME = WORKSPACE_BOOTSTRAP_FILENAME;
 const ONBOARDING_FILENAME = "ONBOARDING.md";
+const MODEL_NEWS_SEEN_REVISION_PREFS_KEY = "modelNews.seenRevision";
 
 function jsonText(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
@@ -485,6 +490,25 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
           });
         }
 
+        // Seed modelNews.seenRevision at the catalog revision in hand before
+        // setupCompletedAt lands on disk, so a fresh main install never lets a
+        // racing onboarding.status check open past model news over the first
+        // chat. Already-running installs never finish BOOTSTRAP.md again, so a
+        // missing mark there stays untouched.
+        if (finishingFirstRun && agentId === DEFAULT_AGENT_ID) {
+          const currentRevision = curatedCatalogueRevision();
+          const seeded = updateUiPrefs((prefs) =>
+            prefs[MODEL_NEWS_SEEN_REVISION_PREFS_KEY] === undefined
+              ? { [MODEL_NEWS_SEEN_REVISION_PREFS_KEY]: currentRevision }
+              : {},
+          );
+          if (Object.hasOwn(seeded, MODEL_NEWS_SEEN_REVISION_PREFS_KEY)) {
+            undo.push(async () => {
+              updateUiPrefs(() => ({ [MODEL_NEWS_SEEN_REVISION_PREFS_KEY]: null }));
+            });
+          }
+        }
+
         // 1. Record completion (the critical marker).
         await atomicWrite(stateFile, buildState(priorState?.toString("utf8") ?? null, new Date().toISOString()));
         undo.push(async () => {
@@ -497,11 +521,11 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
 
         // 2. Remove the bootstrap doc(s) the agent was following.
         const deleted: string[] = [];
-        if (priorBootstrap !== null) {
-          await fs.unlink(bootstrapFile);
-          undo.push(async () => {
-            await fs.writeFile(bootstrapFile, priorBootstrap);
-          });
+        const removedBootstrap = await removeWorkspaceBootstrapFile(dir, priorBootstrap);
+        if (removedBootstrap.removed) {
+          if (removedBootstrap.undo) {
+            undo.push(removedBootstrap.undo);
+          }
           deleted.push(BOOTSTRAP_FILENAME);
         }
         if (priorOnboarding !== null) {

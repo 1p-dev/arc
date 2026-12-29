@@ -175,6 +175,11 @@ export const HOT_PATH_ENTRIES = [
     category: "startup",
     why: "boot-time harness subagent root repair (audit row #17, slice I)",
   },
+  {
+    file: "src/sidebar/last-reply-fill.ts",
+    category: "startup",
+    why: "one-time background fill of the chat list's last replies, started at gateway boot",
+  },
 
   // Hot RPC handlers, proxies, and inbound hooks
   {
@@ -186,6 +191,16 @@ export const HOT_PATH_ENTRIES = [
     file: "src/gateway/server-methods/sidebar.ts",
     category: "rpc",
     why: "sidebar.chats.list RPC handler (audit row #6, slice C)",
+  },
+  {
+    file: "src/sidebar/chat-row-rpc.ts",
+    category: "rpc",
+    why: "sidebar.chats.get RPC handler, asked for a row each time its chat changes",
+  },
+  {
+    file: "src/sidebar/unread-summary-rpc.ts",
+    category: "rpc",
+    why: "sidebar.chats.unread_summary RPC handler, asked again as chats are read and answered",
   },
   {
     file: "src/gateway/server-methods/session-index.ts",

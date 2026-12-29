@@ -14,6 +14,7 @@ import { ButtonStyle } from "discord-api-types/v10";
 import {
   buildCommandTextFromArgs,
   findCommandByNativeName,
+  isChannelOwnerSender,
   listChatCommands,
   resolveCommandArgChoices,
   resolveStoredModelOverride,
@@ -42,6 +43,7 @@ import {
   renderDiscordModelPickerModelsView,
   renderDiscordModelPickerProvidersView,
   renderDiscordModelPickerRecentsView,
+  stripDiscordModelProfileSuffix,
   toDiscordModelPickerMessagePayload,
   type DiscordModelPickerCommandContext,
 } from "./model-picker.js";
@@ -258,15 +260,61 @@ async function resolveDiscordModelPickerRoute(params: {
   });
 }
 
+function isDiscordPickerSessionSandboxed(cfg: PlayerOneConfig, agentId: string, sessionKey: string): boolean {
+  const normalizedAgent = agentId.trim().toLowerCase() || "main";
+  const agentEntry = cfg.agents?.list?.find((entry) => entry.id.trim().toLowerCase() === normalizedAgent);
+  const rawMode = (agentEntry?.sandbox?.mode ?? cfg.agents?.defaults?.sandbox?.mode ?? "off").trim();
+  if (!rawMode || rawMode === "off" || rawMode === "none" || rawMode === "disabled") {
+    return false;
+  }
+  if (rawMode !== "non-main") {
+    return true;
+  }
+  const mainKey =
+    cfg.session?.scope === "global"
+      ? "global"
+      : `agent:${normalizedAgent}:${(cfg.session?.mainKey ?? "main").trim().toLowerCase() || "main"}`;
+  return sessionKey.trim().toLowerCase() !== mainKey;
+}
+
+function canShowAccountInDiscordModelPicker(params: {
+  cfg: PlayerOneConfig;
+  interaction: CommandInteraction | ButtonInteraction | StringSelectMenuInteraction;
+  accountId: string;
+  route: ResolvedAgentRoute;
+}): boolean {
+  const key = params.route.sessionKey.trim().toLowerCase();
+  if (
+    params.interaction.guild ||
+    params.interaction.channel?.type !== ChannelType.DM ||
+    key.includes(":group:") ||
+    key.includes(":channel:")
+  ) {
+    return false;
+  }
+  return (
+    isChannelOwnerSender({
+      cfg: params.cfg,
+      channel: "discord",
+      accountId: params.accountId,
+      senderId: params.interaction.user?.id,
+    }) && !isDiscordPickerSessionSandboxed(params.cfg, params.route.agentId, params.route.sessionKey)
+  );
+}
+
 function resolveDiscordModelPickerCurrentModel(params: {
   cfg: ReturnType<typeof loadConfig>;
   route: ResolvedAgentRoute;
   data: Awaited<ReturnType<typeof loadDiscordModelPickerData>>;
+  preserveAccount?: boolean;
 }): string | undefined {
   // No default model (no provider connected) and no pin: there is no current model.
   const resolvedDefault = params.data.resolvedDefault;
   const fallback = resolvedDefault
-    ? buildDiscordModelPickerCurrentModel(resolvedDefault.provider, resolvedDefault.model)
+    ? buildDiscordModelPickerCurrentModel(
+        resolvedDefault.provider,
+        stripDiscordModelProfileSuffix(resolvedDefault.model),
+      )
     : undefined;
   try {
     const storePath = resolveStorePath(params.cfg.session?.store, {
@@ -278,14 +326,21 @@ function resolveDiscordModelPickerCurrentModel(params: {
       storePath,
       sessionKey: params.route.sessionKey,
     });
-    if (!override?.model) {
+    const strippedOverrideModel = override?.model ? stripDiscordModelProfileSuffix(override.model) : "";
+    if (!strippedOverrideModel) {
       return fallback;
     }
-    const provider = (override.provider || resolvedDefault?.provider || "").trim();
+    const provider = (override?.provider || resolvedDefault?.provider || "").trim();
     if (!provider) {
       return fallback;
     }
-    return `${provider}/${override.model}`;
+    const rawOverrideModel =
+      params.preserveAccount === true && override?.source === "session" ? sessionEntry?.modelOverride?.trim() : "";
+    const shownModel =
+      rawOverrideModel && stripDiscordModelProfileSuffix(rawOverrideModel) === strippedOverrideModel
+        ? rawOverrideModel
+        : strippedOverrideModel;
+    return `${provider}/${shownModel}`;
   } catch {
     return fallback;
   }
@@ -308,10 +363,17 @@ export async function replyWithDiscordModelPickerProviders(params: {
     threadBindings: params.threadBindings,
   });
   const data = await loadDiscordModelPickerData(params.cfg, route.agentId);
+  const preserveAccount = canShowAccountInDiscordModelPicker({
+    cfg: params.cfg,
+    interaction: params.interaction,
+    accountId: params.accountId,
+    route,
+  });
   const currentModel = resolveDiscordModelPickerCurrentModel({
     cfg: params.cfg,
     route,
     data,
+    preserveAccount,
   });
   const quickModels = await readDiscordModelPickerRecentModels({
     scope: resolveDiscordModelPickerPreferenceScope({
@@ -333,6 +395,7 @@ export async function replyWithDiscordModelPickerProviders(params: {
     page: 1,
     providerPage: 1,
     currentModel,
+    preserveAccount,
     quickModels,
   });
   const payload = {
@@ -469,10 +532,17 @@ export async function handleDiscordModelPickerInteraction(params: {
     threadBindings: ctx.threadBindings,
   });
   const pickerData = await loadDiscordModelPickerData(ctx.cfg, route.agentId);
+  const preserveAccount = canShowAccountInDiscordModelPicker({
+    cfg: ctx.cfg,
+    interaction,
+    accountId: ctx.accountId,
+    route,
+  });
   const currentModelRef = resolveDiscordModelPickerCurrentModel({
     cfg: ctx.cfg,
     route,
     data: pickerData,
+    preserveAccount,
   });
   const allowedModelRefs = buildDiscordModelPickerAllowedModelRefs(pickerData);
   const preferenceScope = resolveDiscordModelPickerPreferenceScope({
@@ -493,6 +563,7 @@ export async function handleDiscordModelPickerInteraction(params: {
       data: pickerData,
       quickModels,
       currentModel: currentModelRef,
+      preserveAccount,
       provider: parsed.provider,
       page: parsed.page,
       providerPage: parsed.providerPage,
@@ -511,6 +582,7 @@ export async function handleDiscordModelPickerInteraction(params: {
       data: pickerData,
       page: parsed.page,
       currentModel: currentModelRef,
+      preserveAccount,
     });
 
     await params.safeInteractionCall("model picker update", () =>
@@ -535,6 +607,7 @@ export async function handleDiscordModelPickerInteraction(params: {
       page: parsed.page ?? 1,
       providerPage: parsed.providerPage ?? 1,
       currentModel: currentModelRef,
+      preserveAccount,
       quickModels,
     });
 
@@ -561,6 +634,7 @@ export async function handleDiscordModelPickerInteraction(params: {
       page: 1,
       providerPage: parsed.providerPage ?? parsed.page,
       currentModel: currentModelRef,
+      preserveAccount,
       quickModels,
     });
 
@@ -601,6 +675,7 @@ export async function handleDiscordModelPickerInteraction(params: {
       page: parsed.page,
       providerPage: parsed.providerPage ?? 1,
       currentModel: currentModelRef,
+      preserveAccount,
       pendingModel: modelRef,
       pendingModelIndex: modelIndex,
       quickModels,

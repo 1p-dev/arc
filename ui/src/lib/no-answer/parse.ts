@@ -73,6 +73,9 @@ function readCause(value: unknown): NoAnswerCause | undefined {
     poolId: text(value.poolId),
     poolState: value.poolState === "chat_off" || value.poolState === "gone" ? value.poolState : undefined,
     removedAt: time(value.removedAt),
+    resetAt: time(value.resetAt),
+    untilGiven: value.untilGiven === true ? true : undefined,
+    canConnectOwnAi: value.canConnectOwnAi === true ? true : undefined,
   });
 }
 

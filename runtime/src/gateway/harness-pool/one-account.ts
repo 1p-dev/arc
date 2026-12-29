@@ -53,5 +53,5 @@ export function onlyAccountStop(provider: string, harness: string | undefined, m
   const pick = harnessTakesNamedAccount(harness)
     ? ", name another account for it (/model <provider/model>@<account>)"
     : "";
-  return `This chat stays on one ${providerConsumerLabel(provider)} account, and that account can't serve this request, so nothing was sent. ${mayPass ? "Try again in a moment. If that doesn't help, check" : "Check"} on Admin, Accounts that it is on and in this chat's account pool. Or switch the chat to another model${pick}, or start a new chat.`;
+  return `This chat stays on one ${providerConsumerLabel(provider)} account, and that account can't serve this request, so nothing was sent. ${mayPass ? "Try again in a moment. If that doesn't help, check" : "Check"} on Admin, Accounts & Pools that it is on and in this chat's account pool. Or switch the chat to another model${pick}, or start a new chat.`;
 }

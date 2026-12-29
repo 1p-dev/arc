@@ -205,7 +205,9 @@ async function addMatrixAccount(params: {
     accountId,
     input,
   }) as CoreConfig;
-  await runtime.config.writeConfigFile(updated as never);
+  await runtime.config.writeConfigFile(updated as never, {
+    writerLabel: "extension/matrix.cli-account-add",
+  });
   const accountConfig = resolveMatrixAccountConfig({ cfg: updated, accountId });
 
   let verificationBootstrap: MatrixCliAccountAddResult["verificationBootstrap"] = {
@@ -244,7 +246,9 @@ async function addMatrixAccount(params: {
         const withAvatar = updateMatrixAccountConfig(latestCfg, accountId, {
           avatarUrl: synced.resolvedAvatarUrl,
         });
-        await runtime.config.writeConfigFile(withAvatar as never);
+        await runtime.config.writeConfigFile(withAvatar as never, {
+          writerLabel: "extension/matrix.cli-avatar-sync",
+        });
         resolvedAvatarUrl = synced.resolvedAvatarUrl;
       }
       profile = {

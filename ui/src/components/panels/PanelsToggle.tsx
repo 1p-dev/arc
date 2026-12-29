@@ -1,5 +1,6 @@
 import { PanelRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { usePanelsToggle } from "@/lib/panels-toggle-store";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
 import { SIDE_TOGGLE_CLASS } from "@/components/nav/side-toggle";
@@ -15,21 +16,29 @@ const SHORTCUT_LABEL =
  * divider, which sat over the chat and moved with the divider.
  */
 export function PanelsToggle() {
-  const toggle = usePanelsToggle();
+  const live = usePanelsToggle();
+  const { previewActive } = useSidebarCollapse();
+  // On the first render of a chat this browser last saw with tabs open, keep
+  // the hide button in place before the workspace mounts and registers its handler.
+  // Stay disabled until the workspace wires its handler so no press is lost silently.
+  const toggle = live ?? (previewActive ? { mode: "hide" as const, count: 0, attention: null, onToggle: undefined } : null);
   if (!toggle) return null;
   const { mode, count, attention, onToggle } = toggle;
+  const disabled = !onToggle;
   const label = mode === "hide" ? "Hide the tabs" : mode === "show" ? `Show the tabs (${count})` : "Open the files";
   return (
     <button
       type="button"
       data-panels-toggle={mode}
+      disabled={disabled}
       onClick={onToggle}
       aria-label={label}
       aria-expanded={mode === "hide"}
-      title={`${label} (${SHORTCUT_LABEL})`}
+      title={disabled ? undefined : `${label} (${SHORTCUT_LABEL})`}
       className={cn(
         SIDE_TOGGLE_CLASS,
         mode === "hide" && "text-foreground",
+        disabled && "cursor-default hover:bg-card",
         attention === "discover" && "panel-nudge-pulse ring-2 ring-[hsl(var(--brand-icon))]/40",
         attention === "activity" && "panel-activity-flash",
       )}

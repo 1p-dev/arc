@@ -87,7 +87,7 @@ export function PlayerOnePlansCard({ onDone, onUseKey }: { onDone: () => void; o
           ) : state.kind === "found" ? (
             <div>
               <p className="text-sm text-foreground">Your Player One account includes:</p>
-              <ul className="mt-3 divide-y divide-border overflow-hidden rounded-lg shadow-[inset_0_0_0_1px_hsl(var(--border))]">
+              <ul className="mt-3 divide-y divide-[hsl(var(--divider))] border-t border-[hsl(var(--divider))]">
                 {state.plans.map((plan) => (
                   <PlanItem
                     key={plan.id}
@@ -172,7 +172,7 @@ function PlanItem({
 }) {
   const pill = PILL[plan.pill];
   return (
-    <li className="flex items-center gap-4 px-4 py-3.5" data-plan-row={plan.id}>
+    <li className="flex items-center gap-4 py-3.5 last:pb-0" data-plan-row={plan.id}>
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate text-sm font-semibold text-foreground">{plan.name}</span>

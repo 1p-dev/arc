@@ -3729,7 +3729,7 @@ function mergeInheritedRow(
 export function resolveCatalogueInheritance(files: readonly ProviderFile[]): FormatResult<ProviderFile[]> {
   const currentByRef = new Map<string, { provider: string; row: CatalogueRow }>();
   for (const file of files) {
-    for (const row of file.models) {
+    for (const row of [...file.models, ...file.disabled]) {
       currentByRef.set(`${file.provider}/${row.id}`, { provider: file.provider, row });
     }
   }

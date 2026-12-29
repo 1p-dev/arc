@@ -5,7 +5,7 @@ import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, use
 import { AudioLines, Camera, ClipboardList, Loader2, Mic, Paperclip, PauseCircle, PencilLine, Phone, Settings2, SlidersHorizontal, Speech, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
+import { ComposerPrimitive, AttachmentPrimitive, useComposerRuntime } from "@assistant-ui/react";
 import { ComposerTextInput } from "./composer-input";
 import {
   COMPOSER_ATTACHMENT_REMOVE_CLASS,
@@ -24,6 +24,10 @@ import { useAui, useAuiState } from "@assistant-ui/store";
 import { cn } from "@/lib/utils";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { BelowComposerRow } from "@/components/chat/BelowComposerRow";
+import {
+  planBlankChatDraftSwitch,
+  type BlankChatDraftSnapshot,
+} from "@/lib/blank-chat-project-switch";
 import { Progress } from "@/components/ui/progress";
 import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import {
@@ -593,12 +597,22 @@ const VoiceCallButton = ({
 export const ComposerDraftPersister = ({
   draftId,
   discardRef,
+  preserveSwitchKey = 0,
+  carryOverRef,
+  liveDraftRef,
 }: {
   draftId: string;
   discardRef: MutableRefObject<((discardedText?: string) => void) | null>;
+  preserveSwitchKey?: number;
+  carryOverRef?: MutableRefObject<BlankChatDraftSnapshot | null>;
+  liveDraftRef?: MutableRefObject<(() => BlankChatDraftSnapshot) | null>;
 }) => {
   const aui = useAui();
   const text = useAuiState((s) => s.composer.text);
+  const [activeStorageKey, setActiveStorageKey] = useState(draftId);
+  const storageKeyRef = useRef(draftId);
+  const prevDraftIdRef = useRef(draftId);
+  const handledSwitchKeyRef = useRef(preserveSwitchKey);
   const latestTextRef = useRef(text);
   const lastPersistedTextRef = useRef<string | null>(null);
   const restoredRef = useRef(false);
@@ -611,22 +625,144 @@ export const ComposerDraftPersister = ({
   persistLatestRef.current = () => {
     if (discardPendingRef.current) return;
     const latest = latestTextRef.current;
-    writeComposerDraft(draftId, latest);
+    writeComposerDraft(storageKeyRef.current, latest);
     lastPersistedTextRef.current = latest;
   };
   if (!schedulerRef.current) {
     schedulerRef.current = createComposerDraftScheduler(() => persistLatestRef.current());
   }
 
+  useEffect(() => {
+    if (!liveDraftRef) return;
+    const readSnapshot = (): BlankChatDraftSnapshot => {
+      const state = aui.composer().getState();
+      const files = (state.attachments ?? []).flatMap((attachment) =>
+        "file" in attachment && attachment.file instanceof File ? [attachment.file] : [],
+      );
+      return {
+        text: state.text,
+        files,
+        storageKey: storageKeyRef.current,
+      };
+    };
+    liveDraftRef.current = readSnapshot;
+    return () => {
+      if (liveDraftRef.current === readSnapshot) liveDraftRef.current = null;
+    };
+  }, [aui, liveDraftRef]);
+
   // The composer is visible while transcript history settles, so restore the
-  // session-bound draft before paint rather than flashing an empty input.
+  // session-bound draft before paint rather than flashing an empty input. When
+  // `draftId` changes while mounted, either swap slots normally or (when
+  // triggered by the new-chat project line) keep live words and attachments
+  // without clobbering a draft already waiting for the target project.
   useLayoutEffect(() => {
-    if (restoredRef.current) return;
-    restoredRef.current = true;
-    const saved = readComposerDraft(draftId) ?? "";
-    lastPersistedTextRef.current = saved;
-    if (aui.composer().getState().text !== saved) aui.composer().setText(saved);
-  }, [aui, draftId]);
+    if (!restoredRef.current) {
+      restoredRef.current = true;
+      prevDraftIdRef.current = draftId;
+      handledSwitchKeyRef.current = preserveSwitchKey;
+      const carry = carryOverRef?.current ?? null;
+      if (carry && carryOverRef) {
+        carryOverRef.current = null;
+        const plan = planBlankChatDraftSwitch({
+          preserve: true,
+          previousStorageKey: carry.storageKey,
+          nextDraftId: draftId,
+          liveText: carry.text,
+          hasAttachments: carry.files.length > 0,
+          nextDraftExists: readComposerDraft(draftId) !== null,
+        });
+        storageKeyRef.current = plan.storageKey;
+        setActiveStorageKey(plan.storageKey);
+        if (plan.kind === "move") {
+          if (plan.removeKey) removeComposerDraft(plan.removeKey);
+          if (plan.writeText) writeComposerDraft(plan.storageKey, plan.writeText);
+        } else if (plan.kind === "keep-source-key" && carry.text) {
+          writeComposerDraft(plan.storageKey, carry.text);
+        }
+        const nextText = plan.kind === "swap" ? (readComposerDraft(draftId) ?? "") : carry.text;
+        lastPersistedTextRef.current = nextText;
+        latestTextRef.current = nextText;
+        if (aui.composer().getState().text !== nextText) aui.composer().setText(nextText);
+        if (carry.files.length > 0) {
+          void (async () => {
+            const lost: string[] = [];
+            for (const file of carry.files) {
+              try {
+                await aui.composer().addAttachment(file);
+              } catch {
+                lost.push(file.name);
+              }
+            }
+            if (lost.length > 0) {
+              toast.error(
+                lost.length === 1
+                  ? `"${lost[0]}" could not be kept in the draft. Attach it again before sending.`
+                  : `${lost.length} attachments could not be kept in the draft. Attach them again before sending.`,
+              );
+            }
+          })();
+        }
+        return;
+      }
+      const saved = readComposerDraft(draftId) ?? "";
+      storageKeyRef.current = draftId;
+      setActiveStorageKey(draftId);
+      lastPersistedTextRef.current = saved;
+      if (aui.composer().getState().text !== saved) aui.composer().setText(saved);
+      return;
+    }
+
+    if (prevDraftIdRef.current === draftId) return;
+    const preserve = preserveSwitchKey !== handledSwitchKeyRef.current;
+    handledSwitchKeyRef.current = preserveSwitchKey;
+    prevDraftIdRef.current = draftId;
+
+    const composerState = aui.composer().getState();
+    const liveText = composerState.text;
+    const hasAttachments = (composerState.attachments?.length ?? 0) > 0;
+    const previousKey = storageKeyRef.current;
+    const plan = planBlankChatDraftSwitch({
+      preserve,
+      previousStorageKey: previousKey,
+      nextDraftId: draftId,
+      liveText,
+      hasAttachments,
+      nextDraftExists: readComposerDraft(draftId) !== null,
+    });
+    schedulerRef.current?.cancel();
+
+    if (plan.kind === "swap") {
+      if (!discardPendingRef.current && latestTextRef.current !== lastPersistedTextRef.current) {
+        writeComposerDraft(previousKey, latestTextRef.current);
+      }
+      discardPendingRef.current = false;
+      discardedTextRef.current = null;
+      storageKeyRef.current = plan.storageKey;
+      setActiveStorageKey(plan.storageKey);
+      const saved = readComposerDraft(plan.storageKey) ?? "";
+      lastPersistedTextRef.current = saved;
+      latestTextRef.current = saved;
+      if (liveText !== saved) aui.composer().setText(saved);
+      return;
+    }
+
+    if (plan.kind === "move") {
+      if (plan.removeKey) removeComposerDraft(plan.removeKey);
+      storageKeyRef.current = plan.storageKey;
+      setActiveStorageKey(plan.storageKey);
+      if (plan.writeText) writeComposerDraft(plan.storageKey, plan.writeText);
+      lastPersistedTextRef.current = plan.writeText;
+      return;
+    }
+
+    // `keep-source-key`: leave the target project's waiting draft untouched in
+    // storage and keep persisting under the prior key.
+    if (!discardPendingRef.current && liveText !== lastPersistedTextRef.current) {
+      writeComposerDraft(previousKey, liveText);
+      lastPersistedTextRef.current = liveText;
+    }
+  }, [aui, carryOverRef, draftId, preserveSwitchKey]);
 
   useEffect(() => {
     const scheduler = schedulerRef.current;
@@ -657,8 +793,8 @@ export const ComposerDraftPersister = ({
     schedulerRef.current?.cancel();
     discardPendingRef.current = true;
     discardedTextRef.current = discardedText;
-    removeComposerDraft(draftId);
-  }, [draftId]);
+    removeComposerDraft(storageKeyRef.current);
+  }, []);
 
   useEffect(() => {
     discardRef.current = discard;
@@ -669,7 +805,7 @@ export const ComposerDraftPersister = ({
 
   // Text offered to this chat from elsewhere in Arc (an app's "Answer in the chat", lib/chat-draft-handoff.ts) joins
   // what the person has typed, and is never sent by itself nor written while they are typing in the box.
-  useOfferedDraft(draftId, {
+  useOfferedDraft(activeStorageKey, {
     focusedBox: () => {
       const active = document.activeElement;
       return active instanceof HTMLTextAreaElement && active.closest(".composer-root") ? active : null;
@@ -683,10 +819,11 @@ export const ComposerDraftPersister = ({
     return () => {
       schedulerRef.current?.cancel();
       if (discardPendingRef.current) return;
+      if (carryOverRef?.current) return;
       if (latestTextRef.current === lastPersistedTextRef.current) return;
-      writeComposerDraft(draftId, latestTextRef.current);
+      writeComposerDraft(storageKeyRef.current, latestTextRef.current);
     };
-  }, [draftId]);
+  }, [carryOverRef]);
 
   return null;
 };
@@ -703,7 +840,7 @@ function SpeakBackSavingIcon({ className }: { className?: string }) {
   return <Loader2 className={cn(className, "animate-spin")} />;
 }
 
-export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideSpeakBack, hideVoiceCall, hideVoiceMessage, hideModelControls, onSend, homeQuickActions, keyboardOpen }: { extra?: ReactNode; footnote?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideSpeakBack?: boolean; hideVoiceCall?: boolean; hideVoiceMessage?: boolean; hideModelControls?: boolean; onSend?: () => void; homeQuickActions?: boolean; keyboardOpen: boolean }) => {
+export const Composer = ({ extra, belowLeading, footnote, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideSpeakBack, hideVoiceCall, hideVoiceMessage, hideModelControls, onSend, homeQuickActions, keyboardOpen, draftSwitchKey, draftCarryOverRef, liveDraftRef }: { extra?: ReactNode; belowLeading?: ReactNode; footnote?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideSpeakBack?: boolean; hideVoiceCall?: boolean; hideVoiceMessage?: boolean; hideModelControls?: boolean; onSend?: () => void; homeQuickActions?: boolean; keyboardOpen: boolean; draftSwitchKey?: number; draftCarryOverRef?: MutableRefObject<BlankChatDraftSnapshot | null>; liveDraftRef?: MutableRefObject<(() => BlankChatDraftSnapshot) | null> }) => {
   // Which of the three surfaces this is (hooks/use-surface.ts). The Player One
   // Sidekick side panel is narrower than the tablet breakpoint and is not a
   // phone: it is a desktop area with a mouse and a keyboard, so it takes the
@@ -800,6 +937,8 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   const { settings: voiceSettings, update: updateVoiceSettings } = useVoiceSettings();
   const voiceEnabled = useVoiceEnabled();
   const aui = useAui();
+  const composerRuntime = useComposerRuntime({ optional: true });
+  const pendingDictationSelRef = useRef<{ text: string; selection: { start: number; end: number } } | null>(null);
   // One pair of hidden file inputs for the whole composer -- the paperclip
   // menu and the mobile home Photo shortcut both drive these.
   const fileInputs = useComposerFileInputs();
@@ -910,13 +1049,19 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
     autoSubmitSensitivity: voiceSettings.autoSubmitSensitivity,
     speakBackPending,
     getTextAndSelection: () => {
-      const text = aui.composer().getState().text;
+      const text = (composerRuntime?.getState() ?? aui.composer().getState()).text;
       const el = textareaRef.current;
+      const pending = pendingDictationSelRef.current;
+      if (pending && pending.text === text && el && el.value !== text) {
+        return { text, selection: pending.selection };
+      }
+      pendingDictationSelRef.current = null;
       const start = el && typeof el.selectionStart === "number" ? el.selectionStart : text.length;
       const end = el && typeof el.selectionEnd === "number" ? el.selectionEnd : start;
       return { text, selection: { start, end } };
     },
     setTextAndSelection: (text, selection) => {
+      pendingDictationSelRef.current = { text, selection };
       aui.composer().setText(text);
       const el = textareaRef.current;
       if (el && document.activeElement === el) {
@@ -1055,8 +1200,9 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
     () => (usualKey ? (usualModelsRead ?? { ...HARNESS_MODELS_UNREAD, harness: usualHarnessId }) : null),
     [usualHarnessId, usualKey, usualModelsRead],
   );
-  // Sending never waits for the place.
-  needsModelSelectionRef.current = placeKnown && modelState?.needsSelection === true;
+  // Sending never waits for the place. When the model controls are hidden (e.g. an Inbox entry or damaged chat), there
+  // is no picker to open, so sending must not block waiting for a pick.
+  needsModelSelectionRef.current = !hideModelControls && placeKnown && modelState?.needsSelection === true;
   const [fitProvider, fitModelId] = splitModelRef(modelState?.effectiveModel ?? null);
   const activeModelForFit = modelState?.current ?? null;
   const modelControlsReady = modelState?.ready === true;
@@ -1766,9 +1912,11 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
       >
         <div className="flex flex-col flex-1 min-w-0">
           <ComposerDraftPersister
-            key={composerDraftId}
             draftId={composerDraftId}
             discardRef={discardDraftRef}
+            preserveSwitchKey={draftSwitchKey}
+            carryOverRef={draftCarryOverRef}
+            liveDraftRef={liveDraftRef}
           />
           {/* Attachments sit OUTSIDE the collapsing draft surface, so they stay
               visible while the recorder is open (#536). The operator: "have the
@@ -2145,6 +2293,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
           agent, or who the owner talks to in a chat another instance started,
           beside the page's own footnote to the composer. */}
       <BelowComposerRow
+        leading={!started ? belowLeading : undefined}
         // Only once the chat has started (operator, 2026-09-23): on the new
         // chat page the hero line already says the agent is shared and where
         // it runs, so the composer does not repeat it.

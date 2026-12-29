@@ -6,7 +6,7 @@
 // 2026-10-07) and Fable 5.2 ($0.20, 0.025x, the multiplier Fable 5.1's reads took at its 1 Sep 2026 release). Every
 // curated Anthropic model uses the one-hour cache policy (params.cache_control, ttl 1h), whose writes are 2x input.
 //
-// ORDER: Opus 5.5 leads (recommended, or Opus 5.6 in builds with every fix the 5.6 default needs), followed by Opus 5.6, Fable 5.2, Fable 5.1, Sonnet and Haiku. This is PRESENTATION only;
+// ORDER: Opus 5.6 leads (recommended), followed by Fable 5.2, Fable 5.1, Sonnet and Haiku. This is PRESENTATION only;
 // `recommended` owns routing and provider defaults.
 //
 // Anthropic ships two tokenizers, split at Opus 4.7 (everything from 4.7 onward counts the same text roughly 30%
@@ -91,65 +91,6 @@
     "note": "Artificial Analysis's measurements of this provider's own API (end-to-end time for 500 tokens), graded 0 to 10; its figures are not published here",
   },
   "models": [
-    // Opus 5.5 replaced Opus 5 on 2026-09-22; the Opus 5 and Opus 4.8 rows were dropped the same day as fully
-    // superseded (curation, not retirement: Anthropic still serves both, so they are not in `removed` and stale pins
-    // repoint to this flagship). Since Sonnet 5.5 replaced Sonnet 5 on 2026-09-28, Haiku 4.5 was the only Anthropic
-    // row that could switch thinking off and accept a forced tool choice; Haiku 5.5 (2026-10-07) can too. Opus 5.5 shares Fable 5.1's API shape rather
-    // than Opus 5's: thinking is always on (no "off", no
-    // "minimal"; {type:"disabled"} and budget mode both 400) and a forced tool choice 400s. Anthropic's API default
-    // effort is medium; the platform floor still starts sessions at high.
-    //
-    // No `fast`: Anthropic's fast mode is a research preview, Claude API only and by access request, and never over a
-    // subscription (OAuth) login, so no instance can reach it (operator ruling, 2026-09-23).
-    {
-      "id": "claude-opus-5-5",
-      "name": "Claude Opus 5.5",
-      "family": "claude-opus-5.5",
-      // The short name a config labels this row with and an operator types (`/model opus`); it moves with the tier.
-      "alias": "opus",
-      // The acpx Claude adapter and the Claude CLI both call the Opus tier `opus`.
-      "harnessNames": { "claude": "opus", "claude-cli": "opus" },
-      "recommended": true,
-      "api": "anthropic-messages",
-      "reasoning": true,
-      "input": ["text", "image", "document"],
-      "contextWindow": 1000000,
-      "maxTokens": 128000,
-      // $4/$20 in/out; cache reads $0.20 (0.05x); one-hour writes $8 (2x).
-      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 8 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 10, Claude Opus 5.5 high (adaptive) index 53.6;
-      // speed 4 at low, 12.05 s for 500 tokens on Anthropic.
-      "grades": { "power": 10, "speed": 4 },
-      "tokenizerFamily": "anthropic-4.7+",
-      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
-      // Always-on adaptive thinking: depth via output_config.effort only; "low" minimizes, never disables.
-      "effort": {
-        "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
-        "native": "adaptive",
-        "default": "high",
-        "adaptive": true,
-        "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium.",
-      },
-      // Declared deferred tool universe: mechanism detail on CuratedModelCompat.supportsDeferredToolUniverse. Opus
-      // 5.5 is in Anthropic's tool search model table.
-      "compat": { "supportsDeferredToolUniverse": true, "anthropicAdaptiveThinking": true },
-      // Anthropic's adaptive generation refuses non-default sampling parameters
-      // (platform.claude.com/docs/en/models/sonnet-5-5/migration-guide, read 2026-09-28), and our requests have always
-      // dropped temperature, top_p and top_k for this row.
-      "refusedParams": ["temperature", "top_p", "top_k"],
-      "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
-      "systemRoleMessages": true,
-      // Refuses a FORCED tool choice like Fable 5.1: tool_choice {"type":"any"} and {"type":"tool","name":...} both
-      // 400. It takes tools normally, so this must NEVER be graded tool-use: "unsupported".
-      "forcedToolChoice": false,
-      "releasedAt": "2026-09-22",
-      "tagline": "Claude Opus for long-running agentic coding and knowledge work",
-      "description": "Claude Opus 5.5 (22 Sep 2026): Anthropic's previous Opus, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads.",
-      "docs": "https://platform.claude.com/docs/en/models/opus-5-5/overview",
-      // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
-      // (platform.claude.com/docs/en/models/overview)
-      "knowledgeCutoff": "2026-06",
-    },
     // Opus 5.6 (released 2026-12-21): https://platform.claude.com/docs/en/models/opus-5-6/overview,
     // .../opus-5-6/migration-guide and https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-21, and the
     // launch post https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6. Model id claude-opus-5-6, a fixed id with no
@@ -158,9 +99,9 @@
     // 128,000 is an error); text and images in; reliable knowledge cutoff Oct 2026; retirement not sooner than
     // 2027-12-21. The newer tokenizer, as Opus 5.5 (pricing page: Claude 4.7 and later).
     //
-    // Same price as Opus 5.5 on every line and the newer model. NOT a successor, so saved choices stay on Opus 5.5. It
-    // takes the provider default and the `opus` tier through its `defaultFrom` block, only in builds with
-    // every fix the 5.6 default needs (operator, 2026-12-21); every other build keeps Opus 5.5 as the default.
+    // Same price as Opus 5.5 on every line and the newer model. Replaces Opus 5.5 directly as the Anthropic default
+    // (`recommended`), `opus` alias and harness tier name; Opus 5.5 and every older Opus id are in `superseded` pointing
+    // at this row.
     //
     // REQUEST SHAPE (migration guide, read 2026-12-21), the same as Opus 5.5 except where marked NEW:
     // - Adaptive thinking is always on: `thinking: {type: "disabled"}` and a manual budget_tokens are both 400s. Effort
@@ -178,32 +119,17 @@
     //
     // No `fast`: Anthropic's fast mode for Opus 5.6 is on Google Cloud only ($8/$40 on the Anthropic-managed option; Google
     // sets its own price), "coming soon" to the Claude API (launch post), and never over a sign-in, as on Opus 5.5.
-    //
     {
       "id": "claude-opus-5-6",
       "name": "Claude Opus 5.6",
       "family": "claude-opus-5.6",
-      // Takes the Anthropic default, the `opus` tier and its harness names from Opus 5.5 only in builds that name every
-      // capability below, one per change the default needs: a refused default answered from the same provider in chat
-      // (default-model-fallback), a coding harness started on it only once its connection is known to offer it
-      // (harness-default-evidence), Claude Code listing the rows it has no name for and handling the new row as the old
-      // one (claude-code-picker-unnamed), helpers, jobs, tier names, Auto and setup answered by 5.5 when 5.6 is refused
-      // (default-model-fallback-unpicked), and images, PDFs, phone calls, stickers and side questions likewise
-      // (default-model-fallback-direct-calls). A build missing any one, and every build from before lists, keeps Opus 5.5
-      // as the default and this row as a plain pickable one (operator, 2026-12-21 23:01 and 23:49; Arc lead, 2026-12-22).
-      "defaultFrom": {
-        "requires": [
-          "default-model-fallback",
-          "harness-default-evidence",
-          "claude-code-picker-unnamed",
-          "default-model-fallback-unpicked",
-          "default-model-fallback-direct-calls",
-        ],
-        "recommended": true,
-        "alias": "opus",
-        "harnessNames": { "claude": "opus", "claude-cli": "opus" },
-      },
+      // The short name a config labels this row with and an operator types (`/model opus`); it moves with the tier.
+      "alias": "opus",
+      // The acpx Claude adapter and the Claude CLI both call the Opus tier `opus`.
+      "harnessNames": { "claude": "opus", "claude-cli": "opus" },
+      "recommended": true,
       "api": "anthropic-messages",
+      "signInClientVersion": "2.1.354",
       "reasoning": true,
       // "Text and images → text" (overview); PDF input: platform.claude.com/docs/en/build-with-claude/pdf-support lists
       // claude-opus-5-6 (read 2026-12-21).
@@ -655,22 +581,16 @@
     },
   ],
   "superseded": {
-    // Opus line -> Opus 5.5 (Opus 5 and 4.8 dropped 2026-09-22).
-    "claude-opus-4": "claude-opus-5-5",
-    "claude-opus-4-1": "claude-opus-5-5",
-    "claude-opus-4-5": "claude-opus-5-5",
-    // Opus 4.6 retired from Arc on 2026-12-17 (operator: "Retire it"). It had been an explicit, manualOnly current
-    // row since 2026-11-29. Opus 5.5 costs less ($4/$20 in/out, $0.20 cache reads, $8 one-hour cache writes, against
-    // Opus 4.6's $5/$25, $0.50 and $10; https://platform.claude.com/docs/en/about-claude/pricing) and is the newer
-    // model, with the same 1M context and 128K output. Opus 5.5 cannot switch thinking off (4.6 could), so the
-    // operator's decision, not the cheaper-and-better rule alone, moves pins to it. Its other id `opus-4.6` follows it.
-    // Cheaper per token, not per text: Opus 4.6 uses the pre-4.7 tokenizer and Opus 5.5 the newer one, which counts the
-    // same text roughly 30% higher, so Opus 5.5's input and output rates come to about $5.20/$26 for the same text. Opus
-    // 5.5's row has `forcedToolChoice: false`, so a request that forces a tool is sent with tool choice auto.
-    "claude-opus-4-6": "claude-opus-5-5",
-    "claude-opus-4-7": "claude-opus-5-5",
-    "claude-opus-4-8": "claude-opus-5-5",
-    "claude-opus-5": "claude-opus-5-5",
+    // Opus line -> Opus 5.6 (Opus 5.5 dropped at the same price, $4/$20, $0.20 cache reads, $8 one-hour cache writes;
+    // every earlier Opus entry points one step to Opus 5.6).
+    "claude-opus-5-5": "claude-opus-5-6",
+    "claude-opus-4": "claude-opus-5-6",
+    "claude-opus-4-1": "claude-opus-5-6",
+    "claude-opus-4-5": "claude-opus-5-6",
+    "claude-opus-4-6": "claude-opus-5-6",
+    "claude-opus-4-7": "claude-opus-5-6",
+    "claude-opus-4-8": "claude-opus-5-6",
+    "claude-opus-5": "claude-opus-5-6",
     // Sonnet line -> Sonnet 5.5 (Sonnet 4.6 paused in `disabled` since 2026-08-09). Sonnet 5 -> Sonnet 5.5 on
     // 2026-09-28: the same $2/$10, $0.20 cache reads and $4 one-hour cache writes (Sonnet 5.5's reads fell to $0.10 on
     // 2026-10-07), and the newer model. Every id that pointed at Sonnet 5 now points at Sonnet 5.5, one step.
@@ -683,9 +603,9 @@
     "claude-fable-5": "claude-fable-5-1",
     // Short spellings of those dropped ids, each a dropped id itself (the spelling tables in model-selection.ts and the
     // Claude CLI backend named them until 2026-09-24).
-    "opus-4": "claude-opus-5-5",
-    "opus-4.5": "claude-opus-5-5",
-    "opus-4.6": "claude-opus-5-5",
+    "opus-4": "claude-opus-5-6",
+    "opus-4.5": "claude-opus-5-6",
+    "opus-4.6": "claude-opus-5-6",
     "sonnet-4.0": "claude-sonnet-5-5",
     "sonnet-4.1": "claude-sonnet-5-5",
     "sonnet-4.5": "claude-sonnet-5-5",
@@ -716,6 +636,40 @@
   // registered nor shown anywhere, and a pin on one is pruned. This is the reversible cousin of `removed` (a
   // deliberate pause, not a permanent withdrawal). To re-enable a model, move its row from here back into `models`.
   "disabled": [
+    // SUPERSEDED BY OPUS 5.6 (rev 248): kept in `disabled` (never offered, registered or picked; saved Anthropic 5.5
+    // choices move to 5.6 via `superseded`) so catalogue rows that inherit from it
+    // still resolve.
+    {
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5",
+      "family": "claude-opus-5.5",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 8 },
+      "grades": { "power": 10, "speed": 4 },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium.",
+      },
+      "compat": { "supportsDeferredToolUniverse": true, "anthropicAdaptiveThinking": true },
+      "refusedParams": ["temperature", "top_p", "top_k"],
+      "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
+      "systemRoleMessages": true,
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-22",
+      "tagline": "Claude Opus for long-running agentic coding and knowledge work",
+      "description": "Claude Opus 5.5 (22 Sep 2026): Anthropic's previous Opus, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads.",
+      "docs": "https://platform.claude.com/docs/en/models/opus-5-5/overview",
+      "knowledgeCutoff": "2026-06",
+    },
     // PULLED 2026-08-09 (operator decision): Sonnet 4.6 is superseded by Sonnet 5 and is no longer suitable for
     // complex work. Keep the full row here so it remains a reversible catalogue decision, not a provider withdrawal.
     {

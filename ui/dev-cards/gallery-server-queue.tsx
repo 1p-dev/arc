@@ -307,11 +307,27 @@ function installServerQueueRuntime(gateway: GatewayClient, sessionKey: string): 
         return reply(method, { ok: true, queue: next });
       }
       case "chat.queue.resume": {
+        const retryId = typeof reqParams.idempotencyKey === "string" ? reqParams.idempotencyKey : undefined;
+        if (retryId) {
+          if (queue.paused) {
+            return reply(method, { ok: true, queue });
+          }
+          const next = bump({
+            items: queue.items.map((item) =>
+              item.idempotencyKey === retryId && item.state === "failed"
+                ? { ...item, state: "queued", deliveryIssue: undefined, attachmentAtFault: undefined }
+                : item,
+            ),
+          });
+          return reply(method, { ok: true, queue: next });
+        }
         const next = bump({
           paused: false,
           pauseReason: null,
           items: queue.items.map((item) =>
-            item.state === "paused" ? { ...item, state: "queued" } : item,
+            item.state === "paused" || item.state === "failed"
+              ? { ...item, state: "queued", deliveryIssue: undefined, attachmentAtFault: undefined }
+              : item,
           ),
         });
         return reply(method, { ok: true, queue: next });

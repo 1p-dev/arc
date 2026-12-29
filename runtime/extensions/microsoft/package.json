@@ -2,7 +2,7 @@
   "name": "@1p-dev/microsoft-speech",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One Microsoft speech plugin",
+  "description": "Microsoft speech plugin for Arc",
   "type": "module",
   "dependencies": {
     "node-edge-tts": "^1.2.10"

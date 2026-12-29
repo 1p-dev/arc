@@ -15,9 +15,13 @@ import {
   resolveDefaultModelForAgent,
   resolveModelRefFromString,
 } from "../../agents/model-selection.js";
+import { payingPoolIdOf } from "../../agents/routing/session-pool-rule.js";
+import { sessionSandboxedOrUnknown } from "../../agents/sandbox/runtime-status.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
+import { resolvePoolOfSessionRow } from "../../sessions/model-pool-refusal.js";
 import { accountNoteFor, type AccountChat } from "../account-visibility.js";
+import { formatProviderModelRef, stripTrailingProfileFromModelRef } from "../model-runtime.js";
 import type { ReplyPayload } from "../types.js";
 import { rejectBasicUnauthorizedCommand } from "./command-gates.js";
 import type { CommandHandler } from "./commands-types.js";
@@ -62,13 +66,17 @@ export async function buildModelsProviderData(cfg: PlayerOneConfig, agentId?: st
   const byProvider = new Map<string, Set<string>>();
   const add = (p: string, m: string) => {
     const key = normalizeProviderId(p);
+    const model = stripTrailingProfileFromModelRef(m);
+    if (!key || !model) {
+      return;
+    }
     const set = byProvider.get(key) ?? new Set<string>();
-    set.add(m);
+    set.add(model);
     byProvider.set(key, set);
   };
 
   const addRawModelRef = (raw?: string) => {
-    const trimmed = raw?.trim();
+    const trimmed = stripTrailingProfileFromModelRef(raw ?? "");
     if (!trimmed) {
       return;
     }
@@ -123,8 +131,14 @@ export async function buildModelsProviderData(cfg: PlayerOneConfig, agentId?: st
   addModelConfigEntries();
 
   const providers = [...byProvider.keys()].toSorted();
+  const displayDefault = resolvedDefault
+    ? {
+        provider: resolvedDefault.provider,
+        model: stripTrailingProfileFromModelRef(resolvedDefault.model),
+      }
+    : undefined;
 
-  return { byProvider, providers, resolvedDefault };
+  return { byProvider, providers, resolvedDefault: displayDefault };
 }
 
 function formatProviderLine(params: { provider: string; count: number }): string {
@@ -188,20 +202,62 @@ function parseModelsArgs(raw: string): {
   };
 }
 
+function resolveModelsAccountChat(params: {
+  cfg: PlayerOneConfig;
+  sessionEntry?: SessionEntry;
+  accountChat?: AccountChat;
+}): AccountChat | undefined {
+  if (!params.accountChat) {
+    return undefined;
+  }
+  if (params.accountChat.sandboxed !== undefined) {
+    return params.accountChat;
+  }
+  const sessionKey = params.accountChat.sessionKey?.trim();
+  const sessionId = params.sessionEntry?.sessionId?.trim();
+  if (!sessionKey && !sessionId) {
+    return {
+      ...params.accountChat,
+      sandboxed: true,
+    };
+  }
+  return {
+    ...params.accountChat,
+    sandboxed: sessionSandboxedOrUnknown({
+      cfg: params.cfg,
+      ...(sessionKey ? { sessionKey } : {}),
+      ...(sessionId ? { sessionId } : {}),
+    }),
+  };
+}
+
 /** The provider with its account, or with the sign-in type alone and the note that stands in for the account. */
 function resolveProviderLabel(params: {
   provider: string;
   cfg: PlayerOneConfig;
   agentDir?: string;
   sessionEntry?: SessionEntry;
+  agentId?: string;
   accountChat?: AccountChat;
 }): { providerLabel: string; accountNote?: string } {
-  const accountNote = accountNoteFor(params.accountChat);
+  const accountNote = accountNoteFor(resolveModelsAccountChat(params));
+  const sessionKey = params.accountChat?.sessionKey;
   const authLabel = resolveModelAuthLabel({
     provider: params.provider,
     cfg: params.cfg,
     sessionEntry: params.sessionEntry,
     agentDir: params.agentDir,
+    ...(sessionKey
+      ? {
+          poolId: payingPoolIdOf(
+            resolvePoolOfSessionRow({
+              entry: params.sessionEntry,
+              sessionKey,
+              agentId: params.agentId ?? resolveSessionAgentId({ sessionKey, config: params.cfg }),
+            }),
+          ),
+        }
+      : {}),
     hideAccount: accountNote !== undefined,
   });
   if (!authLabel || authLabel === "unknown") {
@@ -216,7 +272,7 @@ export function formatModelsAvailableHeader(params: {
   cfg: PlayerOneConfig;
   agentDir?: string;
   sessionEntry?: SessionEntry;
-  /** The chat the header is shown in. Left out, the account is hidden. */
+  /** The chat the header is shown in. Left out, the account is hidden. Its `sessionKey` names its account pool. */
   accountChat?: AccountChat;
 }): string {
   const { providerLabel, accountNote } = resolveProviderLabel(params);
@@ -232,7 +288,7 @@ export async function resolveModelsCommandReply(params: {
   agentId?: string;
   agentDir?: string;
   sessionEntry?: SessionEntry;
-  /** The chat the reply goes to. Left out, the account is hidden. */
+  /** The chat the reply goes to. Left out, the account is hidden. Its `sessionKey` names its account pool. */
   accountChat?: AccountChat;
 }): Promise<ReplyPayload | null> {
   const body = params.commandBodyNormalized.trim();
@@ -385,12 +441,17 @@ export const handleModelsCommand: CommandHandler = async (params, allowTextComma
     cfg: params.cfg,
     commandBodyNormalized,
     surface: params.ctx.Surface,
-    currentModel: params.model ? `${params.provider}/${params.model}` : undefined,
+    currentModel: params.model ? formatProviderModelRef(params.provider, params.model) : undefined,
     agentId: modelsAgentId,
     agentDir: modelsAgentDir,
     sessionEntry: params.sessionEntry,
     accountChat: {
       forOwner: params.command.senderIsOwner,
+      sandboxed: sessionSandboxedOrUnknown({
+        cfg: params.cfg,
+        sessionKey: params.sessionKey,
+        sessionId: params.sessionEntry?.sessionId,
+      }),
       sessionKey: params.sessionKey,
       isGroup: params.isGroup,
       chatType: params.sessionEntry?.chatType,

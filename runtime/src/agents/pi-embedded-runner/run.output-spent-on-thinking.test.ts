@@ -43,8 +43,8 @@ async function persistedThen(result: EmbeddedRunAttemptResult, params: unknown) 
   return result;
 }
 
-// A curated row with the levels Claude Opus 5.5 offers (low to max, and adaptive).
-const opus = { ...baseParams, provider: "anthropic", model: "claude-opus-5-5" } as const;
+// A curated row with the levels Claude Opus 5.6 offers (low to max, and adaptive).
+const opus = { ...baseParams, provider: "anthropic", model: "claude-opus-5-6" } as const;
 
 describe("a model call that spent its whole output on thinking", () => {
   beforeAll(async () => {

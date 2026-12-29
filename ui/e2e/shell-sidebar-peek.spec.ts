@@ -15,6 +15,7 @@
  *   PLAYWRIGHT_BASE_URL=http://127.0.0.1:3474 PLAYWRIGHT_NO_WEB_SERVER=1 npx playwright test shell-sidebar-peek.spec.ts
  */
 import { expect, test, type Page } from "@playwright/test";
+import { RAIL_STRIP_PX } from "../src/components/app-rail/app-rail-measures";
 
 const GALLERY = "/dev-cards/gallery-shell.html";
 /** useSidebarPeek's PEEK_OPEN_MS and PEEK_CLOSE_MS (ruling 16). */
@@ -24,6 +25,8 @@ const CLOSE_MS = 150;
 const SLACK_MS = 250;
 
 const ASIDE = "aside[data-sidebar-navigation-scope]";
+/** The app rail at the window's left edge: the list stands, and floats, beside it. */
+const RAIL_PX = RAIL_STRIP_PX.desktop;
 
 type Box = { left: number; top: number; width: number; height: number };
 type Log = {
@@ -105,19 +108,20 @@ test.describe("the sidebar's peek (rulings 15 to 17)", () => {
     const icon = page.getByRole("button", { name: "Hide sidebar" });
     const pinnedIcon = await box(page, "[data-sidebar-toggle]");
     const pinnedAside = await box(page, ASIDE);
-    expect(pinnedAside.left).toBe(0);
+    expect((await box(page, "[data-app-rail]")).width).toBe(RAIL_PX);
+    expect(pinnedAside.left).toBe(RAIL_PX);
     expect(pinnedAside.top).toBe(0);
     // The page column starts where the pinned sidebar ends.
-    expect((await box(page, "[data-shell-page-column]")).left).toBe(pinnedAside.width);
+    expect((await box(page, "[data-shell-page-column]")).left).toBe(RAIL_PX + pinnedAside.width);
 
     // Hide from the one icon. The pointer leaves it before the log starts, so the hide is not part of any cycle.
     await icon.click();
     await expect(aside).toHaveAttribute("data-sidebar-state", "hidden");
     await page.mouse.move(700, 400);
     await expect(page.getByRole("button", { name: "Show sidebar" })).toHaveAttribute("aria-expanded", "false");
-    // Rulings 14 and 19: only the icon is left, at the same spot; the page takes the full width.
+    // The rail and the icon stay, at the same spot; the page takes the rest of the width.
     expect(await box(page, "[data-sidebar-toggle]")).toEqual(pinnedIcon);
-    expect((await box(page, "[data-shell-page-column]")).left).toBe(0);
+    expect((await box(page, "[data-shell-page-column]")).left).toBe(RAIL_PX);
     await expect(aside).toHaveAttribute("aria-hidden", "true");
     await startLog(page);
 
@@ -146,20 +150,23 @@ test.describe("the sidebar's peek (rulings 15 to 17)", () => {
     const opened = read.transitions[0].t - rested;
     expect(opened).toBeGreaterThanOrEqual(OPEN_MS - 5);
     expect(opened).toBeLessThan(OPEN_MS + SLACK_MS);
-    // Over the page on the floating tier, at rest at the left edge; the icon has not moved.
+    // Over the page on the floating tier, at rest beside the rail; the icon has not moved.
     await expect(aside).toHaveClass(/shadow-floating/);
     await expect(aside).not.toHaveAttribute("aria-hidden", "true");
-    await expect.poll(async () => (await box(page, ASIDE)).left).toBe(0);
+    await expect.poll(async () => (await box(page, ASIDE)).left).toBe(RAIL_PX);
     expect(await box(page, "[data-sidebar-toggle]")).toEqual(pinnedIcon);
 
-    // 3. The sidebar arrived under the pointer: small moves on the icon, then a wander over the sidebar, keep it.
+    // 3. The rail and the sidebar are one box for the pointer: small moves on the icon, then a wander over both, keep it.
     for (const [x, y] of [[iconX + 1, iconY], [iconX, iconY + 1], [iconX + 2, iconY + 2]]) {
       await page.mouse.move(x, y);
       await page.waitForTimeout(40);
     }
+    await page.mouse.move(30, 300, { steps: 6 });
+    await page.waitForTimeout(CLOSE_MS + 350);
+    await expect(aside).toHaveAttribute("data-sidebar-state", "peek");
     await page.mouse.move(130, 300, { steps: 6 });
     await page.mouse.move(200, 650, { steps: 6 });
-    await page.mouse.move(pinnedAside.width - 3, 120, { steps: 6 });
+    await page.mouse.move(RAIL_PX + pinnedAside.width - 3, 120, { steps: 6 });
     await page.waitForTimeout(CLOSE_MS + 350);
     await expect(aside).toHaveAttribute("data-sidebar-state", "peek");
 
@@ -195,7 +202,7 @@ test.describe("the sidebar's peek (rulings 15 to 17)", () => {
     await page.mouse.move(icon.left + icon.width / 2, icon.top + icon.height / 2);
     await page.waitForTimeout(300);
     await expect(aside).toHaveAttribute("data-sidebar-state", "peek");
-    // The peeking sidebar sits under the icon (ruling 19): the press lands on the icon, which pins.
+    // The press lands on the icon, which pins.
     const toggle = page.getByRole("button", { name: "Show sidebar" });
     await toggle.click();
     await expect(aside).toHaveAttribute("data-sidebar-state", "pinned");
@@ -208,8 +215,8 @@ test.describe("the sidebar's peek (rulings 15 to 17)", () => {
     expect(read.classChanges).toBe(2);
     // Pinned is in the flow again: the page column starts at its edge, and the choice is remembered (B8).
     const pinned = await box(page, ASIDE);
-    expect(pinned.left).toBe(0);
-    expect((await box(page, "[data-shell-page-column]")).left).toBe(pinned.width);
+    expect(pinned.left).toBe(RAIL_PX);
+    expect((await box(page, "[data-shell-page-column]")).left).toBe(RAIL_PX + pinned.width);
     expect(await box(page, "[data-sidebar-toggle]")).toEqual(icon);
     expect(await page.evaluate(() => localStorage.getItem("aa:sidebarHidden"))).toBe("0");
   });
@@ -232,26 +239,24 @@ test.describe("the sidebar's peek (rulings 15 to 17)", () => {
       await expect(aside).toHaveAttribute("data-sidebar-state", "hidden");
     };
 
-    // The account panel, a dialog the card opens.
+    // The account panel opens from the rail, which stands still: the list closes when the pointer leaves, and the panel
+    // stays.
     await hide();
     await peek();
-    const card = await box(page, "[data-sidebar-user-row] button[aria-haspopup='dialog']");
-    await page.mouse.move(card.left + 40, card.top + card.height / 2, { steps: 6 });
+    const card = await box(page, "[data-app-rail-card] button[aria-haspopup='dialog']");
+    await page.mouse.move(card.left + card.width / 2, card.top + card.height / 2, { steps: 6 });
     await page.mouse.down();
     await page.mouse.up();
-    await expect(aside).toHaveAttribute("data-sidebar-state", "pinned");
     const panel = page.getByRole("dialog", { name: "Your account" });
     await expect(panel).toBeVisible();
     await page.mouse.move(900, card.top - 100, { steps: 6 });
-    await page.waitForTimeout(CLOSE_MS + SLACK_MS);
-    await expect(aside).toHaveAttribute("data-sidebar-state", "pinned");
+    await expect(aside).toHaveAttribute("data-sidebar-state", "hidden");
     await expect(panel).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
     const menu = page.getByRole("menu");
 
     // A chat row's right-click menu, which opens at the pointer and can reach past the sidebar's edge.
-    await hide();
     await peek();
     const row = await box(page, `${ASIDE} [data-sidebar-chat-row]`);
     const x = row.left + row.width - 30;

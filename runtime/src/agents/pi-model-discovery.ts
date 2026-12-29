@@ -6,6 +6,7 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime
 import { isProviderExtensionInstalled } from "../canon/provider-extension-installed.js";
 import {
   curatedCanonicalContextWindowMatch,
+  curatedInheritedDisabledRow,
   curatedProviderApi,
   curatedRowIdForSpelling,
   curatedRowsForProvider,
@@ -430,9 +431,10 @@ function lookupVerifiedCuratedRow(
     return undefined;
   }
   const resolvedId = curatedRowIdForSpelling(parts.provider, parts.modelId) ?? parts.modelId;
-  const row = curatedRowsForProvider(parts.provider).find(
-    (candidate) => candidate.id.toLowerCase() === resolvedId.toLowerCase(),
-  );
+  const row =
+    curatedRowsForProvider(parts.provider).find(
+      (candidate) => candidate.id.toLowerCase() === resolvedId.toLowerCase(),
+    ) ?? curatedInheritedDisabledRow(`${parts.provider}/${resolvedId}`);
   if (!row) {
     return undefined;
   }

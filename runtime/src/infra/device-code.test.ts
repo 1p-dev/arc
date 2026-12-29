@@ -238,6 +238,14 @@ describe("what a code's exchange may mint", () => {
     expect(grant("http://localhost:18789/callback", "macos", "https://instance.example")).toEqual(COMPANION);
     // The extension on a loopback instance's own page keeps its sign-in.
     expect(grant("http://localhost:18789/connect-device", "browser", LOCAL)).toEqual(COMPANION);
+    // Loopback companion ports belong to desktop platforms alone.
+    for (const platform of ["browser", "ios", "android"] as const) {
+      expect(grant("http://127.0.0.1:53125/callback", platform, LOCAL), platform).toEqual(NODE_ONLY);
+      expect(grant("http://localhost:53125/callback", platform, "https://instance.example"), platform).toEqual(
+        NODE_ONLY,
+      );
+      expect(grant("http://127.0.0.1:18789/connect-device", platform, LOCAL), platform).toEqual(NODE_ONLY);
+    }
   });
 
   // The extension is the only platform that reads its own code off the page.

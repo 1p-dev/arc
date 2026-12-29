@@ -4,15 +4,59 @@
 
 import { parseEntryIdParam } from "@/components/apps/app-frame-protocol";
 import { INBOX_PATH, INBOX_TAB_SEGMENTS, inboxPathFor } from "@/components/inbox-unified/inbox-entry-seam";
-import { isLiveArcDashboardView } from "@/components/pages/page-types";
+import { isLiveArcDashboardView, type PageItem } from "@/components/pages/page-types";
 
 /** Live arc's own page. */
 export const LIVE_ARC_PAGE_ROUTE = "/apps/arc/arc-live";
 
 export type DashboardWorkStatus = "active" | "completed" | "failed";
 
-export function dashboardWorkHref(status?: DashboardWorkStatus): string {
-  return status ? `/dashboard?status=${status}` : "/dashboard";
+/** Finds the tab item on Dashboard whose target is `arc/dashboard` (Running), regardless of its slug id. */
+export function findRunningDashboardItemId(items: readonly PageItem[]): string | null {
+  const found = items.find((item) => item.what.kind === "arc" && item.what.page === "dashboard");
+  return found ? found.id : null;
+}
+
+/**
+ * Link into the Running work list. When `items` is given and holds an `arc/dashboard` tab,
+ * links straight to `/dashboard/<its-id>` (never hardcoding `/dashboard/running`); otherwise
+ * links to `/dashboard` with `?status=` so `Dashboard.tsx` resolves it against live tabs.
+ */
+export function dashboardWorkHref(status?: DashboardWorkStatus, items?: readonly PageItem[]): string {
+  const runningId = items ? findRunningDashboardItemId(items) : null;
+  const base = runningId ? `/dashboard/${runningId}` : "/dashboard";
+  return status ? `${base}?status=${status}` : base;
+}
+
+/**
+ * Where a `/dashboard?status=...` or `/dashboard?kind=...` link lands: the tab whose `what`
+ * is `arc/dashboard` (preserving the exact query string). Returns null if the query has neither
+ * filter, if Running is already the first tab, or if Running was removed from Dashboard.
+ */
+export function runningHrefForDashboardSearch(search: string, items: readonly PageItem[]): string | null {
+  const params = new URLSearchParams(search);
+  if (!params.has("status") && !params.has("kind")) return null;
+  const runningId = findRunningDashboardItemId(items);
+  if (!runningId) return null;
+  const firstId = items[0]?.id;
+  if (runningId === firstId) return null;
+  const query = params.toString();
+  return `/dashboard/${runningId}${query ? `?${query}` : ""}`;
+}
+
+/**
+ * Resolves the active Dashboard item id from a route segment: supports exact id match,
+ * aliases `/dashboard/dashboard` (old bookmark) to whichever tab holds `arc/dashboard`,
+ * and falls back to the first tab.
+ */
+export function resolveDashboardItemId(itemId: string | undefined, items: readonly PageItem[]): string {
+  const firstId = items[0]?.id ?? "dashboard";
+  if (!itemId) return firstId;
+  if (items.some((item) => item.id === itemId)) return itemId;
+  if (itemId === "dashboard" || itemId === "running") {
+    return findRunningDashboardItemId(items) ?? firstId;
+  }
+  return firstId;
 }
 
 /**
@@ -21,10 +65,13 @@ export function dashboardWorkHref(status?: DashboardWorkStatus): string {
  * took over; its views map onto the list's status filter, and anything else
  * lands on the unfiltered list.
  */
-export function dashboardHrefForAutomationsView(view: string | undefined): string {
+export function dashboardHrefForAutomationsView(
+  view: string | undefined,
+  items?: readonly PageItem[],
+): string {
   return view === "active" || view === "completed" || view === "failed"
-    ? dashboardWorkHref(view)
-    : dashboardWorkHref();
+    ? dashboardWorkHref(view, items)
+    : dashboardWorkHref(undefined, items);
 }
 
 /** Query keys only Live arc reads; a Dashboard link carrying any of them was meant for Live arc. */

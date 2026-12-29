@@ -193,22 +193,36 @@ describe("Inbox rows", () => {
     }
   });
 
-  it("keeps what has no read state of its own unread until it is dealt with", () => {
+  it("starts Vault requests, approvals, take-on cards, share joins and held alerts unread and clears unread once clicked locally", () => {
     const approval = { id: "a1", request: { command: "pnpm install", agentId: "ada" }, createdAtMs: NOW, expiresAtMs: NOW + 10 * MIN } as PendingExecApproval;
+    const takeOn = { id: "t1", request: { command: "Run task", agentId: "ada", openCommand: true }, createdAtMs: NOW, expiresAtMs: NOW + 10 * MIN } as PendingExecApproval;
     expect(itemFromApproval(approval, false, names, NOW).unread).toBe(true);
+    expect(itemFromApproval(approval, false, names, NOW, undefined, true).unread).toBe(false);
+    expect(itemFromApproval(takeOn, false, names, NOW).unread).toBe(true);
+    expect(itemFromApproval(takeOn, false, names, NOW, undefined, true).unread).toBe(false);
     expect(itemFromApproval(approval, true, names, NOW).unread).not.toBe(true);
+
     const join = { requestId: "r1", displayName: "Kim", shareName: "Lease", createdAt: NOW } as Parameters<typeof itemFromShareRequest>[0];
     expect(itemFromShareRequest(join, NOW).unread).toBe(true);
+    expect(itemFromShareRequest(join, NOW, true).unread).toBe(false);
 
-    // The server always answers `unread: false` for a Vault request.
+    // New Vault requests carry `unread: true` from the server; legacy pending rows without `readAt` also show unread
+    // until stamped `readAt`, while server `unread: true` ("Mark unread") always wins.
     for (const pending of [VAULT_FIXTURES.accessPending, VAULT_FIXTURES.capabilityPending]) {
-      expect(pending.unread).toBe(false);
-      const row = waitingRowOf(pending, NOW);
-      expect(itemFromEntry(row, NOW, undefined, "pending").unread).toBe(true);
-      // Its state could not be read: it still waits.
-      expect(itemFromEntry(row, NOW).unread).toBe(true);
-      expect(itemFromEntry(row, NOW, undefined, "settled").unread).toBe(false);
-      expect(itemFromEntry(row, NOW, undefined, "expired").unread).toBe(false);
+      expect(pending.unread).toBe(true);
+      const freshRow = waitingRowOf(pending, NOW);
+      expect(itemFromEntry(freshRow, NOW, undefined, "pending").unread).toBe(true);
+      const legacyRow = waitingRowOf({ ...pending, unread: false }, NOW);
+      expect(itemFromEntry(legacyRow, NOW, undefined, "pending").unread).toBe(true);
+      expect(itemFromEntry(legacyRow, NOW).unread).toBe(true);
+      expect(itemFromEntry(legacyRow, NOW, undefined, "settled").unread).toBe(false);
+      expect(itemFromEntry(legacyRow, NOW, undefined, "expired").unread).toBe(false);
+      // Server `readAt` with `unread: false` marks a waiting Vault request read across devices.
+      const serverReadRow = waitingRowOf({ ...pending, unread: false, readAt: "2026-12-16T14:59:00Z" }, NOW);
+      expect(itemFromEntry(serverReadRow, NOW, undefined, "pending").unread).toBe(false);
+      // Server `unread: true` ("Mark unread") overrides `readAt`.
+      const markedUnreadRow = waitingRowOf({ ...pending, unread: true, readAt: "2026-12-16T14:59:00Z" }, NOW);
+      expect(itemFromEntry(markedUnreadRow, NOW, undefined, "pending").unread).toBe(true);
     }
 
     // A question follows the server.
@@ -368,6 +382,78 @@ describe("Inbox rows", () => {
     const { needsYou, updates } = splitSections([held]);
     expect(needsYou).toEqual([]);
     expect(updates.map((i) => i.id)).toEqual(["held:agent:main:aa:arc-1p"]);
+  });
+
+  it("labels a not_delivered entry as Reply not sent with the held mark, while a waiting retry stays working", () => {
+    const notDeliveredRow = waitingRowOf(
+      {
+        id: "req-nd",
+        question: "Approve the Q3 travel budget?",
+        status: "pending",
+        expectReply: true,
+        replyTurnAt: new Date(NOW - 20 * MIN).toISOString(),
+        conversationState: "not_delivered",
+        createdAt: new Date(NOW - 30 * MIN).toISOString(),
+      },
+      NOW,
+    );
+    const ndItem = itemFromEntry(notDeliveredRow, NOW);
+    expect(ndItem.kindWord).toBe("Reply not sent");
+    expect(ndItem.stateMark).toBe("held");
+
+    const waitingRow = waitingRowOf(
+      {
+        id: "req-wait",
+        question: "Approve the Q3 travel budget?",
+        status: "pending",
+        expectReply: true,
+        replyTurnAt: new Date(NOW - 20 * MIN).toISOString(),
+        conversationState: "answering",
+        nextAttemptAt: new Date(NOW + 10 * MIN).toISOString(),
+        createdAt: new Date(NOW - 30 * MIN).toISOString(),
+      },
+      NOW,
+    );
+    const waitItem = itemFromEntry(waitingRow, NOW);
+    expect(waitItem.kindWord).toBe("You replied · waiting");
+    expect(waitItem.stateMark).toBeUndefined();
+
+    // A settled entry whose answer failed late stays in Needs you as "Reply not sent".
+    const settledHeldRow = waitingRowOf(
+      {
+        id: "req-settled-nd",
+        question: "Approve the Q3 travel budget?",
+        status: "answered",
+        answer: "Approve",
+        answeredAt: new Date(NOW - 5 * MIN).toISOString(),
+        expectReply: true,
+        conversationState: "not_delivered",
+        createdAt: new Date(NOW - 30 * MIN).toISOString(),
+      },
+      NOW,
+    );
+    const settledItem = itemFromEntry(settledHeldRow, NOW);
+    expect(settledItem.kindWord).toBe("Reply not sent");
+    expect(settledItem.stateMark).toBe("held");
+    expect(splitSections([settledItem]).needsYou.map((i) => i.id)).toEqual(["entry:req-settled-nd"]);
+
+    const historyHeldItem = itemFromHistory(
+      historyRowOf(
+        {
+          id: "req-hist-nd",
+          question: "Approve the Q3 travel budget?",
+          status: "answered",
+          answer: "Approve",
+          answeredAt: new Date(NOW - 5 * MIN).toISOString(),
+          conversationState: "not_delivered",
+          createdAt: new Date(NOW - 30 * MIN).toISOString(),
+        },
+        NOW,
+      ),
+      NOW,
+    );
+    expect(historyHeldItem.kindWord).toBe("Reply not sent");
+    expect(historyHeldItem.stateMark).toBe("held");
   });
 });
 

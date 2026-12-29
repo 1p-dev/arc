@@ -112,7 +112,7 @@ export function SidebarChatSelectionControls({
 
   return (
     <>
-      <div className="sticky top-0 z-20 h-11 bg-sidebar pl-3 pr-1 py-0.5">
+      <div className="sticky top-[var(--sidebar-list-top-h,0px)] z-20 h-11 bg-sidebar pl-3 pr-1 py-0.5">
         <div
           className="flex h-10 min-w-0 items-center gap-0.5 rounded-l-full border border-sidebar-border bg-sidebar-accent px-1.5 shadow-sm"
           data-selection-bar="sidebar"
@@ -151,6 +151,7 @@ export function SidebarChatSelectionControls({
             onChange={onMoveToProject}
             disabled={moveDisabled}
             placeholder="Move selected chats to a project"
+            phoneRows="drawer"
             trigger={(
               <SelectionAction
                 icon={FolderInput}

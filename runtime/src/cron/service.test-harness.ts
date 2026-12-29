@@ -241,6 +241,7 @@ export function createMockCronStateForJobs(params: { jobs: CronJob[]; nowMs?: nu
     op: Promise.resolve(),
     warnedDisabled: false,
     activeRuns: new Map(),
+    activeTimerRuns: new Map(),
     deps: {
       storePath: "/mock/path",
       cronEnabled: true,

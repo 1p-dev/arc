@@ -20,6 +20,7 @@ import { NotesProvider } from "./contexts/NotesContext";
 import { PresentationProvider } from "./contexts/PresentationContext";
 import { SidekickRouteGuard } from "./components/sidekick/SidekickRouteGuard";
 import { SidekickFrameBridge } from "./components/sidekick/SidekickFrameBridge";
+import { SidekickWindowBridge } from "./components/sidekick/SidekickWindowBridge";
 import { AppWindowOpenListener } from "./components/apps/AppWindowOpenListener";
 import { DocumentTitle } from "./components/shell/DocumentTitle";
 import { Favicon } from "./components/shell/Favicon";
@@ -43,6 +44,7 @@ import { VoiceSettingsProvider } from "./contexts/VoiceSettingsContext";
 import { GatewayProvider } from "./gateway/store";
 import { ChatTextSizeSync } from "./components/ChatTextSizeSync";
 import { PanelsSideSync } from "./components/panels/PanelsSideSync";
+import { SidebarLayoutSync } from "./components/sidebar/SidebarLayoutSync";
 import { SiteAssistProvider, SiteAssistRouteSync } from "./site-assist/SiteAssistContext";
 import SiteAssistButton from "./site-assist/SiteAssistButton";
 import { DeferredSiteAssistPanel } from "@/site-assist/DeferredSiteAssistPanel";
@@ -416,6 +418,8 @@ const App = () => {
         <ChatTextSizeSync />
         {/* Which side of the chat the tabs open on, the person's for every chat, kept the server's (lib/panels-side.ts). */}
         <PanelsSideSync />
+        {/* Which sidebar layout the person uses, kept the server's (lib/sidebar-layout.ts). */}
+        <SidebarLayoutSync />
         {/* This browser's timezone, a hint for agents, once per connection. */}
         <BrowserTimezoneHint />
         <BrowserLanguageHint />
@@ -430,6 +434,7 @@ const App = () => {
         {/* The side panel framed by the browser extension asks its host for a
             sign in from here, above the gate that would show the login form. */}
         <SidekickFrameBridge />
+        <SidekickWindowBridge />
         <ProjectProvider>
         {/* What an app's own window asks this window to open (components/apps/app-open-actions.ts). */}
         <AppWindowOpenListener />
@@ -441,12 +446,12 @@ const App = () => {
         <ReadinessProvider>
         <ConnectionManager>
         <SetupGate>
+        <Toaster />
+        <Sonner />
         <OnboardingGate>
           <NotesProvider>
           <SessionProvider>
             <VoiceSessionProvider>
-              <Toaster />
-              <Sonner />
               <BootstrapGate>
               <UpdateGate>
               {/* Keep route updates urgent: v7_startTransition retains the old

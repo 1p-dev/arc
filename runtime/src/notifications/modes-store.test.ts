@@ -159,7 +159,7 @@ describe("contact modes store (N-06)", () => {
     // (populating contact_channels + operator_channel_routing) and seeds Current from it.
     const first = listContactModes();
     expect(first.contactId).toBe(operator.id);
-    expect(first.modes.map((m) => m.id)).toEqual(["current", "work", "home", "travelling", "sleep"]);
+    expect(first.modes.map((m) => m.id)).toEqual(["current", "work", "home", "travelling", "away", "sleep"]);
     expect(first.active?.modeId).toBe("current");
     expect(first.active?.modeName).toBe("Current");
     expect(first.active?.setBy).toEqual({
@@ -225,7 +225,7 @@ describe("contact modes store (N-06)", () => {
     updateContactMode({ modeId: "work", instructions: "Keep it brief." });
     expect(ensureOperatorModesSeeded(operator.id)).toBe(false);
     const after = listContactModes();
-    expect(after.modes.map((m) => m.id)).toEqual(["current", "work", "home", "sleep"]);
+    expect(after.modes.map((m) => m.id)).toEqual(["current", "work", "home", "away", "sleep"]);
     expect(after.modes.find((m) => m.id === "work")?.instructions).toBe("Keep it brief.");
   });
 

@@ -24,6 +24,14 @@ export type SearchRunnerOptions = {
   entry?: string;
   /** How long a new process may take to open the index and say it is ready. */
   bootTimeoutMs?: number;
+  /**
+   * Minimum time a queued search must have left before being handed to a ready
+   * process; defaults to min(250 ms, timeoutMs / 4). Searches with less left
+   * expire in the queue instead of risking killing a healthy replacement.
+   */
+  minRemainingMs?: number;
+  /** Clock used for remaining-time checks; tests only. */
+  now?: () => number;
 };
 
 type Job = {
@@ -32,6 +40,7 @@ type Job = {
   resolve: (body: string) => void;
   reject: (error: Error) => void;
   timer: NodeJS.Timeout;
+  deadlineAt: number;
 };
 
 type Slot = {
@@ -74,6 +83,8 @@ export class SearchRunner {
   private bootFailures = 0;
   private respawnAt = 0;
   private respawnTimer: NodeJS.Timeout | null = null;
+  private readonly minRemainingMs: number;
+  private readonly now: () => number;
 
   constructor(private readonly options: SearchRunnerOptions) {
     this.slots = Array.from({ length: Math.max(1, options.processes) }, () => ({
@@ -82,6 +93,8 @@ export class SearchRunner {
       job: null,
       bootTimer: null,
     }));
+    this.minRemainingMs = Math.max(0, options.minRemainingMs ?? Math.min(250, Math.floor(options.timeoutMs / 4)));
+    this.now = options.now ?? Date.now;
   }
 
   /** `callerGone` aborts when the caller stops waiting for this search. */
@@ -102,6 +115,7 @@ export class SearchRunner {
         resolve,
         reject,
         timer: setTimeout(() => this.expire(job), this.options.timeoutMs),
+        deadlineAt: this.now() + this.options.timeoutMs,
       };
       callerGone?.addEventListener("abort", () => this.abandon(job), { once: true });
       this.queue.push(job);
@@ -149,7 +163,10 @@ export class SearchRunner {
       if (!slot.ready || slot.job || this.queue.length === 0) {
         continue;
       }
-      const job = this.queue.shift()!;
+      const job = this.takeRunnableJob();
+      if (!job) {
+        continue;
+      }
       const child = slot.child;
       slot.job = job;
       try {
@@ -166,6 +183,19 @@ export class SearchRunner {
         );
       }
     }
+  }
+
+  /** Pop the next queued search with enough time left to run; expire any that are about to time out. */
+  private takeRunnableJob(): Job | null {
+    while (this.queue.length > 0) {
+      const job = this.queue.shift()!;
+      if (job.deadlineAt - this.now() < this.minRemainingMs) {
+        this.settle(job, new SearchTimeoutError(`waited ${this.options.timeoutMs}ms for a search process`));
+        continue;
+      }
+      return job;
+    }
+    return null;
   }
 
   private mayRespawn(): boolean {

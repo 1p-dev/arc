@@ -108,6 +108,10 @@ const ASYNC_COMMAND_RE = /^\s*(?:System:\s*\[[^\]\n]*\]\s*)?An async command you
 const CRON_TRIGGER_RE = /^\[cron:[a-f0-9-]+\s+([^\]\n]*)\]/;
 const JOB_COMPLETION_RE = /^\[job-completion\]/;
 const JOB_COMPLETION_TITLE_RE = /\*\*Job complete:\s*(.*?)\*\*/;
+// Collected announce batch (`subagent-announce-queue.ts` + `queue-helpers.ts`): exact title line followed by
+// `---` or `[Queue overflow]`, including previews cut at 75 chars by `toWireSessionRow` before any event body.
+const QUEUED_ANNOUNCE_BATCH_RE =
+  /^\[Queued announce messages while agent was busy\][ \t]*\n+(?:---[ \t]*(?:\n|$)|\[Queue overflow\])/;
 const ABORT_NOTICES_RE = new RegExp(ABORT_NOTICE_RE.source, "g");
 const BRIEF_DELIMITER = "--- BRIEF FOLLOWS ---";
 
@@ -405,6 +409,9 @@ function readPreview(raw: string, cardAnswers: boolean): ChatPreview {
     return preview(labelled("Job complete", text.match(JOB_COMPLETION_TITLE_RE)?.[1]), "job");
   }
 
+  if (QUEUED_ANNOUNCE_BATCH_RE.test(text)) {
+    return preview("Subagent results arrived", "task");
+  }
   const internal = internalContextMarkerIndex(text);
   if (internal !== -1 && !text.slice(0, internal).trim()) return internalCompletion(text);
   if (text.startsWith(INTERNAL_EVENT_MARKER)) return internalCompletion(text);

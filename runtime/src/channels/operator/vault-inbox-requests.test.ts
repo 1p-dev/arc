@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { onArcChanged } from "../../arc-live/events.js";
 import { GATEWAY_CLIENT_IDS } from "../../gateway/protocol/client-info.js";
 import { operatorHandlers } from "../../gateway/server-methods/operator.js";
 import type { GatewayClient } from "../../gateway/server-methods/types.js";
@@ -12,11 +13,14 @@ import {
 } from "../../notifications/index.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
+import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { createProject, setSessionProjectId } from "../../projects/store.js";
 import {
   askOperator,
   cancelOperatorRequestByDedupeKey,
   clearOperatorChannelAdapters,
+  getOperatorRequest,
+  markOperatorNoticesRead,
   setOperatorConfigReader,
   setOperatorOutboundSender,
   stopOperatorDeadlineTimer,
@@ -257,5 +261,91 @@ describe("Vault requests in operator.inboxList", () => {
     expect(normaliseRow(capHist!, { id: "op-vault-cap-1", projectId: project.id })).toEqual(
       FIXTURE.capabilityDeniedHistory,
     );
+  });
+
+  it("persists read and mark-unread state for new and legacy Vault requests and emits inbox change events", async () => {
+    const events: unknown[] = [];
+    const off = onArcChanged((event) => events.push(event));
+    try {
+      const fresh = await askOperator({
+        question: "Approve Vault key?",
+        source: { kind: "agent", agentId: "worker-a", sessionKey: CHAT_KEY },
+        expectReply: false,
+        action: { kind: "open_path", path: "/manage/vault?request=vreq-read-1", label: "Review in Vault" },
+        dedupeKey: "vault-access:vreq-read-1",
+      });
+      expect(getOperatorRequest(fresh.requestId)?.unread).toBe(true);
+
+      events.length = 0;
+      expect(markOperatorNoticesRead([fresh.requestId])).toEqual({ marked: 1 });
+      const afterRead = getOperatorRequest(fresh.requestId);
+      expect(afterRead?.unread).toBeUndefined();
+      expect(afterRead?.readAt).toBeTruthy();
+      expect(events).toContainEqual(expect.objectContaining({ what: "inbox", reason: "question" }));
+
+      // Mark unread flips it back to unread and announces.
+      events.length = 0;
+      expect(markOperatorNoticesRead([fresh.requestId], { unread: true })).toEqual({ marked: 1, skipped: [] });
+      expect(getOperatorRequest(fresh.requestId)?.unread).toBe(true);
+      expect(events).toContainEqual(expect.objectContaining({ what: "inbox", reason: "question" }));
+
+      // Legacy pending Vault row with noticeUnread = NULL is stamped readAt and marked read on click.
+      const legacy = await askOperator({
+        question: "Approve legacy Vault key?",
+        source: { kind: "agent", agentId: "worker-a", sessionKey: CHAT_KEY },
+        expectReply: false,
+        action: { kind: "open_path", path: "/manage/vault?request=vreq-legacy-1", label: "Review in Vault" },
+        dedupeKey: "vault-capability:vreq-legacy-1",
+      });
+      const db = getOrchestrationDb();
+      db.prepare("UPDATE operator_requests SET noticeUnread = NULL, readAt = NULL WHERE id = ?").run(legacy.requestId);
+      events.length = 0;
+      expect(markOperatorNoticesRead([legacy.requestId])).toEqual({ marked: 1 });
+      const afterLegacy = getOperatorRequest(legacy.requestId);
+      expect(afterLegacy?.unread).toBeUndefined();
+      expect(afterLegacy?.readAt).toBeTruthy();
+      expect(events).toContainEqual(expect.objectContaining({ what: "inbox", reason: "question" }));
+
+      // Settled non-Vault info row does NOT emit arc.changed (keeps the opened row under the pointer).
+      const info = await askOperator({
+        question: "Daily summary ready",
+        source: { kind: "agent", agentId: "worker-a", sessionKey: CHAT_KEY },
+        expectReply: false,
+      });
+      db.prepare(
+        "UPDATE operator_requests SET status = 'cancelled', cancelReason = 'notify_only', noticeUnread = 1, readAt = NULL WHERE id = ?",
+      ).run(info.requestId);
+      events.length = 0;
+      expect(markOperatorNoticesRead([info.requestId])).toEqual({ marked: 1 });
+      expect(events).toEqual([]);
+
+      // Non-Vault row with updatedMark = 1 and NULL noticeUnread keeps noticeUnread NULL and readAt NULL.
+      const updated = await askOperator({
+        question: "Updated task entry",
+        source: { kind: "agent", agentId: "worker-a", sessionKey: CHAT_KEY },
+        expectReply: true,
+      });
+      db.prepare("UPDATE operator_requests SET noticeUnread = NULL, readAt = NULL, updatedMark = 1 WHERE id = ?").run(
+        updated.requestId,
+      );
+      events.length = 0;
+      expect(markOperatorNoticesRead([updated.requestId])).toEqual({ marked: 1 });
+      const updatedRow = db
+        .prepare("SELECT noticeUnread, readAt, updatedMark FROM operator_requests WHERE id = ?")
+        .get(updated.requestId) as {
+        noticeUnread: number | null;
+        readAt: string | null;
+        updatedMark: number | null;
+      };
+      expect(updatedRow).toEqual({ noticeUnread: null, readAt: null, updatedMark: 0 });
+      expect(events).toEqual([]);
+
+      // Non-Vault mark-unread also does NOT emit arc.changed.
+      events.length = 0;
+      expect(markOperatorNoticesRead([updated.requestId], { unread: true })).toEqual({ marked: 1, skipped: [] });
+      expect(events).toEqual([]);
+    } finally {
+      off();
+    }
   });
 });

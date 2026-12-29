@@ -57,9 +57,14 @@ export function isDrainRefusalHeldByQueue(params: {
   sessionKey?: string;
   clientMessageId?: string;
 }): boolean {
-  const sessionKey = params.sessionKey?.trim();
-  const clientMessageId = params.clientMessageId?.trim();
-  if (!sessionKey || !clientMessageId || !isGatewayDrainRefusal(params.failure)) {
+  return isGatewayDrainRefusal(params.failure) && queueHoldsInput(params.sessionKey, params.clientMessageId);
+}
+
+/** Whether the queue still has the row of a turn's message, named by the run's client message id. */
+export function queueHoldsInput(session: string | undefined, messageId: string | undefined): boolean {
+  const sessionKey = session?.trim();
+  const clientMessageId = messageId?.trim();
+  if (!sessionKey || !clientMessageId) {
     return false;
   }
   try {
@@ -69,6 +74,39 @@ export function isDrainRefusalHeldByQueue(params: {
     // as before rather than lose the message from both places.
     log.warn(
       `evt=session-input-drain-hold-unreadable sessionKey=${sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return false;
+  }
+}
+
+/**
+ * Whether a failed queued user turn should stay out of the transcript while the
+ * session-input queue still holds it for retry (or composer hold) because
+ * nothing of the turn had started yet (no tool call, no visible answer, no
+ * unobservable external run). Kept apart from `isDrainRefusalHeldByQueue` so
+ * direct sends, stopped turns, turns that already started, and `consumeOnClaim`
+ * rows keep persisting their failed user row as before.
+ */
+export function isRetryableSessionInputHeldByQueue(params: {
+  sessionInputDispatch?: boolean;
+  stopped?: boolean;
+  workStarted?: boolean;
+  sessionKey?: string;
+  clientMessageId?: string;
+}): boolean {
+  if (!params.sessionInputDispatch || params.stopped || params.workStarted) {
+    return false;
+  }
+  const sessionKey = params.sessionKey?.trim();
+  const clientMessageId = params.clientMessageId?.trim();
+  if (!sessionKey || !clientMessageId) {
+    return false;
+  }
+  try {
+    return isSessionInputPending(getPlayerOneDb(), sessionKey, clientMessageId);
+  } catch (error) {
+    log.warn(
+      `evt=session-input-retry-hold-unreadable sessionKey=${sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
     );
     return false;
   }

@@ -390,7 +390,7 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
                         )}
                         {idleLabel && (
                           <span
-                            className={`text-[9px] uppercase tracking-wide font-semibold shrink-0 ${idleLabel.stale ? "text-amber-600" : "text-muted-foreground"}`}
+                            className={`text-[9px] uppercase tracking-wide font-semibold shrink-0 ${idleLabel.stale ? "text-[hsl(var(--tone-warning-fg))]" : "text-muted-foreground"}`}
                             title={idleLabel.stale ? "No worker activity for a while — at risk of being treated as a dead worker" : "Worker has been quiet"}
                           >
                             {idleLabel.text}

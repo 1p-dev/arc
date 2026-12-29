@@ -98,7 +98,7 @@ The publisher's job before shipping: confirm what is about to go out contains on
 
 ## Hold the plan in this thread
 
-Keep the todo list in the orchestrator session, not in the helpers'. It is the only place with the whole picture, and it survives compaction while chat history does not. Items the operator must answer stay on it too - an orchestrator that loses track of what it owes the operator is worse than one that loses track of the work.
+Keep the whole plan's todo list in the orchestrator session; a helper lists only its own steps. It is the only place with the whole picture, and it survives compaction while chat history does not. Items the operator must answer stay on it too - an orchestrator that loses track of what it owes the operator is worse than one that loses track of the work.
 
 ## Verify a helper's claim against the live artefact
 

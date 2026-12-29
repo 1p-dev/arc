@@ -111,6 +111,7 @@
   var tabs = window.ArcLiveTabs.mount(
     function (id) {
       if (pages[id] && pages[id].shown) pages[id].shown();
+      syncTruncated();
       saveView();
     },
     pages,
@@ -232,6 +233,12 @@
     if (newest) text.append(" · last entry ", dom.time(newest.at, now));
   }
 
+  /** Shows the 300-chat tree limit notice only on tabs that read the tree (never Decisions). */
+  function syncTruncated() {
+    var el = byId("truncated");
+    if (el) el.hidden = !(last && last.tree.truncated && tabs.current() !== "decisions");
+  }
+
   /** Everything on the page from one read of the arc. */
   function draw(read, now) {
     var tree = read.tree;
@@ -243,7 +250,7 @@
       pages[id].update(read, now);
     });
     recount();
-    byId("truncated").hidden = !tree.truncated;
+    syncTruncated();
     liveText(now);
   }
 
@@ -336,7 +343,7 @@
     applyHasArc(false);
     notice("");
     if (pages.activity && typeof pages.activity.update === "function") pages.activity.update(null, now);
-    byId("truncated").hidden = true;
+    syncTruncated();
     liveText(now);
     if (tabs.current() === "activity" && pages.activity && typeof pages.activity.shown === "function") {
       pages.activity.shown();
@@ -405,6 +412,7 @@
     last = null;
     choiceList = [];
     notice("");
+    syncTruncated();
     byId("arc-title").textContent = headerTitle();
     Object.keys(pages).forEach(function (id) {
       if (pages[id] && typeof pages[id].onProjectChange === "function") pages[id].onProjectChange(context);

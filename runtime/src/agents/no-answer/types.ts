@@ -65,7 +65,9 @@ export type NoAnswerCauseReason =
   | "nothing_connected"
   | "all_only_when_picked"
   | "picked_account_removed"
-  | "route_account_removed";
+  | "route_account_removed"
+  | "trial_busy"
+  | "trial_unknown";
 
 /** What the person can do for one account. */
 export type NoAnswerFix =
@@ -132,6 +134,12 @@ export type NoAnswerCause = {
   poolState?: "chat_off" | "gone";
   /** Epoch ms, when a removed account is the reason. */
   removedAt?: number;
+  /** Epoch ms when the provider/router stated a busy trial's reset time; paired with `untilGiven`. */
+  resetAt?: number;
+  /** True only when the router really gave `resetAt` (never Arc's own fallback cooldown). */
+  untilGiven?: true;
+  /** True only when the viewer is the owner who may connect their own AI under Accounts. */
+  canConnectOwnAi?: true;
 };
 
 export type NoAnswerCard = {

@@ -21,7 +21,7 @@ import { useProjectAwareNavigate } from "@/hooks/useProjectAwareNavigate";
 import { useProject } from "@/contexts/ProjectContext";
 import { useOperatorActionRunner } from "@/hooks/useOperatorActionRunner";
 import { useRefreshShares, useShareJoinRequests } from "@/components/sharing/useChatShares";
-import type { InboxScope } from "@/gateway/inboxApi";
+import { useInboxApi, type InboxScope } from "@/gateway/inboxApi";
 import { useInboxList, type InboxListState } from "@/lib/inbox/useInboxList";
 import { closeInbox, useInboxPanelState } from "@/lib/inbox/inbox-open";
 import { inboxBadgeOf } from "./inbox-badge";
@@ -44,6 +44,14 @@ import {
   type ReplyAlert,
 } from "./inbox-items";
 import { useInboxVaultStatus } from "./inbox-vault-status";
+import {
+  addLocalReadId,
+  approvalLocalReadKey,
+  heldLocalReadKey,
+  readLocalReadIds,
+  removeLocalReadId,
+  shareLocalReadKey,
+} from "./inbox-read-local";
 import { modeSwitchModel, readRememberedDayMode, rememberDayMode, type ModeSwitchModel } from "./inbox-mode";
 import { playAlertSound, readSoundPreference, writeSoundPreference, type AlertTone } from "./inbox-sound";
 
@@ -173,6 +181,23 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
   }, [allProjects, lastProjectId, projectScopeReady, projectsEnabled, scopeProjectId]);
 
   const list = useInboxList({ scope });
+  const refreshList = list.refresh;
+  const inboxApi = useInboxApi();
+  const [localRead, setLocalRead] = useState<ReadonlySet<string>>(() => readLocalReadIds());
+  const markLocalRead = useCallback((key: string) => {
+    setLocalRead((current) => addLocalReadId(current, key));
+  }, []);
+  const unmarkLocalRead = useCallback((key: string) => {
+    setLocalRead((current) => removeLocalReadId(current, key));
+  }, []);
+  const markEntryRead = useCallback(
+    async (raw: OperatorRequest) => {
+      const res = await inboxApi.markRead(raw.id);
+      if (!res.ok) return;
+      void refreshList(false);
+    },
+    [inboxApi, refreshList],
+  );
 
   const { messages, markRead: rawMarkRead } = useOperatorInbox({
     includeRead: true,
@@ -323,18 +348,35 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
     const items: InboxListItem[] = [];
     for (const row of list.waitingRows) {
       const vaultRef = vaultRequestIdOf(row.raw);
-      items.push(itemFromEntry(row, now, avatarOf, vaultRef ? vaultStateOf(vaultRef) : undefined));
+      items.push(
+        itemFromEntry(row, now, avatarOf, vaultRef ? vaultStateOf(vaultRef) : undefined),
+      );
     }
-    for (const approval of approvals.overdue) items.push(itemFromApproval(approval, false, agentNameOf, now, avatarOf));
+    for (const approval of approvals.overdue) {
+      items.push(
+        itemFromApproval(
+          approval,
+          false,
+          agentNameOf,
+          now,
+          avatarOf,
+          localRead.has(approvalLocalReadKey(approval.id, approval.createdAtMs)),
+        ),
+      );
+    }
     for (const approval of approvals.expired ?? []) items.push(itemFromApproval(approval, true, agentNameOf, now, avatarOf));
-    for (const request of shareJoinRequests) items.push(itemFromShareRequest(request, now));
+    for (const request of shareJoinRequests) {
+      items.push(itemFromShareRequest(request, now, localRead.has(shareLocalReadKey(request.requestId, request.createdAt))));
+    }
     for (const message of unreadMail) {
       items.push(itemFromMail(message, agentNameOf, now, { jobTitle: jobTitles[message.jobId], projectName: projectNameOf(message.projectId) }));
     }
     for (const alert of replyAlerts) items.push(itemFromReplyAlert(alert, agentNameOf, now, avatarOf));
-    for (const held of heldQueueAlerts) items.push(itemFromHeldQueue(held, agentNameOf, now, avatarOf, projectNameOf));
+    for (const held of heldQueueAlerts) {
+      items.push(itemFromHeldQueue(held, agentNameOf, now, avatarOf, projectNameOf, localRead.has(heldLocalReadKey(held.sessionKey, held.updatedAt))));
+    }
     return splitSections(items);
-  }, [agentNameOf, approvals.expired, approvals.overdue, avatarOf, heldQueueAlerts, jobTitles, list.waitingRows, now, projectNameOf, replyAlerts, shareJoinRequests, unreadMail, vaultStateOf]);
+  }, [agentNameOf, approvals.expired, approvals.overdue, avatarOf, heldQueueAlerts, jobTitles, list.waitingRows, localRead, now, projectNameOf, replyAlerts, shareJoinRequests, unreadMail, vaultStateOf]);
   useEffect(() => {
     for (const message of unreadMail) {
       const jobId = message.jobId;
@@ -357,15 +399,21 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
   const needsYouCount = entriesKnown || inboxItems.needsYou.length > 0 ? inboxItems.needsYou.length : null;
   const badge = useMemo(() => inboxBadgeOf(inboxItems.needsYou), [inboxItems.needsYou]);
 
-  // --- Arrivals: a new item shakes the tray (unless the Inbox is in view) and rings, as the bell did ---
+  // --- Arrivals: a new unread item shakes the tray (unless the Inbox is in view) and rings, as the bell did ---
   const seenIds = useRef<Set<string> | null>(null);
   useEffect(() => {
+    if (!entriesKnown) {
+      // Wait for the scope's first read before recording a baseline (and reset across scope changes):
+      // filling `seenIds` while loading leaves it empty so every existing row counts as a new arrival on load.
+      seenIds.current = null;
+      return;
+    }
     const all = [...inboxItems.needsYou, ...inboxItems.updates];
     const ids = new Set(all.map((item) => item.id));
     const previous = seenIds.current;
     seenIds.current = ids;
-    if (previous === null || !entriesKnown) return;
-    const fresh = all.filter((item) => !previous.has(item.id));
+    if (previous === null) return;
+    const fresh = all.filter((item) => !previous.has(item.id) && item.unread !== false);
     if (fresh.length === 0) return;
     const freshNeeds = fresh.filter((item) => inboxItems.needsYou.includes(item));
     if (freshNeeds.length > 0 && !lookingRef.current) flagFresh();
@@ -384,11 +432,11 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
     ring(negative ? "negative" : "positive");
   }, [entriesKnown, flagFresh, inboxItems, ring]);
 
-  // --- Notification mode (the top bar's two-way switch) ---
+  // --- Notification mode (the top bar's mode switch) ---
   const { active: activeMode, modes, refresh: refreshModes } = useActiveContactMode(gateway);
   useEffect(() => {
-    if (activeMode?.modeId) rememberDayMode(activeMode.modeId);
-  }, [activeMode?.modeId]);
+    if (activeMode?.modeId) rememberDayMode(activeMode.modeId, modes);
+  }, [activeMode?.modeId, modes]);
   const mode = useMemo(
     () => (modes.length > 0 || activeMode ? modeSwitchModel({ active: activeMode, modes, rememberedDayModeId: readRememberedDayMode() }) : null),
     [activeMode, modes],
@@ -503,6 +551,9 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
       approvals,
       refreshShares,
       runAction,
+      markEntryRead,
+      markLocalRead,
+      unmarkLocalRead,
       openingId,
       openMail,
       openReply,
@@ -519,6 +570,9 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
       historyItems,
       inboxItems,
       list,
+      markEntryRead,
+      markLocalRead,
+      unmarkLocalRead,
       mode,
       needsYouCount,
       openChat,

@@ -40,10 +40,16 @@ vi.mock("@assistant-ui/react", async () => {
   };
 });
 
-vi.mock("@assistant-ui/store", () => ({
-  useAuiState: (selector: (state: { thread: { isRunning: boolean } }) => unknown) =>
-    selector({ thread: { isRunning: testState.threadIsRunning } }),
-}));
+vi.mock("@assistant-ui/store", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const subscribe = testState.subscribe.bind(testState);
+  return {
+    useAuiState: (selector: (state: { thread: { isRunning: boolean }; message: unknown }) => unknown) => {
+      const message = useSyncExternalStore(subscribe, () => testState.message);
+      return selector({ thread: { isRunning: testState.threadIsRunning }, message });
+    },
+  };
+});
 
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   useChatComposer: () => ({ agentName: "main", sessionKey: "agent:main:aa:test" }),

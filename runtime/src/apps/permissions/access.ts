@@ -75,6 +75,11 @@ export function appCannotApproveLimitReset(client: AppMarkedClient, viaApp?: boo
   return viaApp === true || appConnectionOf(client) !== undefined;
 }
 
+/** Whether this connection is an Arc app's and cannot restore before an account is set up. */
+export function appCannotRestoreBeforeAccount(client: AppMarkedClient): boolean {
+  return Boolean(appConnectionOf(client));
+}
+
 /**
  * The scopes an app credential is minted with. This installation's apps hold the scopes of the device that minted
  * them, so an owner's page gives its app admin, approvals and pairing, and a device with only read and write gives

@@ -333,6 +333,8 @@ export function createSubagentsTool(opts?: {
             wakesRemoved: result.wakesRemoved,
             commandsEnded: result.commandsEnded,
             commandsNotEnded: result.commandsNotEnded,
+            heldLocks: result.heldLocks,
+            heldLocksUnreadable: result.heldLocksUnreadable,
             text:
               (result.killed > 0
                 ? `killed ${result.killed} subagent${result.killed === 1 ? "" : "s"}.`
@@ -372,6 +374,8 @@ export function createSubagentsTool(opts?: {
           wakesRemoved: result.wakesRemoved,
           commandsEnded: result.commandsEnded,
           commandsNotEnded: result.commandsNotEnded,
+          heldLocks: result.heldLocks,
+          heldLocksUnreadable: result.heldLocksUnreadable,
           error: "error" in result ? result.error : undefined,
           text: result.text,
         });

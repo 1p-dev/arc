@@ -14,51 +14,70 @@
   var LIMIT = 1000;
   /** While a page is shown, a read of the arc reads its records again at most this often. */
   var REREAD_MS = 60000;
+  /** After this long on a reading state, tell the person it can take a minute or two. */
+  var SLOW_MS = 6000;
 
-  /**
-   * `ctx` is the page's context (`gw()`, `chat()`), `kind` "task" or "decision". `isShown()` says whether a read for
-   * the arc that took another's place should follow; `onRead()` hears each change of state. Returns `forArc(rootKey)`,
-   * `read(force)`, `more()`, `reset()` and `state()`.
-   *
-   * `opts.params()`, when given, adds to each read's parameters (Decisions: `open`, `order: "newest"`, and `repo` for
-   * a tab). `opts.page`, when given, is how many records the first read asks for, and `more()` asks for that many more,
-   * up to the method's most: a page that shows 24 at a time reads 24 at a time, and a read again of the arc reads what
-   * it shows, from the start, so rows stay in place and a record filed meanwhile comes in at the top (A-1126-12).
-   */
-  function reader(ctx, kind, isShown, onRead, opts) {
-    var page = (opts && opts.page) || 0;
-    var extra = (opts && opts.params) || null;
+  /** In-flight `arc.records.list` promises keyed by gateway and canonical params so tabs share one read. */
+  var inFlight = new WeakMap();
+
+  function requestList(gw, params) {
+    var byKey = inFlight.get(gw);
+    if (!byKey) inFlight.set(gw, (byKey = new Map()));
+    var key = Object.keys(params).sort().map(function (k) { return k + "=" + JSON.stringify(params[k]); }).join("&");
+    var running = byKey.get(key);
+    if (running) return running;
+    var promise;
+    try { promise = Promise.resolve(gw.request("arc.records.list", params)); }
+    catch (error) { return Promise.reject(error); }
+    var done = function () { if (byKey.get(key) === promise) byKey.delete(key); };
+    promise.then(done, done);
+    byKey.set(key, promise);
+    return promise;
+  }
+
+  /** Scope fields that distinguish one view/tab/repo/filter from another for an answer in hand. */
+  function scopeOf(params) {
+    return [params.repo || "", params.division || "", params.text || "", params.open === undefined ? "" : String(params.open)].join("\u0000");
+  }
+
+  /** Shared reader loop: keeps answer in hand, shows slow line after SLOW_MS, never loops on failure. */
+  function createLoop(ctx, isShown, onRead, spec) {
     var root = null;
-    var state = { phase: "none" };
+    var state = spec.initial();
+    var held = null;
+    var heldToken = null;
     var busy = false;
     var again = false;
     var at = 0;
-    var limit = page || LIMIT;
-
-    /** The arc on screen: another arc's records are not this one's, so they go. */
+    var slowTimer = null;
+    function clearSlow() {
+      if (slowTimer) window.clearTimeout(slowTimer);
+      slowTimer = null;
+    }
+    function dropHeld() {
+      held = null;
+      heldToken = null;
+    }
+    function syncScope() {
+      var chat = ctx.chat();
+      if (!held || !spec.sameScope || !chat || spec.sameScope(heldToken, chat)) return false;
+      dropHeld();
+      return true;
+    }
     function forArc(rootKey) {
       if (rootKey === root) return;
       root = rootKey;
-      state = { phase: "none" };
+      state = spec.initial();
+      dropHeld();
+      again = false;
       at = 0;
-      limit = page || LIMIT;
+      if (spec.onArc) spec.onArc();
+      clearSlow();
     }
-
-    function ask(gw, chat) {
-      try {
-        var params = Object.assign({ sessionKey: chat, kind: kind, limit: limit }, extra ? extra() : {});
-        return Promise.resolve(gw.request("arc.records.list", params));
-      } catch (error) {
-        return Promise.reject(error);
-      }
-    }
-
-    /** Reads unless a read is in flight; without `force`, only once a minute has passed since the last. */
     function read(force) {
       var gw = ctx.gw();
       var chat = ctx.chat();
       if (!gw || !chat || !root) return;
-      // A forced read asked for while one is in flight (another tab, the next 24) follows it, so it is not lost.
       if (busy) {
         if (force) again = true;
         return;
@@ -67,58 +86,89 @@
       busy = true;
       at = Date.now();
       var mine = root;
-      if (state.phase === "none") {
-        state = { phase: "reading" };
+      var token = spec.prepare ? spec.prepare(chat) : null;
+      syncScope();
+      if (state.phase === "none" || (force && state.phase !== "ok")) {
+        state = spec.reading(held, false);
         onRead();
       }
-      ask(gw, chat)
-        .then(
-          function (res) {
-            return records.answerOf(res, kind);
-          },
-          function () {
-            return { phase: "unavailable", code: "" };
-          },
-        )
-        .then(function (next) {
-          busy = false;
-          // Begun for an arc that another took the place of: not this arc's records.
-          if (mine !== root) {
-            if (isShown()) read(true);
-            return;
-          }
-          // A newer read was asked for meanwhile: this answer is for what was asked before it.
-          if (again) {
-            again = false;
-            read(true);
-            return;
-          }
-          state = next;
+      clearSlow();
+      if (state.phase === "reading") {
+        slowTimer = window.setTimeout(function () {
+          slowTimer = null;
+          if (!busy || mine !== root || state.phase !== "reading") return;
+          state = spec.reading(held, true);
           onRead();
-        });
+        }, SLOW_MS);
+      }
+      spec.run(gw, chat, token).then(function (next) {
+        busy = false;
+        clearSlow();
+        if (mine !== root || (spec.sameScope && !spec.sameScope(token, ctx.chat() || chat))) {
+          again = false;
+          syncScope();
+          if (isShown()) read(true);
+          return;
+        }
+        if (next.phase === "ok") {
+          held = next;
+          heldToken = token;
+          state = next;
+        } else if (next.phase === "refused") {
+          dropHeld();
+          at = Date.now();
+          state = next;
+        } else {
+          at = Date.now();
+          state = held && spec.keepOnFail ? spec.keepOnFail(held, next) : next;
+        }
+        onRead();
+        if (again) {
+          again = false;
+          if (next.phase === "ok" && isShown()) read(true);
+        }
+      });
     }
+    return { forArc: forArc, read: read, syncScope: syncScope, state: function () { return state; } };
+  }
 
-    /** The next `page` records: the same read with a higher limit. False when there is no more to ask for. */
-    function more() {
-      if (!page || limit >= LIMIT) return false;
-      limit = Math.min(LIMIT, limit + page);
-      read(true);
-      return true;
+  /**
+   * `ctx` is the page's context (`gw()`, `chat()`), `kind` "task" or "decision". `isShown()` says whether a read for
+   * the arc that took another's place should follow; `onRead()` hears each change of state. Returns `forArc(rootKey)`,
+   * `read(force)`, `more()`, `reset()` and `state()`.
+   */
+  function reader(ctx, kind, isShown, onRead, opts) {
+    var page = (opts && opts.page) || 0;
+    var extra = (opts && opts.params) || null;
+    var limit = page || LIMIT;
+    function paramsFor(chat) {
+      return Object.assign({ sessionKey: chat, kind: kind, limit: limit }, extra ? extra() : {});
     }
-
-    /** Back to the first `page` (another tab, or "Show fewer"); the caller reads. */
-    function reset() {
-      limit = page || LIMIT;
-    }
-
-    return {
-      forArc: forArc,
-      read: read,
-      more: more,
-      reset: reset,
-      state: function () {
-        return state;
+    var loop = createLoop(ctx, isShown, onRead, {
+      initial: function () { return { phase: "none" }; },
+      onArc: function () { limit = page || LIMIT; },
+      reading: function (h, slow) { return h ? Object.assign({}, h, { phase: "reading", slow: slow }) : { phase: "reading", slow: slow }; },
+      keepOnFail: function (h, next) { return records.canRetry(next) ? Object.assign({}, h, { phase: "unavailable", code: next.code }) : next; },
+      prepare: function (chat) { var p = paramsFor(chat); return { params: p, scope: scopeOf(p) }; },
+      sameScope: function (tok, chat) { return scopeOf(paramsFor(chat)) === tok.scope; },
+      run: function (gw, _chat, tok) {
+        return requestList(gw, tok.params).then(
+          function (res) { return records.answerOf(res, kind); },
+          function () { return { phase: "unavailable", code: "" }; },
+        );
       },
+    });
+    return {
+      forArc: loop.forArc,
+      read: loop.read,
+      more: function () {
+        if (!page || limit >= LIMIT) return false;
+        limit = Math.min(LIMIT, limit + page);
+        loop.read(true);
+        return true;
+      },
+      reset: function () { limit = page || LIMIT; loop.syncScope(); },
+      state: loop.state,
     };
   }
 
@@ -128,75 +178,36 @@
   var JOURNAL_PAGES = 10;
 
   /**
-   * The arc's journal of the last `JOURNAL_DAYS` days, newest first, for the decisions it records: read in pages when
-   * Decisions is shown, and again at most once a minute, stopping at the first entry older than that or after
-   * `JOURNAL_PAGES` pages. `state()` is { phase: "none" | "reading" | "ok" | "unavailable", entries }.
+   * The arc's journal of the last `JOURNAL_DAYS` days, newest first, for the decisions it records.
    */
   function journalReader(ctx, isShown, onRead) {
-    var root = null;
-    var state = { phase: "none", entries: [] };
-    var busy = false;
-    var at = 0;
-
-    function forArc(rootKey) {
-      if (rootKey === root) return;
-      root = rootKey;
-      state = { phase: "none", entries: [] };
-      at = 0;
-    }
-
-    function read(force) {
-      var gw = ctx.gw();
-      var chat = ctx.chat();
-      if (!gw || !chat || !root || busy) return;
-      if (!force && state.phase !== "none" && Date.now() - at < REREAD_MS) return;
-      busy = true;
-      at = Date.now();
-      var mine = root;
-      var from = Date.now() - JOURNAL_DAYS * 86400000;
-      var got = [];
-      function page(cursor, left) {
-        var params = { sessionKey: chat, scope: "tree", history: true, limit: JOURNAL_PAGE };
-        if (cursor) params.cursor = cursor;
-        return Promise.resolve(gw.request("journal.query", params)).then(function (res) {
-          var answer = window.ArcLiveReads.answer(res);
-          if (!answer.ok) return got.length ? got : null;
-          got = got.concat(answer.payload.entries || []);
-          var oldest = got.length ? got[got.length - 1].at : Date.now();
-          if (answer.payload.nextCursor && left > 1 && oldest > from) return page(answer.payload.nextCursor, left - 1);
-          return got;
-        });
-      }
-      page(null, JOURNAL_PAGES)
-        .then(null, function () {
-          return null;
-        })
-        .then(function (entries) {
-          busy = false;
-          if (mine !== root) {
-            if (isShown()) read(true);
-            return;
-          }
-          state = entries
-            ? {
-                phase: "ok",
-                entries: entries.filter(function (e) {
-                  return e && e.at >= from;
-                }),
-              }
+    return createLoop(ctx, isShown, onRead, {
+      initial: function () { return { phase: "none", entries: [] }; },
+      reading: function (h, slow) { return h ? { phase: "reading", slow: slow, entries: h.entries, kept: true } : { phase: "reading", slow: slow, entries: [] }; },
+      keepOnFail: function (h) { return { phase: "unavailable", entries: h.entries, kept: true }; },
+      run: function (gw, chat) {
+        var from = Date.now() - JOURNAL_DAYS * 86400000;
+        var got = [];
+        function page(cursor, left) {
+          var params = { sessionKey: chat, scope: "tree", history: true, limit: JOURNAL_PAGE };
+          if (cursor) params.cursor = cursor;
+          return Promise.resolve(gw.request("journal.query", params)).then(function (res) {
+            var answer = window.ArcLiveReads.answer(res);
+            if (!answer.ok) return got.length ? got : null;
+            got = got.concat(answer.payload.entries || []);
+            var oldest = got.length ? got[got.length - 1].at : Date.now();
+            if (answer.payload.nextCursor && left > 1 && oldest > from) return page(answer.payload.nextCursor, left - 1);
+            return got;
+          });
+        }
+        return page(null, JOURNAL_PAGES).then(null, function () { return null; }).then(function (entries) {
+          return entries
+            ? { phase: "ok", entries: entries.filter(function (e) { return e && e.at >= from; }) }
             : { phase: "unavailable", entries: [] };
-          onRead();
         });
-    }
-
-    return {
-      forArc: forArc,
-      read: read,
-      state: function () {
-        return state;
       },
-    };
+    });
   }
 
-  window.ArcLiveRecordsRead = Object.freeze({ reader: reader, journalReader: journalReader, LIMIT: LIMIT, REREAD_MS: REREAD_MS, JOURNAL_DAYS: JOURNAL_DAYS });
+  window.ArcLiveRecordsRead = Object.freeze({ reader: reader, journalReader: journalReader, requestList: requestList, LIMIT: LIMIT, REREAD_MS: REREAD_MS, SLOW_MS: SLOW_MS, JOURNAL_DAYS: JOURNAL_DAYS });
 })();

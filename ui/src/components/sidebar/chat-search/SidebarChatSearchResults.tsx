@@ -2,7 +2,10 @@ import { Search, TriangleAlert } from "lucide-react";
 import { useMemo, type KeyboardEvent, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { SEARCH_QUERY_SETTLE_MS } from "@/components/shell/useShellSearch";
+import { COARSE_ROW } from "@/components/sidebar/drawer-rows";
 import { chatRowButtonClassName, chatRowClassName } from "@/components/sidebar/recent-chats/ChatRow";
+import { ChatRowBody, type ChatRowBodyProps } from "@/components/sidebar/recent-chats/ChatRowBody";
+import { chatRowContent } from "@/components/sidebar/recent-chats/chat-picture";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { useSearch } from "@/gateway/jobsApi";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
@@ -15,7 +18,7 @@ import {
   sidebarChatSearchRows,
   type SidebarChatSearchScope,
 } from "./chat-search-results";
-
+import { useSearchedChatRows } from "./useSearchedChatRows";
 
 export interface SidebarChatSearchResultsProps {
   /** The field's text as typed; the search runs SEARCH_QUERY_SETTLE_MS after the last key. */
@@ -25,8 +28,19 @@ export interface SidebarChatSearchResultsProps {
   scopeReady: boolean;
   /** The open chat's key, lower-cased, as the chat list compares it. */
   activeKey: string | null | undefined;
-  /** The title the chat list already shows for a chat it has loaded, which is fresher than the index's. */
-  knownTitle?: (sessionKey: string) => string | undefined;
+  /** What the chat list already shows for a chat it has loaded: its title, fresher than the index's, and the rest of its row. */
+  knownChat?: (sessionKey: string) =>
+    | (Pick<ChatRowBodyProps, "title" | "picture" | "lastReply" | "at" | "agentCount" | "unreadCount" | "pinned"> & {
+        unread?: boolean;
+      })
+    | undefined;
+  /** Whether pins are shown in this scope, as in the list below. */
+  showPins?: boolean;
+  /** The list below is My chats, whose rows say when the person last wrote. */
+  participated?: boolean;
+  agentNameOf?: (agentId: string | undefined) => string | undefined;
+  /** Lower-cased keys of the chats that wait for the person. */
+  needsYouKeys?: ReadonlySet<string>;
   /** Opens a chat as a press on its row in the list does. */
   onOpen: (sessionKey: string, target: HTMLElement) => void;
   /** "Open in search" was followed: the phone's drawer closes, as it does for a chat. */
@@ -41,18 +55,17 @@ export interface SidebarChatSearchResultsProps {
 export const SIDEBAR_SEARCH_STEP_ITEMS = "[data-sidebar-chat-search-row] button, [data-sidebar-chat-search-open]";
 
 /** The quiet secondary row the chat list's "Search all chats" is, at its foot. */
-const OPEN_IN_SEARCH_ROW = "flex min-h-[30px] w-full items-center gap-2 rounded-[9px] px-[9px] py-1.5 text-[12px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground [@media(pointer:coarse)]:min-h-[44px]";
+const OPEN_IN_SEARCH_ROW = `flex min-h-[30px] w-full items-center gap-2 rounded-[9px] px-[9px] py-1.5 text-[12px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground ${COARSE_ROW}`;
 
 /**
  * The chat search's results, in the chat list's place under the field (Frank, 2026-11-15): the /search page's
  * search through the same `useSearch`, one row per chat, at most fifteen, scoped as the list is. Each row is drawn
- * as the list draws a chat, with the chat row's own classes, its title alone (Frank, 2026-11-16: "just show them
- * like we show normal chats (title only)"). The query waits
+ * as the list draws a chat, with the chat row's own classes and body, on two lines. The query waits
  * for typing to pause (SEARCH_QUERY_SETTLE_MS, the /search box's pause) and useSearch's sequence drops an answer
  * that a newer query overtook. While a search runs the last rows stay; with none yet, "Searching…" shows only after
  * LOADER_DELAY_MS, so a quick answer never flashes it.
  */
-export function SidebarChatSearchResults({ query, scope, scopeReady, activeKey, knownTitle, onOpen, onNavigate, sectionRef, onLeaveTop }: SidebarChatSearchResultsProps) {
+export function SidebarChatSearchResults({ query, scope, scopeReady, activeKey, knownChat, showPins = true, participated = false, agentNameOf, needsYouKeys, onOpen, onNavigate, sectionRef, onLeaveTop }: SidebarChatSearchResultsProps) {
   // The query settles SEARCH_QUERY_SETTLE_MS after the last key (the first key too: it starts from nothing), and
   // the search runs on it with no second wait, so `loading` starts when the request does.
   const settled = useDebouncedValue(scopeReady ? query.trim() : "", SEARCH_QUERY_SETTLE_MS, "");
@@ -69,6 +82,11 @@ export function SidebarChatSearchResults({ query, scope, scopeReady, activeKey, 
   // useSearch's sequence.
   const slow = useDelayedTrue(loading, LOADER_DELAY_MS);
   const rows = useMemo(() => (results && !slow ? sidebarChatSearchRows(results.hits) : []), [results, slow]);
+  const searched = useSearchedChatRows(
+    rows.map((row) => row.sessionKey).filter((sessionKey) => !knownChat?.(sessionKey)),
+    !loading,
+    participated,
+  );
   const empty = !loading && !error && results !== null && rows.length === 0;
   const showLoader = slow;
 
@@ -110,7 +128,7 @@ export function SidebarChatSearchResults({ query, scope, scopeReady, activeKey, 
   );
 
   return (
-    <section ref={sectionRef} data-sidebar-chat-search-results aria-label="Chat search results" className="px-2 pt-1" onKeyDown={step}>
+    <section ref={sectionRef} data-sidebar-chat-search-results aria-label="Chat search results" className="px-2 pt-2" onKeyDown={step}>
       <span className="sr-only" role="status" aria-live="polite">{status}</span>
       {error ? (
         <Notice compact tone="warning">
@@ -121,12 +139,21 @@ export function SidebarChatSearchResults({ query, scope, scopeReady, activeKey, 
         <ul>
           {rows.map((row) => {
             const active = row.sessionKey.toLowerCase() === activeKey;
-            const title = knownTitle?.(row.sessionKey) ?? row.title;
+            const known = knownChat?.(row.sessionKey);
+            const title = known?.title ?? row.title;
+            const read = searched.get(row.sessionKey);
+            const { unread: knownUnread, unreadCount: knownUnreadCount, pinned: knownPinned, ...knownBody } = known ?? {};
+            const body = known ? knownBody : read ? chatRowContent(read) : {};
+            const unread = known ? Boolean(knownUnread || (knownUnreadCount ?? 0) > 0) : Boolean(read?.unread);
+            const isUnread = unread && !active;
+            const unreadCount = isUnread ? (known ? (knownUnreadCount ?? 0) : (read?.unreadAgentCount ?? 0)) : 0;
+            const pinned = known ? Boolean(knownPinned) : Boolean(showPins && read?.isPinned);
             return (
               <li key={row.sessionKey}>
                 <div
                   data-sidebar-navigation-row
                   data-sidebar-navigation-current={active ? "true" : undefined}
+                  data-sidebar-chat-unread={isUnread ? "true" : "false"}
                   data-sidebar-chat-search-row
                   className={chatRowClassName({ selectionMode: false, selectionDisabled: false, isSelected: false, isActive: active, isParent: false, isDragged: false })}
                 >
@@ -136,9 +163,17 @@ export function SidebarChatSearchResults({ query, scope, scopeReady, activeKey, 
                     title={title}
                     onPointerDown={(event) => preserveSidebarComposerFocusFrame(event.currentTarget.ownerDocument)}
                     onClick={(event) => onOpen(row.sessionKey, event.currentTarget)}
-                    className={chatRowButtonClassName({ selectionMode: false, selectionDisabled: false, isActive: active, isUnread: false })}
+                    className={chatRowButtonClassName({ selectionMode: false, selectionDisabled: false, isActive: active, isUnread })}
                   >
-                    <span className="min-w-0 flex-1 truncate">{title}</span>
+                    <ChatRowBody
+                      {...body}
+                      sessionKey={row.sessionKey}
+                      title={title}
+                      agentName={agentNameOf?.(/^agent:([^:]+):/.exec(row.sessionKey)?.[1])}
+                      unreadCount={unreadCount}
+                      needsYou={needsYouKeys?.has(row.sessionKey.toLowerCase())}
+                      pinned={pinned}
+                    />
                   </button>
                 </div>
               </li>

@@ -394,6 +394,49 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
     expect(buildBackupStatusOutput(snapshot).imports[0].stoppedRestoreLeft).toBe("unknown");
   });
 
+  it("includes scrubbed notRestored groups on backup_status when non-empty and omits them otherwise", () => {
+    const snapshot = poisonedSnapshot();
+    expect(buildBackupStatusOutput(snapshot).imports[0]).not.toHaveProperty("notRestored");
+
+    snapshot.imports[0].status = {
+      ...snapshot.imports[0].status,
+      notRestored: {
+        engram: { names: [], total: 0 },
+        collidingChats: { names: [], total: 0 },
+        alreadyHere: { names: [], total: 0 },
+        missingDep: { names: [], total: 0 },
+        other: { items: [], total: 0 },
+      },
+    };
+    expect(buildBackupStatusOutput(snapshot).imports[0]).not.toHaveProperty("notRestored");
+
+    snapshot.imports[0].status = {
+      ...snapshot.imports[0].status,
+      notRestored: {
+        engram: { names: ["Engram", "its workspace"], total: 2 },
+        collidingChats: { names: [`Chat ${MOVE_CODE}\u202E /__files__/${SERVE_TOKEN}`], total: 7 },
+        alreadyHere: { names: [`Workspace ${MOVE_CODE}`], total: 1 },
+        missingDep: { names: [`Dep ${MOVE_CODE}`], total: 1 },
+        other: {
+          items: [{ name: `Skill /__files__/${SERVE_TOKEN}`, problem: "missing_file" }, { name: "Upper Writer" }],
+          total: 2,
+        },
+      },
+    };
+    const out = buildBackupStatusOutput(snapshot).imports[0];
+    expect(out.notRestored).toEqual({
+      engram: { names: ["Engram", "its workspace"], total: 2 },
+      collidingChats: { names: [`Chat ${SECRET_SENTINEL} /__files__/${SECRET_SENTINEL}`], total: 7 },
+      alreadyHere: { names: [`Workspace ${SECRET_SENTINEL}`], total: 1 },
+      missingDep: { names: [`Dep ${SECRET_SENTINEL}`], total: 1 },
+      other: {
+        items: [{ name: `Skill /__files__/${SECRET_SENTINEL}`, problem: "missing_file" }, { name: "Upper Writer" }],
+        total: 2,
+      },
+    });
+    expectNoCanary(JSON.stringify(out));
+  });
+
   it("reports nothing held once Go live has released the hold", () => {
     const snapshot = poisonedSnapshot();
     const status = snapshot.imports[0].status;

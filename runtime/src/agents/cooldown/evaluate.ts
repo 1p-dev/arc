@@ -1,4 +1,5 @@
 import type { PlayerOneConfig } from "../../config/config.js";
+import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { isProfileInUsageCooldown, markProfileUsageCooldown } from "../auth-profiles/usage.js";
 import { emitCooldownEvent } from "./events.js";
@@ -50,11 +51,21 @@ export interface ProviderCooldownInput {
    * decides.
    */
   stated?: CooldownDecision;
+  /** Only the meter may rest the account: the limit met was one model's, so it says nothing of the others. */
+  meterOnly?: true;
   agentDir?: string;
   cfg?: PlayerOneConfig;
 }
 
+/** A reading as the provider gave it now: not kept from before a refresh that is due or failed. */
+function isCurrentReading(snapshot: ProviderUsageSnapshot | null): boolean {
+  return snapshot !== null && snapshot.stale !== true && !snapshot.refreshIssue && !snapshot.error;
+}
+
 async function coolGeneric(input: ProviderCooldownInput): Promise<boolean> {
+  if (input.meterOnly) {
+    return false;
+  }
   const { provider, profileId, store, now, agentDir } = input;
   const decision =
     input.stated ??
@@ -114,6 +125,10 @@ export async function applyProviderCooldownOnFailure(
 
   if (usage) {
     const snapshot = await usage.getUsageNow(now);
+    // An older reading can still show a limit that has since ended, and here no refusal of the whole account backs it.
+    if (input.meterOnly && !isCurrentReading(snapshot)) {
+      return false;
+    }
     const decision = usageMeterStrategy.evaluate({
       providerId: provider,
       providerType: provider,

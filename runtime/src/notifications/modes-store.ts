@@ -424,7 +424,7 @@ function notifyModeChange(contactId: string, active: ActiveContactMode | null, n
 }
 
 /**
- * Seed the five starting modes (`Current`, `Work`, `Home`, `Travelling`, `Sleep`)
+ * Seed the six starting modes (`Current`, `Work`, `Home`, `Travelling`, `Away`, `Sleep`)
  * idempotently for the primary operator contact, with `Current` active on day one (A5).
  * Non-operator contacts are never seeded (A6).
  *

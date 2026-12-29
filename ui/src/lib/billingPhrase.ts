@@ -36,6 +36,41 @@ export const BILLING_MEANINGS: Readonly<Record<BillingPhrase, string>> = {
     "A subscription serves it, but this use is charged apart from the plan, or the account is drawing on paid extra usage.",
 };
 
+/** Beside the button that switches a provider back on, when what it starts can bill (`switchOnCanBill` on its row). */
+export const SWITCH_ON_CAN_BILL = "Can add to your bill once it's on.";
+/** The same for a plan that bills only beyond its included allowance (`past_plan`). */
+export const SWITCH_ON_PAST_PLAN_CAN_BILL = "Can add to your bill beyond your plan once it's on.";
+/** The same for an Ollama: its own models cost nothing, the ones it passes on to Ollama Cloud can. */
+export const SWITCH_ON_OLLAMA_CAN_BILL = "Ollama Cloud models on it can add to your bill.";
+/** Beside the same button, for a plan whose extra charges past the plan are unknown to Arc (`unknown_past_plan`). */
+export const SWITCH_ON_UNKNOWN_PAST_PLAN = "Arc doesn't know whether it charges extra beyond your plan.";
+/** Beside the same button, when turning the provider back on ends the Player One free trial (`switchOnEndsTrial`). */
+export const SWITCH_ON_ENDS_TRIAL = "Turning this on ends your Player One free trial.";
+
+/** What can bill once a switched-off provider is on, as the runtime says it (`SwitchOnBilling`, onboard-status.ts). */
+export type SwitchOnBilling = "any_use" | "past_plan" | "ollama_cloud" | "unknown_past_plan";
+
+/** The line for a switched-off row, or undefined when switching it on starts nothing that can bill. */
+export function switchOnBillLine(row: { switchOnCanBill?: SwitchOnBilling }): string | undefined {
+  if (!row.switchOnCanBill) return undefined;
+  if (row.switchOnCanBill === "past_plan") return SWITCH_ON_PAST_PLAN_CAN_BILL;
+  if (row.switchOnCanBill === "ollama_cloud") return SWITCH_ON_OLLAMA_CAN_BILL;
+  if (row.switchOnCanBill === "unknown_past_plan") return SWITCH_ON_UNKNOWN_PAST_PLAN;
+  return SWITCH_ON_CAN_BILL;
+}
+
+/** The warning line beside a switched-off provider's "Switch … on" button: billing, free trial, or both. */
+export function switchOnWarningLine(row: {
+  switchOnCanBill?: SwitchOnBilling;
+  switchOnEndsTrial?: boolean;
+}): string | undefined {
+  const parts: string[] = [];
+  const bill = switchOnBillLine(row);
+  if (bill) parts.push(bill);
+  if (row.switchOnEndsTrial) parts.push(SWITCH_ON_ENDS_TRIAL);
+  return parts.length > 0 ? parts.join(" ") : undefined;
+}
+
 export function isBillingPhrase(value: unknown): value is BillingPhrase {
   return typeof value === "string" && (BILLING_PHRASES as readonly string[]).includes(value);
 }

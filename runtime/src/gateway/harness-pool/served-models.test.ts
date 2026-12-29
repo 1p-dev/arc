@@ -43,15 +43,15 @@ const listed =
 
 describe("the models a routed harness may name", () => {
   it("are the endpoint's models of its model's provider, with the catalogue's names, and its own model when served", async () => {
-    route.model = "anthropic/claude-opus-5-5";
+    route.model = "anthropic/claude-opus-5-6";
     const models = await readHarnessEndpointModels({
       harness: "claude",
-      listServed: listed("anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5", "openai/gpt-6-luna"),
+      listServed: listed("anthropic/claude-opus-5-6", "anthropic/claude-sonnet-5-5", "openai/gpt-6-luna"),
     });
 
-    expect(models.main).toBe("claude-opus-5-5");
+    expect(models.main).toBe("claude-opus-5-6");
     expect(models.provider).toBe("anthropic");
-    expect(models.served.map((model) => model.id)).toEqual(["claude-opus-5-5", "claude-sonnet-5-5"]);
+    expect(models.served.map((model) => model.id)).toEqual(["claude-opus-5-6", "claude-sonnet-5-5"]);
     expect(models.served[0]?.names).toMatchObject({ "claude-cli": "opus" });
     expect(models.served[1]?.names).toMatchObject({ "claude-cli": "sonnet" });
   });
@@ -89,11 +89,11 @@ describe("the models a routed harness may name", () => {
     route.model = undefined;
     const models = await readHarnessEndpointModels({
       harness: "claude",
-      listServed: listed("anthropic/claude-opus-5-5"),
+      listServed: listed("anthropic/claude-opus-5-6"),
       ready: () => true,
     });
 
-    expect(models.main).toBe("claude-opus-5-5");
+    expect(models.main).toBe("claude-opus-5-6");
   });
 
   it("hold a profile someone named to its own models: no main model when the endpoint serves none of them", async () => {

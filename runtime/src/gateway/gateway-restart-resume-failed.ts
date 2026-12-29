@@ -14,6 +14,7 @@
  */
 
 import { isAcpSessionKey } from "../routing/session-key.js";
+import { RESTART_RESUME_FAILED_NEUTRAL_TEXT } from "../sessions/owner-failure-redaction.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import type { ClassifiedSystemError } from "./system-entry-classify.js";
 
@@ -39,16 +40,19 @@ export function buildRestartResumeFailedEntry(params: {
   systemEntry: Pick<InputSystemEntry, "data">;
   rawError: string;
   resumeRunId: string;
+  includeRawErrorInText?: boolean;
 }): ClassifiedSystemError {
   const rawError = params.rawError.trim();
+  const includeRawErrorInText = params.includeRawErrorInText !== false;
   return {
     type: "gateway-restart",
     severity: "warn",
     text:
-      "The gateway restarted while this conversation was mid-response, and the automatic resume failed" +
-      (rawError ? ` (${rawError})` : "") +
-      ". Nothing has run since the restart. Do not resume the unfinished work on your own: wait for the next " +
-      "message, and before acting on it, check the state of anything the interrupted turn may have left part-way.",
+      includeRawErrorInText && rawError
+        ? `The gateway restarted while this conversation was mid-response, and the automatic resume failed (${rawError}). ` +
+          "Nothing has run since the restart. Do not resume the unfinished work on your own: wait for the next " +
+          "message, and before acting on it, check the state of anything the interrupted turn may have left part-way."
+        : RESTART_RESUME_FAILED_NEUTRAL_TEXT,
     rollupKey: "gateway-restart",
     data: {
       ...params.systemEntry.data,

@@ -198,9 +198,9 @@ export function normaliseEventStatus(raw: string): string {
 }
 
 const STATUS_STYLES: Record<string, { bg: string; text: string; label: string }> = {
-  ok: { bg: "bg-[hsl(var(--status-done)/0.12)]", text: "text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))]", label: "Done" },
-  error: { bg: "bg-destructive/12", text: "text-destructive dark:text-destructive", label: "Error" },
-  timeout: { bg: "bg-[hsl(var(--status-warn)/0.12)]", text: "text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]", label: "Timeout" },
+  ok: { bg: "bg-[hsl(var(--status-done)/0.12)]", text: "text-[hsl(var(--tone-success-fg))]", label: "Done" },
+  error: { bg: "bg-[hsl(var(--tone-danger)/0.12)]", text: "text-[hsl(var(--tone-danger-fg))]", label: "Error" },
+  timeout: { bg: "bg-[hsl(var(--status-warn)/0.12)]", text: "text-[hsl(var(--tone-warning-fg))]", label: "Timeout" },
   unknown: { bg: "bg-zinc-500/15", text: "text-zinc-500", label: "Unknown" },
 };
 

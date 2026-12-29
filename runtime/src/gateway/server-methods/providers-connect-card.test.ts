@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import amazonBedrockPlugin from "../../../extensions/amazon-bedrock/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import {
   KNOWN_PROVIDERS,
   type KnownProvider,
@@ -16,6 +17,7 @@ import {
   readProviders,
   setProvidersDbPathForTests,
 } from "../../agents/providers/store.js";
+import { PLAYER_ONE_TRIAL_PROVIDER_ID, playerOnePlanProfileId } from "../../canon/player-one-plans.js";
 import { newAccountPreview } from "../../catalog/new-account-preview.js";
 import { curatedProviderOffers } from "../../catalog/provider-offers.js";
 import { ErrorCodes } from "../protocol/index.js";
@@ -45,6 +47,9 @@ const state = vi.hoisted(() => ({
   upserts: [] as Array<{ profileId: string; credential: { metadata?: Record<string, string> } }>,
   linked: [] as unknown[],
   discovered: [] as Array<{ target: unknown; apiKey?: string }>,
+  authStore: { version: 1, profiles: {} } as AuthProfileStore,
+  authStoreThrow: false,
+  authStoreLoadError: null as Error | null,
 }));
 
 vi.mock("../../plugins/providers.runtime.js", async (importOriginal) => ({
@@ -73,10 +78,20 @@ vi.mock("../../agents/model-provider-cache.js", () => ({
 }));
 vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/auth-profiles.js")>()),
+  ensureAuthProfileStore: () => {
+    if (state.authStoreThrow) {
+      throw new Error("auth store unreadable");
+    }
+    return state.authStore;
+  },
   upsertAuthProfileWithLock: async (input: (typeof state.upserts)[number]) => {
     state.upserts.push(input);
     return { version: 1, profiles: {} };
   },
+}));
+vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles/store.js")>()),
+  getAuthStoreLoadError: () => state.authStoreLoadError,
 }));
 vi.mock("../../vault/provider-credentials.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../vault/provider-credentials.js")>()),
@@ -666,5 +681,96 @@ describe("providers.discover never sends a stored key to an endpoint the caller 
       expect(error?.message).toMatch(/connects as type "amazon-bedrock"/);
     }
     expect(state.discovered).toEqual([]);
+  });
+});
+
+describe("providers.available trial-ending flags beside a stored free trial", () => {
+  afterEach(() => {
+    state.authStore = { version: 1, profiles: {} };
+    state.authStoreThrow = false;
+    state.authStoreLoadError = null;
+  });
+
+  it("marks endsTrialOnConnect and endsTrialIfOnPlan only when a free trial is stored", async () => {
+    const trialProfile = playerOnePlanProfileId("free-trial", "free-trial");
+    state.authStore = {
+      version: 1,
+      profiles: {
+        [trialProfile]: {
+          type: "api_key",
+          provider: PLAYER_ONE_TRIAL_PROVIDER_ID,
+          key: "sk-trial-fixture", // secret-scan-ok: inert fixture
+          metadata: { vaultManaged: "player-one-plan-v1", playerOnePlanId: "free-trial" },
+        },
+      },
+    };
+    state.plugins = [
+      { id: api, label: "Fixture API", authKinds: ["api_key", "oauth"] },
+      { id: plan, label: "Fixture Plan", authKinds: ["api_key"] },
+    ];
+    const [okay, payload] = await call("providers.available", {});
+    expect(okay).toBe(true);
+    const rows = (payload as { providers: Array<Record<string, unknown>> }).providers;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+
+    // Fixture API: pay-per-use key is held (no endsTrialOnConnect), while sign-in becomes routable (endsTrialOnConnect).
+    const apiPreview = byId.get(api)?.newAccount as {
+      key: { endsTrialOnConnect?: true; endsTrialIfOnPlan?: true };
+      signIn: { endsTrialOnConnect?: true };
+    };
+    expect(apiPreview.key.endsTrialOnConnect).toBeUndefined();
+    expect(apiPreview.key.endsTrialIfOnPlan).toBeUndefined();
+    expect(apiPreview.signIn.endsTrialOnConnect).toBe(true);
+
+    // Fixture Plan has accountPlan: true -> endsTrialIfOnPlan on key, not endsTrialOnConnect.
+    const planPreview = byId.get(plan)?.newAccount as {
+      key: { endsTrialOnConnect?: true; endsTrialIfOnPlan?: true };
+    };
+    expect(planPreview.key.endsTrialOnConnect).toBeUndefined();
+    expect(planPreview.key.endsTrialIfOnPlan).toBe(true);
+
+    // Custom endpoint is held (pay-per-use) -> omits both flags.
+    const customPreview = byId.get("custom")?.newAccount as {
+      key: { endsTrialOnConnect?: true; endsTrialIfOnPlan?: true };
+    };
+    expect(customPreview.key.endsTrialOnConnect).toBeUndefined();
+    expect(customPreview.key.endsTrialIfOnPlan).toBeUndefined();
+  });
+
+  it("emits endsTrialUnknown when the auth store throws or has a load error, omitting non-chat providers", async () => {
+    const mediaImage = fixtureModel("media-image").provider;
+    state.plugins = [
+      { id: api, label: "Fixture API", authKinds: ["api_key", "oauth"] },
+      { id: plan, label: "Fixture Plan", authKinds: ["api_key"] },
+      { id: mediaImage, label: "Fixture Image", authKinds: ["api_key"] },
+    ];
+
+    for (const mode of ["throw", "loadError"] as const) {
+      state.authStoreThrow = mode === "throw";
+      state.authStoreLoadError = mode === "loadError" ? new Error("EACCES: auth-profiles.json unreadable") : null;
+      const [okay, payload] = await call("providers.available", {});
+      expect(okay, mode).toBe(true);
+      const rows = (payload as { providers: Array<Record<string, unknown>> }).providers;
+      const byId = new Map(rows.map((row) => [row.id, row]));
+
+      const apiPreview = byId.get(api)?.newAccount as {
+        key: Record<string, unknown>;
+        signIn: Record<string, unknown>;
+      };
+      expect(apiPreview.signIn.endsTrialUnknown, mode).toBe(true);
+      expect(apiPreview.signIn.endsTrialOnConnect, mode).toBeUndefined();
+      expect(apiPreview.key.endsTrialUnknown, mode).toBeUndefined();
+
+      const planPreview = byId.get(plan)?.newAccount as { key: Record<string, unknown> };
+      expect(planPreview.key.endsTrialUnknownIfOnPlan, mode).toBe(true);
+      expect(planPreview.key.endsTrialIfOnPlan, mode).toBeUndefined();
+
+      const imagePreview = byId.get(mediaImage)?.newAccount as {
+        key: Record<string, unknown>;
+        signIn: Record<string, unknown>;
+      };
+      expect(imagePreview.key.endsTrialUnknown, mode).toBeUndefined();
+      expect(imagePreview.signIn.endsTrialUnknown, mode).toBeUndefined();
+    }
   });
 });

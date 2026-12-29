@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { MAIN_NAV, navTreeForPresentation, openGroupForPath, type NavNode } from "@/components/nav/nav-tree";
-import { sidebarMenuStateForPath } from "@/components/sidebar/nav-items";
 
 /**
  * Automations folded into Dashboard (private-repo/1p/plans/ui-shell/ B65; operator,
@@ -68,7 +67,10 @@ describe("the Dashboard section (B65)", () => {
       "/manage/active-agents/by-project/p1",
     ]) {
       expect(openGroupForPath(MAIN_NAV, path), path).toBe("dashboard");
-      expect(sidebarMenuStateForPath(path), path).toEqual({ openMenu: "dashboard" });
+    }
+    // Nor does it hold a page of anything else: the phone's bottom bar lights its Home tab by this.
+    for (const path of ["/chat/main", "/trash", "/manage/memories", "/agents", "/admin/fold"]) {
+      expect(openGroupForPath(MAIN_NAV, path), path).not.toBe("dashboard");
     }
   });
 

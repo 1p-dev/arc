@@ -3,6 +3,7 @@ import path from "node:path";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { GlobalSettingsDivider } from "@/components/chat-settings/all-chats/GlobalSettingsDivider";
@@ -63,6 +64,41 @@ describe("an unchecked switch", () => {
   it("was under 3:1 on a card as --input, which is why it changed", () => {
     expect(contrast(token(light, "input"), token(light, "card"))).toBeLessThan(1.3);
     expect(contrast(token(dark, "input"), token(dark, "card"))).toBeLessThan(1.2);
+  });
+});
+
+describe("an empty checkbox", () => {
+  const draw = (disabled = false) => render(<Checkbox aria-label="Auto send" disabled={disabled} />).getByRole("checkbox");
+
+  it("draws its edge in the off switch's --switch-off, not the --input hairline", () => {
+    const box = draw();
+    expect(box).toHaveAttribute("data-state", "unchecked");
+    expect(box.className).toContain("border-[hsl(var(--switch-off))]");
+    expect(box.className).not.toContain("border-input");
+  });
+
+  it.each(THEMES)("reaches 3:1 against every surface it sits on in %s (WCAG 1.4.11)", (_theme, body) => {
+    for (const surface of SURFACES) {
+      expect(contrast(token(body, "switch-off"), token(body, surface)), `the edge on --${surface}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it.each(THEMES)("can still be seen when it is disabled in %s, and is fainter than one that can be pressed", (_theme, body) => {
+    expect(draw(true).className).toContain("disabled:opacity-50");
+    for (const surface of SURFACES) {
+      const ground = rgb(token(body, surface));
+      const faded = contrast(over(rgb(token(body, "switch-off")), ground, 0.5), ground);
+      expect(faded, `the faded edge on --${surface}`).toBeGreaterThanOrEqual(1.7);
+      expect(faded, `the faded edge on --${surface}`).toBeLessThan(2.5);
+    }
+  });
+
+  it.each(THEMES)("shows keyboard focus in %s as a ring of its own, with a gap between it and the edge", (_theme, body) => {
+    const box = draw();
+    for (const part of ["focus-visible:ring-2", "focus-visible:ring-ring", "focus-visible:ring-offset-2"]) expect(box.className).toContain(part);
+    for (const surface of SURFACES) {
+      expect(contrast(token(body, "ring"), token(body, surface)), `the ring on --${surface}`).toBeGreaterThanOrEqual(3);
+    }
   });
 });
 

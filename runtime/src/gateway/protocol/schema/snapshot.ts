@@ -47,6 +47,8 @@ export const OnboardingSnapshotSchema = Type.Object(
   {
     hasCredentials: Type.Boolean(), // secret-scan-ok: boolean readiness flag
     onboarded: Type.Boolean(),
+    canRestoreBeforeAccount: Type.Optional(Type.Boolean()),
+    pendingRestoreImportId: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );

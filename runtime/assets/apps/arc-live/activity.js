@@ -180,8 +180,8 @@
       return act.feedItemsOf({
         tree: tree,
         entries: entries,
-        filedTasks: taskRead && taskRead.phase === "ok" ? taskRead.items : [],
-        filedDecisions: decRead && decRead.phase === "ok" ? decRead.items : [],
+        filedTasks: taskRead && Array.isArray(taskRead.items) ? taskRead.items : [],
+        filedDecisions: decRead && Array.isArray(decRead.items) ? decRead.items : [],
         needs: needsItems,
         settledInbox: settledInbox,
         operatorName: operatorName(),
@@ -194,7 +194,7 @@
     function logListNow() {
       var read = filedDecisions ? filedDecisions.state() : null;
       var records = window.ArcLiveRecordsModel;
-      if (!read || read.phase !== "ok" || !records || !tree) return entries;
+      if (!read || !Array.isArray(read.items) || !records || !tree) return entries;
       var rows = records.decisionRows(tree, [], read.items, true);
       var pairs = rows.map(function (row, i) {
         return { row: row, record: read.items[i] };
@@ -660,6 +660,8 @@
       generation += 1;
       tree = null;
       arc = null;
+      if (filedDecisions) filedDecisions.forArc(null);
+      if (filedTasks) filedTasks.forArc(null);
       seenEntries = null;
       if (lanesWrap) lanesWrap.hidden = true;
       needsItems = [];

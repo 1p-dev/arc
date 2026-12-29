@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ChevronLeft, Globe, X } from "lucide-react";
 import { toast } from "sonner";
+import { QuietScroller } from "@/components/QuietScroller";
 import { CHIP_BASE, CHIP_NEUTRAL } from "@/components/chat/model-picker/pickerStyles";
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
 import { ProviderLogo } from "@/components/ProviderLogo";
@@ -206,9 +207,10 @@ export function AddAccountDialog({
         }}
         onOpenAutoFocus={(event) => {
           // The search on a desktop's AI chooser; on a phone, in the Memory chooser, and on the last step,
-          // the dialog itself, so no keyboard rises unasked and no control wears a ring it was not given.
-          // A connect step's field takes the caret itself.
-          if (opensOn.step === "connect") return;
+          // the dialog itself, so no keyboard rises unasked, no control wears a ring it was not given, and
+          // a phone's sign-in sheet stays at the top over the steps and data terms.
+          // A desktop connect step's field takes the caret itself.
+          if (wide && opensOn.step === "connect") return;
           event.preventDefault();
           if (wide && opensOn.step === "choose" && !memoryOnly) searchRef.current?.focus();
           else contentRef.current?.focus();
@@ -550,7 +552,7 @@ function AddAccountSteps({
           rotateKey={step.rotateKey}
         />
       </div>
-      <div className={cn("min-h-0 flex-1 px-[var(--add-account-gutter)] pb-8 pt-6", FRAME_SCROLLER, STEP_BODY)}>
+      <QuietScroller frameClassName="flex-1" className={cn("px-[var(--add-account-gutter)] pb-8 pt-6", FRAME_SCROLLER, STEP_BODY)}>
         {choice?.memory ? (
           <MemoryAccountForm
             provider={choice.memory}
@@ -614,7 +616,7 @@ function AddAccountSteps({
           }}
         />
         )}
-      </div>
+      </QuietScroller>
     </div>
   );
 }

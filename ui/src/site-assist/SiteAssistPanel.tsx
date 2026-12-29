@@ -429,7 +429,8 @@ export default function SiteAssistPanel() {
   if (isMobile) {
     return (
       <Drawer open onOpenChange={(next) => { if (!next) close(); }} shouldScaleBackground={false}>
-        <DrawerContent height="full" data-site-assist-panel data-site-assist-sheet className="overflow-hidden bg-card" aria-describedby={undefined}>
+        {/* Not clipped: a clip at the sheet's round corners turns its text grey on Windows, and nothing reaches them. */}
+        <DrawerContent height="full" data-site-assist-panel data-site-assist-sheet className="bg-card" aria-describedby={undefined}>
           <DrawerTitle className="sr-only">{def.title}</DrawerTitle>
           {content}
         </DrawerContent>

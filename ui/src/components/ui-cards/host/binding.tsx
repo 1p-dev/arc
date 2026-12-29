@@ -21,7 +21,7 @@
 import { createContext, memo, useCallback, useContext, useMemo, useSyncExternalStore, type FC, type ReactNode } from "react";
 import type { z } from "zod";
 import type { CaptureSecret, ComponentProps, Density, OpenLink, UiEvent } from "../components/contract";
-import { isAllowedLinkHref, isAllowedMediaUrl } from "./canon";
+import { childrenOnlyControls, isAllowedLinkHref, isAllowedMediaUrl } from "./canon";
 import {
   createResolver,
   isNode,
@@ -182,6 +182,12 @@ function itemsOf(surface: EngineSurface | null, children: unknown): boolean {
   return shapes.every((shape) => shape.startsWith("Card(")) || shapes.every((shape) => shape === shapes[0]);
 }
 
+/** One of the card's components as it was declared: its type beside its props. */
+function declaredComponent(surface: EngineSurface, id: string) {
+  const model = surface.componentsModel.get(id);
+  return model ? { ...(model.properties as { child?: unknown; children?: unknown }), component: model.type } : undefined;
+}
+
 const isEvent = (value: unknown): value is UiEvent =>
   typeof value === "object" && value !== null && typeof (value as { name?: unknown }).name === "string";
 
@@ -288,6 +294,8 @@ const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
   if (impl.name === "VaultField") rendered.vaultName = vaultNameOf(declared?.value);
   // A Row or Column whose children are items (repeated, or written out alike) lets each open its one link (DECISIONS 90).
   if (impl.name === "Row" || impl.name === "Column") rendered.items = itemsOf(surface, declared?.children);
+  // A choice whose child is only a link or a button still draws each option's own fields (ChoiceCards.tsx).
+  if (impl.name === "ChoiceCards") rendered.controlsOnly = surface !== null && childrenOnlyControls(declared?.children, (id) => declaredComponent(surface, id));
   let children: ReactNode;
   for (const [name] of impl.refs) {
     const drawn = renderChild(props[name]);

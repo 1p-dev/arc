@@ -175,4 +175,28 @@ describe("what a woken turn makes or reports carries none of the jobs it only re
     expect(narrowed.receivedScheduledJobs).toBeUndefined();
     expect(turnProvenanceStamp(narrowed).scheduledJobs).toEqual([OPS_TIMER]);
   });
+
+  it("keeps receivedScheduledJobs populated when an incoming teammate message shares a maker stamp with the session's own lineage", () => {
+    const OWN_TIMER = "own-timer-1";
+    const INCOMING_TIMER = "incoming-timer-2";
+    const SHARED_STAMP = { makerSessionKey: OPS_LEAD, timer: true as const };
+
+    const origin = readTurnOrigin({
+      sessionKey: ARC_LEAD,
+      scheduledJobs: [OWN_TIMER],
+      scheduledJobMakers: { [OWN_TIMER]: SHARED_STAMP },
+      ...message(OPS_LEAD, {
+        origin: "operator",
+        scheduledJobs: [INCOMING_TIMER],
+        scheduledJobMakers: { [INCOMING_TIMER]: SHARED_STAMP },
+      }),
+    });
+
+    expect(origin.scheduledJobs).toEqual([OWN_TIMER, INCOMING_TIMER]);
+    expect(origin.receivedScheduledJobs).toEqual([INCOMING_TIMER]);
+    expect(turnProvenanceStamp(origin)).toMatchObject({
+      scheduledJobs: [OWN_TIMER],
+      scheduledJobMakers: { [OWN_TIMER]: SHARED_STAMP },
+    });
+  });
 });

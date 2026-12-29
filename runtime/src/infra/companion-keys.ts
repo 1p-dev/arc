@@ -1,6 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
-import { getPairedDevice } from "./device-pairing.js";
+import { resolveStateDir } from "../config/paths.js";
+import { GATEWAY_CLIENT_IDS } from "../gateway/protocol/client-info.js";
+import { readDeviceIdentityId } from "./device-identity.js";
+import { getPairedDevice, isDeviceRevoked, type PairedDevice } from "./device-pairing.js";
 import { createAsyncLock, readJsonFile, resolvePairingPaths, writeJsonAtomic } from "./pairing-files.js";
 
 /**
@@ -31,23 +34,15 @@ export const COMPANION_KEY_PREFIX = "crk_";
 export const COMPANION_KEY_BYTES = 32;
 
 /**
- * How long a key may renew a device that is not paired: a day.
+ * How long a key may renew an unpaired device while its initial pairing settles:
+ * ten minutes, matching `DEVICE_BOOTSTRAP_TOKEN_TTL_MS`.
  *
- * The exchange mints a key for any device id the caller names, before that
- * device has connected, so a key for an id nobody ever pairs would otherwise
- * mint operator bootstrap tokens for ever, invisibly. A key is therefore good
- * for an unpaired device only for a day after it was made, and after that the
- * pairing must exist.
- *
- * It is a day, not the ten minutes of the bootstrap token that pairs the
- * device, because someone who signed in and came back later that day has done
- * nothing wrong: the browser extension mints a fresh node bootstrap from its
- * key for a connection that signed in and never paired, and sending that person
- * to sign in again helps no one. An invented key dies within the day. Removing
- * a pairing has always revoked its keys, so a paired device's key is
- * unaffected.
+ * Desktop companions and phone apps can mint an operator bootstrap immediately
+ * after `device-exchange` before the device's first gateway handshake completes.
+ * After ten minutes the pairing must exist, so an unpaired device id cannot keep
+ * renewing indefinitely.
  */
-export const COMPANION_KEY_UNPAIRED_GRACE_MS = 24 * 60 * 60 * 1000;
+export const COMPANION_KEY_UNPAIRED_GRACE_MS = 10 * 60 * 1000;
 
 export type CompanionKeyRecord = {
   userId: string;
@@ -134,13 +129,51 @@ async function persistState(state: CompanionKeyStateFile, baseDir?: string): Pro
   await writeJsonAtomic(resolveCompanionKeysPath(baseDir), state);
 }
 
+function isReservedGatewayDeviceId(deviceId: string, baseDir?: string): boolean {
+  const root = baseDir ?? resolveStateDir();
+  const canonicalId = readDeviceIdentityId(path.join(root, "identity", "device.json"));
+  return canonicalId !== undefined && deviceId === canonicalId;
+}
+
+function isCompanionPairedDevice(device: PairedDevice): boolean {
+  if (device.platformSignIn) {
+    return false;
+  }
+  if (device.role === "node" || device.roles?.includes("node")) {
+    return true;
+  }
+  return device.clientId === GATEWAY_CLIENT_IDS.IOS_APP || device.clientId === GATEWAY_CLIENT_IDS.ANDROID_APP;
+}
+
+async function companionDeviceState(params: {
+  deviceId: string;
+  userId: string;
+  baseDir?: string;
+}): Promise<"paired" | "unpaired" | "ineligible"> {
+  if (
+    isReservedGatewayDeviceId(params.deviceId, params.baseDir) ||
+    (await isDeviceRevoked(params.deviceId, params.baseDir))
+  ) {
+    return "ineligible";
+  }
+  const paired = await getPairedDevice(params.deviceId, params.baseDir);
+  if (paired === null) {
+    return "unpaired";
+  }
+  if (paired.signedInUserId && paired.signedInUserId !== params.userId) {
+    return "ineligible";
+  }
+  return isCompanionPairedDevice(paired) ? "paired" : "ineligible";
+}
+
 /**
  * Mint the renewal key for one companion, replacing whatever that device held.
  *
  * One live key per device, and the replacement drops every record naming the
  * device rather than only the one naming this user: a computer that signs in
- * again, as the same person or another one, must not leave the previous
- * sign-in holding renewal authority over it.
+ * again replaces any earlier key it held. Reserved gateway devices, revoked
+ * devices, non-companion paired records, and pairings owned by another user are
+ * refused without altering stored keys.
  */
 export async function issueCompanionKey(params: {
   userId: string;
@@ -155,11 +188,23 @@ export async function issueCompanionKey(params: {
   if (!deviceId) {
     throw new Error("Cannot issue a companion key without a device id");
   }
-  if (typeof params.userId !== "string" || params.userId.trim().length === 0) {
+  const userId = typeof params.userId === "string" ? params.userId.trim() : "";
+  if (userId.length === 0) {
     throw new Error("Cannot issue a companion key without a user id");
   }
   return await withLock(async () => {
+    const eligibility = await companionDeviceState({ deviceId, userId, baseDir: params.baseDir });
+    if (eligibility === "ineligible") {
+      throw new Error("Cannot issue a companion key for this device");
+    }
     const state = await loadState(params.baseDir);
+    if (eligibility === "paired") {
+      for (const record of Object.values(state)) {
+        if (record.deviceId === deviceId && record.userId !== userId) {
+          throw new Error("Cannot issue a companion key for this device");
+        }
+      }
+    }
     for (const [digest, record] of Object.entries(state)) {
       if (record.deviceId === deviceId) {
         delete state[digest];
@@ -168,7 +213,7 @@ export async function issueCompanionKey(params: {
     const key = `${COMPANION_KEY_PREFIX}${randomBytes(COMPANION_KEY_BYTES).toString("base64url")}`; // secret-scan-ok: generated renewal key
     const issuedAtMs = now();
     state[hashCompanionKey(key)] = {
-      userId: params.userId.trim(),
+      userId,
       deviceId,
       createdAtMs: issuedAtMs,
       lastUsedAtMs: issuedAtMs,
@@ -179,20 +224,27 @@ export async function issueCompanionKey(params: {
   });
 }
 
-/** May this key renew its device now? A paired device always; an unpaired one only while the key is new. */
+/**
+ * May this key renew its device now? An eligible paired companion always may;
+ * an unpaired device may renew only while within `COMPANION_KEY_UNPAIRED_GRACE_MS`.
+ */
 async function renewsDevice(record: CompanionKeyRecord, baseDir: string | undefined, nowMs: number): Promise<boolean> {
-  if (nowMs - record.createdAtMs < COMPANION_KEY_UNPAIRED_GRACE_MS) {
+  const eligibility = await companionDeviceState({ deviceId: record.deviceId, userId: record.userId, baseDir });
+  if (eligibility === "paired") {
     return true;
   }
-  return (await getPairedDevice(record.deviceId, baseDir)) !== null;
+  if (eligibility === "ineligible") {
+    return false;
+  }
+  return nowMs - record.createdAtMs < COMPANION_KEY_UNPAIRED_GRACE_MS;
 }
 
 /**
  * Who a renewal key belongs to, or null.
  *
- * A key for a device that is not paired and is older than
- * `COMPANION_KEY_UNPAIRED_GRACE_MS` answers null like an unknown key, and is
- * not stamped.
+ * A key for a device that is not paired and is at or past
+ * `COMPANION_KEY_UNPAIRED_GRACE_MS`, or for an ineligible device, answers null
+ * like an unknown key and is not stamped.
  *
  * A hit stamps `lastUsedAtMs`, so an operator looking at the store can tell a
  * companion that is still in use from one that was reinstalled months ago.

@@ -58,6 +58,10 @@ export function useHorizontalSwipeGesture(
   const onPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     suppressClickRef.current = false;
 
+    // React passes a portal's events up through its React parents, so a touch in a dialog opened from here arrives too.
+    // It is the dialog's: taking it for a swipe would close what the dialog hangs on, and the dialog with it.
+    if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+
     // A second contact cancels the first gesture. Pointer Events mark all
     // contacts after the first as non-primary, so multi-touch never commits.
     if (activeRef.current && activeRef.current.pointerId !== event.pointerId) {

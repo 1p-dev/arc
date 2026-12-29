@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/select";
 import { Loader2, ScrollText } from "lucide-react";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { relativeTime } from "@/lib/relativeTime";
 
 /**
  * Admin > Usage > API calls.
@@ -38,15 +39,6 @@ const OUTCOME_LABELS: Record<Exclude<OutcomeFilter, "all">, string> = {
 };
 
 type ApiKeyRecord = { id: string; name: string };
-
-function relTime(ts: number): string {
-  const minutes = Math.floor((Date.now() - ts) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
-}
 
 function formatDuration(ms: number | null): string {
   if (ms === null) return "—";
@@ -236,7 +228,7 @@ export default function UsageCallsTab() {
                       )}
                     </div>
                     <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                      <span title={new Date(event.ts).toLocaleString()}>{relTime(event.ts)}</span>
+                      <span title={new Date(event.ts).toLocaleString()}>{relativeTime(event.ts)}</span>
                       {" · "}
                       {keyName(event.subjectId)}
                       {" · "}
@@ -249,7 +241,7 @@ export default function UsageCallsTab() {
                         <>
                           {" · "}
                           <span
-                            className="font-medium text-[hsl(var(--status-warn))]"
+                            className="font-medium text-[hsl(var(--tone-warning-fg))]"
                             title={
                               event.outcome === "error"
                                 ? "The provider failed. Nothing was billed for this call."

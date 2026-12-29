@@ -21,7 +21,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 
 ## Tools
 
-254 tools.
+255 tools.
 
 | Tool | Purpose | Kind | Toolsets | Groups | Limits |
 |---|---|---|---|---|---|
@@ -43,6 +43,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `channel_pairing` | List and approve pending inbound DM pairing requests for configured messaging channels | core | `agent-admin` | main | - |
 | `chat_folders` | List and organise the current Project's chats in nested sidebar folders, including paging, assignment, reparenting, ordering and safe subtree deletion. | core | `project-admin-set`, `project-set` | coordinator, main, worker | - |
 | `chat_info` | Identify the CURRENT chat/session this agent is running in. | deferred | `job-debug` | coordinator, main, worker | - |
+| `chat_picture` | Set the picture a chat wears in the operator's chat list: an icon, an image from a workspace file, or the letters of its title. | deferred | - | coordinator, main, worker | - |
 | `cli_mirror` | Run a workspace CLI command and/or tail a workspace file, mirroring output into this session as it is produced. | deferred | - | coordinator, main, worker | - |
 | `compaction` | Read and change a session's compaction settings: when it compacts, how large its summary is, and whether it compacts while idle. | deferred | - | coordinator, main, worker | - |
 | `connections` | What is connected (Google, Gmail, Microsoft, Dropbox, OneDrive, Box, email inboxes) and what each gives; use a connected account's API without its token; set one up or remove it (main agent only) | core | - | coordinator, main, worker | - |

@@ -247,6 +247,16 @@ describe("sidebar.chats.list reads by index, not by scanning every chat", () => 
       },
       /^SEARCH participation USING COVERING INDEX idx_session_operator_last_recency \(operator_id=\?\)/,
     ],
+    [
+      "the pinned chats of one Project",
+      { projectId: DEFAULT_PROJECT_ID, folder: null, pinnedOnly: true },
+      /^SCAN chat USING INDEX idx_session_index_pinned_recency/,
+    ],
+    [
+      "the pinned chats with a person's own times, each found by its key",
+      { projectId: DEFAULT_PROJECT_ID, folder: null, pinnedOnly: true, lastWrittenByOperatorId: "op-1" },
+      /^SEARCH participation USING INDEX sqlite_autoindex_session_operator_last_1 \(operator_id=\? AND session_key=\?\)/,
+    ],
   ] as Array<[string, SidebarChatListOptions, RegExp]>)("%s", (_name, options, pageAccess) => {
     for (const analyze of [false, true]) {
       closePlayerOneDb();

@@ -929,7 +929,7 @@ export function createSessionsHistoryTool(opts?: {
         });
       }
       // Why a contact's message failed is the owner's to read: the agent answering that contact may be the reader.
-      const nonOwnerReader = opts?.sandboxed === true || outsideTurn || opts?.senderIsOwner === false;
+      const nonOwnerReader = outsideTurn || opts?.senderIsOwner === false;
       const resultMessages = Array.isArray(result?.messages) ? result.messages : [];
       const transcriptMessages = nonOwnerReader
         ? filterTranscriptMessagesForNonOwner(resultMessages)

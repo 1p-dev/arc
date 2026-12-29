@@ -35,6 +35,16 @@ vi.mock("../live-voice-kind.js", () => ({
   liveVoiceTurnedOff: (provider: string) => list.off.includes(provider),
 }));
 
+const speechModels = vi.hoisted(() => ({ none: false }));
+vi.mock("../voice-models.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../voice-models.js")>();
+  return {
+    ...actual,
+    liveCallSpeechModel: (...args: Parameters<typeof actual.liveCallSpeechModel>) =>
+      speechModels.none ? {} : actual.liveCallSpeechModel(...args),
+  };
+});
+
 const { inferredOwnSpeechProvider, resolveCallRoute } = await import("./call.js");
 const { HOUSE_SPEECH_VOICES } = await import("../../canon/voice-speech-models.js");
 const { realCatalogue } = await import("../../../test/helpers/models.js");
@@ -129,6 +139,16 @@ describe("a call's choices", () => {
     expect(route.ttsUse).toMatchObject({ onPurpose: true });
     // A fast-voice call runs on the OpenAI connection's own choice of account, whatever the request named.
     expect(route.ttsCredentialId).toBeUndefined();
+  });
+
+  it("starts a realtime call on a provider with no speech model left, and refuses a chained one", () => {
+    speechModels.none = true;
+    const realtime = ask({ realtime: { model: "gpt-realtime", voice: "marin" } });
+    const chained = ask({ agentVoice: { ttsProvider: "openai" } });
+    speechModels.none = false;
+    expect(realtime.refusal).toBeUndefined();
+    expect(realtime.ttsVoiceId).toBe("marin");
+    expect(chained.refusal?.code).toBe("voice_no_speaking_model");
   });
 
   it("runs a realtime call on the provider its Realtime with named, as named, and carries what it passed by", () => {

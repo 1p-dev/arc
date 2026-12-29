@@ -161,10 +161,17 @@ describe("runEmbeddedPiAgent queued in a lane", () => {
     });
 
     it("when it is withdrawn while it waits on the global lane", async () => {
-      queueOnGlobalLane();
+      const withdraw = new AbortController();
+      mockedEnqueueCommandInLane.mockImplementation((lane: string, task: () => unknown, opts?: EnqueueOptions) => {
+        if (lane === "global-lane") {
+          opts?.onQueued?.({ queuedAhead: 1, activeCount: 4, current: () => ({ queuedAhead: 1, activeCount: 4 }) });
+          withdraw.abort();
+        }
+        return task();
+      });
 
       await expect(
-        runEmbeddedPiAgent({ ...overflowBaseRunParams, withdrawSignal: AbortSignal.abort() }),
+        runEmbeddedPiAgent({ ...overflowBaseRunParams, withdrawSignal: withdraw.signal }),
       ).rejects.toMatchObject({ name: "CommandLaneWithdrawnError" });
 
       expect(mockedRunEmbeddedAttempt).not.toHaveBeenCalled();

@@ -141,9 +141,9 @@ export function extractTeammateReplyFromToolResult(
 }
 
 const STATUS_TONE_CLS: Record<TeamChatStatusNote["tone"], string> = {
-  ok: "text-[hsl(var(--status-done))]",
+  ok: "text-[hsl(var(--tone-success-fg))]",
   failed: "text-destructive",
-  warn: "text-[hsl(var(--status-warn))]",
+  warn: "text-[hsl(var(--tone-warning-fg))]",
 };
 
 const TEAM_CHAT_MESSAGE_PREFIX_RE = /^\s*\[Team Chat Message\]\s*:\s*/i;

@@ -17,23 +17,34 @@ import type { ConnectedAccount } from "./catalogue";
  * renders cannot read it in a loop. A failed read leaves the hand-written cards
  * alone; `loaded` says the answer, or its failure, is in.
  */
-export function useConnectableProviders(enabled = true): { rows: ConnectableProvider[]; loaded: boolean } {
+export function useConnectableProviders(enabled = true): {
+  rows: ConnectableProvider[];
+  loaded: boolean;
+  failed: boolean;
+} {
   const gw = useGateway();
   const gwRef = useRef(gw);
   gwRef.current = gw;
-  const [state, setState] = useState<{ rows: ConnectableProvider[]; loaded: boolean }>({ rows: [], loaded: !enabled });
+  const [state, setState] = useState<{ rows: ConnectableProvider[]; loaded: boolean; failed: boolean }>({
+    rows: [],
+    loaded: !enabled,
+    failed: false,
+  });
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
     void (async () => {
       let rows: ConnectableProvider[] | undefined;
+      let failed = false;
       try {
         const res = await gwRef.current.request("providers.available", {});
         if (res?.ok) rows = parseConnectableProviders(res.payload);
+        else failed = true;
       } catch {
-        // Keep the hand-written cards.
+        // Keep the hand-written cards, and surface failure so connect warnings do not go silently missing.
+        failed = true;
       }
-      if (!cancelled) setState((prev) => ({ rows: rows ?? prev.rows, loaded: true }));
+      if (!cancelled) setState((prev) => ({ rows: rows ?? prev.rows, loaded: true, failed }));
     })();
     return () => {
       cancelled = true;

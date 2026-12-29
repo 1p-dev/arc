@@ -26,8 +26,8 @@ vi.mock("@assistant-ui/react", () => ({
 }));
 
 vi.mock("@assistant-ui/store", () => ({
-  useAuiState: (selector: (state: { thread: { isRunning: boolean } }) => unknown) =>
-    selector({ thread: { isRunning: false } }),
+  useAuiState: (selector: (state: { thread: { isRunning: boolean }; message: unknown }) => unknown) =>
+    selector({ thread: { isRunning: false }, message: testState.message }),
 }));
 
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({

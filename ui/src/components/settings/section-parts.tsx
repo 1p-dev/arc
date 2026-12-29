@@ -73,7 +73,7 @@ export type StatusTone = "ok" | "warn" | "bad" | "unknown";
 export function StatusPill({ tone, label }: { tone: StatusTone; label: string }) {
   const styles: Record<StatusTone, { dot: string; bg: string; text: string }> = {
     ok: { dot: "bg-[hsl(var(--status-running))]", bg: "bg-[hsl(var(--status-running)/0.10)]", text: "text-[hsl(var(--status-running))]" },
-    warn: { dot: "bg-amber-500", bg: "bg-amber-500/10", text: "text-amber-600" },
+    warn: { dot: "bg-amber-500", bg: "bg-amber-500/10", text: "text-[hsl(var(--tone-warning-fg))]" },
     bad: { dot: "bg-destructive", bg: "bg-destructive/10", text: "text-destructive" },
     unknown: { dot: "bg-muted-foreground", bg: "bg-muted", text: "text-muted-foreground" },
   };

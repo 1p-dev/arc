@@ -6,13 +6,24 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { markOneTimeChecksDone } from "../../migrations/index.js";
 import { WEB_UI_NOTIFICATION_CHANNEL_ID } from "../../notifications/web-ui.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
-import { RELEASE_UPDATE_NOTICE_META_KEY } from "../../player-one-db/schema.js";
+import { RELEASE_UPDATE_NOTICE_META_KEY, RIBBON_UPDATE_NOTICE_META_KEY } from "../../player-one-db/schema.js";
 import { resolveRuntimeServiceVersion } from "../../version.js";
 
 const log = createSubsystemLogger("gateway/update-notice");
 const START_DELAY_MS = 0;
 
 export const UPDATE_NOTICE_DEDUPE_KEY = RELEASE_UPDATE_NOTICE_META_KEY;
+export const RIBBON_UPDATE_NOTICE_DEDUPE_KEY = RIBBON_UPDATE_NOTICE_META_KEY;
+
+export const RIBBON_UPDATE_NOTICE_ENTRY: UpdateNoticeEntry = {
+  question: "Arc has a new look",
+  context: [
+    "Chats, Inbox, Dashboard and Manage are now a bar of icons on the left, with your chats beside it. " +
+      "Your pinned chats and folders are still there.",
+    "Pages you had in the menu aren't on the bar yet. Press + to add them, or a project, a chat or an agent.",
+    "Prefer one column? Turn on Compact Sidebar under [Admin > User](/admin/user).",
+  ].join("\n\n"),
+};
 
 export type UpdateNoticeEntry = {
   question: string;
@@ -52,18 +63,35 @@ export function buildUpdateNoticeEntry(version: string): UpdateNoticeEntry {
 }
 
 export async function postUpdateNoticeOnce(deps: UpdateNoticeDeps): Promise<boolean> {
-  if (readMeta(RELEASE_UPDATE_NOTICE_META_KEY) !== undefined) {
-    return false;
-  }
-  if (deps.isStopped?.()) {
-    return false;
-  }
   const version = deps.version ?? resolveRuntimeServiceVersion(process.env, "");
-  const entry = buildUpdateNoticeEntry(version);
-  await deps.raise(entry, UPDATE_NOTICE_DEDUPE_KEY);
-  markOneTimeChecksDone(getPlayerOneDb(), [RELEASE_UPDATE_NOTICE_META_KEY]);
-  log.info(`evt=update-notice-posted key=${RELEASE_UPDATE_NOTICE_META_KEY}`);
-  return true;
+  let posted = false;
+  const errors: unknown[] = [];
+  for (const [key, build] of [
+    [RELEASE_UPDATE_NOTICE_META_KEY, () => buildUpdateNoticeEntry(version)],
+    [RIBBON_UPDATE_NOTICE_META_KEY, () => RIBBON_UPDATE_NOTICE_ENTRY],
+  ] as const) {
+    if (deps.isStopped?.()) {
+      break;
+    }
+    if (readMeta(key) !== undefined) {
+      continue;
+    }
+    try {
+      await deps.raise(build(), key);
+      markOneTimeChecksDone(getPlayerOneDb(), [key]);
+      log.info(`evt=update-notice-posted key=${key}`);
+      posted = true;
+    } catch (error) {
+      if (errors.length > 0) {
+        log.warn(`evt=update-notice-failed key=${key} error=${String(error)}`);
+      }
+      errors.push(error);
+    }
+  }
+  if (errors.length > 0) {
+    throw errors[0];
+  }
+  return posted;
 }
 
 export const raiseUpdateNoticeEntry: UpdateNoticeDeps["raise"] = async (entry, dedupeKey) => {

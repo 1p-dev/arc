@@ -106,7 +106,7 @@ export class NamedEntryStop extends ProtocolRequestError {
   constructor(entry: Pick<NamedEntry, "model">, problem?: EntryProblem) {
     super(
       403,
-      `The routing entry for ${entry.model} names an account that can't be used now${problem ? `: it ${problem.why}` : ""}. Nothing was sent. ${problem?.mayPass ? "Try again in a moment. If that doesn't help, make" : "Make"} that account usable on Admin, Accounts and in this chat's account pool, or take the account out of the entry.`,
+      `The routing entry for ${entry.model} names an account that can't be used now${problem ? `: it ${problem.why}` : ""}. Nothing was sent. ${problem?.mayPass ? "Try again in a moment. If that doesn't help, make" : "Make"} that account usable on Admin, Accounts & Pools and in this chat's account pool, or take the account out of the entry.`,
     );
   }
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { INBOX_BADGE_FILL } from "@/components/inbox-unified/inbox-badge";
 import { useInboxSourcesOptional } from "@/components/inbox-unified/inbox-sources-context";
 import { openInbox } from "@/lib/inbox/inbox-open";
 import { ArrowUpRight, Check, ChevronRight, Inbox as InboxIcon, Layers, X } from "lucide-react";
@@ -193,7 +194,9 @@ export default function OrgPopupBody({
   const { status } = useGatewayStatus();
   const agents = useAgentList();
   const actions = useOrgActions(onClose);
-  const waitingOnYou = useInboxSourcesOptional()?.needsYouCount ?? 0;
+  const inbox = useInboxSourcesOptional();
+  const waitingOnYou = inbox?.needsYouCount ?? 0;
+  const waitingBadgeFill = INBOX_BADGE_FILL[inbox?.badge?.tone ?? "waiting"];
   const openFullMap = useOpenFullMap(sessionKey);
   const [over, setOver] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -269,7 +272,13 @@ export default function OrgPopupBody({
           >
             <span className="flex items-center gap-2">
               <InboxIcon className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
-              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-4 text-destructive-foreground [corner-shape:round]">
+              <span
+                data-testid="org-popup-waiting-badge"
+                className={cn(
+                  "flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-4 [corner-shape:round]",
+                  waitingBadgeFill,
+                )}
+              >
                 {waitingOnYou}
               </span>
               <span>waiting on you</span>

@@ -419,6 +419,8 @@ describe("Trash page", () => {
 
     const first = await screen.findByRole("checkbox", { name: "Select Alpha chat 0" });
     const second = screen.getByRole("checkbox", { name: "Select Alpha chat 1" });
+    // An unticked box has the shared checkbox's edge, which can be seen in light and dark.
+    expect(first.firstElementChild).toHaveClass("border-[hsl(var(--switch-off))]");
     expect(screen.queryByRole("checkbox", { name: /select all/i })).not.toBeInTheDocument();
 
     fireEvent.pointerDown(first, { pointerType: "mouse", button: 0, buttons: 1 });

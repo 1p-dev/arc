@@ -31,6 +31,7 @@ import {
   writeHarnessPoolValue,
   writeRoutingTable,
 } from "../agents/routing/store.js";
+import { migrateSupersededRoutingChains } from "../agents/routing/superseded.js";
 import {
   clearModelAccountRefusals,
   noteModelRefusedByAccount,
@@ -1036,5 +1037,26 @@ describe("gateway boot wiring", () => {
     expect(reply.request?.outcome).toContain("Your default is now Opus 5.6.");
     expect(getOperatorRequest(requestId)?.status).toBe("answered");
     expect(readRoutingTable()).toMatchObject({ default: { models: [NEW, FALLBACK] }, defaultFromOffer: NEW });
+  });
+});
+
+describe("a waiting 4.1.1 offer after the shipped catalogue supersedes Opus 5.5", () => {
+  it.each([SWITCH, KEEP])("leaves the migrated default on Opus 5.6 and reports it cleanly on %s", async (choice) => {
+    install({ config: OLD_AT_MAX });
+    const entry = await raised();
+
+    replaceCatalogue(bundledCatalogue());
+    await migrateSupersededRoutingChains();
+    flushRouterCaches();
+
+    expect(await offerDefaultModelMove()).toBe(false);
+    const reply = await respond(entry, choice);
+    expect(reply).toMatchObject({ ok: true, request: { status: "answered", answer: choice } });
+    expect(reply.request?.outcome).toBe(
+      `Nothing was changed, because the default model was changed after this was sent. New chats here start on Opus 5.6. Change it ${WHERE}`,
+    );
+    expect(readRoutingTable().default).toEqual({ models: [NEW, FALLBACK] });
+    expect(readRoutingTable().defaultFromOffer).toBeUndefined();
+    expect(levelOf(NEW)).toBeUndefined();
   });
 });

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { LayoutDashboard, Loader2, Plus, Trash2 } from "lucide-react";
+import { useRibbonPages } from "@/components/apps/useAppsList";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
@@ -33,19 +34,29 @@ export function AppsPagesTab({ stickyHeader }: AppsPagesTabProps) {
   const navigate = useNavigate();
   const { projects } = useProject();
   const { pages, ready, isPending, isError, refetch, createPage, updatePage, deletePage } = useAppPages();
+  const ribbon = useRibbonPages();
   const [newOpen, setNewOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [deletingPage, setDeletingPage] = useState<AppPage | null>(null);
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const { apps } = useAllPageApps(newOpen);
 
-  const loading = !isError && (isPending || !ready);
+  const failed = isError || ribbon.isError;
+  const loading = !failed && (isPending || !ready || ribbon.isPending || !ribbon.ready);
+  const retry = () => {
+    void refetch();
+    if (ribbon.isError) void ribbon.refetch();
+  };
 
   const handleToggleMenu = async (page: AppPage, onMenu: boolean) => {
     if (page.id === DEFAULT_DASHBOARD_PAGE_ID) return;
     setBusyId(page.id);
     try {
-      await updatePage({ id: page.id, onMenu });
+      if (ribbon.useRibbon) {
+        await ribbon.setOnSidebar(page.id, onMenu);
+      } else {
+        await updatePage({ id: page.id, onMenu });
+      }
     } finally {
       setBusyId((current) => (current === page.id ? null : current));
     }
@@ -98,11 +109,11 @@ export function AppsPagesTab({ stickyHeader }: AppsPagesTabProps) {
             <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
             Loading pages...
           </div>
-        ) : isError ? (
+        ) : failed ? (
           <Notice tone="danger" accent>
             <NoticeText>Could not load your pages.</NoticeText>
             <NoticeEnd>
-              <Button type="button" size="sm" variant="secondary" className="h-8 text-xs" onClick={() => void refetch()}>
+              <Button type="button" size="sm" variant="secondary" className="h-8 text-xs" onClick={retry}>
                 Try again
               </Button>
             </NoticeEnd>
@@ -135,7 +146,7 @@ export function AppsPagesTab({ stickyHeader }: AppsPagesTabProps) {
                   </div>
                   <span className="text-xs text-muted-foreground">On the sidebar</span>
                   <Switch
-                    checked={isDashboard ? true : page.onMenu}
+                    checked={ribbon.isOnSidebar(page)}
                     disabled={isDashboard || busyId === page.id}
                     aria-label={`${page.title}: on the sidebar`}
                     onCheckedChange={(checked) => void handleToggleMenu(page, checked)}

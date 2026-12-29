@@ -17,10 +17,16 @@ const ARC = "arc-abcdef012345";
 const files = fixture.files as Record<string, string>;
 let root: string;
 
+const PROSE_MTIME = new Date("2025-11-25T12:00:00Z");
+
 beforeEach(() => {
   root = tempDir("arc-records-decisions-");
   for (const [name, text] of Object.entries(files)) {
-    write(path.join(root, ARC, "decisions", name), text);
+    const filePath = path.join(root, ARC, "decisions", name);
+    write(filePath, text);
+    if (name === "D-1125-restart-safeguard-release.md") {
+      fs.utimesSync(filePath, PROSE_MTIME, PROSE_MTIME);
+    }
   }
   // An arc-wide decision at the repo's top, written as the arc's own are.
   write(path.join(root, "decisions", "D-1125-arc-wide-example.md"), files["D-1125-restart-safeguard-release.md"]);
@@ -58,7 +64,7 @@ describe("an arc's own decision files all show", () => {
     }
   });
 
-  it("names a prose decision by its whole file name, and guesses no owner or date from its prose", async () => {
+  it("names a prose decision by its whole file name, takes its file-name day, and guesses no owner from its prose", async () => {
     const { items } = await readAll();
     const prose = items.find((item) => item.file === `${ARC}/decisions/D-1125-restart-safeguard-release.md`);
     expect(prose).toMatchObject({
@@ -66,8 +72,8 @@ describe("an arc's own decision files all show", () => {
       kind: "decision",
       title: "Who can release a worker paused by the restart-loop safeguard",
       owner: null,
-      date: null,
     });
+    expect(prose?.date).toBe("2025-11-25");
     expect(prose?.summary.startsWith("Decided by the operator")).toBe(true);
   });
 

@@ -162,4 +162,24 @@ describe("arc.records.list's open decisions over several repos", () => {
       ["Arc question", true, "Arc"],
     ]);
   });
+
+  it("anchors year-less file-name days to each file's mtime through the full list path", async () => {
+    const checkout = path.join(workspace, "example-plan-repo");
+    makeCheckout(checkout, {
+      url: scpOrigin("example-org/arc-records.git"),
+      files: {
+        [`${OWN}/decisions/D-1125-prior-year.md`]: "# Prior year\n\nSettled in prose.\n",
+        [`${OWN}/decisions/D-1228-newer.md`]: "# Newer\n\nSettled in prose.\n",
+      },
+    });
+    const nov25Prior = new Date("2025-11-25T12:00:00Z");
+    const dec28Cur = new Date("2026-12-28T12:00:00Z");
+    fs.utimesSync(path.join(checkout, OWN, "decisions", "D-1125-prior-year.md"), nov25Prior, nov25Prior);
+    fs.utimesSync(path.join(checkout, OWN, "decisions", "D-1228-newer.md"), dec28Cur, dec28Cur);
+    const listed = okOf(await ask({ newest: true }));
+    expect(listed.items.map((item) => [item.title, item.date])).toEqual([
+      ["Newer", "2026-12-28"],
+      ["Prior year", "2025-11-25"],
+    ]);
+  });
 });

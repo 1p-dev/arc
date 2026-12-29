@@ -189,6 +189,56 @@ const ROWS: Row[] = [
   ["subagent kickoff (mai)", SUBAGENT_KICKOFF_ROW, 'Coordinate job "Write Three Haikus".', "task"],
   ["subagent completion", INTERNAL_COMPLETION, "Subagent finished: Summarise the supplier brief", "task"],
   [
+    "waited subagent completion batch (full)",
+    `[Queued announce messages while agent was busy]\n\n---\nQueued #1\n${INTERNAL_COMPLETION}`,
+    "Subagent results arrived",
+    "task",
+  ],
+  [
+    "waited subagent completion batch cut at 75 chars (toWireSessionRow)",
+    "[Queued announce messages while agent was busy]\n---\nQueued #1\nRuntime cont…",
+    "Subagent results arrived",
+    "task",
+  ],
+  [
+    "waited subagent completion batch with blank line cut at 75 chars",
+    "[Queued announce messages while agent was busy]\n\n---\nQueued #1\nRuntime con…",
+    "Subagent results arrived",
+    "task",
+  ],
+  [
+    "waited subagent completion batch with queue overflow cut at 75 chars",
+    "[Queued announce messages while agent was busy]\n[Queue overflow] Dropped 2…",
+    "Subagent results arrived",
+    "task",
+  ],
+  [
+    "waited subagent completion batch with queue overflow (full)",
+    `[Queued announce messages while agent was busy]\n\n[Queue overflow] Dropped 2 announces due to cap.\nSummary:\n- Earlier\n\n---\nQueued #1\n${INTERNAL_COMPLETION}`,
+    "Subagent results arrived",
+    "task",
+  ],
+  [
+    "person quoting the queued announce title mid-sentence keeps their text",
+    "Why did the row say [Queued announce messages while agent was busy] yesterday?",
+    "Why did the row say [Queued announce messages while agent was busy] yesterday?",
+  ],
+  [
+    "person writing the queued announce title alone keeps their text",
+    "[Queued announce messages while agent was busy]",
+    "[Queued announce messages while agent was busy]",
+  ],
+  [
+    "person writing the queued announce title with ordinary words after it keeps their text",
+    "[Queued announce messages while agent was busy]\nPlease check why this appeared in the preview.",
+    "[Queued announce messages while agent was busy]\nPlease check why this appeared in the preview.",
+  ],
+  [
+    "person writing the queued announce title with a blank line and ordinary words keeps their text",
+    "[Queued announce messages while agent was busy]\n\nPlease check why this appeared in the preview.",
+    "[Queued announce messages while agent was busy]\n\nPlease check why this appeared in the preview.",
+  ],
+  [
     "completion cut before its task line",
     "Runtime context (internal):\nThis context is runtime-generated, not user-authored. Keep internal details private.\n\n[Internal task completion event]\nsource: cron\nsession_key: agent:main:cron:9",
     "Scheduled task finished",
@@ -280,6 +330,7 @@ describe("chatPreview", () => {
       `x${" ".repeat(100_000)}y`,
       `hi ${"<!--".repeat(25_000)}`,
       `hi ${"[[e:".repeat(25_000)}`,
+      `[Queued announce messages while agent was busy]${" ".repeat(100_000)}\nOrdinary words`,
     ];
     const started = performance.now();
     for (const raw of inputs) chatPreview(raw);

@@ -36,8 +36,8 @@ const ALL_LEVELS: LogLevel[] = ["trace", "debug", "info", "warn", "error", "fata
 const LEVEL_COLOURS: Record<LogLevel, string> = {
   trace: "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400",
   debug: "bg-sky-100 text-[hsl(var(--status-running))] dark:bg-sky-900/40 dark:text-[hsl(var(--status-running))]",
-  info: "bg-emerald-100 text-[hsl(var(--status-done))] dark:bg-emerald-900/40 dark:text-[hsl(var(--status-done))]",
-  warn: "bg-amber-100 text-[hsl(var(--status-warn))] dark:bg-amber-900/40 dark:text-[hsl(var(--status-warn))]",
+  info: "bg-emerald-100 text-[hsl(var(--tone-success-fg))] dark:bg-emerald-900/40",
+  warn: "bg-amber-100 text-[hsl(var(--tone-warning-fg))] dark:bg-amber-900/40",
   error: "bg-red-100 text-destructive dark:bg-red-900/40 dark:text-destructive",
   fatal: "bg-red-200 text-red-900 dark:bg-red-900/60 dark:text-red-200",
 };
@@ -285,13 +285,14 @@ export default function LogViewer() {
         title="System Logs"
         description="Tail the runtime log stream. Filter by level or text, pause to inspect a moment, or export the current view."
       />
-      {/* Toolbar — two rows on mobile (search + actions on row 1, level
-          chips on row 2) so the INFO/WARN/ERROR pills don't get clipped
-          fighting the search input for space. */}
-      <div className="shrink-0 space-y-2 sm:space-y-0">
-        <div className="flex items-center gap-2 sm:gap-3">
+      {/* Toolbar — one row when the page column is wide enough (Help shut at
+          desktop), or two rows (search + actions on row 1, wrapping level
+          pills on row 2) whenever a side panel or narrow viewport squeezes
+          the column, so the search field stays usable and no pill clips. */}
+      <div data-log-toolbar className="shrink-0 [container-type:inline-size] [container-name:log-toolbar]">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 sm:gap-x-3">
           {/* Filter input */}
-          <div className="relative flex-1 min-w-0 sm:max-w-sm">
+          <div className="relative order-1 flex-1 min-w-[8rem] [@container_log-toolbar_(min-width:54rem)]:min-w-[10rem] [@container_log-toolbar_(min-width:54rem)]:max-w-sm">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
               value={filterText}
@@ -301,6 +302,7 @@ export default function LogViewer() {
             />
             {filterText && (
               <button
+                type="button"
                 onClick={() => setFilterText("")}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               >
@@ -309,13 +311,18 @@ export default function LogViewer() {
             )}
           </div>
 
-          {/* Level chips on desktop, hidden on mobile (second row instead) */}
-          <div className="hidden sm:flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+          {/* Level chips — inline when the toolbar has room, full-width second
+              row otherwise, wrapping cleanly so every pill stays whole. */}
+          <div
+            data-log-level-filters
+            className="order-3 flex basis-full flex-wrap items-center gap-1.5 [@container_log-toolbar_(min-width:54rem)]:order-2 [@container_log-toolbar_(min-width:54rem)]:basis-auto [@container_log-toolbar_(min-width:54rem)]:shrink-0"
+          >
             {ALL_LEVELS.map((level) => (
               <button
                 key={level}
+                type="button"
                 onClick={() => toggleLevel(level)}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap transition-colors ${
+                className={`inline-flex shrink-0 items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap transition-colors ${
                   levelFilters[level]
                     ? LEVEL_COLOURS[level]
                     : "bg-muted text-muted-foreground/60"
@@ -330,7 +337,7 @@ export default function LogViewer() {
           </div>
 
           {/* Actions */}
-          <div className="flex items-center gap-1 sm:gap-1.5 ml-auto shrink-0">
+          <div className="order-2 flex items-center gap-1 sm:gap-1.5 ml-auto shrink-0 [@container_log-toolbar_(min-width:54rem)]:order-3">
             <span className="text-[11px] sm:text-xs text-muted-foreground tabular-nums mr-0.5 sm:mr-1">
               {filtered.length.toLocaleString()}{filtered.length !== entries.length ? ` / ${entries.length.toLocaleString()}` : ""}
             </span>
@@ -369,26 +376,6 @@ export default function LogViewer() {
           </div>
         </div>
 
-        {/* Level chips — mobile-only row so they can use the full width */}
-        <div className="sm:hidden flex items-center gap-1 overflow-x-auto scrollbar-none -mx-1 px-1">
-          {ALL_LEVELS.map((level) => (
-            <button
-              key={level}
-              onClick={() => toggleLevel(level)}
-              className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap transition-colors ${
-                levelFilters[level]
-                  ? LEVEL_COLOURS[level]
-                  : "bg-muted text-muted-foreground/60"
-              }`}
-            >
-              {level}
-              {levelCounts[level] ? (
-                <span className="font-normal opacity-70">{levelCounts[level]}</span>
-              ) : null}
-            </button>
-          ))}
-        </div>
-
         {/* Status banners */}
         {(truncated || error) && (
           <div className="mt-2 space-y-1.5">
@@ -409,7 +396,10 @@ export default function LogViewer() {
           that hid the stream behind the toolbar on short viewports;
           using normal flex sizing instead so the stream is always
           visible and the empty-state copy renders. */}
-      <div className="flex-1 min-h-0 mt-2 sm:mt-4 min-w-0 relative">
+      <div
+        data-log-stream
+        className="flex-1 min-h-0 mt-2 sm:mt-4 min-w-0 relative [container-type:inline-size] [container-name:log-stream]"
+      >
         <div
           ref={streamRef}
           onScroll={handleStreamScroll}
@@ -437,11 +427,11 @@ export default function LogViewer() {
             </div>
           ) : (
             <>
-              {/* Mobile: each entry stacks — time + level + source on a
-                  compact header row, message wraps full-width below.
-                  Word-break (not char-break) so we don't see one letter
-                  per line. */}
-              <ul className="sm:hidden divide-y divide-border/40">
+              {/* Narrow stream (phones, or desktop with Help panel open): each
+                  entry stacks — time + level + source on a compact header row,
+                  message wraps full-width below so long unbroken tokens stay
+                  inside the card. */}
+              <ul className="[@container_log-stream_(min-width:40rem)]:hidden divide-y divide-border/40">
                 {filtered.map((entry, i) => (
                   <li key={i} className="px-2.5 py-1.5">
                     <div className="flex items-center gap-1.5 mb-0.5 text-[11px]">
@@ -461,21 +451,23 @@ export default function LogViewer() {
                         </span>
                       )}
                     </div>
-                    <div className="text-foreground whitespace-pre-wrap break-words leading-snug">
+                    <div className="text-foreground whitespace-pre-wrap [overflow-wrap:anywhere] leading-snug">
                       {entry.message ?? entry.raw}
                     </div>
                   </li>
                 ))}
               </ul>
-              {/* Desktop: 4-column table for fast scanning. */}
-              <table className="hidden sm:table w-full border-collapse">
+              {/* Wide stream: fixed 4-column table so unbroken tokens wrap
+                  inside the message column instead of widening the table past
+                  the card's right edge. */}
+              <table className="hidden [@container_log-stream_(min-width:40rem)]:table w-full table-fixed border-collapse">
                 <tbody>
                   {filtered.map((entry, i) => (
                     <tr key={i} className="hover:bg-[color-mix(in_srgb,hsl(var(--muted))_40%,hsl(var(--card)))] border-b border-border/40">
-                      <td className="text-muted-foreground w-[76px] text-right tabular-nums px-2.5 py-1 whitespace-nowrap align-top select-none">
+                      <td className="text-muted-foreground w-[100px] text-right tabular-nums px-2 py-1 whitespace-nowrap align-top select-none">
                         {formatTime(entry.time)}
                       </td>
-                      <td className="w-[54px] px-1 py-1 align-top">
+                      <td className="w-[56px] px-1 py-1 align-top">
                         {entry.level ? (
                           <span
                             className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase leading-none ${LEVEL_COLOURS[entry.level]}`}
@@ -484,10 +476,10 @@ export default function LogViewer() {
                           </span>
                         ) : null}
                       </td>
-                      <td className="text-[hsl(var(--status-running))] w-[150px] max-w-[150px] truncate px-1.5 py-1 align-top">
+                      <td className="text-[hsl(var(--status-running))] w-[150px] truncate px-1.5 py-1 align-top">
                         {entry.subsystem ?? ""}
                       </td>
-                      <td className="text-foreground px-2.5 py-1 whitespace-pre-wrap break-words align-top">
+                      <td className="text-foreground px-2.5 py-1 whitespace-pre-wrap [overflow-wrap:anywhere] align-top">
                         {entry.message ?? entry.raw}
                       </td>
                     </tr>

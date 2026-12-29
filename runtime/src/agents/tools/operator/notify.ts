@@ -14,6 +14,7 @@
  * registrar.
  */
 
+import { formatOperatorNotifyOutcome } from "../../../channels/operator/notify-outcome.js";
 import { notifyOperator } from "../../../channels/operator/registry.js";
 import {
   ACCEPTED_NOTIFICATION_LEVELS,
@@ -115,7 +116,7 @@ export function createOperatorNotifyTool(
       }
 
       // One-way: no reply mark, closed at once, the row kept for audit.
-      const { notifiedChannels, failedChannels } = await notifyOperator({
+      const result = await notifyOperator({
         message: input.message,
         source: { kind: "agent", agentId: agentId ?? "unknown", ...(sessionKey ? { sessionKey } : {}) },
         urgency: level,
@@ -126,11 +127,7 @@ export function createOperatorNotifyTool(
         content: [
           {
             type: "text" as const,
-            text: JSON.stringify({
-              notified: notifiedChannels.length > 0,
-              channels: notifiedChannels,
-              failedChannels,
-            }),
+            text: JSON.stringify(formatOperatorNotifyOutcome(result, level)),
           },
         ],
       };

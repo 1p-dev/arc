@@ -593,13 +593,13 @@ export default function Jobs() {
             ))}
           </div>
           {/* Task board skeleton */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {Array.from({ length: 3 }).map((_, col) => (
               <div key={col} className="space-y-3">
                 <Skeleton className="h-4 w-20" />
-                <div className="bg-card rounded-xl border border-border p-3 space-y-3">
+                <div className="space-y-2">
                   {Array.from({ length: col === 0 ? 3 : 2 }).map((_, i) => (
-                    <div key={i} className="space-y-2 p-3 rounded-lg border border-border">
+                    <div key={i} className="space-y-2 bg-card p-3 rounded-lg border border-border">
                       <Skeleton className="h-4 w-3/4" />
                       <Skeleton className="h-3 w-1/2" />
                     </div>
@@ -1026,24 +1026,24 @@ export default function Jobs() {
             </p>
           )}
 
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
-            <div className="rounded-xl border border-border px-2 py-1.5">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-2 border-t border-[hsl(var(--divider))] pt-3">
+            <div>
               <div className="text-[11px] text-muted-foreground">Planned</div>
               <div className="text-sm font-semibold text-foreground">{runCounts.planned}</div>
             </div>
-            <div className="rounded-xl border border-border px-2 py-1.5">
+            <div>
               <div className="text-[11px] text-muted-foreground">Pending</div>
               <div className="text-sm font-semibold text-warning">{runCounts.pending}</div>
             </div>
-            <div className="rounded-xl border border-border px-2 py-1.5">
+            <div>
               <div className="text-[11px] text-muted-foreground">Active</div>
               <div className="text-sm font-semibold text-info">{runCounts.active}</div>
             </div>
-            <div className="rounded-xl border border-border px-2 py-1.5">
+            <div>
               <div className="text-[11px] text-muted-foreground">Done</div>
               <div className="text-sm font-semibold text-success">{runCounts.done}</div>
             </div>
-            <div className="rounded-xl border border-border px-2 py-1.5">
+            <div>
               <div className="text-[11px] text-muted-foreground">Failed</div>
               <div className="text-sm font-semibold text-destructive">{runCounts.failed}</div>
             </div>

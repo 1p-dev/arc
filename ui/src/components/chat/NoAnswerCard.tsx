@@ -76,11 +76,12 @@ export function NoAnswerCard({
   }
 
   const canPress = !!sessionKey && !!entryId && features?.methods?.includes(ANSWER_FAILED_METHOD) === true;
-  const usual = facts ? noAnswerCard(facts, { canPress, now }) : olderNoAnswerCard(failure, nameOf, now);
+  const usual = facts ? noAnswerCard(facts, { canPress, canConnect: Boolean(sessionKey), now }) : olderNoAnswerCard(failure, nameOf, now);
   const full = facts && again ? withNotSent(usual, { ...facts, pressed }) : usual;
   const card = sessionKey ? full : withoutPicker(full);
   const buttons = [...(card.main ? [{ button: card.main, isMain: true }] : []), ...card.others.map((button) => ({ button, isMain: false }))];
-  const hasDetails = card.details.length > 0 || failure.attempts.length > 0;
+  const showAttempts = !card.hideAttempts && failure.attempts.length > 0;
+  const hasDetails = card.details.length > 0 || showAttempts;
 
   const press = async (choice: NoAnswerChoice) => {
     if (!sessionKey || !entryId || sending) return;
@@ -177,7 +178,7 @@ export function NoAnswerCard({
                       ) : null}
                     </div>
                   ))}
-                  {failure.attempts.length > 0 ? (
+                  {showAttempts ? (
                     <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
                       {failure.attempts.map((attempt, index) => (
                         <li key={`${attempt.provider}/${attempt.model}-${index}`}>

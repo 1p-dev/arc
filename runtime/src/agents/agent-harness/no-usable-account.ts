@@ -171,7 +171,7 @@ function stepsSentence(steps: readonly Step[]): string {
     return only.alone;
   }
   const fix = inOneSentence(steps.map((step) => step.fix));
-  return `One that could ${inOneSentence(steps.map((step) => step.why))}. To use it, ${fix} (Admin, Accounts).`;
+  return `One that could ${inOneSentence(steps.map((step) => step.why))}. To use it, ${fix} (Admin, Accounts & Pools).`;
 }
 
 /** What to do when no account read is one a step would help. */

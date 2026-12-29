@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
+import {
+  activeBillingMeaningIndexRow,
+  MEANING_INDEX_STILL_USES_PROVIDER,
+  meaningIndexUsesProvider,
+} from "@/components/routing-list/copy";
+import { kindsWithNothingAutomatic } from "@/components/settings/used-for/quietKinds";
 import type { UsedForRow } from "@/gateway/accountUsedFor";
-import { allowedWords, USED_FOR_WORDS, usedForCounts, usedForNote, usedForSummary } from "@/components/settings/used-for/usedForWords";
+import type { ModelPurposes } from "@/gateway/modelPurposesApi";
+import { allowedWords, CHAT_ON_ENDS_TRIAL, USED_FOR_WORDS, usedForCounts, usedForNote, usedForSummary } from "@/components/settings/used-for/usedForWords";
+import { kindLists, listRow } from "@/test/helpers/model-purposes";
 
 const off = (kind: UsedForRow["kind"], extra: Partial<UsedForRow> = {}): UsedForRow =>
   ({ kind, place: "not_routable", routable: false, phrase: "pay_per_use", canBill: true, decidedBy: "account", why: "plan_covers", ...extra }) as UsedForRow;
@@ -119,6 +127,12 @@ describe("the Used for note on a derived router account", () => {
   });
 });
 
+describe("free Player One AI wording", () => {
+  it("uses the agreed 'ends your free Player One AI' phrasing", () => {
+    expect(CHAT_ON_ENDS_TRIAL).toBe("Switching Chat on ends your free Player One AI.");
+  });
+});
+
 // T-1207: an account switched off in Arc is used for nothing; its Used for rows never read "only when you pick it".
 describe("a Used for row of an account off in Arc", () => {
   it("says it is not used, in and out of the last step and under a router", () => {
@@ -126,5 +140,65 @@ describe("a Used for row of an account off in Arc", () => {
     expect(usedForNote(row, false, () => undefined)).toBe(USED_FOR_WORDS.notUsedInArc);
     expect(usedForNote(row, false, () => undefined, true)).toBe(USED_FOR_WORDS.notUsedInArc);
     expect(usedForNote(row, false, () => undefined, false, "CLIProxyAPI")).toBe(USED_FOR_WORDS.notUsedInArc);
+  });
+});
+
+describe("a paying meaning-index model moved below the line", () => {
+  const embeddingRow = (extra: Partial<UsedForRow> = {}): UsedForRow =>
+    ({ kind: "embedding", place: "routable", routable: true, phrase: "pay_per_use", canBill: true, modelsOff: true, ...extra }) as UsedForRow;
+
+  it("replaces modelsOff on Memory search only, while the switch is on and the provider owns the active billing index", () => {
+    expect(usedForNote(embeddingRow(), true, () => undefined, false, undefined, true)).toBe(MEANING_INDEX_STILL_USES_PROVIDER);
+    expect(usedForNote(embeddingRow(), true, () => undefined, false, undefined, false)).toBe(USED_FOR_WORDS.modelsOff);
+    expect(usedForNote(embeddingRow({ kind: "image-generation" }), true, () => undefined, false, undefined, true)).toBe(
+      USED_FOR_WORDS.modelsOff,
+    );
+    expect(usedForNote(embeddingRow({ routable: false }), false, () => undefined, false, undefined, true)).toBe(
+      USED_FOR_WORDS.off,
+    );
+  });
+
+  it("omits Memory search from quietKinds only when the lower meaningIndex row can bill and is not off, ignored, or held by its account", () => {
+    const purposesOf = (lists: ReturnType<typeof kindLists>) =>
+      ({
+        revision: 1,
+        purposes: { embedding: { providers: [], lists } },
+        pdfReading: { lists: kindLists([], []) },
+      }) as unknown as ModelPurposes;
+    const quiet = (lists: ReturnType<typeof kindLists>) =>
+      kindsWithNothingAutomatic({
+        purposes: purposesOf(lists),
+        served: ["embedding", "pdf-reading"],
+        chatHasAutomaticAccount: true,
+      });
+
+    const payPerUse = listRow({
+      key: "gemini/gemini-embedding-001",
+      provider: "google",
+      settingId: "gemini",
+      id: "gemini-embedding-001",
+      name: "Gemini Embedding",
+      billing: "pay_per_use",
+      decidedBy: "blocked",
+      meaningIndex: true,
+    });
+    expect(quiet(kindLists([], [payPerUse]))).toEqual(["pdf-reading"]);
+    expect(meaningIndexUsesProvider(kindLists([], [payPerUse]), "google")).toBe(true);
+    expect(meaningIndexUsesProvider(kindLists([], [payPerUse]), "gemini")).toBe(true);
+    expect(meaningIndexUsesProvider(kindLists([], [payPerUse]), "openai")).toBe(false);
+
+    expect(quiet(kindLists([], [{ ...payPerUse, billing: "plan_can_cost_extra" }]))).toEqual(["pdf-reading"]);
+    expect(quiet(kindLists([], [{ ...payPerUse, billing: "free" }]))).toEqual(["pdf-reading", "embedding"]);
+    expect(quiet(kindLists([], [{ ...payPerUse, billing: "in_your_plan" }]))).toEqual(["pdf-reading", "embedding"]);
+    expect(quiet(kindLists([], [{ ...payPerUse, decidedBy: "account" }]))).toEqual(["pdf-reading", "embedding"]);
+    expect(quiet(kindLists([], [{ ...payPerUse, decidedBy: "off", ignored: true, usable: false }]))).toEqual([
+      "pdf-reading",
+      "embedding",
+    ]);
+    expect(quiet(kindLists([], [], true, [{ ...payPerUse, decidedBy: "off", switch: "off", usable: false }]))).toEqual([
+      "pdf-reading",
+      "embedding",
+    ]);
+    expect(activeBillingMeaningIndexRow(kindLists([payPerUse], []))).toBeUndefined();
   });
 });

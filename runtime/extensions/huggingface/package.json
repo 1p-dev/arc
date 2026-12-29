@@ -2,7 +2,7 @@
   "name": "@1p-dev/huggingface-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One Hugging Face provider plugin",
+  "description": "Hugging Face provider for Arc",
   "type": "module",
   "player-one": {
     "extensions": [

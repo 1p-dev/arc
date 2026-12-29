@@ -2,10 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   dashboardHrefForAutomationsView,
   dashboardHrefForLiveArcTab,
+  dashboardWorkHref,
+  findRunningDashboardItemId,
   inboxHrefForOldLink,
   liveArcHrefForDashboardSearch,
   LIVE_ARC_PAGE_ROUTE,
+  resolveDashboardItemId,
+  runningHrefForDashboardSearch,
 } from "./dashboard-links";
+import type { PageItem } from "@/components/pages/page-types";
 
 describe("where a /dashboard link goes", () => {
   it("keeps the Dashboard's own links on the Dashboard", () => {
@@ -55,5 +60,55 @@ describe("where an old link to Live arc's Inbox goes", () => {
     for (const search of ["?tab=decisions", "?tab=now&single=1", "?chat=agent%3Amain%3Amain"]) {
       expect([search, inboxHrefForOldLink(search)]).toEqual([search, null]);
     }
+  });
+});
+
+describe("Running tab link resolution across fresh, upgraded, and customized Dashboards", () => {
+  const freshItems: PageItem[] = [
+    { id: "board", title: "Board", scope: "project", what: { kind: "arc", page: "board" } },
+    { id: "running", title: "Running", scope: "project", what: { kind: "arc", page: "dashboard" } },
+  ];
+  const upgradedItems: PageItem[] = [
+    { id: "board", title: "Board", scope: "project", what: { kind: "arc", page: "board" } },
+    { id: "dashboard", title: "Running", scope: "project", what: { kind: "arc", page: "dashboard" } },
+  ];
+  const removedRunningItems: PageItem[] = [
+    { id: "board", title: "Board", scope: "project", what: { kind: "arc", page: "board" } },
+    { id: "activity", title: "Activity", scope: "project", what: { kind: "app", ref: { source: "arc", name: "arc-live" }, view: "activity" } },
+  ];
+
+  it("finds Running by what=arc/dashboard on both fresh (id=running) and upgraded (id=dashboard) pages", () => {
+    expect(findRunningDashboardItemId(freshItems)).toBe("running");
+    expect(findRunningDashboardItemId(upgradedItems)).toBe("dashboard");
+    expect(findRunningDashboardItemId(removedRunningItems)).toBeNull();
+  });
+
+  it("routes ?status= and ?kind= links to whichever tab holds Running, or returns null if Running was removed", () => {
+    expect(runningHrefForDashboardSearch("?status=active", freshItems)).toBe("/dashboard/running?status=active");
+    expect(runningHrefForDashboardSearch("?status=failed&kind=job", upgradedItems)).toBe("/dashboard/dashboard?status=failed&kind=job");
+    expect(runningHrefForDashboardSearch("?status=active", removedRunningItems)).toBeNull();
+    expect(runningHrefForDashboardSearch("", freshItems)).toBeNull();
+  });
+
+  it("builds dashboardWorkHref and dashboardHrefForAutomationsView using the actual Running tab id when items are supplied", () => {
+    expect(dashboardWorkHref("active", freshItems)).toBe("/dashboard/running?status=active");
+    expect(dashboardWorkHref("failed", upgradedItems)).toBe("/dashboard/dashboard?status=failed");
+    expect(dashboardWorkHref("active", removedRunningItems)).toBe("/dashboard?status=active");
+    expect(dashboardWorkHref("completed")).toBe("/dashboard?status=completed");
+    expect(dashboardHrefForAutomationsView("active", freshItems)).toBe("/dashboard/running?status=active");
+    expect(dashboardHrefForAutomationsView("failed", upgradedItems)).toBe("/dashboard/dashboard?status=failed");
+    expect(dashboardHrefForAutomationsView("completed", removedRunningItems)).toBe("/dashboard?status=completed");
+    expect(dashboardHrefForAutomationsView(undefined, upgradedItems)).toBe("/dashboard/dashboard");
+    expect(dashboardHrefForAutomationsView(undefined, removedRunningItems)).toBe("/dashboard");
+  });
+
+  it("resolves /dashboard/dashboard and /dashboard/running bookmarks on both upgraded and fresh installs", () => {
+    expect(resolveDashboardItemId("dashboard", upgradedItems)).toBe("dashboard");
+    expect(resolveDashboardItemId("running", upgradedItems)).toBe("dashboard");
+    expect(resolveDashboardItemId("dashboard", freshItems)).toBe("running");
+    expect(resolveDashboardItemId("running", freshItems)).toBe("running");
+    expect(resolveDashboardItemId("dashboard", removedRunningItems)).toBe("board");
+    expect(resolveDashboardItemId("running", removedRunningItems)).toBe("board");
+    expect(resolveDashboardItemId(undefined, freshItems)).toBe("board");
   });
 });

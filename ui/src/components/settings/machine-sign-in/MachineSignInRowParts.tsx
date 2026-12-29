@@ -21,13 +21,13 @@ const STATUS: Record<
 > = {
   "signed-in": {
     label: "Signed in",
-    className: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]",
+    className: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--tone-success-fg))]",
     icon: <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} />,
     title: (computer) => `Google's app on ${computer} is signed in and answered its last check.`,
   },
   "needs-verifying": {
     label: "Needs verifying",
-    className: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]",
+    className: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--tone-warning-fg))]",
     icon: <CircleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />,
     title: (computer) => `Google asks you to verify the account in its app on ${computer}.`,
   },

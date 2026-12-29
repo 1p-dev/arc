@@ -1,4 +1,9 @@
+import { randomUUID } from "node:crypto";
+import os from "node:os";
+import path from "node:path";
 import { vi } from "vitest";
+
+const SLACK_SLASH_TEST_STORE_PATH = path.join(os.tmpdir(), `player-one-slack-slash-sessions-${randomUUID()}.json`);
 
 const mocks = vi.hoisted(() => ({
   dispatchMock: vi.fn(),
@@ -72,5 +77,5 @@ export function resetSlackSlashMocks() {
   mocks.finalizeInboundContextMock.mockReset().mockImplementation((ctx: unknown) => ctx);
   mocks.resolveConversationLabelMock.mockReset().mockReturnValue(undefined);
   mocks.recordSessionMetaFromInboundMock.mockReset().mockResolvedValue(undefined);
-  mocks.resolveStorePathMock.mockReset().mockReturnValue("/tmp/player-one-sessions.json");
+  mocks.resolveStorePathMock.mockReset().mockReturnValue(SLACK_SLASH_TEST_STORE_PATH);
 }

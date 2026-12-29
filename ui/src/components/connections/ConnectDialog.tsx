@@ -1,5 +1,6 @@
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Sparkles } from "lucide-react";
+import { QuietScroller } from "@/components/QuietScroller";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Notice, NoticeText } from "@/components/ui/notice";
@@ -377,7 +378,7 @@ export function ConnectDialog({
           {showOwnAppProgress && <Progress steps={steps} stage={stage} brand={brand} />}
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto border-t px-5 py-5 sm:px-6">
+        <QuietScroller frameClassName="flex-auto border-t" className="overflow-y-auto px-5 py-5 sm:px-6">
           {managedBlockedReason && phase.kind === "form" && phase.index === 0 && (
             <Notice tone="info" accent compact className="mb-4">
               <NoticeText>{managedBlockedReason}</NoticeText>
@@ -522,7 +523,7 @@ export function ConnectDialog({
               <NoticeText>{error}</NoticeText>
             </Notice>
           )}
-        </div>
+        </QuietScroller>
 
         <div className="flex shrink-0 flex-col-reverse gap-2 border-t bg-muted/30 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           {phase.kind === "done" ? (

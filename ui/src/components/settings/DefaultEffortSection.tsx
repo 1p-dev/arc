@@ -25,11 +25,7 @@ import {
 } from "@/components/ui/select";
 import { EffortButton } from "@/components/routing-list/EffortButton";
 import { EFFORT_LABELS, effortShape, hasAdjustableEffort } from "@/lib/effort";
-import {
-  MODEL_LIST_CONTAINER,
-  MODEL_ROW_DIVIDER,
-  MODEL_ROW_PRIMARY_FILL,
-} from "@/components/model-row-surface";
+import { MODEL_ROW_PRIMARY_FILL } from "@/components/model-row-surface";
 
 /**
  * Default effort editor for Admin → Agent Models → Effort. Two config
@@ -52,6 +48,9 @@ import {
 const GLOBAL_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"];
 /** Sentinel for the unset option — Radix Select forbids empty-string values. */
 const MODEL_DEFAULT = "__model_default__";
+/** A row of the overrides: they stand in the effort card itself, so a line parts them and no surface holds them. */
+const OVERRIDE_ROW =
+  "flex flex-col gap-2 border-t border-[hsl(var(--divider))] py-2 first:border-t-0 sm:flex-row sm:items-center sm:justify-between sm:gap-3";
 
 interface ConfigPayload {
   hash?: string;
@@ -464,16 +463,13 @@ export function DefaultEffortCard({
       {(perModel.length > 0 || addingRef !== null) && (
         <div className="space-y-2">
           <div className="text-xs font-medium text-muted-foreground">Model defaults</div>
-          <div className={MODEL_LIST_CONTAINER}>
+          <div className="border-y border-[hsl(var(--divider))]">
           {perModel.map((entry) => {
             const model = connectedModels.find((item) => `${item.provider}/${item.id}` === entry.ref);
             return (
               <div
                 key={entry.ref}
-                className={cn(
-                  "flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3",
-                  MODEL_ROW_DIVIDER,
-                )}
+                className={OVERRIDE_ROW}
               >
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium">
@@ -509,11 +505,8 @@ export function DefaultEffortCard({
           })}
           {addingRef !== null && (
             <div
-              className={cn(
-                "flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3",
-                MODEL_ROW_DIVIDER,
-                MODEL_ROW_PRIMARY_FILL,
-              )}
+              // Its fill reaches a little past the lines, so the picker doesn't touch the fill's edge.
+              className={cn(OVERRIDE_ROW, MODEL_ROW_PRIMARY_FILL, "-mx-3 px-3")}
             >
               <EffortModelPicker
                 models={addableModels}
@@ -555,7 +548,7 @@ export function DefaultEffortCard({
           type="button"
           onClick={() => setAddingRef("")}
           disabled={loading || saving || addableModels.length === 0}
-          className="flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50 sm:min-h-8"
+          className="-ml-2 flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50 sm:min-h-8"
         >
           <Plus className="w-3.5 h-3.5" /> Model-specific default
         </button>

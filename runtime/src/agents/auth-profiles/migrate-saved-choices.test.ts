@@ -1219,13 +1219,13 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
           provider: "anthropic",
           prefix: "a1",
           ref: "ref-a1",
-          servedModels: ["claude-opus-5-5"],
+          servedModels: ["claude-opus-5-6"],
         }),
         "anthropic:via:cliproxy:a2": virtualCred({
           provider: "anthropic",
           prefix: "a2",
           ref: "ref-a2",
-          servedModels: ["claude-opus-5-5"],
+          servedModels: ["claude-opus-5-6"],
         }),
       },
       accountPlace: {
@@ -1240,8 +1240,8 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     writeRoutingTable({
       default: {
         models: [
-          "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1",
-          "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a2",
+          "anthropic/claude-opus-5-6@anthropic:via:cliproxy:a1",
+          "anthropic/claude-opus-5-6@anthropic:via:cliproxy:a2",
         ],
       },
     });
@@ -1268,7 +1268,7 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
       cfgWithAgentDefaults: {},
       sessionEntry: {
         providerOverride: "anthropic",
-        modelOverride: "claude-opus-5-5",
+        modelOverride: "claude-opus-5-6",
         authProfileOverride: "anthropic:via:cliproxy:a1",
         authProfileOverrideSource: "user",
       },
@@ -1289,9 +1289,9 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
       cfg: {},
       store: patchedStore,
       storeKey: "agent:main:sub",
-      patch: { key: "agent:main:sub", model: "anthropic/claude-opus-5-5@anthropic:via:cliproxy:a1" },
+      patch: { key: "agent:main:sub", model: "anthropic/claude-opus-5-6@anthropic:via:cliproxy:a1" },
       loadGatewayModelCatalog: async () => [
-        { provider: "anthropic", id: "claude-opus-5-5", name: "Claude Opus 5.5" },
+        { provider: "anthropic", id: "claude-opus-5-6", name: "Claude Opus 5.6" },
         { provider: "anthropic", id: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
       ],
     });
@@ -1309,7 +1309,7 @@ describe("migrate-saved-choices: pooled router refs, suffixes, and boot replay",
     // Auto-placed `authProfileOverrideSource: "auto"` must NOT be treated as a hard pin.
     expect(
       resolveStoredSessionPinProfileId({
-        modelOverride: "claude-opus-5-5",
+        modelOverride: "claude-opus-5-6",
         authProfileOverride: "anthropic:via:cliproxy:a1",
         authProfileOverrideSource: "auto",
         store,

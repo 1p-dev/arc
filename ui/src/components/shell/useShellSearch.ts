@@ -27,6 +27,12 @@ export interface ShellSearchModel {
    * column is narrow and the band is the tabs' (operator, 2026-10-27). Ctrl K still opens /search there.
    */
   showPill: boolean;
+  /**
+   * The pill has its room there (ShellSearch measures it). Where it hasn't, the corner's search button stands in: the
+   * two read this one value, so a page never has both or neither.
+   */
+  pillFits: boolean;
+  setPillFits: (fits: boolean) => void;
   /** `?q=` (see useSearchQuery); the phone bar's inline /search input renders it. */
   value: string;
   onChange: (value: string) => void;
@@ -189,6 +195,7 @@ export function useShellSearch(): ShellSearchModel {
   const setContextQuery = useHeaderSearch().setQuery;
   const query = useSearchQuery();
   const panelsOpen = usePanelsOpen();
+  const [pillFits, setPillFits] = useState(true);
 
   // Clear the shared filter on leaving a filterable page for a page outside
   // its group. Switching tabs within one list is not leaving it, so the query
@@ -233,6 +240,8 @@ export function useShellSearch(): ShellSearchModel {
 
   return {
     showPill: path === "/" && !panelsOpen,
+    pillFits,
+    setPillFits,
     value: query.value,
     onChange: query.onChange,
     placeholder: query.placeholder,

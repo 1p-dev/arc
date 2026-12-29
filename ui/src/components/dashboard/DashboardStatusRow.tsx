@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { useSystemResources } from "@/monitors/hooks";
 import { isStale, pressureTone, type PressureState } from "@/monitors/system-resources";
 import type { Project } from "@/monitors/projects";
+import { useSharedDashboardData } from "./board/DashboardDataProvider";
 import { dashboardWorkHref } from "./dashboard-links";
 
 interface Metric {
@@ -35,7 +36,7 @@ interface Metric {
 }
 
 const STATUS_CARD_CLASS =
-  "group relative flex min-h-36 w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card p-4 text-left shadow-sm transition-[border-color,box-shadow] duration-200 hover:border-brand-icon/35 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "group relative flex min-h-24 w-full min-w-0 flex-col overflow-hidden rounded-[14px] border border-border bg-card px-3.5 py-2.5 text-left shadow-sm transition-[border-color,box-shadow] duration-200 hover:border-brand-icon/35 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function StatusCard({
   title,
@@ -64,14 +65,14 @@ function StatusCard({
   const metricColumns =
     metrics.length === 1 ? "grid-cols-1" : metrics.length === 2 ? "grid-cols-2" : "grid-cols-3";
   const metricsGrid = (
-    <div className={`mt-auto grid gap-2 pt-3 ${metricColumns}`}>
+    <div className={`mt-auto grid gap-2 pt-2 ${metricColumns}`}>
       {metrics.map((metric) => {
         const content = (
           <>
-            <div className="whitespace-nowrap text-xl font-semibold tabular-nums text-foreground">
+            <div className="whitespace-nowrap text-[17px] font-semibold leading-[21px] tabular-nums text-foreground">
               {metric.value}
             </div>
-            <div className="mt-0.5 whitespace-nowrap text-xs text-muted-foreground">
+            <div className="mt-0.5 whitespace-nowrap text-[11px] leading-[14px] text-muted-foreground">
               {metric.label}
             </div>
             {metric.detail ? (
@@ -152,7 +153,7 @@ function CurrentProjectCard({
     <Link
       to="/project"
       aria-label={project ? `Open ${project.name} project` : "Open current project"}
-      className="group relative flex min-h-36 w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card p-4 text-left shadow-sm transition-[border-color,box-shadow] duration-200 hover:border-brand-icon/35 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="group relative flex min-h-24 w-full min-w-0 flex-col overflow-hidden rounded-[14px] border border-border bg-card px-3.5 py-2.5 text-left shadow-sm transition-[border-color,box-shadow] duration-200 hover:border-brand-icon/35 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="flex min-w-0 items-center gap-3">
         {project ? (
@@ -195,7 +196,7 @@ function AllProjectsCard() {
   return (
     <section
       aria-label="All projects"
-      className="relative flex min-h-36 w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card p-4 text-left shadow-sm"
+      className="relative flex min-h-24 w-full min-w-0 flex-col overflow-hidden rounded-[14px] border border-border bg-card px-3.5 py-2.5 text-left shadow-sm"
     >
       <div className="flex min-w-0 items-center gap-3">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-destructive/10 text-destructive">
@@ -264,6 +265,8 @@ export function collectProviderAttentionItems(
  * banners under it (each renders nothing when there is nothing to say).
  */
 export function DashboardStatusRow({ feed: automations, children }: { feed: AutomationsFeed; children?: ReactNode }) {
+  const shared = useSharedDashboardData();
+  const dashboardItems = shared?.dashboardItems;
   const { enabled: projectsEnabled, allProjects, selectedProject, loading: projectLoading } = useProject();
   const resources = useSystemResources();
   const providerHealth = useProviderHealth();
@@ -279,7 +282,7 @@ export function DashboardStatusRow({ feed: automations, children }: { feed: Auto
   const liveJobs = liveJobCards.length;
   const onlyLiveJob = liveJobCards.length === 1 ? liveJobCards[0] : null;
   const liveJobsHref = onlyLiveJob?.href ?? "/jobs/view/active";
-  const liveHref = liveCards.length === 1 ? liveCards[0].href : dashboardWorkHref("active");
+  const liveHref = liveCards.length === 1 ? liveCards[0].href : dashboardWorkHref("active", dashboardItems);
   const providerAttention = collectProviderAttentionItems(
     providerHealth.data,
     providerUsage.data,
@@ -302,7 +305,7 @@ export function DashboardStatusRow({ feed: automations, children }: { feed: Auto
     ? attentionCards[0].href
     : onlyProviderCategory
       ? "/admin/accounts"
-      : dashboardWorkHref("active");
+      : dashboardWorkHref("active", dashboardItems);
 
   const snapshot = resources.data?.snapshot ?? null;
   const resourceReady = Boolean(resources.data?.available && snapshot);
@@ -402,7 +405,7 @@ export function DashboardStatusRow({ feed: automations, children }: { feed: Auto
               label: "Work",
               value: automationAttentionCount ?? "–",
               detail: attentionCards.length === 1 ? attentionCards[0].title : undefined,
-              href: dashboardWorkHref("active"),
+              href: dashboardWorkHref("active", dashboardItems),
               ariaLabel: "Open work needing attention",
             },
             {

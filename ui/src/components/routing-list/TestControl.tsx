@@ -59,8 +59,8 @@ export function TestResult({ state }: TestResultProps) {
     >
       {ok ? (
         <>
-          <Check className="mt-1 size-3 shrink-0 text-[hsl(var(--status-done))]" aria-hidden="true" />
-          <span className="min-w-0 truncate text-[hsl(var(--status-done))]">
+          <Check className="mt-1 size-3 shrink-0 text-[hsl(var(--tone-success-fg))]" aria-hidden="true" />
+          <span className="min-w-0 truncate text-[hsl(var(--tone-success-fg))]">
             {state.model} &middot; {state.latencyMs}ms
             {state.answer ? <> &middot; {state.answer}</> : null}
           </span>

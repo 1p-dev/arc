@@ -3,6 +3,7 @@ import { useRef, useState, type KeyboardEvent } from "react";
 import { CHIP_BASE, CHIP_NEUTRAL, ROW_CURRENT, ROW_HOVER } from "@/components/chat/model-picker/pickerStyles";
 import {
   refusedOverOwnSignIn,
+  refusedWhilePoolSignInRests,
   useEligibleHarnesses,
   type EligibleHarnessWireRow,
 } from "@/components/chat/model-picker/useEligibleHarnesses";
@@ -97,10 +98,11 @@ export function RunOnButton({
   const rowForOption = (option: RunOnOption): EligibleHarnessWireRow | undefined =>
     option.id === CHAIN_ENTRY_AUTO_HARNESS_TOKEN ? undefined : rowByHarness.get(option.id);
   // A rule outlives a coder's own sign-in that has expired or is at its limit now, so that stays on offer, with its
-  // reason. An ordinary agent's app is refused with its pool's codes instead, and is greyed out at a limit too.
+  // reason. So does an ordinary agent's app while its pool's sign-in is at its limit; its other pool refusals don't
+  // pass by themselves, and grey it out.
   const isOptionRefused = (option: RunOnOption): boolean => {
     const row = rowForOption(option);
-    if (row) return !row.eligible && !refusedOverOwnSignIn(row);
+    if (row) return !row.eligible && !refusedOverOwnSignIn(row) && !refusedWhilePoolSignInRests(row);
     return requireAnswer && option.id !== CHAIN_ENTRY_AUTO_HARNESS_TOKEN && option.id !== CHAIN_ENTRY_NATIVE_HARNESS;
   };
   const answerStatus =

@@ -85,7 +85,7 @@ export function ChannelConnectDialog({
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg" aria-describedby={undefined}>
+      <DialogContent scrolls className="max-h-[85dvh] sm:max-w-lg" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{done ? `${label} is set up` : form.step.form.title}</DialogTitle>
           {!done && form.step.form.description && <DialogDescription>{form.step.form.description}</DialogDescription>}

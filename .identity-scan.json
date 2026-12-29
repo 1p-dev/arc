@@ -14,115 +14,115 @@
   "privatePaths": [
     {
       "glob": "engram/**",
-      "reason": "Deleted from public codebase and history under D-1213; archived in arc-private."
+      "reason": "Deleted from public codebase and history under D-1213; archived in the private companion repository."
     },
     {
       "glob": "dev-skills/**",
-      "reason": "Internal developer skills moving to arc-private under D-1201."
+      "reason": "Internal developer skills moving to the private companion repository under D-1201."
     },
     {
       "glob": "planning/**",
-      "reason": "Internal planning folder moving to arc-private under D-1201."
+      "reason": "Internal planning folder moving to the private companion repository under D-1201."
     },
     {
       "glob": "ops/ci-runner/**",
-      "reason": "Internal self-hosted runner tooling moving to arc-private under D-1201."
+      "reason": "Internal self-hosted runner tooling moving to the private companion repository under D-1201."
     },
     {
       "glob": "ops/docs/**",
-      "reason": "Internal operations runbooks moving to arc-private under D-1201."
+      "reason": "Internal operations runbooks moving to the private companion repository under D-1201."
     },
     {
       "glob": "ops/ui-host/**",
-      "reason": "Internal UI host compose files moved to arc-private."
+      "reason": "Internal UI host compose files moved to the private companion repository."
     },
     {
       "glob": "**/.claude/**",
-      "reason": "Internal Claude agent configuration (root and nested) moved to arc-private."
+      "reason": "Internal Claude agent configuration (root and nested) moved to the private companion repository."
     },
     {
       "glob": "**/.codex/**",
-      "reason": "Internal Codex agent configuration (root and nested) moved to arc-private."
+      "reason": "Internal Codex agent configuration (root and nested) moved to the private companion repository."
     },
     {
       "glob": ".mcp.json",
-      "reason": "Internal MCP configuration moving to arc-private under D-1201."
+      "reason": "Internal MCP configuration moving to the private companion repository under D-1201."
     },
     {
       "glob": "CLAUDE.md",
-      "reason": "Internal Claude shim moving to arc-private under D-1201."
+      "reason": "Internal Claude shim moving to the private companion repository under D-1201."
     },
     {
       "glob": "runtime/CLAUDE.md",
-      "reason": "Internal nested Claude shim moved to arc-private."
+      "reason": "Internal nested Claude shim moved to the private companion repository."
     },
     {
       "glob": "runtime/src/gateway/server-methods/CLAUDE.md",
-      "reason": "Internal nested Claude shim moved to arc-private."
+      "reason": "Internal nested Claude shim moved to the private companion repository."
     },
     {
       "glob": "GEMINI.md",
-      "reason": "Internal Gemini shim moving to arc-private under D-1201."
+      "reason": "Internal Gemini shim moving to the private companion repository under D-1201."
     },
     {
       "glob": "1p.code-workspace",
-      "reason": "Internal IDE workspace referencing private sibling repos; moving to arc-private."
+      "reason": "Internal IDE workspace referencing private sibling repos; moving to the private companion repository."
     },
     {
       "glob": "player-one.code-workspace",
-      "reason": "Internal IDE workspace referencing private sibling repos; moving to arc-private."
+      "reason": "Internal IDE workspace referencing private sibling repos; moving to the private companion repository."
     },
     {
       "glob": "scripts/lib/**",
-      "reason": "Internal remote-hosts library moving to arc-private under D-1201."
+      "reason": "Internal remote-hosts library moving to the private companion repository under D-1201."
     },
     {
       "glob": "scripts/runners/**",
-      "reason": "Internal build/test runner scripts moving to arc-private under D-1201."
+      "reason": "Internal build/test runner scripts moving to the private companion repository under D-1201."
     },
     {
       "glob": "scripts/deploy/**",
-      "reason": "Internal bare-metal deploy scripts moving to arc-private under D-1201."
+      "reason": "Internal bare-metal deploy scripts moving to the private companion repository under D-1201."
     },
     {
       "glob": "scripts/rename-player-one/**",
-      "reason": "Internal historical rename sweep tooling moved to arc-private."
+      "reason": "Internal historical rename sweep tooling moved to the private companion repository."
     },
     {
       "glob": "scripts/probes/**",
-      "reason": "Internal live probes moving to arc-private under D-1201."
+      "reason": "Internal live probes moving to the private companion repository under D-1201."
     },
     {
       "glob": "scripts/repo-engram/**",
-      "reason": "Internal operations repository-memory cron tooling moving to arc-private at the cut."
+      "reason": "Internal operations repository-memory cron tooling moving to the private companion repository at the cut."
     },
     {
       "glob": "platform-tests/unit/repo-engram-runner.test.ts",
-      "reason": "Unit test for internal repository-memory cron tooling moving to arc-private at the cut."
+      "reason": "Unit test for internal repository-memory cron tooling moving to the private companion repository at the cut."
     },
     {
       "glob": "scripts/lane-worktree.sh",
-      "reason": "Internal agent lane worktree helper moved to arc-private."
+      "reason": "Internal agent lane worktree helper moved to the private companion repository."
     },
     {
       "glob": "scripts/lane-worktree.test.sh",
-      "reason": "Tests for internal agent lane worktree helper moved to arc-private."
+      "reason": "Tests for internal agent lane worktree helper moved to the private companion repository."
     },
     {
       "glob": "scripts/lanes-state.sh",
-      "reason": "Internal agent lane state tooling moving to arc-private under D-1201."
+      "reason": "Internal agent lane state tooling moving to the private companion repository under D-1201."
     },
     {
       "glob": "scripts/lock.sh",
-      "reason": "Internal shared-machine lock helper moving to arc-private under D-1201."
+      "reason": "Internal shared-machine lock helper moving to the private companion repository under D-1201."
     },
     {
       "glob": "scripts/lock.test.sh",
-      "reason": "Tests for internal lock helper moving to arc-private under D-1201."
+      "reason": "Tests for internal lock helper moving to the private companion repository under D-1201."
     },
     {
       "glob": "scripts/test-anthropic-*.mjs",
-      "reason": "Internal manual Anthropic OAuth probe scripts moving to arc-private."
+      "reason": "Internal manual Anthropic OAuth probe scripts moving to the private companion repository."
     },
     {
       "glob": "runtime/extensions/player-one-provider/**",

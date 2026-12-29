@@ -65,18 +65,30 @@ export function buildTabPickerGroups(params: {
   const projectNames = new Map(params.projects.map((project) => [project.id, project.name]));
   const isAlreadyOnPage = (what: PageItemWhat) => existing.some((item) => pageItemSameTarget(item.what, what));
 
+  const boardWhat: PageItemWhat = { kind: "arc", page: "board" };
   const dashboardWhat: PageItemWhat = { kind: "arc", page: "dashboard" };
   const arcPages: TabPickerEntry[] = [
     {
-      key: "arc:dashboard",
+      key: "arc:board",
       kind: "arc-page",
-      title: "Dashboard",
+      title: "Board",
       groupHeading: "Arc's pages",
       origin: "Arc's page",
-      description: "Arc's Dashboard page",
+      description: "Arc's Kanban work board",
+      onPage: isAlreadyOnPage(boardWhat),
+      what: boardWhat,
+      slugBase: "board",
+    },
+    {
+      key: "arc:dashboard",
+      kind: "arc-page",
+      title: "Running",
+      groupHeading: "Arc's pages",
+      origin: "Arc's page",
+      description: "Arc's live Running overview",
       onPage: isAlreadyOnPage(dashboardWhat),
       what: dashboardWhat,
-      slugBase: "dashboard",
+      slugBase: "running",
     },
   ];
 

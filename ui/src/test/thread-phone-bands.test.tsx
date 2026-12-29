@@ -241,7 +241,7 @@ describe("the corner controls on the desktop", () => {
     renderThread();
     const controls = await screen.findByTestId("corner-controls");
     expect(document.querySelector("[data-thread-corner-band]")).toBeNull();
-    // The floating row's 10px top inset, 16px in while the sidebar is pinned (the mock's .chat-controls, B34 and B32).
+    // The floating row's 10px top inset, 16px in (the mock's .chat-controls, B34 and B32).
     expect(controls.parentElement?.className).toContain("absolute top-2.5 left-4");
     expect(viewport().className).not.toMatch(/\bpb-12\b/);
   });
@@ -254,22 +254,16 @@ describe("the corner controls on the desktop", () => {
     expect(controls.parentElement?.className).toContain("absolute top-2.5 left-4");
   });
 
-  it("stand right of the sidebar icon while the sidebar is hidden, and at the page's inset while it is pinned (B34)", async () => {
+  it("stand at the page's inset with the chat list hidden or not: the sidebar icon stands on the app rail", async () => {
     surface.mobile = false;
     try {
-      localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, "1");
-      renderThread(MESSAGES, { sidebar: true });
-      const hidden = (await screen.findByTestId("corner-controls")).parentElement!;
-      // The mock's 50px: the icon 12px in and 30px wide, then an 8px gap.
-      expect(hidden.className).toContain("absolute top-2.5 left-[50px]");
-      expect(hidden.className).not.toMatch(/\bleft-4\b/);
-      cleanup();
-
-      localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, "0");
-      renderThread(MESSAGES, { sidebar: true });
-      const pinned = (await screen.findByTestId("corner-controls")).parentElement!;
-      expect(pinned.className).toContain("absolute top-2.5 left-4");
-      expect(pinned.className).not.toContain("left-[50px]");
+      for (const hidden of ["1", "0"]) {
+        localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, hidden);
+        renderThread(MESSAGES, { sidebar: true });
+        const controls = (await screen.findByTestId("corner-controls")).parentElement!;
+        expect(controls.className, `hidden ${hidden}`).toContain("absolute top-2.5 left-4");
+        cleanup();
+      }
     } finally {
       localStorage.removeItem(SIDEBAR_HIDDEN_STORAGE_KEY);
     }

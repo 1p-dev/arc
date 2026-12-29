@@ -27,7 +27,10 @@ describe("disconnecting a Slack account", () => {
       },
     };
     await expect(logout(cfg)).resolves.toMatchObject({ cleared: true, loggedOut: true, envToken: false });
-    expect(writeConfigFile).toHaveBeenCalledWith({ channels: { slack: { dmPolicy: "pairing" } } });
+    expect(writeConfigFile).toHaveBeenCalledWith(
+      { channels: { slack: { dmPolicy: "pairing" } } },
+      { writerLabel: "extension/slack.logout" },
+    );
   });
 
   it("clears one account and leaves the others", async () => {

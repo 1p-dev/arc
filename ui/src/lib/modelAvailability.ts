@@ -86,7 +86,7 @@ export type AvailabilityTone = "intent" | "automatic";
  */
 export const AVAILABILITY_TONE_CLASSES: Readonly<Record<AvailabilityTone, string>> = Object.freeze({
   intent: "bg-destructive text-destructive-foreground",
-  automatic: "border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  automatic: "border border-amber-500/40 bg-amber-500/10 text-[hsl(var(--tone-warning-fg))]",
 });
 
 /**
@@ -191,6 +191,7 @@ function calendarDaysAhead(at: Date, today: Date): number {
 export function formatResetPhrase(
   until: number | string,
   now: number = Date.now(),
+  formatClock: (until: number) => string = formatAvailabilityUntil,
 ): { prefix: string; timeText: string; exactTitle?: string } {
   const parsed = typeof until === "number" ? until : Date.parse(until);
   if (Number.isNaN(parsed)) {
@@ -198,7 +199,7 @@ export function formatResetPhrase(
   }
   const at = new Date(parsed);
   const today = new Date(now);
-  const clock = formatAvailabilityUntil(parsed);
+  const clock = formatClock(parsed);
   const exactTitle = formatExactInstant(parsed);
   if (isSameCalendarDay(at, today)) {
     return { prefix: "at ", timeText: clock, exactTitle };

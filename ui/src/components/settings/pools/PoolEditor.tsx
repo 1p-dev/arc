@@ -29,6 +29,8 @@ import { UnpooledAccountsSection, type UnpooledAccountItem } from "./UnpooledAcc
 
 export interface PoolEditorProps {
   embedded: boolean;
+  /** The editor stands on a surface of a card's own colour, so its account list is rows between lines. */
+  flat?: boolean;
   poolsSupported: boolean;
   pools: readonly AccountPool[];
   activePool: AccountPool | undefined;
@@ -104,6 +106,7 @@ export interface PoolEditorProps {
  */
 export function PoolEditor({
   embedded,
+  flat = false,
   poolsSupported,
   pools,
   activePool,
@@ -271,6 +274,7 @@ export function PoolEditor({
           <RoutingList
             rows={accountRows}
             line={false}
+            flat={flat}
             plainWhenAlone
             label={multiPool && activePool ? `${activePool.name} accounts` : "Accounts"}
             automaticHeading={embedded ? "Accounts" : undefined}

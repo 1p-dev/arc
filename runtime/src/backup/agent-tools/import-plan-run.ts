@@ -36,6 +36,7 @@ import {
   INSTANCE_ENTITY_TYPE,
   type EntityTypeV7,
   type FreshCheckResult,
+  type FullRestoreLeftOut,
   type ImportChatKind,
   type ImportPlanResponse,
   type ImportResolutionV7,
@@ -62,6 +63,7 @@ import { isMasterManifestV2 } from "../manifest.js";
 import { isPullImport, pullSourceHost } from "../move/readers.js";
 import { orphanAgentCountsByKind } from "../orphan-agent.js";
 import { getImport } from "../registry.js";
+import { resolveFullRestoreLeftOut } from "../restore-kept-items.js";
 import { readRestoreState } from "../restore-state.js";
 import { AGENT_WHOLE_BACKUP_REFUSAL, WholeBackupImportRefusal } from "../whole-backup-import.js";
 import { codePointsOf, countsByKind, quoted, type ImportOrganisation, type KindCounts } from "./import-confirm-card.js";
@@ -109,6 +111,8 @@ export type AgentPlan = {
   hasProviderKeys: boolean;
   /** Chats in the backup kept (not restored) during a full restore because the asking chat stays. */
   skippedCollidingChats: Array<{ sessionKey: string; name: string }>;
+  /** On a full restore: every non-instance item that won't be restored, grouped by why; null on merges. */
+  notRestored: FullRestoreLeftOut | null;
   /** Live freshness result when the archive carries `instance:instance`, else null. */
   fresh: FreshCheckResult | null;
   /** The trusted own-traces set used to check freshness, to pass through to apply. */
@@ -723,14 +727,29 @@ export async function planWithLiveDependencies(
       .map((entity) => entity.sourceKey),
   );
   const orphanAgentByKind = orphanAgentCountsByKind(planned.response.warnings, appliedKeys) as Record<string, number>;
-  const skippedCollidingChats = planned.fullRestore
-    ? planned.operations
-        .filter((entity) => entity.sourceKey.startsWith("chat:") && entity.operation === "keep")
-        .map((entity) => ({
-          sessionKey: entity.targetId,
-          name: nameOf.get(entity.sourceKey) ?? entity.targetId,
-        }))
+  const skippedCollidingChatEntities = planned.fullRestore
+    ? planned.operations.filter((entity) => entity.sourceKey.startsWith("chat:") && entity.operation === "keep")
     : [];
+  const skippedCollidingChats = skippedCollidingChatEntities.map((entity) => ({
+    sessionKey: entity.targetId,
+    name: nameOf.get(entity.sourceKey) ?? entity.targetId,
+  }));
+  const skippedCollidingChatKeys = new Set(skippedCollidingChatEntities.map((entity) => entity.sourceKey));
+  const storedRecord = planned.fullRestore ? getImport(importId) : null;
+  const storedState = storedRecord ? readRestoreState(storedRecord) : null;
+  const notRestored = planned.fullRestore
+    ? resolveFullRestoreLeftOut({
+        // Colliding chats are already named in the card's opening sentence;
+        // omit them from `collidingChats` here so the card doesn't repeat them.
+        // The finished page and `backup_status` still keep them (`import-background.ts`).
+        entities:
+          skippedCollidingChatKeys.size > 0
+            ? planned.operations.filter((entity) => !skippedCollidingChatKeys.has(entity.sourceKey))
+            : planned.operations,
+        diff,
+        itemProblems: storedState?.itemProblems ?? storedState?.preview?.itemProblems ?? [],
+      })
+    : null;
   const hasProviderKeys = planned.fullRestore ? await backupHasUsableProviderKeys(importId, options) : true;
   const missingDeliveryChannelTasks = planned.fullRestore
     ? 0
@@ -754,6 +773,7 @@ export async function planWithLiveDependencies(
     hasMoveCodeVaultItem: Boolean(ownTraces?.moveCodeVaultItemId),
     hasProviderKeys,
     skippedCollidingChats,
+    notRestored,
     fresh,
     ...(ownTraces ? { ownTraces } : {}),
   };

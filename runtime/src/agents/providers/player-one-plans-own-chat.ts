@@ -20,24 +20,34 @@
  *
  * A leaf: it reads the store already in hand and imports nothing of the plan check.
  */
+import { accountPlanMetadata } from "../../canon/account-plan.js";
 import {
   isProviderSwitchedOff,
   resolveAccountAvailability,
   resolveOperatorDisabledProviderIds,
 } from "../../canon/availability.js";
+import { PAID_EXTRA_METADATA_KEY, PAID_EXTRA_PROVIDERS } from "../../canon/billing-phrase.js";
 import { isMachineSignInCredentialType } from "../../canon/machine-sign-in.js";
-import { isPlayerOnePlanAccount, isPlayerOneTrialAccount } from "../../canon/player-one-plans.js";
+import {
+  isPlayerOnePlanAccount,
+  isPlayerOneTrialAccount,
+  isPlayerOneTrialProvider,
+} from "../../canon/player-one-plans.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { DECISIONS_ENDPOINT_TYPE, DECISIONS_MODELS_META_KEY } from "../../judge/decisions-endpoints.js";
+import { keepUsesOffOnPlan, usesOffNow } from "../auth-profiles/account-place.js";
 import { yesRecord } from "../auth-profiles/account-yes.js";
 import { evaluateStoredCredentialEligibility, resolveTokenExpiryState } from "../auth-profiles/credential-state.js";
 import {
   billingPhraseOfStoredProfile,
+  profileIdsOfProvider,
   profileRoutabilityOfKind,
+  savedPlanAnswer,
   servedKindsOfStoredProfile,
+  writeNewAccountPlacements,
 } from "../auth-profiles/routability.js";
-import type { AuthProfileStore } from "../auth-profiles/types.js";
-import { normalizeProviderId } from "../provider-id.js";
+import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles/types.js";
+import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.js";
 import { getProvider, type ProviderRecord, readProviders } from "./store.js";
 
 /** What the operator switched off outside the auth store, and when it is asked. */
@@ -139,15 +149,17 @@ export function isRoutableOwnChatAccount(store: AuthProfileStore, profileId: str
   return profileRoutabilityOfKind({ store, profileId, kind: "chat" })?.routable === true;
 }
 
+/** Whether the auth store currently holds any free-trial plan account. */
+export function hasStoredPlayerOneTrial(store: AuthProfileStore): boolean {
+  return Object.keys(store.profiles).some((id) => isPlayerOneTrialAccount(id));
+}
+
 /**
  * Whether switching this account on for chat ends the free trial: a trial is stored, and the account is not an own chat
  * account routable for chat now and would be then. What the operator reads before they allow it.
  */
 export function chatUseEndsTrial(store: AuthProfileStore, profileId: string, context: OwnChatContext): boolean {
-  if (
-    !Object.keys(store.profiles).some((id) => isPlayerOneTrialAccount(id)) ||
-    isRoutableOwnChatAccount(store, profileId, context)
-  ) {
+  if (!hasStoredPlayerOneTrial(store) || isRoutableOwnChatAccount(store, profileId, context)) {
     return false;
   }
   const yes = yesRecord({ via: "use-for", now: context.now }, billingPhraseOfStoredProfile(store, profileId));
@@ -159,7 +171,204 @@ export function chatUseEndsTrial(store: AuthProfileStore, profileId: string, con
   return isRoutableOwnChatAccount(switchedOn, profileId, context);
 }
 
+/**
+ * Whether connecting a new account of `candidate.provider` from the Accounts page ends the operator's free trial at
+ * once: simulates the credential and add-time placements (`writeNewAccountPlacements(..., holdBillingUses: true)` for
+ * API keys; OAuth credential for sign-ins) on an in-memory copy of `store`, then asks `isRoutableOwnChatAccount` — the
+ * exact predicate `removePlayerOnePlansForOwnAccount` runs on connect.
+ */
+export function newAccountEndsTrialOnConnect(
+  store: AuthProfileStore,
+  candidate: { provider: string; signIn: boolean; onPlan?: boolean; assumeTrialStored?: true },
+  context: OwnChatContext,
+): boolean {
+  if (!candidate.assumeTrialStored && !hasStoredPlayerOneTrial(store)) {
+    return false;
+  }
+  const provider = normalizeProviderId(candidate.provider);
+  if (!provider || isPlayerOneTrialProvider(provider)) {
+    return false;
+  }
+  const previewId = `${provider}:__trial_preview__`;
+  // Providers in PAID_EXTRA_PROVIDERS (GitHub Copilot) fail closed when `paidExtra` is unknown, then record
+  // "off" or "on" once verified at connect; evaluating with "off" reflects the non-overage case that ends the trial.
+  const paidExtraMeta = PAID_EXTRA_PROVIDERS.includes(provider) ? { [PAID_EXTRA_METADATA_KEY]: "off" } : undefined;
+  const keyMeta =
+    candidate.onPlan !== undefined || paidExtraMeta
+      ? { ...paidExtraMeta, ...(candidate.onPlan !== undefined ? accountPlanMetadata(candidate.onPlan) : {}) }
+      : undefined;
+  const credential: AuthProfileCredential = candidate.signIn
+    ? {
+        type: "oauth",
+        provider,
+        access: "preview",
+        refresh: "preview",
+        expires: context.now + 3_600_000,
+        ...(paidExtraMeta ? { metadata: paidExtraMeta } : {}),
+      }
+    : {
+        type: "api_key",
+        provider,
+        key: "preview", // secret-scan-ok: synthetic in-memory preview credential
+        ...(keyMeta ? { metadata: keyMeta } : {}),
+      };
+  const simulated: AuthProfileStore = {
+    ...store,
+    profiles: { ...store.profiles, [previewId]: credential },
+    accountPlace: { ...store.accountPlace },
+    accountKindPlaces: { ...store.accountKindPlaces },
+    accountYes: { ...store.accountYes },
+  };
+  if (!candidate.signIn) {
+    writeNewAccountPlacements({ store: simulated, profileId: previewId, holdBillingUses: true, now: context.now });
+  }
+  return isRoutableOwnChatAccount(simulated, previewId, context);
+}
+
+/**
+ * Whether reconnecting an existing key/token account via `providers.connect` ends the operator's stored free trial:
+ * mirrors `providers.ts` (`wasRoutableForChat` before write, `applyAuthProfileUpdate` lifting `operatorDisabled` and
+ * applying optional `accountPlan` + `planCorrectionOnConnect`, then `afterChatUseMayHaveStarted`).
+ */
+export function reconnectAccountEndsTrial(
+  store: AuthProfileStore,
+  profileId: string,
+  candidate: { onPlan?: boolean },
+  context: OwnChatContext,
+): boolean {
+  if (!hasStoredPlayerOneTrial(store)) {
+    return false;
+  }
+  const existing = store.profiles[profileId]; // secret-scan-ok: stored credential shape only
+  if (!existing || isPlayerOnePlanAccount(profileId) || isMachineSignInCredentialType(existing)) {
+    return false;
+  }
+  // Already routable before reconnect -> `wasRoutableForChat` is true -> `afterChatUseMayHaveStarted` does nothing.
+  if (isRoutableOwnChatAccount(store, profileId, context)) {
+    return false;
+  }
+  const provider = normalizeProviderId(existing.provider);
+  if (!provider || isPlayerOneTrialProvider(provider)) {
+    return false;
+  }
+  const paidExtraMeta =
+    PAID_EXTRA_PROVIDERS.includes(provider) && existing.metadata?.[PAID_EXTRA_METADATA_KEY] !== "on"
+      ? { [PAID_EXTRA_METADATA_KEY]: "off" }
+      : undefined;
+  const mergedMetadata: Record<string, string> = {
+    ...existing.metadata,
+    ...paidExtraMeta,
+    ...(candidate.onPlan !== undefined ? accountPlanMetadata(candidate.onPlan) : {}),
+  };
+  const credential: AuthProfileCredential = {
+    type: "api_key",
+    provider,
+    key: "preview", // secret-scan-ok: synthetic in-memory preview credential
+    ...(Object.keys(mergedMetadata).length > 0 ? { metadata: mergedMetadata } : {}),
+  };
+  const nextOperatorDisabled = store.operatorDisabled ? { ...store.operatorDisabled } : undefined;
+  delete nextOperatorDisabled?.[profileId];
+  const simulated: AuthProfileStore = {
+    ...store,
+    profiles: { ...store.profiles, [profileId]: credential },
+    ...(nextOperatorDisabled ? { operatorDisabled: nextOperatorDisabled } : {}),
+    ...(store.accountPlace ? { accountPlace: { ...store.accountPlace } } : {}),
+    ...(store.accountKindPlaces
+      ? {
+          accountKindPlaces: {
+            ...store.accountKindPlaces,
+            ...(store.accountKindPlaces[profileId]
+              ? {
+                  [profileId]: {
+                    ...store.accountKindPlaces[profileId],
+                    ...(store.accountKindPlaces[profileId].places
+                      ? { places: { ...store.accountKindPlaces[profileId].places } }
+                      : {}),
+                  },
+                }
+              : {}),
+          },
+        }
+      : {}),
+  };
+  // Mirror `planCorrectionOnConnect`: changing a saved "not on a plan" answer to "on a plan" keeps off uses off.
+  if (candidate.onPlan === true && savedPlanAnswer(store, profileId) === false) {
+    keepUsesOffOnPlan(simulated, profileId, usesOffNow(store, profileId));
+  }
+  return isRoutableOwnChatAccount(simulated, profileId, context);
+}
+
 /** Whether any account in the store is an own chat account, switched on, routable for chat. */
 export function hasRoutableOwnChatAccount(store: AuthProfileStore, context: OwnChatContext): boolean {
   return Object.keys(store.profiles).some((profileId) => isRoutableOwnChatAccount(store, profileId, context));
+}
+
+export type TurnOnTrialProviderRow = Pick<ProviderRecord, "id" | "type" | "enabled"> &
+  Partial<Pick<ProviderRecord, "meta">>;
+
+export type TurnOnTrialTarget = {
+  providerId: string;
+  profileId: string;
+  providerStayedOff: boolean;
+  accountStayedOff: boolean;
+};
+
+/**
+ * Whether turning on `target` would cause an own chat account to become routable for chat
+ * while the install holds a Player One free trial account (which `afterChatUseMayHaveStarted` removes).
+ */
+export function wouldTurnOnEndPlayerOneFreeTrial(params: {
+  store: AuthProfileStore;
+  rows: readonly TurnOnTrialProviderRow[];
+  target: TurnOnTrialTarget;
+  now: number;
+  switchedOffProviders?: ReadonlySet<string>;
+}): boolean {
+  const { store, rows, target, now } = params;
+  if (!Object.keys(store.profiles ?? {}).some((id) => isPlayerOneTrialAccount(id))) {
+    return false;
+  }
+  const beforeSwitchedOff = new Set<string>(params.switchedOffProviders ?? readSwitchedOffProviderIds());
+  for (const row of rows) {
+    if (!row.enabled) {
+      beforeSwitchedOff.add(normalizeProviderId(row.id));
+      beforeSwitchedOff.add(normalizeProviderIdForAuth(row.id));
+    }
+  }
+  if (target.providerStayedOff) {
+    beforeSwitchedOff.add(normalizeProviderId(target.providerId));
+    beforeSwitchedOff.add(normalizeProviderIdForAuth(target.providerId));
+  }
+  const wantedAuth = normalizeProviderIdForAuth(target.providerId);
+  const afterSwitchedOff = new Set<string>(beforeSwitchedOff);
+  if (target.providerStayedOff) {
+    for (const id of afterSwitchedOff) {
+      if (normalizeProviderIdForAuth(id) === wantedAuth) {
+        afterSwitchedOff.delete(id);
+      }
+    }
+  }
+  const afterStore: AuthProfileStore =
+    target.accountStayedOff && store.operatorDisabled?.[target.profileId]
+      ? {
+          ...store,
+          operatorDisabled: Object.fromEntries(
+            Object.entries(store.operatorDisabled).filter(([id]) => id !== target.profileId),
+          ),
+        }
+      : store;
+  const rowById = new Map<string, TurnOnTrialProviderRow>();
+  for (const row of rows) {
+    rowById.set(row.id, row);
+    rowById.set(normalizeProviderId(row.id), row);
+    rowById.set(normalizeProviderIdForAuth(row.id), row);
+  }
+  const getRow = (id: string) =>
+    rowById.get(id) ?? rowById.get(normalizeProviderId(id)) ?? rowById.get(normalizeProviderIdForAuth(id));
+  const checkIds = target.providerStayedOff ? profileIdsOfProvider(store, target.providerId) : [target.profileId];
+  return checkIds.some(
+    (id) =>
+      !isRoutableOwnChatAccount(store, id, { switchedOffProviders: beforeSwitchedOff, getProvider: getRow, now }) &&
+      isRoutableOwnChatAccount(afterStore, id, { switchedOffProviders: afterSwitchedOff, getProvider: getRow, now }),
+  );
 }

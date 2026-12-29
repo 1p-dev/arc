@@ -2,9 +2,9 @@
  * The Inbox's forms, all drawing the one `InboxView`:
  * - the panel: 760px × fit-content (max 88vh) for the list and 816px × 88vh with an entry open, a dialog on the floating tier over the page column, opened by `openInbox()`;
  * - the phone's sheet: the corner's sheet (`BellSheet`), the Inbox above the corner's readouts;
- * - the page, from its sidebar row (`/inbox`, `/inbox/history`, `/inbox/others`, `/inbox/<entry>`).
+ * - the page, from the app rail (`/inbox`, `/inbox/history`, `/inbox/others`, `/inbox/<entry>`).
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type UIEvent } from "react";
 import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { useIsMobile } from "@/hooks/use-mobile";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
@@ -14,6 +14,10 @@ import { ModalPortalLayer } from "@/components/ui/modal-portal-layer";
 import { isToastPress } from "@/components/ui/sonner";
 import PageShell from "@/components/PageShell";
 import { PageHeader } from "@/components/PageHeader";
+import { RAIL_STRIP_PX } from "@/components/app-rail/app-rail-measures";
+import { usePageWithListAtLeast, useShellList } from "@/components/shell/shell-list";
+import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
+import { useSidebarLayoutValue } from "@/hooks/useSidebarLayoutValue";
 import { BellSheet, type BellStatus } from "@/mobile/BellSheet";
 import { cn } from "@/lib/utils";
 import { closeInbox, openInbox, useInboxPanelState } from "@/lib/inbox/inbox-open";
@@ -28,6 +32,7 @@ import {
   useInboxPageToList,
   type PanelEntryStep,
 } from "./inbox-back";
+import { InboxTopBar } from "./InboxParts";
 import { InboxView } from "./InboxView";
 
 /**
@@ -221,42 +226,67 @@ export const INBOX_PANEL_ENTRY_HEIGHT = "88vh";
 export const INBOX_PANEL_MAX_HEIGHT = "88vh";
 
 /**
- * From this width of the page's own box the list and the open entry sit side by side: the wider list column
+ * From this width of the page and its list together the two sit side by side: the wider list column
  * (`clamp(400px, 36%, 560px)`) still leaves the entry its 720px reading column with margins. Below it, and on a
  * phone, the page is the list, then the entry.
  */
 export const INBOX_SPLIT_MIN_PX = 1160;
-/** The list's width beside an open entry: 461px at 1280, 560px at 1600. */
+/** The list's width beside an open entry: a share of the page and the list together. */
 export const INBOX_SPLIT_LIST_PX = "clamp(400px, 36%, 560px)";
+/** The same width in the page frame's list place, which counts a share from the shell row and so from under the rail. */
+export const INBOX_FRAME_LIST_PX = `clamp(400px, calc((100% - ${RAIL_STRIP_PX.desktop}px) * 0.36), 560px)`;
 
-/** Whether an element is at least `min` pixels wide, kept current as it resizes. False until measured. */
-function useWideBox(ref: RefObject<HTMLElement | null>, min: number): boolean {
-  const [wide, setWide] = useState(false);
+/** The rows' own scroller in the list (`InboxView`). */
+const INBOX_LIST_SCROLLER = "[data-inbox-list-scroller]";
+
+/**
+ * The list beside an entry, with the tabs and the controls at its head. It stands in the page frame's list place, where
+ * the one icon hides and floats it as it does the chat list. It stands in the page with no frame (offline reading), and
+ * while the side chat holds that place: the side chat takes the chat list's room, never the Inbox's own list. A list the
+ * person hid stays hidden there too.
+ */
+function InboxListColumn({ tabs, children }: { tabs: ReactNode; children: ReactNode }) {
+  const { hidden, overrideHidden } = useSidebarCollapse();
+  const paneRef = useRef<HTMLDivElement | null>(null);
+  const scrolledTo = useRef<number | null>(null);
+  const keepScroll = (event: UIEvent<HTMLElement>) => {
+    if (event.target instanceof HTMLElement && event.target.matches(INBOX_LIST_SCROLLER)) scrolledTo.current = event.target.scrollTop;
+  };
+  const column = (
+    <div ref={paneRef} data-inbox-list-pane="" onScrollCapture={keepScroll} className="flex min-h-0 flex-1 flex-col bg-sidebar text-sidebar-foreground">
+      <InboxTopBar tabs={tabs} />
+      {children}
+    </div>
+  );
+  const inFrame = useShellList(overrideHidden && !hidden ? undefined : { width: INBOX_FRAME_LIST_PX, content: column });
+  // Moving between the two places draws the list anew: it comes back at the row it was left at, before the paint.
+  const framed = inFrame !== null;
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => setWide(el.getBoundingClientRect().width >= min);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [ref, min]);
-  return wide;
+    const scroller = paneRef.current?.querySelector(INBOX_LIST_SCROLLER);
+    if (scroller && scrolledTo.current !== null) scroller.scrollTop = scrolledTo.current;
+  }, [framed]);
+  return inFrame ?? (
+    <div className="flex h-full shrink-0 flex-col border-r border-sidebar-border" style={{ width: INBOX_SPLIT_LIST_PX }}>
+      {column}
+    </div>
+  );
 }
 
 /**
- * The page, from the sidebar's Inbox row: the tabs above the page header, which carries the controls. One InboxView
+ * The page, from the app rail's Inbox: the tabs above the page header, which carries the controls. One InboxView
  * stays mounted from the list to an entry and back, so the list returns as it was left. On a wide page the list and
- * the open entry sit side by side (Frank, 17 Dec 2026), the tabs above both; the address is still `/inbox/<entry>`.
+ * the open entry sit side by side: the list beside the rail with the tabs and the controls at its
+ * head, and the entry alone on the page. The address is still `/inbox/<entry>`.
  */
 export function InboxPage({ tab, entryId }: { tab: InboxTab; entryId: string | null }) {
   const navigate = useNavigate();
   const location = useLocation();
   const toList = useInboxPageToList();
   const phone = useIsMobile();
+  const compact = useSidebarLayoutValue() === "compact";
   const boxRef = useRef<HTMLDivElement | null>(null);
-  const split = useWideBox(boxRef, INBOX_SPLIT_MIN_PX) && !phone;
+  const split = usePageWithListAtLeast(boxRef, INBOX_SPLIT_MIN_PX) && !phone;
+  const framed = split && !compact;
   // An entry keeps the tab its list was on, so the list under it is not swapped for another while it is open.
   const listTab = entryId ? pageEntryFromOf(location.state) ?? "waiting" : tab;
   return (
@@ -264,6 +294,7 @@ export function InboxPage({ tab, entryId }: { tab: InboxTab; entryId: string | n
       <InboxView
         form="page"
         split={split}
+        framed={framed}
         tab={listTab}
         onTab={(next) => navigate(inboxPathFor({ tab: next }))}
         entryId={entryId}
@@ -277,27 +308,42 @@ export function InboxPage({ tab, entryId }: { tab: InboxTab; entryId: string | n
           })
         }
         onBack={() => (split ? navigate(inboxPathFor({ tab: listTab })) : toList ? toList() : navigate(inboxPathFor({ tab: listTab })))}
-        frame={({ controls, tabs, list, pane }) => (
-          <PageShell
-            stickyHeader={tabs}
-            fullBleedHeader
-            fillBody={pane !== undefined}
-            pageHeader={<PageHeader icon={InboxIcon} title="Inbox" description="What needs you, and what happened." actions={controls} />}
-          >
-            {pane !== undefined ? (
-              <div className="mt-6 flex min-h-0 flex-1 border-t border-border">
-                <div data-inbox-list-pane="" className="flex h-full shrink-0 flex-col border-r border-border" style={{ width: INBOX_SPLIT_LIST_PX }}>
-                  {list}
-                </div>
-                <div data-inbox-entry-pane="" className="relative h-full min-w-0 flex-1">
-                  {pane}
-                </div>
+        frame={({ controls, tabs, list, pane }) =>
+          pane !== undefined && framed ? (
+            <div className="flex h-full min-h-0">
+              {/* The rail names the page on screen. */}
+              <h1 className="sr-only">Inbox</h1>
+              <InboxListColumn tabs={tabs}>{list}</InboxListColumn>
+              <div data-inbox-entry-pane="" className="relative h-full min-w-0 flex-1">
+                <PageShell fillBody>
+                  {/* With the entry's own margins (32px) this starts it 40px down, clear of the status corner, which
+                      stands over the end of its first row in a window of 1280. */}
+                  <div className="flex min-h-0 flex-1 flex-col pt-2">{pane}</div>
+                </PageShell>
               </div>
-            ) : (
-              <div className="-mx-3 max-w-[880px]">{list}</div>
-            )}
-          </PageShell>
-        )}
+            </div>
+          ) : (
+            <PageShell
+              stickyHeader={tabs}
+              fullBleedHeader
+              fillBody={pane !== undefined}
+              pageHeader={<PageHeader icon={InboxIcon} title="Inbox" description="What needs you, and what happened." actions={controls} />}
+            >
+              {pane !== undefined ? (
+                <div className="mt-6 flex min-h-0 flex-1 border-t border-border">
+                  <div data-inbox-list-pane="" className="flex h-full shrink-0 flex-col border-r border-border" style={{ width: INBOX_SPLIT_LIST_PX }}>
+                    {list}
+                  </div>
+                  <div data-inbox-entry-pane="" className="relative h-full min-w-0 flex-1">
+                    {pane}
+                  </div>
+                </div>
+              ) : (
+                <div className="-mx-3 max-w-[880px]">{list}</div>
+              )}
+            </PageShell>
+          )
+        }
       />
     </div>
   );

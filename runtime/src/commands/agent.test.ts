@@ -22,6 +22,7 @@ import { loadModelCatalog } from "../agents/model-catalog.js";
 import { ModelFallbackFailureError } from "../agents/model-fallback-failure.js";
 import * as modelFallbackModule from "../agents/model-fallback.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
+import * as compactModule from "../agents/pi-embedded-runner/compact.js";
 import { ModelSwitchRequest } from "../agents/pi-embedded-runner/run/model-switch-seam.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { applyPlayerOnePlanModel } from "../agents/providers/player-one-plan-models.js";
@@ -100,7 +101,7 @@ import * as memorySystemsModule from "../knowledge/memory-systems.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
-import { GatewayDrainingError } from "../process/command-queue.js";
+import { CommandLaneClearedError, CommandLaneWithdrawnError, GatewayDrainingError } from "../process/command-queue.js";
 import { resolveProjectSkillLibraryRoot } from "../projects/skills-store.js";
 import { createProject, setSessionProjectId } from "../projects/store.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
@@ -2251,6 +2252,445 @@ describe("agentCommand", () => {
     },
   );
 
+  // A steer that restarts the session clears its lane. A queued message whose turn had not begun goes back to the
+  // queue, so its turn writes nothing and tells no end; every other cancelled turn ends as before.
+  it.each([
+    { what: "a steer's restart cancelled in the lane", givenBack: true },
+    { what: "a stop cancelled in the lane", forRestart: false },
+    { what: "nothing holds in the queue", queued: false },
+    { what: "had begun", begun: true },
+    { what: "was stopped", stopped: true },
+  ])("gives back only a waiting turn: one that $what", async (turn) => {
+    const { forRestart = true, queued = true, begun = false, stopped = false, givenBack = false } = turn;
+    await withTempHome(async (home) => {
+      mockConfig(home, path.join(home, "sessions.json"));
+      setPlayerOneDbPathForTests(path.join(home, "1p.db"));
+      const errors: unknown[] = [];
+      const stopListening = onAgentEvent((evt) => {
+        if (evt.stream === "lifecycle" && evt.data.phase === "error") {
+          errors.push(evt.data.error);
+        }
+      });
+      try {
+        const sessionKey = "agent:main:main";
+        const clientMessageId = "teammate:lane-cleared";
+        if (queued) {
+          createSessionInputQueueStore(getPlayerOneDb()).enqueue({
+            sessionKey,
+            idempotencyKey: clientMessageId,
+            input: { kind: "user", text: "Carry on" },
+          });
+        }
+        const abort = new AbortController();
+        let sessionFile = "";
+        vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(async (params) => {
+          sessionFile = params.sessionFile;
+          await ensureSessionTranscriptHeader({ sessionFile: params.sessionFile, sessionId: params.sessionId });
+          if (begun) {
+            params.onAgentEvent?.({ stream: "lifecycle", data: { phase: "start" } });
+          }
+          if (stopped) {
+            abort.abort();
+          }
+          throw new CommandLaneClearedError(`session:${sessionKey}`, forRestart);
+        });
+
+        const ended = agentCommand(
+          { message: "Carry on", sessionKey, clientMessageId, runId: "lane-cleared-run", abortSignal: abort.signal },
+          runtime,
+        );
+        await expect(ended).rejects.toMatchObject(
+          givenBack ? { code: "TURN_GIVEN_BACK" } : { commandLaneCancelled: true },
+        );
+
+        const written = fs
+          .readFileSync(sessionFile, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line) as { type?: string; message?: { role?: string } })
+          .filter((entry) => entry.type === "message" && entry.message?.role === "user");
+        expect(written).toHaveLength(givenBack ? 0 : 1);
+        expect(errors).toHaveLength(givenBack ? 0 : 1);
+      } finally {
+        stopListening();
+        closePlayerOneDb();
+        setPlayerOneDbPathForTests(null);
+      }
+    });
+  });
+
+  // When a Stop leaves the operator's messages waiting, the input queue withdraws a waiting non-composer turn via
+  // `withdrawSignal`. Only a turn that has not started (neither `onRunStarted` nor `lifecycle:start`) and was not
+  // stopped goes back to the queue without writing a user row or telling a lifecycle error.
+  it.each([
+    { what: "the input queue withdrew before start", withdrawn: true, givenBack: true },
+    { what: "was withdrawn without the queue's withdrawSignal", withdrawn: false, givenBack: false },
+    { what: "already committed via onRunStarted", withdrawn: true, startedAtRun: true, givenBack: false },
+    { what: "was stopped on abortSignal", withdrawn: true, stopped: true, givenBack: false },
+  ])("gives back a withdrawn turn only when $what", async (turn) => {
+    const { withdrawn, startedAtRun = false, stopped = false, givenBack } = turn;
+    await withTempHome(async (home) => {
+      mockConfig(home, path.join(home, "sessions.json"));
+      setPlayerOneDbPathForTests(path.join(home, "1p.db"));
+      const errors: unknown[] = [];
+      const stopListening = onAgentEvent((evt) => {
+        if (evt.stream === "lifecycle" && evt.data.phase === "error") {
+          errors.push(evt.data.error);
+        }
+      });
+      try {
+        const sessionKey = "agent:main:main";
+        const clientMessageId = "teammate:lane-withdrawn";
+        createSessionInputQueueStore(getPlayerOneDb()).enqueue({
+          sessionKey,
+          idempotencyKey: clientMessageId,
+          input: { kind: "user", text: "Carry on" },
+        });
+        const abort = new AbortController();
+        const withdraw = new AbortController();
+        let sessionFile = "";
+        let onTurnStartedCount = 0;
+        vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(async (params) => {
+          sessionFile = params.sessionFile;
+          await ensureSessionTranscriptHeader({ sessionFile: params.sessionFile, sessionId: params.sessionId });
+          if (startedAtRun) {
+            params.onRunStarted?.();
+          }
+          if (stopped) {
+            abort.abort();
+          }
+          if (withdrawn) {
+            withdraw.abort();
+          }
+          throw new CommandLaneWithdrawnError(`session:${sessionKey}`);
+        });
+
+        const ended = agentCommand(
+          {
+            message: "Carry on",
+            sessionKey,
+            clientMessageId,
+            runId: "lane-withdrawn-run",
+            abortSignal: abort.signal,
+            ...(withdrawn ? { withdrawSignal: withdraw.signal } : {}),
+            onTurnStarted: () => {
+              onTurnStartedCount += 1;
+            },
+          },
+          runtime,
+        );
+        await expect(ended).rejects.toMatchObject(
+          givenBack ? { code: "TURN_GIVEN_BACK" } : { commandLaneCancelled: true },
+        );
+
+        const written = fs
+          .readFileSync(sessionFile, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line) as { type?: string; message?: { role?: string } })
+          .filter((entry) => entry.type === "message" && entry.message?.role === "user");
+        expect(written).toHaveLength(givenBack ? 0 : 1);
+        expect(errors).toHaveLength(givenBack ? 0 : 1);
+        expect(onTurnStartedCount).toBe(startedAtRun ? 1 : 0);
+      } finally {
+        stopListening();
+        closePlayerOneDb();
+        setPlayerOneDbPathForTests(null);
+      }
+    });
+  });
+
+  // Once pre-turn compaction commits (`onStarted` -> `runStarted = true`), the first model attempt that follows
+  // must NOT receive `withdrawSignal`, otherwise aborting it mid-wait throws `CommandLaneWithdrawnError` with
+  // `runStarted = true` and loses the message instead of running it.
+  it("does not pass withdrawSignal to attempt 0 after pre-turn compaction has committed", async () => {
+    const compact = vi.spyOn(compactModule, "compactEmbeddedPiSession").mockImplementationOnce(async (params) => {
+      params.onStarted?.();
+      return { ok: true, compacted: true } as Awaited<ReturnType<typeof compactModule.compactEmbeddedPiSession>>;
+    });
+    const walk = vi.spyOn(modelFallbackModule, "runWithModelFallback").mockImplementationOnce(async (params) => {
+      await params.beforeUndersizedCandidate?.({
+        provider: "anthropic",
+        model: "claude-test-opus-d",
+        projectedInputTokens: 2_000,
+        contextWindowTokens: 1_000,
+      });
+      const result = await params.run("anthropic", "claude-test-opus-d");
+      return { result, provider: "anthropic", model: "claude-test-opus-d", attempts: [] };
+    });
+    try {
+      await withTempHome(async (home) => {
+        mockConfig(home, path.join(home, "sessions.json"));
+        setPlayerOneDbPathForTests(path.join(home, "1p.db"));
+        try {
+          const sessionKey = "agent:main:main";
+          const clientMessageId = "teammate:post-compaction";
+          createSessionInputQueueStore(getPlayerOneDb()).enqueue({
+            sessionKey,
+            idempotencyKey: clientMessageId,
+            input: { kind: "user", text: "After compaction" },
+          });
+          const withdraw = new AbortController();
+          let receivedWithdrawSignal: AbortSignal | undefined;
+          let onTurnStartedCount = 0;
+          vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(async (params) => {
+            receivedWithdrawSignal = params.withdrawSignal;
+            withdraw.abort(new Error("operator takes precedence"));
+            if (params.withdrawSignal?.aborted) {
+              throw new CommandLaneWithdrawnError(`session:${sessionKey}`);
+            }
+            return createDefaultAgentResult();
+          });
+
+          const res = await agentCommand(
+            {
+              message: "After compaction",
+              sessionKey,
+              clientMessageId,
+              runId: "post-compaction-run",
+              withdrawSignal: withdraw.signal,
+              onTurnStarted: () => {
+                onTurnStartedCount += 1;
+              },
+            },
+            runtime,
+          );
+          expect(res).toBeDefined();
+          expect(receivedWithdrawSignal).toBeUndefined();
+          expect(onTurnStartedCount).toBe(1);
+        } finally {
+          closePlayerOneDb();
+          setPlayerOneDbPathForTests(null);
+        }
+      });
+    } finally {
+      walk.mockRestore();
+      compact.mockRestore();
+      vi.mocked(runEmbeddedPiAgent).mockReset().mockResolvedValue(createDefaultAgentResult());
+    }
+  });
+
+  // When the primary candidate is skipped without running (so the first dispatched candidate carries a
+  // `fallbackTransition` while `runStarted` is still false), it must still receive `withdrawSignal` and give back cleanly.
+  it("still passes withdrawSignal and gives back when primary candidate was skipped with fallbackTransition", async () => {
+    const walk = vi.spyOn(modelFallbackModule, "runWithModelFallback").mockImplementationOnce(async (params) => {
+      const result = await params.run("anthropic", "claude-test-opus-d", {
+        fallbackTransition: {
+          fromProvider: "openai",
+          fromModel: "gpt-test-1",
+          toProvider: "anthropic",
+          toModel: "claude-test-opus-d",
+          reason: "rate_limit",
+          attempt: 1,
+        },
+      });
+      return { result, provider: "anthropic", model: "claude-test-opus-d", attempts: [] };
+    });
+    try {
+      await withTempHome(async (home) => {
+        mockConfig(home, path.join(home, "sessions.json"));
+        setPlayerOneDbPathForTests(path.join(home, "1p.db"));
+        try {
+          const sessionKey = "agent:main:main";
+          const clientMessageId = "teammate:skipped-primary";
+          createSessionInputQueueStore(getPlayerOneDb()).enqueue({
+            sessionKey,
+            idempotencyKey: clientMessageId,
+            input: { kind: "user", text: "Skipped primary" },
+          });
+          const withdraw = new AbortController();
+          let receivedWithdrawSignal: AbortSignal | undefined;
+          let onTurnStartedCount = 0;
+          vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(async (params) => {
+            receivedWithdrawSignal = params.withdrawSignal;
+            withdraw.abort(new Error("operator takes precedence"));
+            if (params.withdrawSignal?.aborted) {
+              throw new CommandLaneWithdrawnError(`session:${sessionKey}`);
+            }
+            return createDefaultAgentResult();
+          });
+
+          await expect(
+            agentCommand(
+              {
+                message: "Skipped primary",
+                sessionKey,
+                clientMessageId,
+                runId: "skipped-primary-run",
+                withdrawSignal: withdraw.signal,
+                onTurnStarted: () => {
+                  onTurnStartedCount += 1;
+                },
+              },
+              runtime,
+            ),
+          ).rejects.toMatchObject({ code: "TURN_GIVEN_BACK" });
+          expect(receivedWithdrawSignal).toBe(withdraw.signal);
+          expect(onTurnStartedCount).toBe(0);
+        } finally {
+          closePlayerOneDb();
+          setPlayerOneDbPathForTests(null);
+        }
+      });
+    } finally {
+      walk.mockRestore();
+      vi.mocked(runEmbeddedPiAgent).mockReset().mockResolvedValue(createDefaultAgentResult());
+    }
+  });
+
+  // CLI-agent attempts must pass withdrawSignal and onRunStarted into runCliAgent instead of committing
+  // onTurnStarted before enqueueCliRun.
+  it("passes withdrawSignal and onRunStarted to runCliAgent instead of marking started beforehand", async () => {
+    vi.mocked(modelSelectionModule.isCliProvider).mockImplementation((provider) => provider === "claude-cli");
+    const walk = vi.spyOn(modelFallbackModule, "runWithModelFallback").mockImplementationOnce(async (params) => {
+      const result = await params.run("claude-cli", "opus");
+      return { result, provider: "claude-cli", model: "opus", attempts: [] };
+    });
+    try {
+      await withTempHome(async (home) => {
+        mockConfig(home, path.join(home, "sessions.json"));
+        setPlayerOneDbPathForTests(path.join(home, "1p.db"));
+        try {
+          const sessionKey = "agent:main:main";
+          const clientMessageId = "teammate:cli-withdrawn";
+          createSessionInputQueueStore(getPlayerOneDb()).enqueue({
+            sessionKey,
+            idempotencyKey: clientMessageId,
+            input: { kind: "user", text: "CLI waiting" },
+          });
+          const withdraw = new AbortController();
+          let onTurnStartedCount = 0;
+          let seenStartedAtEntry = -1;
+          let seenWithdrawSignal: AbortSignal | undefined;
+          runCliAgentSpy.mockImplementationOnce(async (params) => {
+            seenStartedAtEntry = onTurnStartedCount;
+            seenWithdrawSignal = (params as { withdrawSignal?: AbortSignal }).withdrawSignal;
+            withdraw.abort(new Error("operator takes precedence"));
+            throw new CommandLaneWithdrawnError(`cli:claude-cli`);
+          });
+
+          await expect(
+            agentCommand(
+              {
+                message: "CLI waiting",
+                sessionKey,
+                clientMessageId,
+                runId: "cli-withdrawn-run",
+                withdrawSignal: withdraw.signal,
+                onTurnStarted: () => {
+                  onTurnStartedCount += 1;
+                },
+              },
+              runtime,
+            ),
+          ).rejects.toMatchObject({ code: "TURN_GIVEN_BACK" });
+          expect(seenStartedAtEntry).toBe(0);
+          expect(onTurnStartedCount).toBe(0);
+          expect(seenWithdrawSignal).toBe(withdraw.signal);
+        } finally {
+          closePlayerOneDb();
+          setPlayerOneDbPathForTests(null);
+        }
+      });
+    } finally {
+      walk.mockRestore();
+      vi.mocked(modelSelectionModule.isCliProvider).mockReset().mockReturnValue(false);
+    }
+  });
+
+  // If candidate 0 fails before calling onRunStarted and Stop aborts withdrawSignal before candidate 1
+  // starts (either its pre-candidate compaction or its run), candidate 1 must withdraw before markTurnStarted()
+  // rather than running unstoppable ahead of the operator.
+  it.each(["run", "compact"] as const)(
+    "withdraws before marking started on candidate 1 %s after candidate 0 fails before starting",
+    async (candidate1Phase) => {
+      const compact = vi.spyOn(compactModule, "compactEmbeddedPiSession").mockResolvedValue({
+        ok: true,
+        compacted: true,
+      } as Awaited<ReturnType<typeof compactModule.compactEmbeddedPiSession>>);
+      const withdraw = new AbortController();
+      const walk = vi.spyOn(modelFallbackModule, "runWithModelFallback").mockImplementationOnce(async (params) => {
+        try {
+          await params.run("openai", "gpt-test-1");
+        } catch {
+          // Candidate 0 failed before starting; Stop aborts withdrawSignal before candidate 1 begins.
+        }
+        withdraw.abort(new Error("operator takes precedence"));
+        if (candidate1Phase === "compact") {
+          await params.beforeUndersizedCandidate?.({
+            provider: "anthropic",
+            model: "claude-test-opus-d",
+            projectedInputTokens: 2_000,
+            contextWindowTokens: 1_000,
+          });
+        }
+        const result = await params.run("anthropic", "claude-test-opus-d", {
+          fallbackTransition: {
+            fromProvider: "openai",
+            fromModel: "gpt-test-1",
+            toProvider: "anthropic",
+            toModel: "claude-test-opus-d",
+            reason: "rate_limit",
+            attempt: 1,
+          },
+        });
+        return { result, provider: "anthropic", model: "claude-test-opus-d", attempts: [] };
+      });
+      try {
+        await withTempHome(async (home) => {
+          mockConfig(home, path.join(home, "sessions.json"));
+          setPlayerOneDbPathForTests(path.join(home, "1p.db"));
+          try {
+            const sessionKey = "agent:main:main";
+            const clientMessageId = `teammate:cand1-withdrawn-${candidate1Phase}`;
+            createSessionInputQueueStore(getPlayerOneDb()).enqueue({
+              sessionKey,
+              idempotencyKey: clientMessageId,
+              input: { kind: "user", text: "Candidate 1 withdrawn" },
+            });
+            let onTurnStartedCount = 0;
+            const embeddedSpy = vi.mocked(runEmbeddedPiAgent);
+            embeddedSpy.mockReset();
+            embeddedSpy.mockRejectedValueOnce(
+              new FailoverError("pre-start auth failure", {
+                reason: "rate_limit",
+                provider: "openai",
+                model: "gpt-test-1",
+                status: 429,
+              }),
+            );
+
+            await expect(
+              agentCommand(
+                {
+                  message: "Candidate 1 withdrawn",
+                  sessionKey,
+                  clientMessageId,
+                  runId: `cand1-withdrawn-${candidate1Phase}`,
+                  withdrawSignal: withdraw.signal,
+                  onTurnStarted: () => {
+                    onTurnStartedCount += 1;
+                  },
+                },
+                runtime,
+              ),
+            ).rejects.toMatchObject({ code: "TURN_GIVEN_BACK" });
+            expect(onTurnStartedCount).toBe(0);
+            expect(embeddedSpy).toHaveBeenCalledTimes(1);
+            expect(compact).not.toHaveBeenCalled();
+          } finally {
+            closePlayerOneDb();
+            setPlayerOneDbPathForTests(null);
+          }
+        });
+      } finally {
+        walk.mockRestore();
+        compact.mockRestore();
+        vi.mocked(runEmbeddedPiAgent).mockReset().mockResolvedValue(createDefaultAgentResult());
+      }
+    },
+  );
+
   // The queue still has the row in both, yet the next process may not answer the message by itself, so the card must
   // not promise it: a message already in the transcript is settled there, and an entry of Arc's own is nobody's to send.
   it.each([
@@ -2315,6 +2755,62 @@ describe("agentCommand", () => {
         setPlayerOneDbPathForTests(null);
       }
     });
+  });
+
+  // An attempt that failed may have done something, also one that says nothing of its start, as a command-line model's.
+  it.each([
+    { what: "a second attempt", attempts: 1, waitsIn: "run", givenBack: false },
+    { what: "a compaction after an attempt", attempts: 1, waitsIn: "compact", givenBack: false },
+    { what: "a compaction before any attempt", attempts: 0, waitsIn: "compact", givenBack: true },
+  ])("gives back a turn cancelled in the lane at $what: $givenBack", async ({ attempts, waitsIn, givenBack }) => {
+    vi.mocked(modelSelectionModule.isCliProvider).mockImplementation((provider) => provider === "claude-cli");
+    const cleared = new CommandLaneClearedError("session:agent:main:main", true);
+    const compact = vi.spyOn(compactModule, "compactEmbeddedPiSession").mockRejectedValue(cleared);
+    const walk = vi.spyOn(modelFallbackModule, "runWithModelFallback").mockImplementation(async (params) => {
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
+        await params.run("claude-cli", "opus").catch(() => undefined);
+      }
+      if (waitsIn === "run") {
+        await params.run("anthropic", "claude-test-opus-d");
+      }
+      await params.beforeUndersizedCandidate?.({
+        provider: "anthropic",
+        model: "claude-test-opus-d",
+        projectedInputTokens: 2_000,
+        contextWindowTokens: 1_000,
+      });
+      throw new Error("the walk went on past the cancelled lane");
+    });
+    try {
+      await withTempHome(async (home) => {
+        mockConfig(home, path.join(home, "sessions.json"));
+        setPlayerOneDbPathForTests(path.join(home, "1p.db"));
+        try {
+          const sessionKey = "agent:main:main";
+          const clientMessageId = "teammate:lane-cleared-later";
+          createSessionInputQueueStore(getPlayerOneDb()).enqueue({
+            sessionKey,
+            idempotencyKey: clientMessageId,
+            input: { kind: "user", text: "Carry on" },
+          });
+          runCliAgentSpy.mockRejectedValue(new Error("the program failed"));
+          vi.mocked(runEmbeddedPiAgent).mockRejectedValueOnce(cleared);
+
+          await expect(
+            agentCommand({ message: "Carry on", sessionKey, clientMessageId, runId: "lane-cleared-later" }, runtime),
+          ).rejects.toMatchObject(givenBack ? { code: "TURN_GIVEN_BACK" } : { commandLaneCancelled: true });
+          expect(runCliAgentSpy).toHaveBeenCalledTimes(attempts);
+          expect(compact).toHaveBeenCalledTimes(waitsIn === "compact" ? 1 : 0);
+        } finally {
+          closePlayerOneDb();
+          setPlayerOneDbPathForTests(null);
+        }
+      });
+    } finally {
+      walk.mockRestore();
+      compact.mockRestore();
+      vi.mocked(runEmbeddedPiAgent).mockReset().mockResolvedValue(createDefaultAgentResult());
+    }
   });
 
   // The queue holds the message in all three, and the refusal is the second model's. A first model that only rested ran

@@ -1,7 +1,7 @@
 {
   "name": "@1p-dev/nostr",
   "version": "2026.3.22",
-  "description": "Player One Nostr channel plugin for NIP-04 encrypted DMs",
+  "description": "Nostr channel for Arc (NIP-04 encrypted DMs)",
   "type": "module",
   "dependencies": {
     "nostr-tools": "^2.23.5",

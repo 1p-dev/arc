@@ -11,12 +11,14 @@
  * (chatRowMenuItems), so the one handler on the row root, Radix's trigger,
  * takes the right-click on every part of it.
  */
+import { readFileSync } from "node:fs";
 import { cleanup, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PinnedChatsSection } from "@/components/sidebar/recent-chats/PinnedChatsSection";
 import type { ChatRowContext } from "@/components/sidebar/recent-chats/ChatRow";
+import { COUNT_CIRCLE_FILL } from "@/lib/count-circle-tone";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { ChatRowsHarness, chatSession, installRowStubs } from "./helpers/sidebar-chat-rows";
 
@@ -39,6 +41,23 @@ function rightClick(target: Element): boolean {
 
 function rowOf(title: string): HTMLElement {
   return screen.getByTitle(title).closest("[data-sidebar-navigation-row]") as HTMLElement;
+}
+
+/** Whether `after` comes after `before` in the row. */
+function follows(before: Element | null, after: Element | null): boolean {
+  return !!before && !!after && (before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+}
+
+/** The row Sidekick's panel had before the sidebar's rows took two lines: 32px, the count and the title. */
+function expectOneLine(title: string, count: string): void {
+  const row = rowOf(title);
+  const button = screen.getByTitle(title);
+  expect(row).toHaveClass("h-8");
+  expect(row).not.toHaveClass("h-14");
+  expect(button).toHaveClass("gap-1.5");
+  expect(button.firstElementChild).toHaveAttribute("data-sidebar-chat-unread-badge");
+  expect(button.firstElementChild).toHaveTextContent(count);
+  expect(row.querySelector("[data-entry-picture], [data-sidebar-chat-line-two], [data-sidebar-chat-time]")).toBeNull();
 }
 
 function openMenu(): HTMLElement {
@@ -110,8 +129,10 @@ describe("a pinned row's right-click (B41)", () => {
   function renderPinned(
     selection: { mode: boolean; selected?: string[] } = { mode: false },
     pins: TaggedSessionRow[] = [ALPHA, BETA],
+    oneLine = false,
   ) {
     const ctx = {
+      oneLine,
       activeKey: null,
       activeKeyLookup: new Set<string>(),
       liveCallKeys: new Set<string>(),
@@ -153,6 +174,7 @@ describe("a pinned row's right-click (B41)", () => {
         <PinnedChatsSection
           rowCtx={ctx}
           pinnedSessions={pins}
+          pinKeysInOrder={pins.map((pin) => pin.key)}
           visiblePins={pins}
           draggedUnpinnedChatKeys={[]}
           pinnedDropTarget={null}
@@ -171,14 +193,13 @@ describe("a pinned row's right-click (B41)", () => {
     return ctx;
   }
 
-  it("draws no glyph before the title and the pin muted at the right", () => {
+  it("draws the pin muted at the right of the title, before the time", () => {
     renderPinned();
     const button = screen.getByTitle("Alpha chat");
     const pin = button.querySelector("[data-sidebar-chat-pin]");
-    expect(pin).not.toBeNull();
-    expect(button.lastElementChild).toBe(pin);
     expect(pin).toHaveClass("text-muted-foreground");
-    expect(rowOf("Alpha chat").querySelector("[data-sidebar-chat-leading-icon]")).toBeNull();
+    expect(follows(button.querySelector("[data-sidebar-chat-title]"), pin)).toBe(true);
+    expect(follows(pin, button.querySelector("[data-sidebar-chat-time]"))).toBe(true);
     expect(screen.getByText("Pinned").className).not.toMatch(/uppercase|tracking-wider/);
   });
 
@@ -192,22 +213,27 @@ describe("a pinned row's right-click (B41)", () => {
     expect(within(openMenu()).getByRole("menuitem", { name: "Select" })).toBeInTheDocument();
   });
 
-  it("shows an unread pin's count in a pill at the left of its semibold title, and a read pin none (B47)", () => {
+  it("shows an unread pin's count in a pill on line two under its semibold title, and a read pin none", () => {
     const unread = chatSession("agent:main:chat:gamma", "Gamma chat", { unread: true, unreadAgentCount: 2 } as never);
     renderPinned({ mode: false }, [ALPHA, unread]);
 
     const button = screen.getByTitle("Gamma chat");
     const pill = button.querySelector("[data-sidebar-chat-unread-badge]");
-    expect(pill).not.toBeNull();
-    expect(button.firstElementChild).toBe(pill);
+    expect(pill?.closest("[data-sidebar-chat-line-two]")).not.toBeNull();
     expect(pill).toHaveTextContent("2");
     expect(pill).toHaveAttribute("aria-hidden", "true");
     expect(button).toHaveClass("font-semibold");
-    // The pin stays the last mark; the words come after the title.
-    expect(button.lastElementChild).toBe(button.querySelector("[data-sidebar-chat-pin]"));
     expect(within(button).getByText("2 unread agent messages")).toHaveClass("sr-only");
 
     expect(screen.getByTitle("Alpha chat").querySelector("[data-sidebar-chat-unread-badge]")).toBeNull();
+  });
+
+  it("is one line in Sidekick's panel, its count before the title and the pin last", () => {
+    const unread = chatSession("agent:main:chat:gamma", "Gamma chat", { unread: true, unreadAgentCount: 2 } as never);
+    renderPinned({ mode: false }, [unread], true);
+    expectOneLine("Gamma chat", "2");
+    const button = screen.getByTitle("Gamma chat");
+    expect(button.lastElementChild).toBe(button.querySelector("[data-sidebar-chat-pin]"));
   });
 
   it("in selection mode, on a row that is not selected, offers Select this chat and Cancel selection", () => {
@@ -218,30 +244,42 @@ describe("a pinned row's right-click (B41)", () => {
   });
 });
 
-describe("the row's look (B37, B38, B47)", () => {
-  it("is the demo's 30px, 13px row with 9px corners and no leading glyph; an unread row leads with its count", () => {
+describe("the row's look", () => {
+  it("is one line in Sidekick's panel, as it was: 32px, the count before the title, no picture and no time", () => {
+    const unread = chatSession("agent:main:chat:gamma", "Gamma chat", { unread: true, unreadAgentCount: 3 } as never);
+    render(<ChatRowsHarness rows={[unread]} oneLine />);
+    expectOneLine("Gamma chat", "3");
+  });
+
+  it("is one line exactly where the list is Sidekick's", () => {
+    // The whole list is too heavy to mount here, so its one line is read from the source.
+    const list = readFileSync("src/components/sidebar/recent-chats/SidebarRecentChats.tsx", "utf8");
+    expect(list).toContain("oneLine: Boolean(sidekick),");
+  });
+
+  it("is a 56px row with 9px corners, led by the chat's picture; an unread one has its count on line two", () => {
     const unread = chatSession("agent:main:chat:gamma", "Gamma chat", { unread: true, unreadAgentCount: 3 } as never);
     render(<ChatRowsHarness rows={[ALPHA, unread]} />);
 
     const row = rowOf("Alpha chat");
-    expect(row).toHaveClass("h-8", "py-px", "bg-clip-content", "rounded-[9px]", "hover:bg-sidebar-accent");
+    expect(row).toHaveClass("h-14", "py-px", "bg-clip-content", "rounded-[9px]", "hover:bg-sidebar-accent");
     expect(row.className).not.toContain("rounded-l-full");
-    expect(row.querySelector("[data-sidebar-chat-leading-icon]")).toBeNull();
     expect(screen.getByTitle("Alpha chat")).toHaveClass("text-sm", "font-normal");
-
-    // A read row has nothing before its title.
+    expect(screen.getByTitle("Alpha chat").firstElementChild).toHaveAttribute("data-entry-picture", "letters");
     expect(row.querySelector("[data-sidebar-chat-unread-badge]")).toBeNull();
 
-    // Unread: the semibold title, led by its count in the opaque primary pill
-    // (B47); the words follow the title, so the row is read title first.
+    // Unread: the semibold title, its count in the opaque primary pill at the
+    // right of line two; the words follow the title, so the row is read title first.
     const gamma = rowOf("Gamma chat");
     const button = screen.getByTitle("Gamma chat");
     expect(gamma).toHaveAttribute("data-sidebar-chat-unread", "true");
     expect(button).toHaveClass("font-semibold");
     const pill = gamma.querySelector("[data-sidebar-chat-unread-badge]");
-    expect(button.firstElementChild).toBe(pill);
+    expect(pill?.parentElement).toHaveAttribute("data-sidebar-chat-line-two");
+    expect(pill?.parentElement?.lastElementChild).toBe(pill);
     expect(pill).toHaveTextContent("3");
-    expect(pill).toHaveClass("bg-primary", "text-primary-foreground", "rounded-full");
+    expect(pill).toHaveClass(...COUNT_CIRCLE_FILL.split(" "), "rounded-full");
+    expect(pill).not.toHaveClass("bg-primary", "text-primary-foreground");
     expect(pill?.className).not.toMatch(/opacity|\/\d/);
     const words = within(gamma).getByText("3 unread agent messages");
     expect(words).toHaveClass("sr-only");

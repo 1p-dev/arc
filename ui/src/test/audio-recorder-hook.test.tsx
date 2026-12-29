@@ -694,4 +694,167 @@ describe("useAudioRecorder warm-up cancellation", () => {
       });
     }
   });
+
+  it("shows autoSendCountdownActive after 650 ms of silence, clears on speech or auto-send off, and pauses without sending on cancel tap", async () => {
+    const originalMediaDevices = navigator.mediaDevices;
+    const stopTrack = vi.fn();
+    const stream = {
+      getTracks: () => [{ stop: stopTrack }],
+      getAudioTracks: () => [{ stop: stopTrack, onended: null }],
+    } as unknown as MediaStream;
+    const getUserMedia = vi.fn(async () => stream);
+    let sample = 128;
+    let nextFrame: FrameRequestCallback | undefined;
+    let autoSubmitEnabled = true;
+
+    class FakeMediaRecorder {
+      static latest: FakeMediaRecorder | undefined;
+      static isTypeSupported() {
+        return true;
+      }
+      state: MediaRecorder["state"] = "inactive";
+      onstart: ((event: Event) => void) | null = null;
+      onstop: ((event: Event) => void) | null = null;
+      ondataavailable: ((event: BlobEvent) => void) | null = null;
+      constructor() {
+        FakeMediaRecorder.latest = this;
+      }
+      start() {
+        this.state = "recording";
+        this.onstart?.(new Event("start"));
+      }
+      pause = vi.fn(() => {
+        this.state = "paused";
+      });
+      resume = vi.fn(() => {
+        this.state = "recording";
+      });
+      stop() {
+        this.state = "inactive";
+        this.onstop?.(new Event("stop"));
+      }
+      requestData() {}
+    }
+
+    const analyser = {
+      fftSize: 0,
+      frequencyBinCount: 128,
+      getByteTimeDomainData: (data: Uint8Array) => data.fill(sample),
+      getByteFrequencyData: (data: Uint8Array) => data.fill(0),
+      context: { sampleRate: 48_000 },
+    } as unknown as AnalyserNode;
+    class FakeAudioContext {
+      state: AudioContextState = "running";
+      createMediaStreamSource() {
+        return { connect: vi.fn(), disconnect: vi.fn() };
+      }
+      createMediaStreamDestination() {
+        return { stream: { getTracks: () => [] }, channelCount: 2, channelCountMode: "max" };
+      }
+      createAnalyser() {
+        return analyser;
+      }
+      close() {
+        return Promise.resolve();
+      }
+    }
+
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia },
+    });
+    vi.stubGlobal("MediaRecorder", FakeMediaRecorder);
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    vi.stubGlobal("requestAnimationFrame", vi.fn((callback: FrameRequestCallback) => {
+      nextFrame = callback;
+      return 1;
+    }));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    vi.useFakeTimers();
+
+    try {
+      const onGap = vi.fn();
+      const { result } = renderHook(() => useAudioRecorder());
+
+      await act(async () => {
+        await result.current[1].start({
+          gapDetection: {
+            isEnabled: () => autoSubmitEnabled,
+            onGap,
+            getSilenceMs: () => 2_000,
+          },
+        });
+      });
+
+      const stepFrame = (advanceMs: number, nextSample: number) => {
+        sample = nextSample;
+        act(() => {
+          vi.advanceTimersByTime(advanceMs);
+          nextFrame?.(Date.now());
+        });
+      };
+
+      // Sustained speech (>= 160 ms)
+      stepFrame(0, 160);
+      stepFrame(200, 160);
+      expect(result.current[0].autoSendCountdownActive).toBeFalsy();
+
+      // Silence < 650 ms: no sign yet
+      stepFrame(600, 128);
+      expect(result.current[0].autoSendCountdownActive).toBeFalsy();
+      expect(onGap).not.toHaveBeenCalled();
+
+      // Silence >= 650 ms: sign appears, not sent yet
+      stepFrame(100, 128);
+      expect(result.current[0].autoSendCountdownActive).toBe(true);
+      expect(onGap).not.toHaveBeenCalled();
+
+      // Speaking again clears the sign and sends nothing
+      stepFrame(100, 160);
+      expect(result.current[0].autoSendCountdownActive).toBe(false);
+      expect(onGap).not.toHaveBeenCalled();
+
+      // Silence >= 650 ms shows sign again; Auto send off hides it
+      stepFrame(700, 128);
+      expect(result.current[0].autoSendCountdownActive).toBe(true);
+      autoSubmitEnabled = false;
+      stepFrame(50, 128);
+      expect(result.current[0].autoSendCountdownActive).toBe(false);
+      expect(onGap).not.toHaveBeenCalled();
+
+      // Auto send back on -> sign returns -> tap cancel pauses recording without sending or losing capture
+      autoSubmitEnabled = true;
+      stepFrame(50, 128);
+      expect(result.current[0].autoSendCountdownActive).toBe(true);
+
+      await act(async () => {
+        await result.current[1].cancelAutoSendCountdown?.();
+      });
+      expect(result.current[0].phase).toBe("paused");
+      expect(result.current[0].autoSendCountdownActive).toBe(false);
+      expect(result.current[0].waveform).not.toBeNull();
+      expect(FakeMediaRecorder.latest?.pause).toHaveBeenCalledOnce();
+      expect(onGap).not.toHaveBeenCalled();
+
+      // Resuming after a cancelled countdown keeps recording without immediately auto-sending
+      act(() => {
+        result.current[1].resume();
+      });
+      expect(result.current[0].phase).toBe("recording");
+      stepFrame(2_500, 128);
+      expect(result.current[0].autoSendCountdownActive).toBe(false);
+      expect(onGap).not.toHaveBeenCalled();
+
+      act(() => {
+        result.current[1].cancel();
+      });
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: originalMediaDevices,
+      });
+    }
+  });
 });

@@ -142,6 +142,8 @@ describe("the answers an app in a pretend project may give", () => {
   it("decides from the stored question, never from a chat the app names beside it", () => {
     expectRefused("operator.respondToRequest", { requestId: "req-real", sessionKey: PRETEND_CHAT, answer: "yes" });
     expectRefused("operator.cancelRequest", { requestId: "req-real", session: PRETEND_CHAT });
+    expectRefused("operator.retryHeldReply", { requestId: "req-real", sessionKey: PRETEND_CHAT });
+    expectRefused("operator.discardHeldReply", { requestId: "req-real", sessionKey: PRETEND_CHAT });
   });
 
   it("never lets a pretend requestIds array smuggle a real requestId or token past the fence", () => {

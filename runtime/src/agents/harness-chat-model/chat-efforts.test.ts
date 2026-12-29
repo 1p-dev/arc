@@ -148,6 +148,153 @@ describe("a harness chat's models, with their efforts", () => {
     expect(models?.effort).toBe("high");
   });
 
+  it("answers the landed profile effort for an ordinary agent's unpinned harness chat, and omits it when a model is pinned", async () => {
+    const unpinned: SessionEntry = {
+      sessionId: "s",
+      updatedAt: 1,
+      acp: {
+        backend: "arc",
+        agent: "claude",
+        runtimeSessionName: "agent:scout:aa:4f1c",
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: 1,
+      },
+    } as SessionEntry;
+    const pinned: SessionEntry = {
+      ...unpinned,
+      acp: { ...unpinned.acp!, runtimeOptions: { model: top.ref } },
+    } as SessionEntry;
+    const using = deps({
+      row: () => undefined,
+      arcModels: vi.fn(async () => ({
+        provider: top.provider,
+        main: top.id,
+        thinking: "high" as const,
+        served: [{ id: top.id, names: {} }],
+      })),
+    });
+    const unpinnedRes = await harnessChatModels(
+      { cfg: {} as PlayerOneConfig, sessionKey: "agent:scout:aa:4f1c", entry: unpinned },
+      using,
+    );
+    expect(unpinnedRes?.effort).toBe("high");
+    expect(unpinnedRes?.defaultEfforts).toBeUndefined();
+
+    const pinnedRes = await harnessChatModels(
+      { cfg: {} as PlayerOneConfig, sessionKey: "agent:scout:aa:4f1c", entry: pinned },
+      using,
+    );
+    expect(pinnedRes?.effort).toBeUndefined();
+  });
+
+  it("fits an unsupported route effort level the same way manager.runtime-controls.ts does instead of dropping it", async () => {
+    const unpinned: SessionEntry = {
+      sessionId: "s",
+      updatedAt: 1,
+      acp: {
+        backend: "arc",
+        agent: "claude",
+        runtimeSessionName: "agent:scout:aa:4f1c",
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: 1,
+      },
+    } as SessionEntry;
+    // named-flagship's catalogue levels are ["low", "medium", "high"]; "max" clamps to "high" via reconcileThinkLevel.
+    const using = deps({
+      row: () => undefined,
+      catalogueEfforts: DEFAULT_HARNESS_CHAT_MODELS_DEPS.catalogueEfforts,
+      arcModels: vi.fn(async () => ({
+        provider: top.provider,
+        main: top.id,
+        thinking: "max" as const,
+        served: [{ id: top.id, names: {} }],
+      })),
+    });
+    const fitted = await harnessChatModels(
+      { cfg: {} as PlayerOneConfig, sessionKey: "agent:scout:aa:4f1c", entry: unpinned },
+      using,
+    );
+    expect(fitted?.effort).toBe("high");
+    expect(fitted?.routeUnreadable).toBeUndefined();
+  });
+
+  it("marks routeUnreadable when routing or the endpoint model list cannot be read on an unpinned chat", async () => {
+    const unpinned: SessionEntry = {
+      sessionId: "s",
+      updatedAt: 1,
+      acp: {
+        backend: "arc",
+        agent: "claude",
+        runtimeSessionName: "agent:scout:aa:4f1c",
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: 1,
+        currentModel: top.ref,
+      },
+    } as SessionEntry;
+    const unreadable = deps({
+      row: () => undefined,
+      arcModels: vi.fn(async () => {
+        throw new Error("routing store unreadable");
+      }),
+    });
+    const res = await harnessChatModels(
+      { cfg: {} as PlayerOneConfig, sessionKey: "agent:scout:aa:4f1c", entry: unpinned },
+      unreadable,
+    );
+    expect(res?.source).toBe("unreadable");
+    expect(res?.routeUnreadable).toBe(true);
+    expect(res?.effort).toBeUndefined();
+
+    // Even when the agent has its own models list (source: "agent"), an unreadable route still sets routeUnreadable.
+    const listedWithUnreadableRoute = deps({
+      row: () => row({ models: [top.ref], model: null, effort: null }),
+      arcModels: vi.fn(async () => {
+        throw new Error("routing store unreadable");
+      }),
+    });
+    const res2 = await harnessChatModels(
+      { cfg: {} as PlayerOneConfig, sessionKey: "agent:scout:aa:4f1c", entry: unpinned },
+      listedWithUnreadableRoute,
+    );
+    expect(res2?.source).toBe("agent");
+    expect(res2?.routeUnreadable).toBe(true);
+    expect(res2?.effort).toBeUndefined();
+  });
+
+  it("emits defaultEfforts from a harness definition's default effort (Codex) for models that take it", async () => {
+    const codexChat: SessionEntry = {
+      sessionId: "s",
+      updatedAt: 1,
+      acp: {
+        backend: "arc",
+        agent: "codex",
+        runtimeSessionName: "agent:scout:aa:4f1c",
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: 1,
+      },
+    } as SessionEntry;
+    const using = deps({
+      row: () => undefined,
+      arcModels: vi.fn(async () => ({
+        provider: "openai-codex",
+        main: "model-high",
+        served: [
+          { id: "model-high", names: {}, effort: { levels: ["low", "medium", "high"], default: "medium" } },
+          { id: "model-low", names: {}, effort: { levels: ["low"], default: "low" } },
+        ],
+      })),
+    });
+    const models = await harnessChatModels(
+      { cfg: {} as PlayerOneConfig, sessionKey: "agent:scout:aa:4f1c", entry: codexChat },
+      using,
+    );
+    expect(models?.defaultEfforts).toEqual({ "openai-codex/model-high": "high" });
+  });
+
   it("resolves delegated effort levels for an uncurated provider with a verified canonicalRef", async () => {
     const ref = "custom-router/aliased-flagship";
     const configuredCfg = {

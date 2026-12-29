@@ -1,6 +1,6 @@
 # @1p-dev/zalo
 
-Zalo channel plugin for Player One (Bot API).
+Zalo channel for Arc (Bot API).
 
 ## Install (local checkout)
 

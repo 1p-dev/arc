@@ -2,7 +2,7 @@
   "name": "@1p-dev/xai",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One xAI API plugin",
+  "description": "xAI API plugin for Arc",
   "type": "module",
   "player-one": {
     "extensions": [

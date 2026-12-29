@@ -142,6 +142,11 @@ export type AcpRunTurnInput = {
   mode: AcpRuntimePromptMode;
   requestId: string;
   signal?: AbortSignal;
+  /**
+   * Withdraws a queued turn while waiting to take the session actor before `onTurnStart` runs
+   * (`CommandLaneWithdrawnError`). Ignored once the turn has taken the session actor.
+   */
+  withdrawSignal?: AbortSignal;
   onEvent?: (event: AcpRuntimeEvent) => Promise<void> | void;
   /**
    * Called when the turn takes the session (on its actor queue), before the

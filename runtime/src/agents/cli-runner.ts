@@ -3,12 +3,14 @@ import { resolveSentryPrompt } from "../auto-reply/sentry.js";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { shouldLogVerbose } from "../globals.js";
+import { noteAgentRunWorkStarted } from "../infra/agent-run-work.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { prependHostRules } from "../plugins/operator-extensions/first-prompt.js";
 import { renderHostRuleBlocks } from "../plugins/operator-extensions/host-rules.js";
 import { getOperatorExtensions } from "../plugins/operator-extensions/state.js";
+import { CommandLaneWithdrawnError } from "../process/command-queue.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
 import { resolveSessionAgentIds } from "./agent-scope.js";
 import {
@@ -109,6 +111,10 @@ export async function runCliAgent(params: {
   thinkLevel?: ThinkLevel;
   timeoutMs: number;
   abortSignal?: AbortSignal;
+  /** Withdraws the run while waiting in the CLI queue before execution starts (`CommandLaneWithdrawnError`). */
+  withdrawSignal?: AbortSignal;
+  /** Called once the CLI run enters execution (past queue wait, before spawning). */
+  onRunStarted?: () => void;
   runId: string;
   extraSystemPrompt?: string;
   streamParams?: import("./command/types.js").AgentStreamParams;
@@ -122,12 +128,27 @@ export async function runCliAgent(params: {
   images?: ImageContent[];
 }): Promise<EmbeddedPiRunResult> {
   const started = Date.now();
-  params.abortSignal?.throwIfAborted();
+  let cliStarted = false;
+  const markCliStarted = () => {
+    if (cliStarted) {
+      return;
+    }
+    cliStarted = true;
+    params.onRunStarted?.();
+  };
+  const throwIfWithdrawnBeforeStart = () => {
+    params.abortSignal?.throwIfAborted();
+    if (!cliStarted && params.withdrawSignal?.aborted) {
+      throw new CommandLaneWithdrawnError(`cli:${params.provider}`);
+    }
+  };
+  throwIfWithdrawnBeforeStart();
   await assertAgentMayRunOnArc({
     agentId: params.agentId,
     sessionKey: params.sessionKey,
     config: params.config,
   });
+  throwIfWithdrawnBeforeStart();
   const refusalAgentId = resolveSessionAgentIds({
     sessionKey: params.sessionKey,
     config: params.config,
@@ -204,377 +225,388 @@ export async function runCliAgent(params: {
     config: params.config,
     warn: (message) => log.warn(message),
   });
-  const backend = preparedBackend.backend;
-  const modelId = (params.model ?? "default").trim() || "default";
-  const normalizedModel = normalizeCliModel(modelId, backend);
-  const modelDisplay = `${params.provider}/${modelId}`;
+  try {
+    throwIfWithdrawnBeforeStart();
+    const backend = preparedBackend.backend;
+    const modelId = (params.model ?? "default").trim() || "default";
+    const normalizedModel = normalizeCliModel(modelId, backend);
+    const modelDisplay = `${params.provider}/${modelId}`;
 
-  // The host rules (private-repo/1p/plans/install-extensions/) lead, as they lead every
-  // embedded agent's prompt: no force-loaded skill reaches a CLI backend. A
-  // backend that takes no system prompt (no systemPromptArg) gets them on a
-  // new session's first prompt instead.
-  const extraSystemPrompt = [
-    renderHostRuleBlocks(getOperatorExtensions().packages),
-    [params.extraSystemPrompt?.trim(), "Tools are disabled in this session. Do not call tools."]
+    // The host rules (private-repo/1p/plans/install-extensions/) lead, as they lead every
+    // embedded agent's prompt: no force-loaded skill reaches a CLI backend. A
+    // backend that takes no system prompt (no systemPromptArg) gets them on a
+    // new session's first prompt instead.
+    const extraSystemPrompt = [
+      renderHostRuleBlocks(getOperatorExtensions().packages),
+      [params.extraSystemPrompt?.trim(), "Tools are disabled in this session. Do not call tools."]
+        .filter(Boolean)
+        .join("\n"),
+    ]
       .filter(Boolean)
-      .join("\n"),
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+      .join("\n\n");
 
-  const sessionLabel = params.sessionKey ?? params.sessionId;
-  const { bootstrapFiles, contextFiles } = await resolveBootstrapContextForRun({
-    workspaceDir,
-    config: params.config,
-    sessionKey: params.sessionKey,
-    sessionId: params.sessionId,
-    warn: makeBootstrapWarn({ sessionLabel, warn: (message) => log.warn(message) }),
-  });
-  const bootstrapMaxChars = resolveBootstrapMaxChars(params.config);
-  const bootstrapTotalMaxChars = resolveBootstrapTotalMaxChars(params.config);
-  const bootstrapAnalysis = analyzeBootstrapBudget({
-    files: buildBootstrapInjectionStats({
+    const sessionLabel = params.sessionKey ?? params.sessionId;
+    const { bootstrapFiles, contextFiles } = await resolveBootstrapContextForRun({
+      workspaceDir,
+      config: params.config,
+      sessionKey: params.sessionKey,
+      sessionId: params.sessionId,
+      warn: makeBootstrapWarn({ sessionLabel, warn: (message) => log.warn(message) }),
+    });
+    throwIfWithdrawnBeforeStart();
+    const bootstrapMaxChars = resolveBootstrapMaxChars(params.config);
+    const bootstrapTotalMaxChars = resolveBootstrapTotalMaxChars(params.config);
+    const bootstrapAnalysis = analyzeBootstrapBudget({
+      files: buildBootstrapInjectionStats({
+        bootstrapFiles,
+        injectedFiles: contextFiles,
+      }),
+      bootstrapMaxChars,
+      bootstrapTotalMaxChars,
+    });
+    const bootstrapPromptWarningMode = resolveBootstrapPromptTruncationWarningMode(params.config);
+    const bootstrapPromptWarning = buildBootstrapPromptWarning({
+      analysis: bootstrapAnalysis,
+      mode: bootstrapPromptWarningMode,
+      seenSignatures: params.bootstrapPromptWarningSignaturesSeen,
+      previousSignature: params.bootstrapPromptWarningSignature,
+    });
+    const { defaultAgentId, sessionAgentId } = resolveSessionAgentIds({
+      sessionKey: params.sessionKey,
+      config: params.config,
+      agentId: params.agentId,
+    });
+    const heartbeatPrompt =
+      sessionAgentId === defaultAgentId
+        ? resolveSentryPrompt(params.config?.agents?.defaults?.sentry?.prompt)
+        : undefined;
+    const systemPrompt = buildSystemPrompt({
+      workspaceDir,
+      config: params.config,
+      defaultThinkLevel: params.thinkLevel,
+      extraSystemPrompt,
+      ownerNumbers: params.ownerNumbers,
+      heartbeatPrompt,
+      tools: [],
+      contextFiles,
+      modelDisplay,
+      agentId: sessionAgentId,
+    });
+    const systemPromptReport = buildSystemPromptReport({
+      source: "run",
+      generatedAt: Date.now(),
+      sessionId: params.sessionId,
+      sessionKey: params.sessionKey,
+      provider: params.provider,
+      model: modelId,
+      workspaceDir,
+      bootstrapMaxChars,
+      bootstrapTotalMaxChars,
+      bootstrapTruncation: buildBootstrapTruncationReportMeta({
+        analysis: bootstrapAnalysis,
+        warningMode: bootstrapPromptWarningMode,
+        warning: bootstrapPromptWarning,
+      }),
+      sandbox: { mode: "off", sandboxed: false },
+      systemPrompt,
       bootstrapFiles,
       injectedFiles: contextFiles,
-    }),
-    bootstrapMaxChars,
-    bootstrapTotalMaxChars,
-  });
-  const bootstrapPromptWarningMode = resolveBootstrapPromptTruncationWarningMode(params.config);
-  const bootstrapPromptWarning = buildBootstrapPromptWarning({
-    analysis: bootstrapAnalysis,
-    mode: bootstrapPromptWarningMode,
-    seenSignatures: params.bootstrapPromptWarningSignaturesSeen,
-    previousSignature: params.bootstrapPromptWarningSignature,
-  });
-  const { defaultAgentId, sessionAgentId } = resolveSessionAgentIds({
-    sessionKey: params.sessionKey,
-    config: params.config,
-    agentId: params.agentId,
-  });
-  const heartbeatPrompt =
-    sessionAgentId === defaultAgentId
-      ? resolveSentryPrompt(params.config?.agents?.defaults?.sentry?.prompt)
-      : undefined;
-  const systemPrompt = buildSystemPrompt({
-    workspaceDir,
-    config: params.config,
-    defaultThinkLevel: params.thinkLevel,
-    extraSystemPrompt,
-    ownerNumbers: params.ownerNumbers,
-    heartbeatPrompt,
-    tools: [],
-    contextFiles,
-    modelDisplay,
-    agentId: sessionAgentId,
-  });
-  const systemPromptReport = buildSystemPromptReport({
-    source: "run",
-    generatedAt: Date.now(),
-    sessionId: params.sessionId,
-    sessionKey: params.sessionKey,
-    provider: params.provider,
-    model: modelId,
-    workspaceDir,
-    bootstrapMaxChars,
-    bootstrapTotalMaxChars,
-    bootstrapTruncation: buildBootstrapTruncationReportMeta({
-      analysis: bootstrapAnalysis,
-      warningMode: bootstrapPromptWarningMode,
-      warning: bootstrapPromptWarning,
-    }),
-    sandbox: { mode: "off", sandboxed: false },
-    systemPrompt,
-    bootstrapFiles,
-    injectedFiles: contextFiles,
-    skillsPrompt: "",
-    tools: [],
-  });
-
-  // Helper function to execute CLI with given session ID
-  const executeCliWithSession = async (
-    cliSessionIdToUse?: string,
-  ): Promise<{
-    text: string;
-    blocked?: boolean;
-    sessionId?: string;
-    usage?: {
-      input?: number;
-      output?: number;
-      cacheRead?: number;
-      cacheWrite?: number;
-      total?: number;
-    };
-  }> => {
-    const { sessionId: resolvedSessionId, isNew } = resolveSessionIdToSend({
-      backend,
-      cliSessionId: cliSessionIdToUse,
-    });
-    const useResume = Boolean(
-      cliSessionIdToUse && resolvedSessionId && backend.resumeArgs && backend.resumeArgs.length > 0,
-    );
-    const systemPromptArg = resolveSystemPromptUsage({
-      backend,
-      isNewSession: isNew,
-      systemPrompt,
+      skillsPrompt: "",
+      tools: [],
     });
 
-    let imagePaths: string[] | undefined;
-    let cleanupImages: (() => Promise<void>) | undefined;
-    let prompt = prependBootstrapPromptWarning(params.prompt, bootstrapPromptWarning.lines, {
-      preserveExactPrompt: heartbeatPrompt,
-    });
-    // A new session the system prompt cannot reach (codex-cli) is sent the
-    // host rules on its first prompt; a resume already has them in history.
-    if (isNew && !systemPromptArg) {
-      prompt = prependHostRules(prompt, getOperatorExtensions().packages);
-    }
-    if (params.images && params.images.length > 0) {
-      const imagePayload = await writeCliImages(params.images);
-      imagePaths = imagePayload.paths;
-      cleanupImages = imagePayload.cleanup;
-      if (!backend.imageArg) {
-        prompt = appendImagePathsToPrompt(prompt, imagePaths);
+    // Helper function to execute CLI with given session ID
+    const executeCliWithSession = async (
+      cliSessionIdToUse?: string,
+    ): Promise<{
+      text: string;
+      blocked?: boolean;
+      sessionId?: string;
+      usage?: {
+        input?: number;
+        output?: number;
+        cacheRead?: number;
+        cacheWrite?: number;
+        total?: number;
+      };
+    }> => {
+      const { sessionId: resolvedSessionId, isNew } = resolveSessionIdToSend({
+        backend,
+        cliSessionId: cliSessionIdToUse,
+      });
+      const useResume = Boolean(
+        cliSessionIdToUse && resolvedSessionId && backend.resumeArgs && backend.resumeArgs.length > 0,
+      );
+      const systemPromptArg = resolveSystemPromptUsage({
+        backend,
+        isNewSession: isNew,
+        systemPrompt,
+      });
+
+      let imagePaths: string[] | undefined;
+      let cleanupImages: (() => Promise<void>) | undefined;
+      let prompt = prependBootstrapPromptWarning(params.prompt, bootstrapPromptWarning.lines, {
+        preserveExactPrompt: heartbeatPrompt,
+      });
+      // A new session the system prompt cannot reach (codex-cli) is sent the
+      // host rules on its first prompt; a resume already has them in history.
+      if (isNew && !systemPromptArg) {
+        prompt = prependHostRules(prompt, getOperatorExtensions().packages);
       }
-    }
+      throwIfWithdrawnBeforeStart();
+      if (params.images && params.images.length > 0) {
+        const imagePayload = await writeCliImages(params.images);
+        imagePaths = imagePayload.paths;
+        cleanupImages = imagePayload.cleanup;
+        if (!backend.imageArg) {
+          prompt = appendImagePathsToPrompt(prompt, imagePaths);
+        }
+      }
 
-    const { argsPrompt, stdin } = resolvePromptInput({
-      backend,
-      prompt,
-    });
-    const stdinPayload = stdin ?? "";
-    const baseArgs = useResume ? (backend.resumeArgs ?? backend.args ?? []) : (backend.args ?? []);
-    const resolvedArgs = useResume
-      ? baseArgs.map((entry) => entry.replaceAll("{sessionId}", resolvedSessionId ?? ""))
-      : baseArgs;
-    const args = buildCliArgs({
-      backend,
-      baseArgs: resolvedArgs,
-      modelId: normalizedModel,
-      sessionId: resolvedSessionId,
-      systemPrompt: systemPromptArg,
-      imagePaths,
-      promptArg: argsPrompt,
-      useResume,
-    });
+      const { argsPrompt, stdin } = resolvePromptInput({
+        backend,
+        prompt,
+      });
+      const stdinPayload = stdin ?? "";
+      const baseArgs = useResume ? (backend.resumeArgs ?? backend.args ?? []) : (backend.args ?? []);
+      const resolvedArgs = useResume
+        ? baseArgs.map((entry) => entry.replaceAll("{sessionId}", resolvedSessionId ?? ""))
+        : baseArgs;
+      const args = buildCliArgs({
+        backend,
+        baseArgs: resolvedArgs,
+        modelId: normalizedModel,
+        sessionId: resolvedSessionId,
+        systemPrompt: systemPromptArg,
+        imagePaths,
+        promptArg: argsPrompt,
+        useResume,
+      });
 
-    const serialize = backend.serialize ?? true;
-    const queueKey = serialize ? backendResolved.id : `${backendResolved.id}:${params.runId}`;
+      const serialize = backend.serialize ?? true;
+      const queueKey = serialize ? backendResolved.id : `${backendResolved.id}:${params.runId}`;
 
-    try {
-      const output = await enqueueCliRun(
-        queueKey,
-        async () => {
-          const queuedDiskAdmission = checkDiskSafeguardAdmission({
-            config: params.config,
-            sessionKey: params.sessionKey,
-            agentId: workspaceResolution.agentId,
-            background: params.background,
-            trigger: params.trigger,
-          });
-          if (!queuedDiskAdmission.allowed) {
-            return { text: "", blocked: true };
-          }
-          log.info(
-            `cli exec: provider=${params.provider} model=${normalizedModel} promptChars=${params.prompt.length}`,
-          );
-          const logOutputText = isTruthyEnvValue(process.env.PLAYER_ONE_CLAUDE_CLI_LOG_OUTPUT);
-          if (logOutputText) {
-            const logArgs: string[] = [];
-            for (let i = 0; i < args.length; i += 1) {
-              const arg = args[i] ?? "";
-              if (arg === backend.systemPromptArg) {
-                const systemPromptValue = args[i + 1] ?? "";
-                logArgs.push(arg, `<systemPrompt:${systemPromptValue.length} chars>`);
-                i += 1;
-                continue;
+      try {
+        throwIfWithdrawnBeforeStart();
+        const output = await enqueueCliRun(
+          queueKey,
+          async () => {
+            throwIfWithdrawnBeforeStart();
+            const queuedDiskAdmission = checkDiskSafeguardAdmission({
+              config: params.config,
+              sessionKey: params.sessionKey,
+              agentId: workspaceResolution.agentId,
+              background: params.background,
+              trigger: params.trigger,
+            });
+            if (!queuedDiskAdmission.allowed) {
+              return { text: "", blocked: true };
+            }
+            markCliStarted();
+            log.info(
+              `cli exec: provider=${params.provider} model=${normalizedModel} promptChars=${params.prompt.length}`,
+            );
+            const logOutputText = isTruthyEnvValue(process.env.PLAYER_ONE_CLAUDE_CLI_LOG_OUTPUT);
+            if (logOutputText) {
+              const logArgs: string[] = [];
+              for (let i = 0; i < args.length; i += 1) {
+                const arg = args[i] ?? "";
+                if (arg === backend.systemPromptArg) {
+                  const systemPromptValue = args[i + 1] ?? "";
+                  logArgs.push(arg, `<systemPrompt:${systemPromptValue.length} chars>`);
+                  i += 1;
+                  continue;
+                }
+                if (arg === backend.sessionArg) {
+                  logArgs.push(arg, args[i + 1] ?? "");
+                  i += 1;
+                  continue;
+                }
+                if (arg === backend.modelArg) {
+                  logArgs.push(arg, args[i + 1] ?? "");
+                  i += 1;
+                  continue;
+                }
+                if (arg === backend.imageArg) {
+                  logArgs.push(arg, "<image>");
+                  i += 1;
+                  continue;
+                }
+                logArgs.push(arg);
               }
-              if (arg === backend.sessionArg) {
-                logArgs.push(arg, args[i + 1] ?? "");
-                i += 1;
-                continue;
+              if (argsPrompt) {
+                const promptIndex = logArgs.indexOf(argsPrompt);
+                if (promptIndex >= 0) {
+                  logArgs[promptIndex] = `<prompt:${argsPrompt.length} chars>`;
+                }
               }
-              if (arg === backend.modelArg) {
-                logArgs.push(arg, args[i + 1] ?? "");
-                i += 1;
-                continue;
+              log.info(`cli argv: ${backend.command} ${logArgs.join(" ")}`);
+            }
+
+            const baseEnv = buildCliBackendEnv(backend.env);
+            for (const key of backend.clearEnv ?? []) {
+              delete baseEnv[key];
+            }
+            // The backend runs as the gateway user, so the merged mcp.json in the
+            // runtime-owned managed temp dir is readable without any grant.
+            const argv = [backend.command, ...args];
+            const noOutputTimeoutMs = resolveCliNoOutputTimeoutMs({
+              backend,
+              timeoutMs: params.timeoutMs,
+              useResume,
+            });
+            const supervisor = getProcessSupervisor();
+            const scopeKey = buildCliSupervisorScopeKey({
+              backend,
+              backendId: backendResolved.id,
+              cliSessionId: useResume ? resolvedSessionId : undefined,
+            });
+
+            // A CLI backend runs a black-box external subprocess without streaming
+            // tool calls or output, so once spawned Arc cannot tell whether it
+            // acted before failing and the queue must not rerun it.
+            noteAgentRunWorkStarted(params.runId, "unobservable");
+            const managedRun = await supervisor.spawn({
+              sessionId: params.sessionId,
+              backendId: backendResolved.id,
+              scopeKey,
+              replaceExistingScope: Boolean(useResume && scopeKey),
+              mode: "child",
+              argv,
+              timeoutMs: params.timeoutMs,
+              noOutputTimeoutMs,
+              cwd: workspaceDir,
+              env: baseEnv,
+              input: stdinPayload,
+            });
+            const cancelOnAbort = () => managedRun.cancel("manual-cancel");
+            if (params.abortSignal?.aborted) {
+              cancelOnAbort();
+            } else {
+              params.abortSignal?.addEventListener("abort", cancelOnAbort, { once: true });
+            }
+            let result: Awaited<ReturnType<typeof managedRun.wait>>;
+            try {
+              result = await managedRun.wait();
+              params.abortSignal?.throwIfAborted();
+            } finally {
+              params.abortSignal?.removeEventListener("abort", cancelOnAbort);
+            }
+
+            const stdout = result.stdout.trim();
+            const stderr = result.stderr.trim();
+            if (logOutputText) {
+              if (stdout) {
+                log.info(`cli stdout:\n${stdout}`);
               }
-              if (arg === backend.imageArg) {
-                logArgs.push(arg, "<image>");
-                i += 1;
-                continue;
-              }
-              logArgs.push(arg);
-            }
-            if (argsPrompt) {
-              const promptIndex = logArgs.indexOf(argsPrompt);
-              if (promptIndex >= 0) {
-                logArgs[promptIndex] = `<prompt:${argsPrompt.length} chars>`;
+              if (stderr) {
+                log.info(`cli stderr:\n${stderr}`);
               }
             }
-            log.info(`cli argv: ${backend.command} ${logArgs.join(" ")}`);
-          }
-
-          const baseEnv = buildCliBackendEnv(backend.env);
-          for (const key of backend.clearEnv ?? []) {
-            delete baseEnv[key];
-          }
-          // The backend runs as the gateway user, so the merged mcp.json in the
-          // runtime-owned managed temp dir is readable without any grant.
-          const argv = [backend.command, ...args];
-          const noOutputTimeoutMs = resolveCliNoOutputTimeoutMs({
-            backend,
-            timeoutMs: params.timeoutMs,
-            useResume,
-          });
-          const supervisor = getProcessSupervisor();
-          const scopeKey = buildCliSupervisorScopeKey({
-            backend,
-            backendId: backendResolved.id,
-            cliSessionId: useResume ? resolvedSessionId : undefined,
-          });
-
-          const managedRun = await supervisor.spawn({
-            sessionId: params.sessionId,
-            backendId: backendResolved.id,
-            scopeKey,
-            replaceExistingScope: Boolean(useResume && scopeKey),
-            mode: "child",
-            argv,
-            timeoutMs: params.timeoutMs,
-            noOutputTimeoutMs,
-            cwd: workspaceDir,
-            env: baseEnv,
-            input: stdinPayload,
-          });
-          const cancelOnAbort = () => managedRun.cancel("manual-cancel");
-          if (params.abortSignal?.aborted) {
-            cancelOnAbort();
-          } else {
-            params.abortSignal?.addEventListener("abort", cancelOnAbort, { once: true });
-          }
-          let result: Awaited<ReturnType<typeof managedRun.wait>>;
-          try {
-            result = await managedRun.wait();
-            params.abortSignal?.throwIfAborted();
-          } finally {
-            params.abortSignal?.removeEventListener("abort", cancelOnAbort);
-          }
-
-          const stdout = result.stdout.trim();
-          const stderr = result.stderr.trim();
-          if (logOutputText) {
-            if (stdout) {
-              log.info(`cli stdout:\n${stdout}`);
+            if (shouldLogVerbose()) {
+              if (stdout) {
+                log.debug(`cli stdout:\n${stdout}`);
+              }
+              if (stderr) {
+                log.debug(`cli stderr:\n${stderr}`);
+              }
             }
-            if (stderr) {
-              log.info(`cli stderr:\n${stderr}`);
-            }
-          }
-          if (shouldLogVerbose()) {
-            if (stdout) {
-              log.debug(`cli stdout:\n${stdout}`);
-            }
-            if (stderr) {
-              log.debug(`cli stderr:\n${stderr}`);
-            }
-          }
 
-          if (result.exitCode !== 0 || result.reason !== "exit") {
-            if (result.reason === "no-output-timeout" || result.noOutputTimedOut) {
-              const timeoutReason = `CLI produced no output for ${Math.round(noOutputTimeoutMs / 1000)}s and was terminated.`;
-              log.warn(
-                `cli watchdog timeout: provider=${params.provider} model=${modelId} session=${resolvedSessionId ?? params.sessionId} noOutputTimeoutMs=${noOutputTimeoutMs} pid=${managedRun.pid ?? "unknown"}`,
-              );
-              if (params.sessionKey) {
-                const stallNotice = [
-                  `CLI agent (${params.provider}) produced no output for ${Math.round(noOutputTimeoutMs / 1000)}s and was terminated.`,
-                  "It may have been waiting for interactive input or an approval prompt.",
-                  "For Claude Code, prefer --permission-mode bypassPermissions --print.",
-                ].join(" ");
-                void deliverSystemSessionInput({
-                  sessionKey: params.sessionKey,
-                  idempotencyKey: `cli-watchdog:${params.runId ?? managedRun.runId}`,
-                  input: {
-                    kind: "system",
-                    type: "cli-watchdog",
-                    text: stallNotice,
-                    severity: "warn",
-                    rollupKey: `cli-watchdog:${params.provider}:${resolvedSessionId ?? params.sessionId}`,
-                    modelContextLimit: 1,
-                    data: {
-                      source: "cli-watchdog",
-                      event: "no-output-timeout",
-                      provider: params.provider,
-                      model: modelId,
-                      noOutputTimeoutMs,
+            if (result.exitCode !== 0 || result.reason !== "exit") {
+              if (result.reason === "no-output-timeout" || result.noOutputTimedOut) {
+                const timeoutReason = `CLI produced no output for ${Math.round(noOutputTimeoutMs / 1000)}s and was terminated.`;
+                log.warn(
+                  `cli watchdog timeout: provider=${params.provider} model=${modelId} session=${resolvedSessionId ?? params.sessionId} noOutputTimeoutMs=${noOutputTimeoutMs} pid=${managedRun.pid ?? "unknown"}`,
+                );
+                if (params.sessionKey) {
+                  const stallNotice = [
+                    `CLI agent (${params.provider}) produced no output for ${Math.round(noOutputTimeoutMs / 1000)}s and was terminated.`,
+                    "It may have been waiting for interactive input or an approval prompt.",
+                    "For Claude Code, prefer --permission-mode bypassPermissions --print.",
+                  ].join(" ");
+                  void deliverSystemSessionInput({
+                    sessionKey: params.sessionKey,
+                    idempotencyKey: `cli-watchdog:${params.runId ?? managedRun.runId}`,
+                    input: {
+                      kind: "system",
+                      type: "cli-watchdog",
+                      text: stallNotice,
+                      severity: "warn",
+                      rollupKey: `cli-watchdog:${params.provider}:${resolvedSessionId ?? params.sessionId}`,
+                      modelContextLimit: 1,
+                      data: {
+                        source: "cli-watchdog",
+                        event: "no-output-timeout",
+                        provider: params.provider,
+                        model: modelId,
+                        noOutputTimeoutMs,
+                      },
                     },
-                  },
-                }).catch((error) => {
-                  log.warn(`cli watchdog delivery failed: ${error instanceof Error ? error.message : String(error)}`);
+                  }).catch((error) => {
+                    log.warn(`cli watchdog delivery failed: ${error instanceof Error ? error.message : String(error)}`);
+                  });
+                }
+                throw new FailoverError(timeoutReason, {
+                  reason: "timeout",
+                  provider: params.provider,
+                  model: modelId,
+                  status: resolveFailoverStatus("timeout"),
                 });
               }
-              throw new FailoverError(timeoutReason, {
-                reason: "timeout",
+              if (result.reason === "overall-timeout") {
+                const timeoutReason = `CLI exceeded timeout (${Math.round(params.timeoutMs / 1000)}s) and was terminated.`;
+                throw new FailoverError(timeoutReason, {
+                  reason: "timeout",
+                  provider: params.provider,
+                  model: modelId,
+                  status: resolveFailoverStatus("timeout"),
+                });
+              }
+              const err = stderr || stdout || "CLI failed.";
+              const reason = classifyFailoverReason(err) ?? "unknown";
+              const status = resolveFailoverStatus(reason);
+              throw new FailoverError(err, {
+                reason,
                 provider: params.provider,
                 model: modelId,
-                status: resolveFailoverStatus("timeout"),
+                status,
               });
             }
-            if (result.reason === "overall-timeout") {
-              const timeoutReason = `CLI exceeded timeout (${Math.round(params.timeoutMs / 1000)}s) and was terminated.`;
-              throw new FailoverError(timeoutReason, {
-                reason: "timeout",
-                provider: params.provider,
-                model: modelId,
-                status: resolveFailoverStatus("timeout"),
-              });
+
+            const outputMode = useResume ? (backend.resumeOutput ?? backend.output) : backend.output;
+
+            if (outputMode === "text") {
+              return { text: stdout, sessionId: undefined };
             }
-            const err = stderr || stdout || "CLI failed.";
-            const reason = classifyFailoverReason(err) ?? "unknown";
-            const status = resolveFailoverStatus(reason);
-            throw new FailoverError(err, {
-              reason,
-              provider: params.provider,
-              model: modelId,
-              status,
-            });
-          }
+            if (outputMode === "jsonl") {
+              const parsed = parseCliJsonl(stdout, backend);
+              return parsed ?? { text: stdout };
+            }
 
-          const outputMode = useResume ? (backend.resumeOutput ?? backend.output) : backend.output;
-
-          if (outputMode === "text") {
-            return { text: stdout, sessionId: undefined };
-          }
-          if (outputMode === "jsonl") {
-            const parsed = parseCliJsonl(stdout, backend);
+            const parsed = parseCliJson(stdout, backend);
             return parsed ?? { text: stdout };
-          }
+          },
+          params.abortSignal,
+          !cliStarted ? params.withdrawSignal : undefined,
+        );
 
-          const parsed = parseCliJson(stdout, backend);
-          return parsed ?? { text: stdout };
-        },
-        params.abortSignal,
-      );
-
-      return output;
-    } finally {
-      if (cleanupImages) {
-        await cleanupImages();
+        return output;
+      } finally {
+        if (cleanupImages) {
+          await cleanupImages();
+        }
       }
-    }
-  };
+    };
 
-  // Try with the provided CLI session ID first, where this chat may resume it (`cliSessionToResume`).
-  const cliSessionId = cliSessionToResume({
-    cliSessionId: params.cliSessionId,
-    marked: params.cliSessionMarked === true,
-    sessionKey: params.sessionKey,
-    runId: params.runId,
-    agentId: refusalAgentId,
-    cfg: params.config,
-  });
-  try {
+    // Try with the provided CLI session ID first, where this chat may resume it (`cliSessionToResume`).
+    const cliSessionId = cliSessionToResume({
+      cliSessionId: params.cliSessionId,
+      marked: params.cliSessionMarked === true,
+      sessionKey: params.sessionKey,
+      runId: params.runId,
+      agentId: refusalAgentId,
+      cfg: params.config,
+    });
     try {
       const output = await executeCliWithSession(cliSessionId);
       if (output.blocked) {
@@ -604,6 +636,9 @@ export async function runCliAgent(params: {
       };
     } catch (err) {
       params.abortSignal?.throwIfAborted();
+      if (err instanceof CommandLaneWithdrawnError) {
+        throw err;
+      }
       if (err instanceof FailoverError) {
         // Check if this is a session expired error and we have a session to clear
         if (err.reason === "session_expired" && cliSessionId && params.sessionKey) {
@@ -678,6 +713,10 @@ export async function runClaudeCliAgent(params: {
   thinkLevel?: ThinkLevel;
   timeoutMs: number;
   abortSignal?: AbortSignal;
+  /** Withdraws the run while waiting in the CLI queue before execution starts (`CommandLaneWithdrawnError`). */
+  withdrawSignal?: AbortSignal;
+  /** Called once the CLI run enters execution (past queue wait, before spawning). */
+  onRunStarted?: () => void;
   runId: string;
   extraSystemPrompt?: string;
   ownerNumbers?: string[];
@@ -702,6 +741,8 @@ export async function runClaudeCliAgent(params: {
     thinkLevel: params.thinkLevel,
     timeoutMs: params.timeoutMs,
     abortSignal: params.abortSignal,
+    withdrawSignal: params.withdrawSignal,
+    onRunStarted: params.onRunStarted,
     runId: params.runId,
     extraSystemPrompt: params.extraSystemPrompt,
     ownerNumbers: params.ownerNumbers,

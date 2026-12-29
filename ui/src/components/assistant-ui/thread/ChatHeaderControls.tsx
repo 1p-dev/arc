@@ -530,6 +530,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
       excludeIds={moveExcludeIds}
       onChange={(projectId) => { void handleProjectMove(projectId); }}
       onRequestClose={close}
+      phoneRows="drawer"
     />
   );
 

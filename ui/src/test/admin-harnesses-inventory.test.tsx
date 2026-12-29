@@ -1362,4 +1362,169 @@ describe("Harnesses inventory and Set up", () => {
       expect(quotaInput.className).toContain("[@media(pointer:coarse)]:min-h-11");
     }
   });
+
+  it("shows the Provider switched off badge, its sentence, and the tab warning count on the Harnesses overview", async () => {
+    const codexProviderOff: HarnessPoolView = {
+      ...CODEX_VIEW,
+      poolId: "codex-pool",
+      poolName: "Codex Pool",
+      readyAccounts: [
+        {
+          profileId: "openai-codex:work",
+          provider: "openai-codex",
+          label: "Work ChatGPT",
+          planLabel: "ChatGPT Pro",
+          phrase: "in_your_plan",
+          state: "provider-switched-off",
+        },
+      ],
+    };
+    const kimiReady: HarnessPoolView = {
+      ...CLAUDE_VIEW,
+      harness: "kimi",
+      scope: "harness:kimi",
+      poolId: "kimi-pool",
+      poolName: "Kimi Pool",
+      readyAccounts: [
+        { profileId: "kimi:work", provider: "kimi", label: "Work Kimi", phrase: "in_your_plan", state: "ready" },
+      ],
+    };
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get") {
+        const h = String(params?.harness ?? "claude");
+        if (h === "antigravity") return { ok: true, payload: ANTIGRAVITY_VIEW };
+        if (h === "codex") return { ok: true, payload: codexProviderOff };
+        if (h === "kimi") return { ok: true, payload: kimiReady };
+        return { ok: true, payload: { ...CLAUDE_VIEW, harness: h, scope: `harness:${h}`, readyAccounts: [] } };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+
+    const source = makeSource();
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses?tab=harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    // Harnesses tab warning badge counts the blocked harness.
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-harnesses-tab="harnesses"] [data-tab-warning-count="1"]'),
+      ).not.toBeNull(),
+    );
+
+    // Expand Codex: red pill + sentence with Accounts & Pools link.
+    fireEvent.click(container.querySelector('[data-harness-inventory-toggle="codex"]') as HTMLElement);
+    const codexRow = container.querySelector('[data-harness-inventory-row="codex"]') as HTMLElement;
+    expect(codexRow.textContent).toContain("Provider switched off");
+    expect(codexRow.textContent).toContain(
+      "ChatGPT is switched off, so requests to it are refused. Switch it on in Accounts & Pools.",
+    );
+    const codexNote = codexRow.querySelector('[data-harness-fallback-note="provider-switched-off"]') as HTMLElement;
+    expect(within(codexNote).getByRole("link", { name: "Accounts & Pools" })).toHaveAttribute(
+      "href",
+      "/admin/accounts?pool=codex-pool",
+    );
+
+    // Expand Kimi Code: normal 1 ready, no warning note.
+    fireEvent.click(container.querySelector('[data-harness-inventory-toggle="kimi"]') as HTMLElement);
+    const kimiRow = container.querySelector('[data-harness-inventory-row="kimi"]') as HTMLElement;
+    expect(kimiRow.textContent).toContain("1 ready");
+    expect(kimiRow.querySelector("[data-harness-fallback-note]")).toBeNull();
+  });
+
+  it("judges mixed-provider pools on each harness's own provider rows only, never letting another provider mask one that is off or resting", async () => {
+    const codexMixed: HarnessPoolView = {
+      ...CODEX_VIEW,
+      poolId: "shared-pool",
+      poolName: "Shared Pool",
+      poolHasOwnAccounts: true,
+      readyAccounts: [
+        {
+          profileId: "openai-codex:work",
+          provider: "openai-codex",
+          label: "Work ChatGPT",
+          phrase: "in_your_plan",
+          state: "provider-switched-off",
+          served: true,
+        },
+        {
+          profileId: "anthropic:work",
+          provider: "anthropic",
+          label: "Work Claude",
+          phrase: "in_your_plan",
+          state: "ready",
+          served: false,
+        },
+      ],
+    };
+    const kimiResting: HarnessPoolView = {
+      ...CLAUDE_VIEW,
+      harness: "kimi",
+      scope: "harness:kimi",
+      poolId: "kimi-pool",
+      poolName: "Kimi Pool",
+      poolHasOwnAccounts: true,
+      readyAccounts: [
+        {
+          profileId: "kimi:work",
+          provider: "kimi",
+          label: "Work Kimi",
+          phrase: "in_your_plan",
+          state: "cooling",
+          restingUntil: Date.now() + 3 * 60 * 60 * 1000,
+          reason: "5h-limit",
+          served: true,
+        },
+        {
+          profileId: "anthropic:work",
+          provider: "anthropic",
+          label: "Work Claude",
+          phrase: "in_your_plan",
+          state: "provider-switched-off",
+          served: false,
+        },
+      ],
+    };
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get") {
+        const h = String(params?.harness ?? "claude");
+        if (h === "antigravity") return { ok: true, payload: ANTIGRAVITY_VIEW };
+        if (h === "codex") return { ok: true, payload: codexMixed };
+        if (h === "kimi") return { ok: true, payload: kimiResting };
+        return { ok: true, payload: { ...CLAUDE_VIEW, harness: h, scope: `harness:${h}`, readyAccounts: [] } };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+
+    const source = makeSource();
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses?tab=harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-harnesses-tab="harnesses"] [data-tab-warning-count="2"]'),
+      ).not.toBeNull(),
+    );
+
+    fireEvent.click(container.querySelector('[data-harness-inventory-toggle="codex"]') as HTMLElement);
+    const codexRow = container.querySelector('[data-harness-inventory-row="codex"]') as HTMLElement;
+    expect(codexRow.textContent).toContain("Provider switched off");
+    expect(codexRow.textContent).not.toContain("1 ready");
+    expect(codexRow.textContent).toContain("ChatGPT is switched off");
+
+    fireEvent.click(container.querySelector('[data-harness-inventory-toggle="kimi"]') as HTMLElement);
+    const kimiRow = container.querySelector('[data-harness-inventory-row="kimi"]') as HTMLElement;
+    expect(kimiRow.textContent).toContain("1 cooling");
+    expect(kimiRow.textContent).not.toContain("Claude is switched off");
+    expect(kimiRow.querySelector("[data-harness-fallback-note]")).toBeNull();
+  });
 });

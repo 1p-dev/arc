@@ -7,7 +7,20 @@ const MANIFEST_END = "</chat-attachments>";
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"] as const;
 export const MAX_CHAT_ATTACHMENT_BYTES = 4_000_000_000;
 
+/** A taken folder is a one in four billion chance, or a resumed upload whose place was filled meanwhile. */
+const MAX_PATH_ATTEMPTS = 5;
+
 const agentWorkspaceIdCache = new Map<string, string>();
+
+/** Before asking again for a workspace that isn't there: a runtime that just started may still be registering them. */
+const WORKSPACE_LOOK_AGAIN_MS = 3_000;
+/** How long after its start a runtime may still be at it. Then the page asks up to ten times instead of once more. */
+const RUNTIME_STARTING_MS = 60_000;
+const LOOKS_WHILE_STARTING = 10;
+
+/** A restart brings it back: each start registers a workspace for every agent with a folder in its settings. */
+const NO_WORKSPACE_MESSAGE =
+  "The file wasn't sent: this agent has no workspace to keep files in. To set it up again, choose Restart runtime in Admin > Runtime.";
 
 export interface ChatAttachmentRef {
   workspaceId: string;
@@ -96,25 +109,24 @@ function sanitiseFileName(fileName: string): string {
   return cleaned || "attachment";
 }
 
-function splitFileName(fileName: string): { base: string; ext: string } {
-  const safe = sanitiseFileName(fileName);
-  const dot = safe.lastIndexOf(".");
-  if (dot <= 0 || dot === safe.length - 1) {
-    return { base: safe, ext: "" };
-  }
-  return {
-    base: safe.slice(0, dot),
-    ext: safe.slice(dot),
-  };
+/** Eight random hex characters. Not `crypto.randomUUID`, which a page opened over plain http doesn't have. */
+function randomFolderName(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(4)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function buildRelativePath(fileName: string, attempt: number, now: Date): string {
+/**
+ * Where an attachment is stored: in a random folder of its own, so the first try is free. Pasted pictures are all
+ * called image.png, and trying "image (2).png" and so on cost a refused request for each one already there.
+ *
+ * The random part is a folder, never part of the name: the file viewer and its downloads show the stored name, and the
+ * runtime has rules that go by a file's name. The runtime knows this folder by its shape (`webUploadOwnFolder` in
+ * `runtime/src/sessions/inbound-media-dir.ts`), so keep the two in step.
+ */
+function buildRelativePath(fileName: string, now: Date): string {
   const year = now.getFullYear();
   const month = MONTHS[now.getMonth()] ?? "unk";
   const day = String(now.getDate()).padStart(2, "0");
-  const { base, ext } = splitFileName(fileName);
-  const candidate = attempt <= 0 ? `${base}${ext}` : `${base} (${attempt + 1})${ext}`;
-  return `attachments/${year}/${month}/${day}/${candidate}`;
+  return `attachments/${year}/${month}/${day}/${randomFolderName()}/${sanitiseFileName(fileName)}`;
 }
 
 function isWorkspaceExistsError(payload: unknown): boolean {
@@ -125,20 +137,28 @@ function isWorkspaceExistsError(payload: unknown): boolean {
   return text.includes("workspace_file_exists");
 }
 
+/** The upload endpoint's answer for a workspace that was deleted. */
+function isWorkspaceGoneError(error: unknown): boolean {
+  return error instanceof Error && error.message === "Workspace not found";
+}
+
 export async function resolveAgentWorkspaceId(
   gateway: GatewayClient,
   agentId: string,
+  signal?: AbortSignal,
 ): Promise<string> {
   const cached = agentWorkspaceIdCache.get(agentId);
   if (cached) return cached;
 
-  const match = await findWorkspace(gateway, {
-    agentId,
-    kind: "agent",
-  });
-  if (!match) {
-    throw new Error(`No registered workspace found for agent ${agentId}`);
+  const lookup = { agentId, kind: "agent" } as const;
+  let match = await findWorkspace(gateway, lookup);
+  const bootedAtMs = gateway.snapshot?.bootedAtMs ?? 0;
+  const looksLeft = Date.now() - bootedAtMs < RUNTIME_STARTING_MS ? LOOKS_WHILE_STARTING : 1;
+  for (let look = 0; !match && look < looksLeft; look += 1) {
+    await waitUnlessAborted(WORKSPACE_LOOK_AGAIN_MS, signal);
+    match = await findWorkspace(gateway, lookup);
   }
+  if (!match) throw new Error(NO_WORKSPACE_MESSAGE);
 
   agentWorkspaceIdCache.set(agentId, match.id);
   return match.id;
@@ -157,23 +177,44 @@ export async function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+interface ChatAttachmentUpload {
+  fileName: string;
+  mimeType?: string;
+  file: Blob;
+  now?: Date;
+  onProgress?: (info: UploadProgressInfo) => void;
+  signal?: AbortSignal;
+  checkpoint?: ChatAttachmentUploadCheckpoint;
+  onCheckpoint?: (checkpoint: ChatAttachmentUploadCheckpoint) => void | Promise<void>;
+  /** Keep the server-side upload session so a durable local job can resume it. */
+  preserveSessionOnAbort?: boolean;
+}
+
 export async function uploadChatAttachment(
   gateway: GatewayClient,
   agentId: string,
-  attachment: {
-    fileName: string;
-    mimeType?: string;
-    file: Blob;
-    now?: Date;
-    onProgress?: (info: UploadProgressInfo) => void;
-    signal?: AbortSignal;
-    checkpoint?: ChatAttachmentUploadCheckpoint;
-    onCheckpoint?: (checkpoint: ChatAttachmentUploadCheckpoint) => void | Promise<void>;
-    /** Keep the server-side upload session so a durable local job can resume it. */
-    preserveSessionOnAbort?: boolean;
-  },
+  attachment: ChatAttachmentUpload,
 ): Promise<ChatAttachmentRef> {
-  const workspaceId = await resolveAgentWorkspaceId(gateway, agentId);
+  const workspaceId = await resolveAgentWorkspaceId(gateway, agentId, attachment.signal);
+  try {
+    return await storeInWorkspace(gateway, workspaceId, attachment);
+  } catch (error) {
+    if (!isWorkspaceGoneError(error)) throw error;
+    // Deleted since this page looked it up: forget it, and use the one the agent has now, if any.
+    agentWorkspaceIdCache.delete(agentId);
+    return await storeInWorkspace(
+      gateway,
+      await resolveAgentWorkspaceId(gateway, agentId, attachment.signal),
+      attachment,
+    );
+  }
+}
+
+async function storeInWorkspace(
+  gateway: GatewayClient,
+  workspaceId: string,
+  attachment: ChatAttachmentUpload,
+): Promise<ChatAttachmentRef> {
   const now = attachment.now ?? new Date();
   const mimeType = normaliseMimeType(attachment.mimeType, attachment.fileName);
   const fileSize = attachment.file.size;
@@ -188,10 +229,8 @@ export async function uploadChatAttachment(
       ? attachment.checkpoint
       : undefined;
 
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const path = attempt === 0 && checkpoint
-      ? checkpoint.path
-      : buildRelativePath(attachment.fileName, checkpoint ? attempt - 1 : attempt, now);
+  for (let attempt = 0; attempt < MAX_PATH_ATTEMPTS; attempt += 1) {
+    const path = attempt === 0 && checkpoint ? checkpoint.path : buildRelativePath(attachment.fileName, now);
     try {
       const onCheckpoint = attachment.onCheckpoint;
       const payload = await uploadWorkspaceFileHttp(gateway, {
@@ -203,11 +242,10 @@ export async function uploadChatAttachment(
         onCheckpoint: onCheckpoint ? (next) => onCheckpoint({ ...next, workspaceId, path }) : undefined,
         preserveSessionOnAbort: attachment.preserveSessionOnAbort,
       });
-      const storedName = sanitiseFileName(path.split("/").pop() ?? attachment.fileName);
       return {
         workspaceId,
         path,
-        fileName: storedName,
+        fileName: sanitiseFileName(attachment.fileName),
         mimeType,
         size: payload.size ?? fileSize,
       };
@@ -502,6 +540,24 @@ async function putUploadChunk(
       reject(new Error(payload?.message ?? `Upload chunk failed (${xhr.status})`));
     };
     xhr.send(input.chunk);
+  });
+}
+
+function waitUnlessAborted(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(createAbortError());
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(createAbortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 

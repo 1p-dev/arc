@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { ChannelType } from "discord-api-types/v10";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as commandRegistryModule from "../../../../src/auto-reply/commands-registry.js";
@@ -24,7 +27,7 @@ type PickerSelectData = Parameters<PickerSelect["run"]>[1];
 type MockInteraction = {
   user: { id: string; username: string; globalName: string };
   channel: { type: ChannelType; id: string };
-  guild: null;
+  guild: { id: string } | null;
   rawData: { id: string; member: { roles: string[] } };
   values?: string[];
   reply: ReturnType<typeof vi.fn>;
@@ -440,5 +443,174 @@ describe("Discord model picker interactions", () => {
       String(call[0] ?? "").includes("model picker override mismatch"),
     )?.[0];
     expect(mismatchLog).toContain("session key agent:worker:subagent:bound");
+  });
+
+  it("omits trailing account selectors stored on session model overrides in picker views and cancel replies", async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "discord-picker-override-"));
+    const storePath = path.join(tempDir, "sessions.json");
+    try {
+      fs.writeFileSync(
+        storePath,
+        JSON.stringify({
+          "agent:main:discord:default:direct:owner": {
+            sessionId: "sid-discord-override",
+            updatedAt: 1,
+            providerOverride: "openai",
+            modelOverride: "gpt-4o@openai:team/alice@example.com",
+          },
+        }),
+      );
+      const context = createModelPickerContext();
+      context.cfg = {
+        ...context.cfg,
+        session: { store: storePath },
+      };
+      const pickerData = createDefaultModelPickerData();
+      vi.spyOn(modelPickerModule, "loadDiscordModelPickerData").mockResolvedValue(pickerData);
+
+      const button = createDiscordModelPickerFallbackButton(context);
+      const backInteraction = createInteraction({ userId: "owner" });
+      await button.run(backInteraction as unknown as PickerButtonInteraction, {
+        cmd: "model",
+        act: "back",
+        view: "providers",
+        u: "owner",
+        pg: "1",
+      });
+      const backText = JSON.stringify(backInteraction.update.mock.calls[0]?.[0] ?? {});
+      expect(backText).toContain("Current model: openai/gpt-4o");
+      expect(backText).not.toContain("team/alice");
+      expect(backText).not.toContain("@openai:");
+
+      const cancelInteraction = createInteraction({ userId: "owner" });
+      await button.run(cancelInteraction as unknown as PickerButtonInteraction, {
+        cmd: "model",
+        act: "cancel",
+        view: "providers",
+        u: "owner",
+        pg: "1",
+      });
+      const cancelText = JSON.stringify(cancelInteraction.update.mock.calls[0]?.[0] ?? {});
+      expect(cancelText).toContain("Model kept as openai/gpt-4o.");
+      expect(cancelText).not.toContain("team/alice");
+      expect(cancelText).not.toContain("@openai:");
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("shows stored account selectors in Discord picker views for a direct non-sandboxed owner DM and keeps them hidden for groups, sandboxed chats, and non-owners", async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "discord-picker-owner-account-"));
+    const storePath = path.join(tempDir, "sessions.json");
+    try {
+      fs.writeFileSync(
+        storePath,
+        JSON.stringify({
+          "agent:main:discord:default:direct:owner": {
+            sessionId: "sid-discord-owner-dm",
+            updatedAt: 1,
+            providerOverride: "openai",
+            modelOverride: "gpt-4o@openai:team/alice@example.com",
+          },
+          "agent:main:discord:default:direct:other": {
+            sessionId: "sid-discord-other-dm",
+            updatedAt: 1,
+            providerOverride: "openai",
+            modelOverride: "gpt-4o@openai:team/alice@example.com",
+          },
+          "agent:main:discord:channel:chan-group": {
+            sessionId: "sid-discord-group",
+            updatedAt: 1,
+            providerOverride: "openai",
+            modelOverride: "gpt-4o@openai:team/alice@example.com",
+          },
+        }),
+      );
+      const pickerData = createDefaultModelPickerData();
+      vi.spyOn(modelPickerModule, "loadDiscordModelPickerData").mockResolvedValue(pickerData);
+
+      // Direct, non-sandboxed owner DM restores the stored @account selector.
+      const ownerContext = createModelPickerContext();
+      ownerContext.cfg = {
+        ...ownerContext.cfg,
+        commands: { ownerAllowFrom: ["discord:owner"] },
+        session: { store: storePath },
+      };
+      const ownerButton = createDiscordModelPickerFallbackButton(ownerContext);
+      const ownerBack = createInteraction({ userId: "owner" });
+      await ownerButton.run(ownerBack as unknown as PickerButtonInteraction, {
+        cmd: "model",
+        act: "back",
+        view: "providers",
+        u: "owner",
+        pg: "1",
+      });
+      expect(JSON.stringify(ownerBack.update.mock.calls[0]?.[0] ?? {})).toContain(
+        "Current model: openai/gpt-4o@openai:team/alice@example.com",
+      );
+
+      const ownerCancel = createInteraction({ userId: "owner" });
+      await ownerButton.run(ownerCancel as unknown as PickerButtonInteraction, {
+        cmd: "model",
+        act: "cancel",
+        view: "providers",
+        u: "owner",
+        pg: "1",
+      });
+      expect(JSON.stringify(ownerCancel.update.mock.calls[0]?.[0] ?? {})).toContain(
+        "Model kept as openai/gpt-4o@openai:team/alice@example.com.",
+      );
+
+      // Non-owner DM still omits the account selector.
+      const nonOwnerBack = createInteraction({ userId: "other" });
+      await ownerButton.run(nonOwnerBack as unknown as PickerButtonInteraction, {
+        cmd: "model",
+        act: "back",
+        view: "providers",
+        u: "other",
+        pg: "1",
+      });
+      const nonOwnerText = JSON.stringify(nonOwnerBack.update.mock.calls[0]?.[0] ?? {});
+      expect(nonOwnerText).toContain("Current model: openai/gpt-4o");
+      expect(nonOwnerText).not.toContain("@openai:");
+
+      // Owner inside a guild channel (non-direct) still omits the account selector.
+      const guildBack = createInteraction({ userId: "owner" });
+      guildBack.guild = { id: "guild-1" };
+      guildBack.channel = { type: ChannelType.GuildText, id: "chan-group" };
+      await ownerButton.run(guildBack as unknown as PickerButtonInteraction, {
+        cmd: "model",
+        act: "back",
+        view: "providers",
+        u: "owner",
+        pg: "1",
+      });
+      const guildText = JSON.stringify(guildBack.update.mock.calls[0]?.[0] ?? {});
+      expect(guildText).toContain("Current model: openai/gpt-4o");
+      expect(guildText).not.toContain("@openai:");
+
+      // Sandboxed owner DM still omits the account selector.
+      const sandboxedContext = createModelPickerContext();
+      sandboxedContext.cfg = {
+        ...sandboxedContext.cfg,
+        commands: { ownerAllowFrom: ["discord:owner"] },
+        agents: { defaults: { sandbox: { mode: "all" } } },
+        session: { store: storePath },
+      };
+      const sandboxedButton = createDiscordModelPickerFallbackButton(sandboxedContext);
+      const sandboxedBack = createInteraction({ userId: "owner" });
+      await sandboxedButton.run(sandboxedBack as unknown as PickerButtonInteraction, {
+        cmd: "model",
+        act: "back",
+        view: "providers",
+        u: "owner",
+        pg: "1",
+      });
+      const sandboxedText = JSON.stringify(sandboxedBack.update.mock.calls[0]?.[0] ?? {});
+      expect(sandboxedText).toContain("Current model: openai/gpt-4o");
+      expect(sandboxedText).not.toContain("@openai:");
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 });

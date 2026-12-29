@@ -6,7 +6,7 @@
  * in such a chat asks with `forOwnerOf: "outside_turn"`.
  */
 
-import { isPlayerOnePlanProvider } from "../../canon/player-one-plans.js";
+import { isPlayerOnePlanProvider, isPlayerOneTrialProvider } from "../../canon/player-one-plans.js";
 import type { FailoverReason } from "../../canon/reason-policy.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
@@ -22,6 +22,7 @@ import { isLikelyContextOverflowError } from "../pi-embedded-helpers/errors.js";
 import { DEFAULT_ACCOUNT_POOL_ID } from "../routing/pools-store.js";
 import { REMOVED_ACCOUNT_ERROR_CODE, REMOVED_ROUTE_ACCOUNT_ERROR_CODE } from "../routing/removed-account-refusal.js";
 import { answersFirst, modelName, type NextStepParams, resolveAgain, resolvePaid, resolveUse } from "./next-step.js";
+import { describeTrialNoAnswer } from "./trial.js";
 import type { NoAnswerCard } from "./types.js";
 import { type Asked, type NoAnswerParams, type Why, whyOf } from "./why.js";
 import { noAnswerMessage, noAnswerTitle } from "./words.js";
@@ -106,8 +107,8 @@ function describe(params: NoAnswerParams): NoAnswer | undefined {
   if (
     !store ||
     !attempt ||
-    // A Player One plan has its own card, and its models no names.
-    isPlayerOnePlanProvider(asked.provider) ||
+    // A paid Player One plan has its own card and real model names; the free trial uses `describeTrialNoAnswer` below.
+    (isPlayerOnePlanProvider(asked.provider) && !isPlayerOneTrialProvider(asked.provider)) ||
     (params.context.outside === true && params.forOwnerOf !== "outside_turn") ||
     attempts.some(
       ({ reason, code, error }) =>
@@ -121,6 +122,9 @@ function describe(params: NoAnswerParams): NoAnswer | undefined {
   const now = params.now ?? Date.now();
   const poolId = params.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID;
   const about: Asked = { ...params, store, poolId, now, attempt };
+  if (isPlayerOneTrialProvider(asked.provider)) {
+    return describeTrialNoAnswer(about);
+  }
   const why = whyOf(about);
   if (why.accounts.length === 0 && !why.cause) {
     return undefined;

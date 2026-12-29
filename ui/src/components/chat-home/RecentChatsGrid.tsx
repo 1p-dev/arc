@@ -47,7 +47,7 @@ export function RecentChatsGrid({
                  * visual rhythm as the section headers across the app
                  * (Dashboard, Recent Jobs, etc.).
                  */}
-                <span className="inline-flex w-7 h-7 rounded-full bg-brand-icon/12 items-center justify-center">
+                <span className="inline-flex w-7 h-7 rounded-full bg-brand-icon/[0.12] items-center justify-center">
                   <MessageSquare className="w-3.5 h-3.5 text-brand-icon" strokeWidth={2.25} />
                 </span>
                 <div className="text-[14px] font-bold text-foreground line-clamp-2 leading-snug">

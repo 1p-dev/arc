@@ -1,5 +1,6 @@
 import { APP_PAGES_PREFS_KEY } from "../../apps/pages.js";
 import { APP_PLACEMENTS_PREFS_KEY } from "../../apps/placements.js";
+import { APP_RAIL_PREFS_KEY } from "../../apps/rail.js";
 import { APP_SITE_WIDE_PREFS_KEY } from "../../apps/site-wide-confirm.js";
 import { patchUiPrefs, readUiPrefs } from "../../ui-prefs/store.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
@@ -19,6 +20,7 @@ import type { GatewayRequestHandlers } from "./types.js";
 const RESERVED_UI_PREFS_KEYS: ReadonlySet<string> = new Set([
   APP_PLACEMENTS_PREFS_KEY,
   APP_PAGES_PREFS_KEY,
+  APP_RAIL_PREFS_KEY,
   APP_SITE_WIDE_PREFS_KEY,
 ]);
 

@@ -249,4 +249,38 @@ describe("a harness session's candidate models", () => {
       profileSpy.mockRestore();
     }
   });
+
+  it("moves a superseded saved model to its successor while keeping provider-local rows", () => {
+    const qualified = readHarnessSessionCandidates(
+      { harness: "claude", pinned: "anthropic/claude-opus-5-5" },
+      reads({}, undefined, ["anthropic"]),
+    );
+    expect(qualified.pinned).toEqual({ provider: "anthropic", id: "claude-opus-5-6" });
+    expect(qualified.models).toEqual([{ provider: "anthropic", id: "claude-opus-5-6" }]);
+    expect(qualified.pinnedName).toBeUndefined();
+
+    const withAccount = readHarnessSessionCandidates(
+      { harness: "claude", pinned: "anthropic/claude-opus-5-5@anthropic:work[high]" },
+      reads({}, undefined, ["anthropic"]),
+    );
+    expect(withAccount.pinned).toEqual({
+      provider: "anthropic",
+      id: "claude-opus-5-6",
+      thinking: "high",
+      profileId: "anthropic:work",
+    });
+
+    const bare = readHarnessSessionCandidates(
+      { harness: "claude", pinned: "claude-opus-5-5" },
+      reads({}, undefined, ["anthropic"]),
+    );
+    expect(bare.pinned).toEqual({ provider: "anthropic", id: "claude-opus-5-6" });
+    expect(bare.pinnedName).toBeUndefined();
+
+    const p1 = readHarnessSessionCandidates(
+      { harness: "claude", pinned: "player-one-provider/claude-opus-5-5" },
+      reads({}, undefined, ["player-one-provider"]),
+    );
+    expect(p1.pinned).toEqual({ provider: "player-one-provider", id: "claude-opus-5-5" });
+  });
 });

@@ -116,9 +116,9 @@ describe("the notice stylesheet", () => {
       expect(dark, tone).toMatch(new RegExp(`--tone-${tone}-fg:`));
       expect(dark, tone).not.toMatch(new RegExp(`--tone-${tone}:`));
     }
-    // The cards' 700 shades in light and 400 in dark (ui-cards/styles/tokens.css, ruling 59)
+    // The cards' 700 shades in light and 400 / lifted warning red in dark (ui-cards/styles/tokens.css, ruling 59)
     expect(light).toMatch(/--tone-info-fg:\s*224\.3 76\.3% 48%/);
-    expect(dark).toMatch(/--tone-danger-fg:\s*0 90\.6% 70\.8%/);
+    expect(dark).toMatch(/--tone-danger-fg:\s*0 100% 77%/);
   });
 
   it("keeps the tone defaults off the selector that out-ranks Sonner, so a tone class can replace them", () => {
@@ -131,5 +131,12 @@ describe("the notice stylesheet", () => {
   it("is written once: no second notice rule anywhere in the stylesheet", () => {
     expect(css.match(/^\s*\.notice \{/gm)).toHaveLength(1);
     expect(css.match(/\.notice-accent \{/g)).toHaveLength(1);
+  });
+
+  it("spaces consecutive notices in a thread 12 px apart without changing gaps to other rows", () => {
+    expect(rule("[data-notice-row] > .notice-thread {")).toMatch(/margin-block:\s*0/);
+    expect(rule(".space-y-4 > :is([data-notice-row], .notice-thread) + :is([data-notice-row], .notice-thread) {")).toMatch(
+      /margin-top:\s*12px/,
+    );
   });
 });

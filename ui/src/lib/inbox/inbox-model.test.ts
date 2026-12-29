@@ -106,6 +106,36 @@ describe("inbox model", () => {
     // Six minutes later (10 min total with no agent reply): transitions to "No reply yet".
     const noReply = model.waitingRowOf(answeringReq, NOW + 6 * MIN);
     expect([noReply.state, noReply.stateLabel, noReply.unread]).toEqual(["no_reply", "No reply yet", false]);
+
+    // A held/given-up reply overrides replyTurnAt and updatedMark with "Reply not sent".
+    const notDelivered = model.waitingRowOf(
+      makeRequest("nd", {
+        replyTurnAt: new Date(NOW - 30 * MIN).toISOString(),
+        conversationState: "not_delivered",
+      }),
+      NOW,
+    );
+    expect([notDelivered.state, notDelivered.stateLabel, notDelivered.unread]).toEqual(["not_delivered", "Reply not sent", true]);
+
+    const updatedNotDelivered = model.waitingRowOf(
+      makeRequest("nd-upd", {
+        updated: true,
+        conversationState: "not_delivered",
+      }),
+      NOW,
+    );
+    expect([updatedNotDelivered.state, updatedNotDelivered.stateLabel]).toEqual(["not_delivered", "Reply not sent"]);
+
+    // While Arc still retries an outage/reset wait (nextAttemptAt set), answering stays answering past 10 minutes.
+    const waitingRetry = model.waitingRowOf(
+      makeRequest("wr", {
+        replyTurnAt: new Date(NOW - 45 * MIN).toISOString(),
+        conversationState: "answering",
+        nextAttemptAt: new Date(NOW + 15 * MIN).toISOString(),
+      }),
+      NOW,
+    );
+    expect([waitingRetry.state, waitingRetry.stateLabel, waitingRetry.unread]).toEqual(["answering", "Answering", false]);
   });
 
   it("orders waiting by priority then deadline, then answering, then info, and counts only actionable rows", () => {

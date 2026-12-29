@@ -230,6 +230,86 @@ describe("T-1207: models.list and models.get name the serving account from the #
     expect(single?.servingRefusal).toBeUndefined();
   });
 
+  it("names the plan behind a router's account, and none where the router says none", async () => {
+    upsertProvider({ id: "openai-codex", type: "openai-codex", enabled: true, discovery: false }, "operator");
+    const planOf = async (plan?: string) => {
+      const profileId = "openai-codex:via:cliproxy:a6";
+      saveAuthProfileStore(
+        {
+          version: 1,
+          profiles: {
+            [profileId]: {
+              type: "api_key",
+              provider: "openai-codex",
+              key: "router-key", // secret-scan-ok
+              accountKind: "subscription",
+              servedModels: ["gpt-fixture"],
+              servedKinds: ["chat"],
+              ...(plan ? { display: { plan } } : {}),
+              via: {
+                adapter: "cliproxy",
+                connectionProfileId: "cliproxy:default",
+                prefix: "a6",
+                ref: "a6-ref",
+                label: "CLIProxyAPI",
+              },
+            },
+          },
+          accountPlace: { [profileId]: "routable" },
+        } as AuthProfileStore,
+        tempDir,
+      );
+      clearModelsListCacheForTests();
+      const [row] = await listModels([
+        { provider: "openai-codex", id: "gpt-fixture", name: "GPT Fixture" } as ModelCatalogEntry,
+      ]);
+      return row?.servedBy;
+    };
+    expect(await planOf("plus")).toMatchObject({ profileId: "openai-codex:via:cliproxy:a6", plan: "ChatGPT Plus" });
+    expect(await planOf()).not.toHaveProperty("plan");
+  });
+
+  it("names a Claude plan the last usage read stored for this router account, and never another account's", async () => {
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+    const profileId = "anthropic:via:cliproxy:a2";
+    const planOf = async (viaRef: string, accountKind = "subscription") => {
+      saveAuthProfileStore(
+        {
+          version: 1,
+          profiles: {
+            [profileId]: {
+              type: "api_key",
+              provider: "anthropic",
+              key: "router-key", // secret-scan-ok
+              accountKind,
+              servedModels: ["claude-fixture"],
+              servedKinds: ["chat"],
+              via: {
+                adapter: "cliproxy",
+                connectionProfileId: "cliproxy:default",
+                prefix: "a2",
+                ref: "a2-ref",
+                label: "CLIProxyAPI",
+              },
+            },
+          },
+          accounts: { [profileId]: { planLabel: "Claude Max 20x", details: { viaRef } } },
+          accountPlace: { [profileId]: "routable" },
+        } as AuthProfileStore,
+        tempDir,
+      );
+      clearModelsListCacheForTests();
+      const [row] = await listModels([
+        { provider: "anthropic", id: "claude-fixture", name: "Claude Fixture" } as ModelCatalogEntry,
+      ]);
+      expect(row?.servedBy?.profileId).toBe(profileId);
+      return (row?.servedBy as { plan?: string } | undefined)?.plan;
+    };
+    expect(await planOf("a2-ref")).toBe("Claude Max 20x");
+    expect(await planOf("another-ref")).toBeUndefined();
+    expect(await planOf("a2-ref", "api")).toBeUndefined();
+  });
+
   it("Mai's edge rule: an only-when-picked pay-per-use key with no placed sibling names the key tagged pay_per_use", async () => {
     upsertProvider({ id: "openrouter", type: "openrouter", enabled: true, discovery: false }, "operator");
     const store: AuthProfileStore = {

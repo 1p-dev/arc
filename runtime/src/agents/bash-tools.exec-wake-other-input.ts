@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { heldInboxRowSql } from "./session-input/inbox-held.js";
 
 /** Every delivery of a background command's exit, single or in a summary, has a key that starts like this. */
 const EXEC_EXIT_KEY_GLOB = "exec-completion*";
@@ -23,7 +24,8 @@ export function readOtherInputSince(db: DatabaseSync, sessionKey: string, sinceM
          EXISTS (SELECT 1 FROM session_input_receipts
                   WHERE completed_at > ? AND +session_key = ? AND idempotency_key NOT GLOB ?)
          OR EXISTS (SELECT 1 FROM session_input_queue
-                  WHERE session_key = ? AND created_at > ? AND idempotency_key NOT GLOB ?)
+                  WHERE session_key = ? AND created_at > ? AND idempotency_key NOT GLOB ?
+                    AND NOT ${heldInboxRowSql("session_input_queue")})
          OR EXISTS (SELECT 1 FROM session_index
                   WHERE sessionKey = ? AND lastExternalUserAt > ?)
          OR EXISTS (SELECT 1 FROM session_operator_last

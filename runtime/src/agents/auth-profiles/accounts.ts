@@ -10,7 +10,7 @@ import {
 } from "../../canon/profile-identity.js";
 import { isVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
 import type { AuthProfileStore } from "./types.js";
-import { isVirtualAccountCredential } from "./virtual-account-fields.js";
+import { formatVirtualAccountPlanLabel, isVirtualAccountCredential } from "./virtual-account-fields.js";
 
 export {
   authProfileDisplayName,
@@ -62,6 +62,38 @@ export function readStoredAccounts(store: AuthProfileStore): Record<string, Stor
     return {};
   }
   return accounts as Record<string, StoredProviderAccount>;
+}
+
+/**
+ * What is stored about a profile's account. A router's account keeps its record under the router's own reference
+ * (`details.viaRef`): one stored for another reference is some other account's, so it is no record of this one.
+ */
+export function storedAccountOfProfile(store: AuthProfileStore, profileId: string): StoredProviderAccount | undefined {
+  const account = readStoredAccounts(store)[profileId];
+  const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+  if (!isVirtualAccountCredential(credential)) {
+    return account;
+  }
+  const viaRef = account?.details?.viaRef;
+  return typeof viaRef === "string" && viaRef.trim() === credential.via.ref ? account : undefined;
+}
+
+/**
+ * The account's plan by name ("Claude Max 20x"). A router's account: what the router itself says, else what the last
+ * usage read stored, else `observed`; an API key behind a router has none. A direct account: what was stored.
+ */
+export function accountPlanLabel(store: AuthProfileStore, profileId: string, observed?: string): string | undefined {
+  const account = storedAccountOfProfile(store, profileId);
+  const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+  if (!isVirtualAccountCredential(credential)) {
+    return account?.planLabel;
+  }
+  return credential.accountKind === "api"
+    ? undefined
+    : formatVirtualAccountPlanLabel(
+        credential.provider,
+        credential.display?.plan ?? account?.planLabel ?? account?.plan ?? observed,
+      );
 }
 
 /** The accounts map is foreign-written JSON; tolerate non-string junk. */

@@ -66,7 +66,7 @@ describe("model-aware compaction token accounting (T-1203)", () => {
   });
 
   it("reuses tokenizer-calibration ratios per family without a new table", () => {
-    const opusRatio = resolveCompactionCharsPerToken({ provider: "anthropic", id: "claude-opus-5-5" });
+    const opusRatio = resolveCompactionCharsPerToken({ provider: "anthropic", id: "claude-opus-5-6" });
     const openaiRatio = resolveCompactionCharsPerToken({ provider: "openai", id: "gpt-6.2-astra" });
     expect(opusRatio).toBe(2.5);
     expect(openaiRatio).toBe(4.0);
@@ -82,7 +82,7 @@ describe("model-aware compaction token accounting (T-1203)", () => {
 
   it("counts both source and replacement on the same model-aware basis so nonReductive never falsely flips", () => {
     const opusEstimator = compactTesting.createModelMessageTokenEstimator(
-      resolveCompactionCharsPerToken({ provider: "anthropic", id: "claude-opus-5-5" }),
+      resolveCompactionCharsPerToken({ provider: "anthropic", id: "claude-opus-5-6" }),
     );
     const retained = userMsg(10_000);
     // Just reductive: replacement is 1 token smaller than source prefix under 2.5 chars/token.
@@ -143,7 +143,7 @@ describe("model-aware compaction token accounting (T-1203)", () => {
 
   it("tests latestCompactionNonReductive threshold (999 vs 1,000) and keeps provider summaryUsage isolated from it", () => {
     const opusEstimator = compactTesting.createModelMessageTokenEstimator(
-      resolveCompactionCharsPerToken({ provider: "anthropic", id: "claude-opus-5-5" }),
+      resolveCompactionCharsPerToken({ provider: "anthropic", id: "claude-opus-5-6" }),
     );
     const retained = userMsg(10_000);
     const prefix = userMsg(25_000); // 10,000 tokens at 2.5 c/t
@@ -159,7 +159,7 @@ describe("model-aware compaction token accounting (T-1203)", () => {
     expect(meas999.diagnostics.savingsTokens).toBe(MINIMUM_COMPACTION_SAVINGS_TOKENS - 1);
     const scan999 = scanCompactionGeneration({
       entries: [completedEdgeEntry({ operationId: "op-999", reductiveness: meas999.diagnostics })],
-      model: "anthropic/claude-opus-5-5",
+      model: "anthropic/claude-opus-5-6",
       rearmBoundaryTokens: 160_000,
       triggerBoundaryTokens: 180_000,
     });
@@ -195,7 +195,7 @@ describe("model-aware compaction token accounting (T-1203)", () => {
     });
     const scan1000 = scanCompactionGeneration({
       entries: [entry1000],
-      model: "anthropic/claude-opus-5-5",
+      model: "anthropic/claude-opus-5-6",
       rearmBoundaryTokens: 160_000,
       triggerBoundaryTokens: 180_000,
     });
@@ -227,7 +227,7 @@ describe("model-aware compaction token accounting (T-1203)", () => {
 
   it("replays Mai's three real 2 Dec compactions (00:08, 13:58, 06:34) with unchanged decisions", () => {
     const opusEstimator = compactTesting.createModelMessageTokenEstimator(
-      resolveCompactionCharsPerToken({ provider: "anthropic", id: "claude-opus-5-5" }),
+      resolveCompactionCharsPerToken({ provider: "anthropic", id: "claude-opus-5-6" }),
     );
     const cases = [
       {
@@ -287,13 +287,13 @@ describe("model-aware compaction token accounting (T-1203)", () => {
       // Decision 2: latestCompactionNonReductive unchanged (false -> false).
       const beforeScan = scanCompactionGeneration({
         entries: [completedEdgeEntry({ operationId: `before-${item.label}`, reductiveness: before.diagnostics })],
-        model: "anthropic/claude-opus-5-5",
+        model: "anthropic/claude-opus-5-6",
         rearmBoundaryTokens: 800_000,
         triggerBoundaryTokens: 900_000,
       });
       const afterScan = scanCompactionGeneration({
         entries: [completedEdgeEntry({ operationId: `after-${item.label}`, reductiveness: after.diagnostics })],
-        model: "anthropic/claude-opus-5-5",
+        model: "anthropic/claude-opus-5-6",
         rearmBoundaryTokens: 800_000,
         triggerBoundaryTokens: 900_000,
       });

@@ -604,7 +604,9 @@ export const discordPlugin: ChannelPlugin<ResolvedDiscordAccount, DiscordProbe> 
       logoutAccount: async ({ accountId, cfg }) => {
         const result = clearChannelCredentials({ cfg, sectionKey: "discord", accountId, fields: ["token"] });
         if (result.changed) {
-          await getDiscordRuntime().config.writeConfigFile(result.cfg);
+          await getDiscordRuntime().config.writeConfigFile(result.cfg, {
+            writerLabel: "extension/discord.logout",
+          });
         }
         // A token from the environment stays: only the person who set it can take it away.
         const left = inspectDiscordAccount({ cfg: result.cfg, accountId });

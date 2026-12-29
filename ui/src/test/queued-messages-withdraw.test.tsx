@@ -134,6 +134,24 @@ describe("the queue panel's Remove on delivering messages", () => {
     expect(screen.queryByText("Joins at the next step")).toBeNull();
   });
 
+  it("does not say Goes after this reply once a message has started its own reply, and does not hold normal rows behind it", () => {
+    mocks.queuedMessages = [
+      message("own-row", "starting its own reply", {
+        state: "delivering",
+        status: "delivering",
+        ownTurn: true,
+        ownTurnStarted: true,
+      }),
+      message("join-row", "joins that reply", { state: "queued", editable: true }),
+      message("command-row", "/status", { state: "queued", editable: true, ownTurn: true }),
+    ];
+    render(<QueuedMessagesPanel />);
+
+    expect(screen.getByText("Delivering…")).toBeInTheDocument();
+    expect(screen.getByText("Joins at the next step")).toBeInTheDocument();
+    expect(screen.getAllByText("Goes after this reply")).toHaveLength(1);
+  });
+
   it("doesn't hold the others back once a message with a turn of its own has been read", () => {
     mocks.queuedMessages = [
       message("own-row", "/status", { state: "read", status: "delivering", agentRead: true, ownTurn: true }),

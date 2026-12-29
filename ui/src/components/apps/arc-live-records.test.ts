@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { runArcLiveScripts } from "./arc-live.test-helpers";
 
 /**
@@ -9,7 +9,7 @@ import { runArcLiveScripts } from "./arc-live.test-helpers";
 
 type Who = { name: string; sessionKey: string | null; agentId?: string };
 type Filed = { id: string; title: string; status: string; owner: string; division: string; date: string; summary: string; replaces: string[]; replacedBy: string[]; partOf: string };
-type State = { phase: string; code?: string; items?: Filed[]; truncated?: boolean };
+type State = { phase: string; code?: string; items?: Filed[]; truncated?: boolean; slow?: boolean };
 type TaskRow = {
   key: string;
   title: string;
@@ -35,6 +35,7 @@ type DecisionRow = { key: string; title: string; status: string; group: string; 
 type RecordsModel = {
   answerOf: (res: unknown, kind: string) => State;
   noteOf: (state: State, kind: string) => string;
+  canRetry: (state: State) => boolean;
   isDecisionNote: (note: unknown) => boolean;
   taskRows: (tree: unknown, entries: unknown[], records: Filed[]) => TaskRow[];
   decisionRows: (tree: unknown, entries: unknown[], records: Filed[], feedLive?: boolean) => DecisionRow[];
@@ -195,7 +196,13 @@ describe("an answer of arc.records.list", () => {
     expect(unknown).toEqual({ phase: "unavailable", code: "INVALID_REQUEST" });
     expect(records.noteOf(unknown, "task")).toBe("From the journal for now: full records once the records feed is live.");
     const down = records.answerOf({ ok: false, error: { code: "UNAVAILABLE", message: "The record repository could not be read." } }, "decision");
-    expect(records.noteOf(down, "decision")).toBe("The filed decisions could not be read just now.");
+    expect(records.noteOf(down, "decision")).toBe("The decisions couldn't be read just now.");
+    const timedOut = records.answerOf({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } }, "decision");
+    expect(records.noteOf(timedOut, "decision")).toBe("The decisions couldn't be read just now.");
+    const lost = records.answerOf({ ok: false, error: { code: "connection_lost", message: "Connection closed" } }, "task");
+    expect(records.noteOf(lost, "task")).toBe("The tasks couldn't be read just now.");
+    expect(records.noteOf({ phase: "reading", slow: true }, "decision")).toBe("Still reading the decisions. This can take a minute or two.");
+    expect(records.noteOf({ phase: "reading", slow: true }, "task")).toBe("Still reading the tasks. This can take a minute or two.");
     // An answer that holds no list is a read that failed, never an empty one.
     expect(records.answerOf({ ok: true, payload: { ok: true } }, "task").phase).toBe("unavailable");
     expect(records.answerOf(undefined, "task").phase).toBe("unavailable");
@@ -624,5 +631,206 @@ describe("the line that says some filed records are not shown", () => {
   it("is not shown for a whole answer, and is shown as before by a gateway that answers no total", () => {
     expect(noteFor(answer(two, false, 2))).toBe("");
     expect(noteFor(answer(two, true))).toBe("Some filed decisions are not shown here.");
+  });
+});
+
+describe("records-read reader and journalReader", () => {
+  type ReaderHandle = {
+    forArc: (rootKey: string) => void;
+    read: (force?: boolean) => void;
+    more: () => boolean;
+    reset: () => void;
+    state: () => State & { entries?: unknown[] };
+  };
+  type RecordsReadApi = {
+    reader: (ctx: { gw: () => { request: (m: string, p: Record<string, unknown>) => Promise<unknown> }; chat: () => string }, kind: string, isShown: () => boolean, onRead: () => void, opts?: { page?: number; params?: () => Record<string, unknown> }) => ReaderHandle;
+    journalReader: (ctx: { gw: () => { request: (m: string, p: Record<string, unknown>) => Promise<unknown> }; chat: () => string }, isShown: () => boolean, onRead: () => void) => ReaderHandle;
+    SLOW_MS: number;
+    REREAD_MS: number;
+  };
+
+  let readApi: RecordsReadApi;
+  beforeAll(() => {
+    runArcLiveScripts(["reads.js", "records-read.js"]);
+    readApi = (window as unknown as { ArcLiveRecordsRead: RecordsReadApi }).ArcLiveRecordsRead;
+  });
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const flush = async () => {
+    for (let i = 0; i < 40; i += 1) await Promise.resolve();
+  };
+
+  it("shows an answer in hand even when a forced read follows, clears again on arc change, and stops looping on failure", async () => {
+    const queue: Array<(res: unknown) => void> = [];
+    const gw = { request: vi.fn(() => new Promise((resolve) => queue.push(resolve))) };
+    const onRead = vi.fn();
+    const r = readApi.reader({ gw: () => gw, chat: () => LEAD }, "decision", () => true, onRead, { page: 24 });
+    r.forArc(LEAD);
+    r.read(true);
+    expect(r.state()).toEqual({ phase: "reading", slow: false });
+
+    // Forced read while in flight queues a follow-up, without discarding the answer in hand.
+    r.read(true);
+    vi.advanceTimersByTime(6_000);
+    expect(r.state()).toEqual({ phase: "reading", slow: true });
+
+    queue.shift()!(ok([item("D-1111aaaa", "Keep the wordmark", "decided")]));
+    await flush();
+    expect(r.state().phase).toBe("ok");
+    expect(r.state().items?.map((d) => d.title)).toEqual(["Keep the wordmark"]);
+    // Follow-up read started quietly without wiping the shown items.
+    expect(gw.request).toHaveBeenCalledTimes(2);
+    expect(r.state().phase).toBe("ok");
+
+    // Switching arc clears `again` so the new arc's first answer is not discarded.
+    r.read(true);
+    r.forArc("agent:main:other");
+    queue.shift()!(ok([item("D-2222bbbb", "Old arc item", "decided")]));
+    await flush();
+    expect(gw.request).toHaveBeenCalledTimes(3);
+    queue.shift()!(ok([item("D-3333cccc", "New arc item", "decided")]));
+    await flush();
+    expect(gw.request).toHaveBeenCalledTimes(3);
+    expect(r.state().items?.map((d) => d.title)).toEqual(["New arc item"]);
+
+    // On failure with a queued forced read, does not immediately loop.
+    r.forArc("agent:main:third");
+    r.read(true);
+    r.read(true);
+    expect(gw.request).toHaveBeenCalledTimes(4);
+    queue.shift()!({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+    await flush();
+    expect(gw.request).toHaveBeenCalledTimes(4);
+    expect(r.state().phase).toBe("unavailable");
+  });
+
+  it("gives journalReader the same slow-read, answer-in-hand and no-timeout-loop behaviour", async () => {
+    const queue: Array<(res: unknown) => void> = [];
+    const gw = { request: vi.fn(() => new Promise((resolve) => queue.push(resolve))) };
+    const onRead = vi.fn();
+    const jr = readApi.journalReader({ gw: () => gw, chat: () => LEAD }, () => true, onRead);
+    jr.forArc(LEAD);
+    jr.read(true);
+    expect(jr.state().phase).toBe("reading");
+
+    // A forced read arrives while in flight, then the request times out after 6 s slow notice.
+    jr.read(true);
+    vi.advanceTimersByTime(6_000);
+    expect(jr.state().slow).toBe(true);
+
+    queue.shift()!({ ok: false, error: { code: "timeout", message: "Request journal.query timed out" } });
+    await flush();
+    // Must not loop immediately after failure; waits for manual retry or REREAD_MS.
+    expect(gw.request).toHaveBeenCalledTimes(1);
+    expect(jr.state().phase).toBe("unavailable");
+
+    // Manual retry succeeds and delivers entries even if another forced read queues meanwhile.
+    jr.read(true);
+    jr.read(true);
+    queue.shift()!({ ok: true, payload: { ok: true, entries: [{ id: 1, at: NOW - MIN, note: "Decided: ship it." }], nextCursor: null } });
+    await flush();
+    expect(jr.state().phase).toBe("ok");
+    expect(jr.state().entries).toHaveLength(1);
+    expect(gw.request).toHaveBeenCalledTimes(3);
+  });
+
+  it("shares one in-flight arc.records.list call across readers asking for the same kind and params", async () => {
+    const queue: Array<(res: unknown) => void> = [];
+    const gw = { request: vi.fn(() => new Promise((resolve) => queue.push(resolve))) };
+    const a = readApi.reader({ gw: () => gw, chat: () => LEAD }, "decision", () => true, vi.fn(), {
+      params: () => ({ order: "newest", open: false }),
+    });
+    const b = readApi.reader({ gw: () => gw, chat: () => LEAD }, "decision", () => true, vi.fn(), {
+      params: () => ({ open: false, order: "newest" }),
+    });
+    a.forArc(LEAD);
+    b.forArc(LEAD);
+    a.read(true);
+    b.read(true);
+    // Same kind and parameters in flight on one gateway -> only one RPC sent.
+    expect(gw.request).toHaveBeenCalledTimes(1);
+    queue.shift()!(ok([item("D-1111aaaa", "Shared answer", "decided")]));
+    await flush();
+    expect(a.state().items?.map((d) => d.title)).toEqual(["Shared answer"]);
+    expect(b.state().items?.map((d) => d.title)).toEqual(["Shared answer"]);
+  });
+
+  it("keeps items/entries in hand across a failed re-read and retry for the same scope, and clears them on refused or scope change", async () => {
+    const queue: Array<(res: unknown) => void> = [];
+    const gw = { request: vi.fn(() => new Promise((resolve) => queue.push(resolve))) };
+    let repo = "";
+    const r = readApi.reader({ gw: () => gw, chat: () => LEAD }, "decision", () => true, vi.fn(), {
+      page: 24,
+      params: () => (repo ? { open: false, repo } : { open: false }),
+    });
+    r.forArc(LEAD);
+    r.read(true);
+    queue.shift()!(ok([item("D-1111aaaa", "Kept decision", "decided")]));
+    await flush();
+    expect(r.state().phase).toBe("ok");
+
+    // 60 s re-read times out: keeps items in hand alongside phase "unavailable".
+    vi.advanceTimersByTime(60_000);
+    r.read(false);
+    queue.shift()!({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+    await flush();
+    expect(r.state().phase).toBe("unavailable");
+    expect(r.state().items?.map((d) => d.title)).toEqual(["Kept decision"]);
+
+    // Manual retry ("Try again") keeps items while reading and after 6 s slow notice.
+    r.read(true);
+    expect(r.state().phase).toBe("reading");
+    expect(r.state().items?.map((d) => d.title)).toEqual(["Kept decision"]);
+    vi.advanceTimersByTime(6_000);
+    expect(r.state().slow).toBe(true);
+    expect(r.state().items?.map((d) => d.title)).toEqual(["Kept decision"]);
+
+    // Switching repo tab (scope change) drops the old tab's kept items so a failure never keeps them.
+    queue.shift()!(ok([item("D-1111aaaa", "Kept decision", "decided")]));
+    await flush();
+    repo = "example-org/company-records";
+    r.reset();
+    r.read(true);
+    queue.shift()!({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+    await flush();
+    expect(r.state().phase).toBe("unavailable");
+    expect(r.state().items).toBeUndefined();
+
+    // Refused removes kept items even on the same scope.
+    r.read(true);
+    queue.shift()!(ok([item("D-2222bbbb", "Company decision", "decided")]));
+    await flush();
+    expect(r.state().items?.map((d) => d.title)).toEqual(["Company decision"]);
+    vi.advanceTimersByTime(60_000);
+    r.read(false);
+    queue.shift()!({ ok: true, payload: { ok: false, code: "no_record_repo", message: "none" } });
+    await flush();
+    expect(r.state().phase).toBe("refused");
+    expect(r.state().items).toBeUndefined();
+
+    // journalReader also keeps its entries on a failed re-read and while retrying.
+    const jQueue: Array<(res: unknown) => void> = [];
+    const jGw = { request: vi.fn(() => new Promise((resolve) => jQueue.push(resolve))) };
+    const jr = readApi.journalReader({ gw: () => jGw, chat: () => LEAD }, () => true, vi.fn());
+    jr.forArc(LEAD);
+    jr.read(true);
+    jQueue.shift()!({ ok: true, payload: { ok: true, entries: [{ id: 1, at: NOW - MIN, note: "Decided: keep entries." }], nextCursor: null } });
+    await flush();
+    expect(jr.state().entries).toHaveLength(1);
+    vi.advanceTimersByTime(60_000);
+    jr.read(false);
+    jQueue.shift()!({ ok: false, error: { code: "timeout", message: "Request journal.query timed out" } });
+    await flush();
+    expect(jr.state().phase).toBe("unavailable");
+    expect(jr.state().entries).toHaveLength(1);
+    jr.read(true);
+    expect(jr.state().phase).toBe("reading");
+    expect(jr.state().entries).toHaveLength(1);
   });
 });

@@ -49,7 +49,7 @@ import { isPlayerOnePlanProvider } from "../../canon/player-one-plans.js";
 import { providerConsumerLabel } from "../../canon/provider-account-subject.js";
 import { isProviderExtensionInstalled, isRuntimeNativeProvider } from "../../canon/provider-extension-installed.js";
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
-import { isCuratedProvider } from "../../catalog/curated-models.js";
+import { curatedProviderAccount, isCuratedProvider } from "../../catalog/curated-models.js";
 import type { ProviderOfferKind } from "../../catalog/provider-offers.js";
 import { getRuntimeConfigSnapshot, loadConfig, readConfigSourceForProjection } from "../../config/io.js";
 import { isPlainRouterPathSegment, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
@@ -58,13 +58,18 @@ import type { PluginManifestRecord } from "../../plugins/manifest-registry.js";
 import { selectActiveProviderManifestRecords } from "../../plugins/providers.js";
 import type { ProviderConnectCardMeta, ProviderHeaderChipMode, ProviderUiMeta } from "../../plugins/types.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
-import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
+import { AMAZON_BEDROCK_PROVIDER_ID, isBedrockConverseApi } from "../amazon-bedrock-region.js";
+import { bedrockHostCredentialsEnabled } from "../aws-credentials.js";
+import { HOST_CLOUD_PROVIDERS, resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { getKnownProvider, isUserAddressProvider } from "../providers/known-providers.js";
+import { wouldTurnOnEndPlayerOneFreeTrial } from "../providers/player-one-plans-own-chat.js";
+import { SWITCH_ONLY_META_KEY } from "../providers/store.js";
 import { getVirtualAccountAdapter, type VirtualAccountVia } from "../providers/virtual-account-adapter.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { keyNeverUsedReason, retiredProviderNotice } from "./extension-ready.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
+import { storedProfilePlanOverage } from "./may-bill.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
 import { accountOwnerBillingView } from "./owner-billing-read.js";
 import {
@@ -72,6 +77,7 @@ import {
   billingPhraseOfStoredProfile,
   chatRoutabilityOfProfile,
   isPlaceStepOpen,
+  planQuestionOpen,
 } from "./routability.js";
 import { loadAuthProfileStoreForAgent } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
@@ -422,6 +428,12 @@ export type ProviderInfo = {
    *  as Ollama), so its "api_key" type names the connection, not a key the
    *  operator pays through. Present only then. */
   keyless?: true;
+  /** Keyless config rows only: where the endpoint runs, as `"this machine"` for
+   *  a loopback address or the host name alone elsewhere (`displayableEndpointLocation`).
+   *  Never holds a scheme, path, port, query, fragment, or userinfo, stays absent
+   *  when no address is known or the row uses host Google Cloud credentials, and is
+   *  stripped for sandboxed agents (`providers-sandbox-emails.ts`). */
+  endpointLocation?: string;
   /** Masked key/token preview, e.g. "sk-ant-...3f2a". */
   preview?: string;
   /** Parsed account identity for OAuth profiles (email, plan, org). */
@@ -455,6 +467,12 @@ export type ProviderInfo = {
    *  through the canon derivation with alias normalisation, so consumers never
    *  re-derive it. */
   providerSwitchedOff: boolean;
+  /** On a switched-off row: switching it on can add to a bill its chip doesn't show, and which sentence the page puts
+   *  beside the switch (`switchOnBillingOf`). */
+  switchOnCanBill?: SwitchOnBilling;
+  /** On a switched-off row: switching the provider back on would make an own chat account routable for chat while
+   *  a Player One free trial account is stored (`wouldTurnOnEndPlayerOneFreeTrial`), ending the free trial. */
+  switchOnEndsTrial?: true;
   /** Canonical provider id for dispatch + the providers store (e.g.
    *  GEMINI_API_KEY -> "google"). Set on env-source rows so a migrated
    *  auth-profile lines up with what dispatch actually consults. */
@@ -623,6 +641,12 @@ export type ProviderInfo = {
   missingExtensionHint?: string;
   /** True when the provider itself has been retired (not merely uninstalled), so the UI does not advise reinstalling. */
   extensionRetired?: true;
+  /** Reconnecting this account via `providers.connect` ends the operator's stored free Player One AI trial. */
+  reconnectEndsTrial?: true;
+  /** Reconnecting with "on a plan" enabled ends the operator's stored free Player One AI trial. */
+  reconnectEndsTrialIfOnPlan?: true;
+  /** Arc could not read its account store to tell whether reconnecting this account ends a free Player One AI trial. */
+  reconnectEndsTrialUnknown?: true;
   /** True on an API key its provider never uses: no extension would make it serve, so the UI advises none. */
   keyNeverUsed?: true;
   /** Header status tile rendering mode derived from the active provider extension manifest. */
@@ -630,6 +654,12 @@ export type ProviderInfo = {
   /** Display name, logo token, and service family derived from the active provider extension manifest. */
   providerDisplay?: ProviderDisplayMeta;
 };
+/**
+ * What can bill once a switched-off provider is on: `ollama_cloud`, only the models an Ollama passes on to Ollama Cloud;
+ * `any_use`, whatever it serves (the host's own cloud login, an endpoint elsewhere, a router's accounts).
+ */
+export type SwitchOnBilling = "any_use" | "past_plan" | "ollama_cloud" | "unknown_past_plan";
+
 /** What the Accounts row of a sign-in held on a computer shows. */
 export type MachineSignInRow = {
   /** The Sidekick node that holds the sign-in. */
@@ -718,6 +748,7 @@ export const ENV_VAR_CANONICAL_PROVIDER: Record<string, string> = {
 type StoreProviderRow = {
   id: string;
   type: string;
+  api?: string;
   baseUrl?: string;
   discovery: boolean;
   enabled: boolean;
@@ -745,6 +776,82 @@ export function displayableRouterAddress(baseUrl: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+const HOST_GOOGLE_CREDENTIAL_PROVIDERS = new Set(["google-vertex", "anthropic-vertex"]);
+
+function isLoopbackHostname(host: string): boolean {
+  const bare = host.endsWith(".") ? host.slice(0, -1) : host;
+  if (LOOPBACK_HOSTS.has(bare) || bare === "::1") {
+    return true;
+  }
+  return /^127\.(?:[0-9]{1,3}\.){2}[0-9]{1,3}$/.test(bare) || /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(bare);
+}
+
+/**
+ * Where a keyless endpoint runs: `"this machine"` for a loopback address, or the host name alone elsewhere.
+ * Never returns a full URL, scheme, path, query, fragment, port (numeric or named), or anything before `@`,
+ * and rejects non-http(s) or malformed addresses by returning `undefined`.
+ */
+export function displayableEndpointLocation(baseUrl: unknown): string | undefined {
+  if (typeof baseUrl !== "string") {
+    return undefined;
+  }
+  const trimmed = baseUrl.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      return undefined;
+    }
+    const rawHost = url.hostname.trim().toLowerCase();
+    const host = rawHost.endsWith(".") ? rawHost.slice(0, -1) : rawHost;
+    if (!host) {
+      return undefined;
+    }
+    if (isLoopbackHostname(host)) {
+      return "this machine";
+    }
+    return host;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Resolve `endpointLocation` for a keyless config/store row (`source: "config"`, `keyless: true`), on and off alike.
+ * Config `baseUrl` wins over `providers.db`'s `base_url` when present (mirroring `applyProvidersOverlay`). Rows backed
+ * by the host's own Google Cloud credentials or router connections get nothing here.
+ */
+function resolveKeylessEndpointLocation(
+  providerId: string,
+  configProviders: Readonly<Record<string, unknown>>,
+  storeRows: readonly StoreProviderRow[],
+): string | undefined {
+  const normalizedId = normalizeProviderIdForAuth(providerId);
+  if (HOST_GOOGLE_CREDENTIAL_PROVIDERS.has(normalizedId) || resolveHostCloudCredential(normalizedId) !== null) {
+    return undefined;
+  }
+  if (isUserAddressProvider(normalizedId)) {
+    return undefined;
+  }
+  const storeRow =
+    storeRows.find((r) => r.id === providerId) ??
+    storeRows.find((r) => normalizeProviderIdForAuth(r.id) === normalizedId);
+  if (storeRow?.type.trim().toLowerCase() === "cliproxy") {
+    return undefined;
+  }
+  const configEntry = configProviders[providerId];
+  const configBaseUrl =
+    configEntry &&
+    typeof configEntry === "object" &&
+    typeof (configEntry as { baseUrl?: unknown }).baseUrl === "string" &&
+    (configEntry as { baseUrl: string }).baseUrl.trim()
+      ? (configEntry as { baseUrl: string }).baseUrl
+      : undefined;
+  return displayableEndpointLocation(configBaseUrl ?? storeRow?.baseUrl);
 }
 
 /**
@@ -785,7 +892,7 @@ type RouterAddressFacts = {
 };
 
 /**
- * Enabled provider ids held in the providers store (`<state>/providers.db`).
+ * The provider rows held in the providers store (`<state>/providers.db`), switched off ones included.
  *
  * Model-system v2 moved provider CONNECTION out of `models.providers` and into
  * this store. On a tenant the retired connection scrub cleaned, or a provider
@@ -797,8 +904,9 @@ type RouterAddressFacts = {
  * (e.g. a keyless-local ollama) reads as "no credentials" and onboarding is
  * wrongly re-triggered on a fully configured tenant (issue #94).
  *
- * Read-only, connection-only (the store never holds credentials), enabled rows
- * only -- mirrors the overlay. Fail-open: any error (no db, no table, locked)
+ * Read-only, connection-only (the store never holds credentials). Only enabled
+ * rows count as a connection, as in the overlay (`checkOnboardStatus`).
+ * Fail-open: any error (no db, no table, locked)
  * yields an empty set, so onboarding falls back to the config/profile/env view.
  */
 function readStoreProviderRows(stateDir: string): StoreProviderRow[] {
@@ -807,10 +915,11 @@ function readStoreProviderRows(stateDir: string): StoreProviderRow[] {
     const db = new sqlite.DatabaseSync(path.join(stateDir, "providers.db"), { readOnly: true });
     try {
       const rows = db
-        .prepare(`SELECT id, type, base_url, discovery, enabled, meta_json FROM providers`)
+        .prepare(`SELECT id, type, api, base_url, discovery, enabled, meta_json FROM providers`)
         .all() as Array<{
         id: string;
         type: string | null;
+        api: string | null;
         base_url: string | null;
         discovery: number | null;
         enabled: number;
@@ -821,6 +930,7 @@ function readStoreProviderRows(stateDir: string): StoreProviderRow[] {
         return {
           id: r.id,
           type: r.type ?? "",
+          ...(r.api ? { api: r.api } : {}),
           ...(typeof r.base_url === "string" && r.base_url.trim() ? { baseUrl: r.base_url.trim() } : {}),
           discovery: (r.discovery ?? 0) !== 0,
           enabled: r.enabled !== 0,
@@ -850,8 +960,12 @@ function parseRowMeta(raw: string | null): Record<string, unknown> | undefined {
   }
 }
 
-function enabledStoreProviderIds(rows: readonly StoreProviderRow[]): string[] {
-  return rows.filter((row) => row.enabled).map((row) => row.id);
+/**
+ * The store rows that hold a connection, switched on or off: an off one keeps its Accounts row, where the operator
+ * switches it back on. A row that only holds the switch of a sign-in is no connection of its own.
+ */
+function connectionStoreRows(rows: readonly StoreProviderRow[]): StoreProviderRow[] {
+  return rows.filter((row) => row.enabled || row.meta?.[SWITCH_ONLY_META_KEY] !== true);
 }
 
 /**
@@ -1325,13 +1439,80 @@ function runsWithoutKey(
   );
 }
 
+/** How one provider is connected, from its 1p.json entry (no `type`) or its providers.db row. */
+type ConnectionFacts = { type?: string; api?: unknown; auth?: unknown; baseUrl?: unknown };
+
+/** An Ollama under any name, wherever it runs. Ollama Cloud speaks the same API and is a provider of its own. */
+function isOllamaServer(provider: string, connections: readonly ConnectionFacts[]): boolean {
+  if (provider === "cloud-ollama") {
+    return false;
+  }
+  return (
+    provider === "ollama" ||
+    connections.some((c) => (c.type === undefined ? c.api === "ollama" : c.type.trim().toLowerCase() === "ollama"))
+  );
+}
+
+/**
+ * What can bill once a switched-off row's provider is on, where the row's own billing chip doesn't say it; undefined
+ * for nothing. An account's chip says how it bills, except for an Ollama's cloud models, an account on a
+ * plan-unless-declined provider that can still bill (`any_use`, since pre-v4.1.1 connections saved "on a plan" from a
+ * default-on switch and a pay-as-you-go account can bill from the first use), a plan whose catalogue entry marks
+ * per-token extra charges (`past_plan`, billing only beyond the plan), and a plan whose extra charges are unknown to
+ * Arc (`unknown_past_plan`, via `storedProfilePlanOverage`). A row without an account has no chip: it can bill unless
+ * it is an endpoint whose every known address is on this machine and that doesn't sign its calls with the host's cloud
+ * login. An environment key calls nothing, but its provider may run on that login.
+ */
+function switchOnBillingOf(
+  row: ProviderInfo,
+  connections: readonly ConnectionFacts[],
+  bedrockLogin: boolean,
+  store?: CoreAuthProfileStore,
+): SwitchOnBilling | undefined {
+  const provider = normalizeProviderIdForAuth(row.canonicalProvider ?? row.provider);
+  if (isOllamaServer(provider, connections)) {
+    return "ollama_cloud";
+  }
+  if (row.source === "profile") {
+    if (!store) {
+      return undefined;
+    }
+    if (planQuestionOpen(store, row.id)) {
+      return "any_use";
+    }
+    const planOverage = storedProfilePlanOverage(store, row.id);
+    if (!planOverage) {
+      return undefined;
+    }
+    // Pre-v4.1.1 accounts on a plan-unless-declined provider saved accountPlan="on" from a switch
+    // that defaulted on, so "beyond your plan" can be untrue for a Pay as you go account.
+    if (curatedProviderAccount(store.profiles?.[row.id]?.provider ?? "")?.planUnlessDeclined === true) {
+      return "any_use";
+    }
+    return planOverage === "charges" ? "past_plan" : "unknown_past_plan";
+  }
+  const awsSdk = connections.some((c) => c.auth === "aws-sdk");
+  if (row.source === "env") {
+    const hostLogin =
+      provider === AMAZON_BEDROCK_PROVIDER_ID ? bedrockLogin : resolveHostCloudCredential(provider) !== null;
+    return awsSdk || hostLogin ? "any_use" : undefined;
+  }
+  const addresses = connections.map((c) => c.baseUrl).filter(Boolean);
+  const onThisMachine = addresses.length > 0 && addresses.every(isLoopbackUrl);
+  const signsWithHostLogin =
+    awsSdk ||
+    HOST_CLOUD_PROVIDERS.has(provider) ||
+    connections.some((c) => typeof c.api === "string" && isBedrockConverseApi(c.api));
+  return onThisMachine && !signsWithHostLogin ? undefined : "any_use";
+}
+
 /**
  * Check whether the runtime has any LLM credentials configured.
  * Looks at three sources:
  * 1. auth-profiles.json across all agent dirs (tokens, OAuth, API keys)
  * 2. Well-known LLM env vars in the current process environment
  * 3. models.providers in the runtime config + the providers store (the v2
- *    connection home; see enabledStoreProviderIds) -- operator-configured
+ *    connection home; see readStoreProviderRows) -- operator-configured
  *    providers, whether they still live in the config or have been scrubbed
  *    into the store.
  */
@@ -1341,6 +1522,9 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
   const providers: ProviderInfo[] = [];
   const seenProfileIds = new Set<string>();
   const virtualProfileIds = new Set<string>();
+  const profileStoreById = new Map<string, CoreAuthProfileStore>();
+  const loadedStores: CoreAuthProfileStore[] = [];
+  const now = Date.now();
   // Per-provider account failover order (store.order), merged across agent dirs
   // (first store with an entry wins; single-store has just one). Returned so the
   // UI can render + persist accounts in the same order the fallback engine uses.
@@ -1385,6 +1569,8 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
     const store = loadAuthProfileStoreForAgent(agentDir, {
       mode: "canonical-no-external-sync",
     }) as AuthProfileStore;
+    const coreStore = store as unknown as CoreAuthProfileStore;
+    loadedStores.push(coreStore);
     for (const [prov, ids] of Object.entries(store.order ?? {})) {
       if (accountOrder[prov] || !Array.isArray(ids)) {
         continue;
@@ -1440,6 +1626,7 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
         const row: MachineSignInRow =
           typeof restingUntil === "number" && restingUntil > Date.now() ? { ...parsedRow, restingUntil } : parsedRow;
         seenProfileIds.add(profileId);
+        profileStoreById.set(profileId, coreStore);
         sources.push(`profile:${profileId}`);
         const operatorDisable = store.operatorDisabled?.[profileId];
         providers.push({
@@ -1496,6 +1683,7 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
       }
 
       seenProfileIds.add(profileId);
+      profileStoreById.set(profileId, coreStore);
       sources.push(`profile:${profileId}`);
       const operatorDisable = store.operatorDisabled?.[profileId];
       const virtualCred = isVirtualAccountCredential(c as CoreAuthProfileCredential)
@@ -1620,11 +1808,13 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
   // both empty -- credentials may still come from profiles, env, or the store.
   let configEnvVars: Record<string, unknown> = {};
   let configProviders: Record<string, unknown> = {};
+  let bedrockLogin = bedrockHostCredentialsEnabled(undefined);
   try {
     const cfg = JSON.parse(fs.readFileSync(getConfigPath(), "utf-8")) as {
       env?: { vars?: Record<string, unknown> };
-      models?: { providers?: Record<string, unknown> };
+      models?: { providers?: Record<string, unknown>; bedrockDiscovery?: { enabled?: boolean } };
     };
+    bedrockLogin = bedrockHostCredentialsEnabled({ models: { bedrockDiscovery: cfg.models?.bedrockDiscovery } });
     configEnvVars = cfg.env?.vars ?? {};
     configProviders = cfg.models?.providers ?? {};
   } catch {
@@ -1683,11 +1873,16 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
   // (never a credential), so each overlaid entry is keyless and the curated-
   // keyless skip below still applies: a scrubbed keyless ollama counts (it is
   // non-curated and genuinely runnable), a keyless curated catalogue id does not.
+  // A switched-off one is listed by the same rule, so it can be switched back on, but never counted: it serves nothing.
   const storeOnlyProviderIds = new Set<string>();
-  for (const id of enabledStoreProviderIds(storeRows)) {
+  const listedNotCounted = new Set<string>();
+  for (const { id, enabled } of connectionStoreRows(storeRows)) {
     if (!Object.prototype.hasOwnProperty.call(configProviders, id)) {
       configProviders[id] = {};
       storeOnlyProviderIds.add(id);
+      if (!enabled) {
+        listedNotCounted.add(id);
+      }
     }
   }
 
@@ -1712,7 +1907,9 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
     if (!storeOnlyProviderIds.has(id) && !keylessAllowed) {
       continue;
     }
-    sources.push(`config:${id}`);
+    if (!listedNotCounted.has(id)) {
+      sources.push(`config:${id}`);
+    }
     providers.push({
       id: `${id}:config`,
       provider: id,
@@ -1728,9 +1925,54 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
   // with an address shows it (host and path) in its window. Virtual accounts behind an adapter are ordinary accounts
   // and never carry the router's own address, management-key state, or router panel controls.
   const addressFacts = readRouterAddressFacts(storeRows);
+  const connectionsOf = (provider: string): ConnectionFacts[] => {
+    const wanted = normalizeProviderIdForAuth(provider);
+    const entries = Object.entries(configProviders).filter(
+      ([id, entry]) => entry && typeof entry === "object" && normalizeProviderIdForAuth(id) === wanted,
+    );
+    return [
+      ...entries.map(([, entry]) => {
+        const { api, auth, baseUrl } = entry as Record<string, unknown>;
+        return { api, auth, baseUrl };
+      }),
+      ...storeRows.filter((row) => normalizeProviderIdForAuth(row.id) === wanted),
+    ];
+  };
   for (const row of providers) {
     const isVirtual = row.source === "profile" && virtualProfileIds.has(row.id);
     const facts = row.source === "env" || isVirtual ? undefined : addressFacts.get(row.provider.trim().toLowerCase());
+    if (row.providerSwitchedOff) {
+      const billing = facts?.routerType
+        ? "any_use"
+        : switchOnBillingOf(
+            row,
+            connectionsOf(row.canonicalProvider ?? row.provider),
+            bedrockLogin,
+            row.source === "profile" ? profileStoreById.get(row.id) : undefined,
+          );
+      if (billing) {
+        row.switchOnCanBill = billing;
+      }
+      const target = {
+        providerId: row.canonicalProvider ?? row.provider,
+        profileId: row.id,
+        providerStayedOff: true,
+        accountStayedOff: false,
+      };
+      if (
+        loadedStores.some((store) =>
+          wouldTurnOnEndPlayerOneFreeTrial({
+            store,
+            rows: storeRows,
+            target,
+            now,
+            switchedOffProviders: disabledProviders,
+          }),
+        )
+      ) {
+        row.switchOnEndsTrial = true;
+      }
+    }
     if (facts?.needsAddress) {
       row.needsAddress = true;
     }
@@ -1752,6 +1994,12 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
         if (managementHold) {
           row.routerManagementHeldUntil = managementHold.until;
         }
+      }
+    }
+    if (row.source === "config" && row.keyless === true && !facts?.routerType) {
+      const endpointLocation = resolveKeylessEndpointLocation(row.provider, configProviders, storeRows);
+      if (endpointLocation) {
+        row.endpointLocation = endpointLocation;
       }
     }
     Object.assign(row, resolveRowExtensionMetadata(row, manifestSnapshot));

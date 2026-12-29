@@ -55,6 +55,7 @@ import {
   installOperatorChatBridge,
   type OperatorChatBridge,
 } from "../../runtime/src/channels/operator/request-entries.js";
+import { switchContactMode } from "../../runtime/src/notifications/index.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
@@ -375,6 +376,7 @@ describe("operator_notify (B2)", () => {
 
     expect(answer).toEqual({
       notified: true,
+      inInbox: true,
       channels: ["telegram", "in-app"],
       failedChannels: [],
     });
@@ -446,6 +448,36 @@ describe("operator_notify (B2)", () => {
 
     await createOperatorNotifyTool("main").execute("id", { message: "quiet one", urgency: "fyi" });
     expect(sent.map((s) => s.channel)).toEqual(["slack"]);
+  });
+
+  it("reports that a quiet notice in Sleep mode is in the Inbox and not resent", async () => {
+    switchContactMode({ modeId: "sleep" });
+
+    const answer = payload(
+      await createOperatorNotifyTool("general").execute("id", {
+        message: "Quiet status report",
+        urgency: "low",
+      }),
+    );
+
+    expect(answer).toEqual({
+      notified: true,
+      inInbox: true,
+      channels: [],
+      failedChannels: [],
+      mode: "Sleep",
+      note: "Recorded in the operator's Inbox. No channel was pinged because the operator's active mode (Sleep) does not send alerts for low notices. Do not resend.",
+    });
+    expect(sent).toEqual([]);
+    const row = getDb()
+      .prepare("SELECT question, status, cancelReason, noticeUnread FROM operator_requests")
+      .get() as Record<string, unknown>;
+    expect(row).toEqual({
+      question: "Quiet status report",
+      status: "cancelled",
+      cancelReason: "notify_only",
+      noticeUnread: 1,
+    });
   });
 });
 

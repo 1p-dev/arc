@@ -19,9 +19,9 @@ import { clearModelsListCacheForTests, modelsHandlers } from "./models.js";
 
 // The router connection's own rows (one "CLIProxyAPI" group in the picker holding every model).
 const CATALOG: ModelCatalogEntry[] = [
-  { id: "claude-opus-5-5", name: "Claude Opus 5.5", provider: "cliproxy" },
+  { id: "claude-opus-5-6", name: "Claude Opus 5.6", provider: "cliproxy" },
   { id: "gemini-4-neon-high", name: "Gemini 4 Neon", provider: "cliproxy" },
-  { id: "claude-opus-5-5", name: "Claude Opus 5.5", provider: "anthropic" },
+  { id: "claude-opus-5-6", name: "Claude Opus 5.6", provider: "anthropic" },
   { id: "gpt-test-a", name: "A", provider: "openai" },
 ];
 
@@ -98,7 +98,7 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
   it("leaves out a connection row a synced account in a real service serves", async () => {
     saveAuthProfileStore(
       routerStore({
-        "anthropic:via:cliproxy:a1": account("anthropic", "a1", ["claude-opus-5-5"]),
+        "anthropic:via:cliproxy:a1": account("anthropic", "a1", ["claude-opus-5-6"]),
         // Antigravity stores the base id and maps it to the router's effort-suffixed wire id.
         "google-antigravity:via:cliproxy:a2": account("google-antigravity", "a2", ["gemini-4-neon"], {
           "gemini-4-neon": "gemini-4-neon-high",
@@ -106,16 +106,16 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
       }),
       resolvePlayerOneCodingAgentDir(),
     );
-    expect(await listedProviders()).toEqual(["anthropic/claude-opus-5-5", "openai/gpt-test-a"]);
+    expect(await listedProviders()).toEqual(["anthropic/claude-opus-5-6", "openai/gpt-test-a"]);
   });
 
   it("keeps a connection row no synced account serves (an unprefixed account's model)", async () => {
     saveAuthProfileStore(
-      routerStore({ "anthropic:via:cliproxy:a1": account("anthropic", "a1", ["claude-opus-5-5"]) }),
+      routerStore({ "anthropic:via:cliproxy:a1": account("anthropic", "a1", ["claude-opus-5-6"]) }),
       resolvePlayerOneCodingAgentDir(),
     );
     expect(await listedProviders()).toEqual([
-      "anthropic/claude-opus-5-5",
+      "anthropic/claude-opus-5-6",
       "cliproxy/gemini-4-neon-high",
       "openai/gpt-test-a",
     ]);
@@ -123,12 +123,12 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
 
   it("keeps the rows of an account whose backend maps to no service and stays under the router's provider", async () => {
     saveAuthProfileStore(
-      routerStore({ "cliproxy:via:cliproxy:a3": account("cliproxy", "a3", ["claude-opus-5-5", "gemini-4-neon-high"]) }),
+      routerStore({ "cliproxy:via:cliproxy:a3": account("cliproxy", "a3", ["claude-opus-5-6", "gemini-4-neon-high"]) }),
       resolvePlayerOneCodingAgentDir(),
     );
     expect(await listedProviders()).toEqual([
-      "anthropic/claude-opus-5-5",
-      "cliproxy/claude-opus-5-5",
+      "anthropic/claude-opus-5-6",
+      "cliproxy/claude-opus-5-6",
       "cliproxy/gemini-4-neon-high",
       "openai/gpt-test-a",
     ]);
@@ -138,25 +138,26 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
     saveAuthProfileStore(
       {
         ...routerStore({
-          "anthropic:via:cliproxy:a1": account("anthropic", "a1", ["claude-opus-5-5"]),
-          "anthropic:via:cliproxy:a2": account("anthropic", "a2", ["claude-opus-5-5"]),
+          "anthropic:via:cliproxy:a1": account("anthropic", "a1", ["claude-opus-5-6"]),
+          "anthropic:via:cliproxy:a2": account("anthropic", "a2", ["claude-opus-5-6"]),
         }),
         arcUse: { "anthropic:via:cliproxy:a2": { allowed: false, by: "operator", at: "2026-12-06T16:00:00.000Z" } },
       } as AuthProfileStore,
       resolvePlayerOneCodingAgentDir(),
     );
     // The unprefixed row no synced account serves would go to the router's plain pool, which may choose a2.
-    expect(await listedProviders()).toEqual(["anthropic/claude-opus-5-5", "openai/gpt-test-a"]);
+    expect(await listedProviders()).toEqual(["anthropic/claude-opus-5-6", "openai/gpt-test-a"]);
   });
 
   it("leaves out a router's rows for ids the catalogue retired, and keeps current and unknown ones", async () => {
-    // CLIProxyAPI's built-in Claude list: Opus 4.6 (since catalogue revision 236), Opus 4.7 and Sonnet 4.5 are
-    // superseded and Sonnet 4.6 is paused, and the preview id is one the catalogue has never listed. GPT-6.3 Astra is a
-    // current manual-only row: it stays.
+    // CLIProxyAPI's built-in Claude list: Opus 4.6, Opus 4.7, Opus 5.5 and Sonnet 4.5 are superseded and Sonnet 4.6 is
+    // paused, and the preview id is one the catalogue has never listed. GPT-6.3 Astra is a current manual-only row: it
+    // stays.
     const served = [
       "claude-opus-4-6",
       "claude-opus-4-7",
       "claude-opus-5-5",
+      "claude-opus-5-6",
       "claude-sonnet-4-5",
       "claude-sonnet-4-6",
       "claude-router-only-preview",
@@ -174,7 +175,7 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
       resolvePlayerOneCodingAgentDir(),
     );
     expect(await listedProviders(catalog)).toEqual([
-      "anthropic/claude-opus-5-5",
+      "anthropic/claude-opus-5-6",
       "anthropic/claude-router-only-preview",
       "cliproxy/gemini-4-neon-high",
       "cliproxy/gpt-6.3-astra",
@@ -185,8 +186,8 @@ describe("models.list and a router connection's own rows (Option A, T-1206)", ()
   it("keeps a router's rows while it has no synced account, so its models stay reachable", async () => {
     saveAuthProfileStore(routerStore(), resolvePlayerOneCodingAgentDir());
     expect(await listedProviders()).toEqual([
-      "anthropic/claude-opus-5-5",
-      "cliproxy/claude-opus-5-5",
+      "anthropic/claude-opus-5-6",
+      "cliproxy/claude-opus-5-6",
       "cliproxy/gemini-4-neon-high",
       "openai/gpt-test-a",
     ]);

@@ -4,6 +4,7 @@ import { parseVirtualVia, type VirtualAccountVia } from "@/lib/accountPoolDispla
 import { parseAccountTraining, parseAccountUses, type AccountTrainingInfo, type AccountUsesView } from "@/lib/accountUse";
 import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
 import { parseMachineSignInRow } from "@/lib/machineSignIn";
+import { parseOwnerBillingView, type OwnerBillingView } from "@/lib/ownerBilling";
 import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
 import {
   extensionStatusFromWire,
@@ -81,6 +82,8 @@ export type ProviderAccount = {
   placeStepOpen?: boolean;
   /** Vendor data-training policy from the catalogue (`training`). */
   training?: AccountTrainingInfo;
+  /** Operator-set connection and per-model billing overrides from `onboard.status` (`ownerBilling`). */
+  ownerBilling?: OwnerBillingView;
 };
 
 /** Durable operator intent on one account: not to be used, for a time or
@@ -198,6 +201,7 @@ export type ProviderProfileRow = {
   routable?: boolean;
   placeStepOpen?: boolean;
   training?: AccountTrainingInfo;
+  ownerBilling?: OwnerBillingView;
 };
 
 /** Static usage kind declared by a provider's plugin manifest (`providerUsage[id].usageKind`) on `onboard.status`. */
@@ -303,6 +307,7 @@ type OnboardProvider = {
   routable?: boolean;
   placeStepOpen?: boolean;
   training?: unknown;
+  ownerBilling?: unknown;
 };
 
 // onboard.status reads from disk (plus a cooldown-guarded backfill), so it's
@@ -400,6 +405,7 @@ export async function loadProviderAccounts(
           const providerDisplay = parseProviderUiMeta(p.providerDisplay);
           const uses = parseAccountUses(p.uses, p.agentUse);
           const training = parseAccountTraining(p.training);
+          const ownerBilling = parseOwnerBillingView(p.ownerBilling);
           if (p.catalogueAccount !== undefined) {
             for (const id of [p.provider, p.canonicalProvider]) {
               if (id) catalogueAccounts[id.toLowerCase()] = p.catalogueAccount;
@@ -469,6 +475,7 @@ export async function loadProviderAccounts(
               ...(typeof p.routable === "boolean" ? { routable: p.routable } : {}),
               ...(p.placeStepOpen === true ? { placeStepOpen: true } : {}),
               ...(training ? { training } : {}),
+              ...(ownerBilling ? { ownerBilling } : {}),
             };
           }
           if (p.provider && p.usageKind === "cpa-key-billing" && extensionStatus !== "extension_not_installed") {
@@ -513,6 +520,7 @@ export async function loadProviderAccounts(
             ...(typeof p.routable === "boolean" ? { routable: p.routable } : {}),
             ...(p.placeStepOpen === true ? { placeStepOpen: true } : {}),
             ...(training ? { training } : {}),
+            ...(ownerBilling ? { ownerBilling } : {}),
           };
           // byProfile keeps EVERY account (the per-chip join source).
           byProfile[p.id] = account;

@@ -8,6 +8,7 @@ import {
   type OwnerBillingView,
   ownerBillingStatusLine,
 } from "@/lib/ownerBilling";
+import { ExpandingBody } from "@/components/ui/ExpandingBody";
 import { cn } from "@/lib/utils";
 import { ModelBillingOverrides, type OwnerBillingModelItem } from "./ModelBillingOverrides";
 
@@ -128,7 +129,7 @@ export function AccountOwnerBilling({
                   : ""}
             </span>
           </button>
-          {modelsOpen ? (
+          <ExpandingBody open={modelsOpen}>
             <div id={overridesPanelId}>
               <ModelBillingOverrides
                 profileId={profileId}
@@ -141,7 +142,7 @@ export function AccountOwnerBilling({
                 onClearAll={onClearModelOverrides}
               />
             </div>
-          ) : null}
+          </ExpandingBody>
         </div>
       ) : null}
     </div>

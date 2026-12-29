@@ -1,3 +1,5 @@
+import type { PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
+import { billingCanCost, billingPhraseFromWire } from "@/lib/billingPhrase";
 import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 
 /**
@@ -40,6 +42,35 @@ export function turnOffFor(use: string): string {
 export function meaningIndexTurnOffNote(elsewhere: boolean): string {
   const until = elsewhere ? "you turn it back on or rebuild on another model" : "you turn it back on";
   return `Search chats by meaning is built on this model. If you turn it off for memory search, searching by meaning pauses until ${until}. Until then, chat searches use words only.`;
+}
+
+export const MEANING_INDEX_STILL_USES = "Search chats by meaning still uses this model.";
+export const MEANING_INDEX_STILL_USES_PROVIDER = "Search chats by meaning still uses a model of this provider.";
+
+/** Whether a lower-list Memory search row is the billing model Search chats by meaning still uses. */
+export function meaningIndexStillUsesRow(row: PurposeListRow): boolean {
+  return (
+    row.meaningIndex === true &&
+    billingCanCost(billingPhraseFromWire(row.billing)) &&
+    row.usable !== false &&
+    !row.ignored &&
+    row.switch !== "off" &&
+    row.decidedBy !== "off" &&
+    row.decidedBy !== "account" &&
+    !row.needsOk
+  );
+}
+
+/** The `notRoutable` row that Search chats by meaning still uses and bills, if any. */
+export function activeBillingMeaningIndexRow(lists: PurposeLists | undefined): PurposeListRow | undefined {
+  return Array.isArray(lists?.notRoutable) ? lists.notRoutable.find(meaningIndexStillUsesRow) : undefined;
+}
+
+/** Whether `provider` owns the `notRoutable` billing model that Search chats by meaning still uses. */
+export function meaningIndexUsesProvider(lists: PurposeLists | undefined, provider: string | undefined): boolean {
+  const row = activeBillingMeaningIndexRow(lists);
+  const id = provider?.trim().toLowerCase();
+  return Boolean(row && id && (row.provider.toLowerCase() === id || row.settingId?.toLowerCase() === id));
 }
 
 /** The announcement a screen reader hears after a move. */

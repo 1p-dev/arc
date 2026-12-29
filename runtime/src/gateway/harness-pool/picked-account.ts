@@ -18,6 +18,7 @@ import { resolveAuthProfileOrder } from "../../agents/auth-profiles/order.js";
 import { formatPinYieldNotice } from "../../agents/auth-profiles/pin-yield-notice.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
+import { withholdsMemoryNotes, withholdsOperatorFacts } from "../../agents/prompt/operator-section.js";
 import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { ensureVirtualAccountAdapterLoaded } from "../../agents/providers/virtual-account-adapter.js";
 import {
@@ -187,7 +188,10 @@ export function announcePickYield(params: {
     pruneMapToMaxSize(startsTold, MAX_SESSIONS);
   }
   turn.announced.add(told);
-  const sandboxed = sessionSandboxedOrUnknown({ cfg: params.cfg, sessionKey: params.sessionKey });
+  const sandboxed =
+    sessionSandboxedOrUnknown({ cfg: params.cfg, sessionKey: params.sessionKey }) ||
+    withholdsOperatorFacts({ sessionKey: params.sessionKey }) ||
+    withholdsMemoryNotes({ sessionKey: params.sessionKey });
   const notice = formatPinYieldNotice({
     store,
     pinnedProfileId: picked,

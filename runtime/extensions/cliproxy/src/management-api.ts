@@ -493,11 +493,11 @@ export async function requestCliProxyManagement(params: {
   }
   const managementKey = typeof params.managementKey === "string" ? params.managementKey.trim() : "";
   if (!managementKey) {
-    throw new CliProxyManagementError("Router management key is empty: relink it on Accounts");
+    throw new CliProxyManagementError("Router management key is empty: relink it on Accounts & Pools");
   }
   if (PLACEHOLDER_MANAGEMENT_KEY_RE.test(managementKey)) {
     throw new CliProxyManagementError(
-      "Router management key looks like an unresolved placeholder: relink it on Accounts",
+      "Router management key looks like an unresolved placeholder: relink it on Accounts & Pools",
     );
   }
   const url = new URL(params.root.href);

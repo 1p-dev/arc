@@ -27,7 +27,7 @@ function makeEntry(overrides: Partial<SessionEntry> = {}): SessionEntry {
     sessionId: "sess-1",
     updatedAt: 1000,
     providerOverride: "anthropic",
-    modelOverride: "claude-opus-5-5",
+    modelOverride: "claude-opus-5-6",
     ...overrides,
   } as SessionEntry;
 }
@@ -52,20 +52,20 @@ describe("reconcileSessionModelPin", () => {
     clearDiscoveredModelMetadata();
   });
   it("lazily applies migrated-model-pin redirects without scanning", () => {
-    const entry = makeEntry({ providerOverride: "cliproxy", modelOverride: "claude-opus-5-5" });
+    const entry = makeEntry({ providerOverride: "cliproxy", modelOverride: "claude-opus-5-6" });
     const result = reconcileSessionModelPinDetailed({
       entry,
       cfg: {},
       deps: {
         resolveMigratedModelRef: (ref) =>
-          ref === "cliproxy/claude-opus-5-5" ? "anthropic/claude-opus-5-5" : undefined,
+          ref === "cliproxy/claude-opus-5-6" ? "anthropic/claude-opus-5-6" : undefined,
         evaluate: () => makeVerdict({}),
       },
     });
     expect(result.migrated).toBe(true);
     expect(result.changed).toBe(true);
     expect(entry.providerOverride).toBe("anthropic");
-    expect(entry.modelOverride).toBe("claude-opus-5-5");
+    expect(entry.modelOverride).toBe("claude-opus-5-6");
   });
 
   it("keeps operator pin when enabled (including Only when picked) and clears temporaryFallback on recovery", () => {
@@ -109,7 +109,7 @@ describe("reconcileSessionModelPin", () => {
   it("repins once lazily to active enabled default and emits repinNotice when pin is disabled", () => {
     const entry = makeEntry({
       providerOverride: "anthropic",
-      modelOverride: "claude-opus-5-5",
+      modelOverride: "claude-opus-5-6",
       authProfileOverride: "anthropic:default",
     });
     const result = reconcileSessionModelPinDetailed({
@@ -123,7 +123,7 @@ describe("reconcileSessionModelPin", () => {
             pickable: false,
             enabled: false,
             reason: "disabled_model_for_kind",
-            explanation: "Claude Opus 5.5 is switched off for Chat.",
+            explanation: "Claude Opus 5.6 is switched off for Chat.",
             readyProfiles: [],
           }),
         resolveDefaultRoute: () => ({
@@ -139,9 +139,9 @@ describe("reconcileSessionModelPin", () => {
     expect(entry.modelOverride).toBe("gpt-6-sol");
     expect(entry.authProfileOverride).toBeUndefined();
     expect(entry.repinNotice).toEqual({
-      oldModel: "anthropic/claude-opus-5-5",
+      oldModel: "anthropic/claude-opus-5-6",
       newModel: "openai-codex/gpt-6-sol",
-      reason: "Claude Opus 5.5 is switched off for Chat.",
+      reason: "Claude Opus 5.6 is switched off for Chat.",
       at: 42_000,
     });
     expect(result.repinNotice).toEqual(entry.repinNotice);
@@ -150,7 +150,7 @@ describe("reconcileSessionModelPin", () => {
   it("keeps the pin intact and emits temporaryFallback when all accounts are cooling or unreachable", () => {
     const entry = makeEntry({
       providerOverride: "anthropic",
-      modelOverride: "claude-opus-5-5",
+      modelOverride: "claude-opus-5-6",
     });
     const result = reconcileSessionModelPinDetailed({
       entry,
@@ -162,7 +162,7 @@ describe("reconcileSessionModelPin", () => {
             pickable: false,
             enabled: true,
             reason: "cooldown_account_model",
-            explanation: "Claude Opus 5.5 is temporarily cooling on its accounts.",
+            explanation: "Claude Opus 5.6 is temporarily cooling on its accounts.",
             retryAt: 99_000,
             readyProfiles: [],
           }),
@@ -176,11 +176,11 @@ describe("reconcileSessionModelPin", () => {
     expect(result.repinned).toBe(false);
     // Pin is NOT cleared or overwritten.
     expect(entry.providerOverride).toBe("anthropic");
-    expect(entry.modelOverride).toBe("claude-opus-5-5");
+    expect(entry.modelOverride).toBe("claude-opus-5-6");
     expect(entry.repinNotice).toBeUndefined();
     expect(entry.temporaryFallback).toEqual({
       active: true,
-      pinnedModel: "anthropic/claude-opus-5-5",
+      pinnedModel: "anthropic/claude-opus-5-6",
       fallbackModel: "openai-codex/gpt-6-sol",
       reason: "cooldown_account_model",
       retryAt: 99_000,
@@ -197,7 +197,7 @@ describe("reconcileSessionModelPin", () => {
     (does, _whose, by) => {
       const temporaryFallback = {
         active: true as const,
-        pinnedModel: "anthropic/claude-opus-5-5",
+        pinnedModel: "anthropic/claude-opus-5-6",
         fallbackModel: "openai-codex/gpt-6-sol",
         reason: "cooldown_account_model" as const,
       };
@@ -217,28 +217,28 @@ describe("reconcileSessionModelPin", () => {
       });
       expect(entry.temporaryFallback).toEqual(does === "keeps" ? temporaryFallback : undefined);
       expect(result.repinned).toBe(false);
-      expect(entry.modelOverride).toBe("claude-opus-5-5");
+      expect(entry.modelOverride).toBe("claude-opus-5-6");
     },
   );
 
   it("never lets Antigravity hijack a direct Anthropic pin", () => {
     const entry = makeEntry({
       providerOverride: "anthropic",
-      modelOverride: "claude-opus-5-5",
+      modelOverride: "claude-opus-5-6",
     });
     const result = reconcileSessionModelPinDetailed({
       entry,
       cfg: {},
       deps: {
         evaluate: (query) => {
-          expect(query.modelRef).toEqual({ provider: "anthropic", model: "claude-opus-5-5" });
+          expect(query.modelRef).toEqual({ provider: "anthropic", model: "claude-opus-5-6" });
           return makeVerdict({ readyProfiles: ["anthropic:direct", "anthropic:via:cliproxy:c1"] });
         },
       },
     });
     expect(result.repinned).toBe(false);
     expect(entry.providerOverride).toBe("anthropic");
-    expect(entry.modelOverride).toBe("claude-opus-5-5");
+    expect(entry.modelOverride).toBe("claude-opus-5-6");
   });
 
   it("preserves defaultRoute.primaryProfileId on lazy repin and honours :via: authProfileOverride during evaluation", () => {
@@ -721,7 +721,7 @@ describe("reconcileSessionModelPin removed account gate", () => {
     setupRemoved(["anthropic:removed-direct"]);
     const entry = makeEntry({
       providerOverride: "anthropic",
-      modelOverride: "claude-opus-5-5",
+      modelOverride: "claude-opus-5-6",
       authProfileOverride: "anthropic:removed-direct",
       authProfileOverrideSource: "user",
     });
@@ -754,7 +754,7 @@ describe("reconcileSessionModelPin removed account gate", () => {
 
     expect(result.repinned).toBe(false);
     expect(entry.providerOverride).toBe("anthropic");
-    expect(entry.modelOverride).toBe("claude-opus-5-5");
+    expect(entry.modelOverride).toBe("claude-opus-5-6");
     expect(entry.authProfileOverride).toBe("anthropic:removed-direct");
     expect(entry.repinNotice).toBeUndefined();
   });
@@ -763,7 +763,7 @@ describe("reconcileSessionModelPin removed account gate", () => {
     setupRemoved(["anthropic:removed-direct"]);
     const entry = makeEntry({
       providerOverride: "anthropic",
-      modelOverride: "claude-opus-5-5@anthropic:removed-direct",
+      modelOverride: "claude-opus-5-6@anthropic:removed-direct",
     });
     const store = {
       version: 1,
@@ -794,7 +794,7 @@ describe("reconcileSessionModelPin removed account gate", () => {
 
     expect(result.repinned).toBe(false);
     expect(entry.providerOverride).toBe("anthropic");
-    expect(entry.modelOverride).toBe("claude-opus-5-5@anthropic:removed-direct");
+    expect(entry.modelOverride).toBe("claude-opus-5-6@anthropic:removed-direct");
     expect(entry.repinNotice).toBeUndefined();
   });
 
@@ -802,7 +802,7 @@ describe("reconcileSessionModelPin removed account gate", () => {
     setupRemoved(["anthropic:via:cliproxy:a2"]);
     const entry = makeEntry({
       providerOverride: "anthropic",
-      modelOverride: "claude-opus-5-5@anthropic:via:cliproxy:a2",
+      modelOverride: "claude-opus-5-6@anthropic:via:cliproxy:a2",
     });
     const store = { version: 1, profiles: {} } as never;
 
@@ -830,7 +830,7 @@ describe("reconcileSessionModelPin removed account gate", () => {
 
     expect(result.repinned).toBe(false);
     expect(entry.providerOverride).toBe("anthropic");
-    expect(entry.modelOverride).toBe("claude-opus-5-5@anthropic:via:cliproxy:a2");
+    expect(entry.modelOverride).toBe("claude-opus-5-6@anthropic:via:cliproxy:a2");
     expect(entry.repinNotice).toBeUndefined();
   });
 

@@ -69,6 +69,18 @@ const AGENTS = [
   { id: "books", name: "Bookkeeping and receipts assistant", identity: { name: "Bookkeeping and receipts assistant", avatarUrl: face("B", "#e8d9c4") } },
 ];
 
+/** The start of each chat's last reply, for the second line of its row; the last chat has none. */
+const CHAT_REPLIES: Record<number, string> = {
+  1: "Booked for two on Wednesday at seven.",
+  2: "The winter timetable is in the shared folder, with both evening classes.",
+  3: "Three nights near the river, and flights that land at nine.",
+  4: "Four decisions and two open questions, all in the notes.",
+  5: "Classes are up on last quarter; the shop is level.",
+  6: "Two novels and the book on glazes.",
+  7: "Raised beds by the wall, then the herbs.",
+  8: "The plumber comes on Thursday at ten.",
+};
+
 /** A chat row as `sidebar.chats.list` returns it, `hoursAgo` back from load. */
 function chat(n: number, title: string, hoursAgo: number, extra: { isPinned?: boolean; unread?: boolean; agentId?: string } = {}) {
   const at = new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
@@ -85,10 +97,21 @@ function chat(n: number, title: string, hoursAgo: number, extra: { isPinned?: bo
     updatedAt: at,
     lastTextAt: at,
     lastText: null,
+    lastOperatorAt: at,
+    lastReply: CHAT_REPLIES[n] ?? null,
   };
 }
 
 type ChatRow = ReturnType<typeof chat>;
+
+/** The galleries' `pictures=1`: chats with a picture of their own and several agents, one of them unread. */
+const CHAT_PICTURES: Record<number, Record<string, unknown>> = {
+  1: { avatarKind: "icon", avatarValue: "lucide:brain" },
+  2: { agentCount: 3, unreadAgentCount: 2 },
+  3: { avatarKind: "image", avatarValue: "gallery" },
+  4: { avatarKind: "icon", avatarValue: "lucide:briefcase", agentCount: 2, unread: true, unreadAgentCount: 1 },
+  5: { agentCount: 4 },
+};
 
 /** The mock's list: a pinned chat, today's, yesterday's and older ones, one unread. */
 const ALL_CHATS: ChatRow[] = [
@@ -398,15 +421,40 @@ function answer(
       // One page, no folders: the cursor page is empty, a folder page too.
       if (params.cursor || params.folder) return { sessions: [], nextCursor: null };
       const agentId = typeof params.agentId === "string" ? params.agentId : null;
-      const sessions = CHATS.filter((row) => !row.isPinned && (agentId === null || row.agentId === agentId));
+      const pinned = params.pinnedOnly === true;
+      const sessions = CHATS.filter((row) => row.isPinned === pinned && (agentId === null || row.agentId === agentId)
+        && (params.unreadState === undefined || row.unread === (params.unreadState === "unread")));
       return { sessions, nextCursor: null, folderStats: [], folderPages: [] };
     }
+    case "orchestration.events.cursor":
+      return { cursor: 0 };
+    case "sidebar.chats.get":
+      return { session: CHATS.find((row) => row.sessionKey === params.sessionKey) ?? null };
     case "session_index.list": {
       const agentId = typeof params.agentId === "string" ? params.agentId : null;
       const pinned = params.isPinned === true;
       const sessions = CHATS.filter((row) => (pinned ? row.isPinned : true) && (agentId === null || row.agentId === agentId));
       return { sessions, total: sessions.length };
     }
+    case "sidebar.chats.unread_summary": {
+      const unread = CHATS.filter((row) => row.unread && (!params.agentId || row.agentId === params.agentId)).length;
+      return { all: unread, byProject: unread > 0 ? { [PROJECT_ID]: unread } : {} };
+    }
+    case "session_index.mark_all_read": {
+      const projectId = typeof params.projectId === "string" ? params.projectId : null;
+      const agentId = typeof params.agentId === "string" ? params.agentId : null;
+      const kinds = Array.isArray(params.kinds) ? params.kinds : null;
+      const matches = CHATS.filter((row) => row.unread
+        && (projectId === null || row.projectId === projectId)
+        && (agentId === null || row.agentId === agentId)
+        && (kinds === null || kinds.includes("chat")));
+      if (!params.dryRun) {
+        for (const row of matches) Object.assign(row, { unread: false, unreadAgentCount: 0 });
+      }
+      return { count: matches.length };
+    }
+    case "project.avatar.icons.search":
+      return { icons: [] };
     case "trash.count":
       return { count: 3 };
     case "search.query":
@@ -442,24 +490,29 @@ function answer(
       return { prefs: {} };
     case "providers.health":
       return { updatedAt: Date.now(), issues: bell.alert ? [signedOutIssue()] : [] };
+    case "usage.status":
+      return { updatedAt: Date.now(), providers: [] };
     case "onboard.status":
       // Two subscription accounts and a local model server, so the corner's provider segment reads "3 ok" as an
-      // instance with providers does, rather than a bare 0.
+      // instance with providers does, rather than a bare 0. `headerChipMode` is what gives each its tile; without it none
+      // is counted and none can raise `alert=1`.
       return {
         providers: [
           {
             id: "anthropic:default",
             provider: "anthropic",
             type: "oauth",
+            headerChipMode: "usage",
             account: { provider: "anthropic", profileSource: "oauth", email: "ada@example.com", planLabel: "Max", fetchedAt: Date.now() },
           },
           {
             id: "openai-codex:default",
             provider: "openai-codex",
             type: "oauth",
+            headerChipMode: "usage",
             account: { provider: "openai-codex", profileSource: "oauth", email: "ada@example.com", planLabel: "Pro", fetchedAt: Date.now() },
           },
-          { id: "ollama:default", provider: "ollama", type: "api_key" },
+          { id: "ollama:default", provider: "ollama", type: "api_key", headerChipMode: "token-count" },
         ],
         accountOrder: {},
       };
@@ -486,6 +539,7 @@ class FakeGateway {
       "project.pin.set",
       "project.members.list",
       "sidebar.chats.list",
+      "sidebar.chats.get",
       "session_index.list",
       "system.resources.status",
       "system.resources.history",
@@ -495,15 +549,50 @@ class FakeGateway {
     events: ["system.resources.pressure", "projects.updated", "agents.updated", "session_index.updated"],
   };
   private readonly subs = new Map<string, Set<(payload: unknown) => void>>();
+  private readonly events: Array<Record<string, unknown> & { seq: number }> = [];
 
   constructor(
     private readonly chats: ChatRow[],
     private readonly sharing: GallerySharing | null,
     private readonly projects: typeof PROJECTS,
     private readonly bell: GalleryBell,
-  ) {}
+    countsUnread: boolean,
+  ) {
+    if (countsUnread) this.features.methods.push("sidebar.chats.unread_summary");
+  }
+
+  /** The person writes in a chat, a new one when `title` is given, and its agent answers: the event stream tells it. */
+  say(n: number, lastReply: string, title?: string): void {
+    const at = new Date().toISOString();
+    if (title) this.chats.unshift(chat(n, title, 0));
+    const row = this.chats.find((candidate) => candidate.sessionId === `s-${n}`);
+    if (!row) return;
+    Object.assign(row, { lastReply, lastTextAt: at, lastOperatorAt: at, updatedAt: at });
+    this.chats.sort((a, b) => b.lastTextAt.localeCompare(a.lastTextAt));
+    this.events.push({
+      seq: this.events.length + 1,
+      type: "session_index.updated",
+      entityId: row.sessionKey,
+      payload: { action: "operator_message", agentId: row.agentId },
+    });
+  }
+
+  private setPicture(id: string, params: Record<string, unknown>): ResponseFrame {
+    const row = this.chats.find((candidate) => candidate.sessionKey === params.sessionKey);
+    if (!row) return { type: "res", id, ok: false, error: { code: "INVALID_REQUEST", message: "There is no such chat." } };
+    const { kind, value } = params.picture as { kind: string; value?: string };
+    const picture = { avatarKind: kind, avatarValue: kind === "image" ? "gallery" : value ?? null };
+    Object.assign(row, picture);
+    this.events.push({ seq: this.events.length + 1, type: "session_index.updated", entityId: row.sessionKey, payload: { action: "picture" } });
+    return { type: "res", id, ok: true, payload: { ok: true, ...picture } };
+  }
 
   async request(method: string, params: Record<string, unknown> = {}): Promise<ResponseFrame> {
+    if (method === "orchestration.events.since") {
+      const events = this.events.filter((event) => event.seq > Number(params.cursor ?? 0));
+      return { type: "res", id: method, ok: true, payload: { events, nextCursor: this.events.length } };
+    }
+    if (method === "sidebar.chats.set_picture") return this.setPicture(method, params);
     return { type: "res", id: method, ok: true, payload: answer(method, params, this.chats, this.sharing, this.projects, this.bell) };
   }
 
@@ -533,7 +622,8 @@ class FakeGateway {
 
 /**
  * A connected stand-in gateway; `chats: false` gives the empty chat list (the first-run look), `sharing` one chat that
- * shares, `projects` that many more projects after the two, `bell` a provider alert and a notice for the bell.
+ * shares, `projects` that many more projects after the two, `bell` a provider alert and a notice for the bell,
+ * `newerChats` that many chats from the last minutes above the others, `pictures` chats with a picture and several agents, and the unread counts.
  */
 export function createShellGateway(
   {
@@ -541,9 +631,18 @@ export function createShellGateway(
     sharing = null,
     projects = 0,
     bell = { alert: false, notices: false },
-  }: { chats?: boolean; sharing?: GallerySharing | null; projects?: number; bell?: GalleryBell } = {},
+    newerChats = 0,
+    pictures = false,
+  }: { chats?: boolean; newerChats?: number; pictures?: boolean; sharing?: GallerySharing | null; projects?: number; bell?: GalleryBell } = {},
 ): GatewayClient {
-  return new FakeGateway(chats ? ALL_CHATS : [], sharing, [...PROJECTS, ...extraProjects(projects)], bell) as unknown as GatewayClient;
+  const newer = Array.from({ length: newerChats }, (_, index) => chat(101 + index, `Newer chat ${index + 1}`, (index + 1) / 60));
+  return new FakeGateway(chats ? [...newer, ...ALL_CHATS].map((row) => ({ ...row, ...(pictures ? CHAT_PICTURES[Number(row.sessionId.slice(2))] : {}) })) : [], sharing, [...PROJECTS, ...extraProjects(projects)], bell, pictures) as unknown as GatewayClient;
+}
+
+/** Lets a browser spec have messages arrive: `window.__gallerySay(chat, reply, title?)`. */
+export function publishGallerySay(gateway: GatewayClient): void {
+  const fake = gateway as unknown as FakeGateway;
+  Object.assign(window, { __gallerySay: fake.say.bind(fake) });
 }
 
 /**

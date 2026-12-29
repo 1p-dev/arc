@@ -108,6 +108,10 @@ describe("MemoryAccessPanel", () => {
     expect(
       screen.getByRole("radio", { name: /Read and search only/ }),
     ).toBeChecked();
+    // Only the chosen row has an edge; the other keeps a clear one of the same width, so nothing moves.
+    const rowOf = (name: RegExp) => screen.getByRole("radio", { name }).closest("label");
+    expect(rowOf(/Read and search only/)).toHaveClass("border", "border-primary");
+    expect(rowOf(/Read, search and update/)).toHaveClass("border", "border-transparent");
     fireEvent.click(
       screen.getByRole("radio", { name: /Read, search and update/ }),
     );

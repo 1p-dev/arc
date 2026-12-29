@@ -330,6 +330,73 @@ describe("rows queued for an idle session share the turn the first one starts", 
   });
 });
 
+describe("a halt during a batch", () => {
+  const HALTED_AT = 5_000;
+
+  /** The guard as the halt drives it: a stop at work holds the session, and a halt drops what was queued before it. */
+  function haltGuard() {
+    const state = { stopping: false, haltedAt: undefined as number | undefined, kept: [] as string[] };
+    const preHalt: NonNullable<Deps["preHalt"]> = {
+      heldSessions: () => (state.stopping ? [CHAT] : []),
+      shouldDrop: (item) => state.haltedAt !== undefined && item.createdAt < state.haltedAt,
+      keep: (item) => {
+        state.kept.push(item.idempotencyKey);
+      },
+    };
+    return { state, preHalt };
+  }
+
+  it("runs none of the batch again once the halt cut its turn, and keeps each message", async () => {
+    const { state, preHalt } = haltGuard();
+    const runs = fakeRuns({
+      end: () => {
+        state.haltedAt = HALTED_AT;
+        return "fail";
+      },
+    });
+    const harness = createHarness(runs, { preHalt });
+    harness.queue([agentRow("a1"), agentRow("a2"), agentRow("a3")]);
+    harness.service.start();
+    await harness.runUntilEmpty();
+
+    expect(runs.turns).toEqual(["a1"]);
+    expect(runs.steers.get(1)?.map((steer) => steer.key)).toEqual(["a2", "a3"]);
+    expect(runs.drained).toEqual([]);
+    expect(state.kept.toSorted()).toEqual(["a1", "a2", "a3"]);
+    for (const key of ["a1", "a2", "a3"]) {
+      expect(harness.service.deliveryStatus({ sessionKey: CHAT, idempotencyKey: key }).status).toBe("dropped");
+    }
+  });
+
+  it("steers no further follower into a turn a stop is cutting, and drops it at the halt", async () => {
+    const { state, preHalt } = haltGuard();
+    const runs = fakeRuns({
+      refuse: () => {
+        // The stop begins as the first follower joins, before the second one's worker runs.
+        state.stopping = true;
+        return false;
+      },
+    });
+    const harness = createHarness(runs, { preHalt });
+    const [, , third] = harness.queue([agentRow("a1"), agentRow("a2"), agentRow("a3")]);
+    harness.service.start();
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    expect(runs.offers.get(1)).toEqual(["a2"]);
+    expect(runs.drained).toEqual(["a2"]);
+    expect(harness.store.get(third)?.attempts).toBe(0);
+    expect(harness.store.get(third)?.leaseOwner).toBeUndefined();
+
+    state.haltedAt = HALTED_AT;
+    state.stopping = false;
+    await harness.runUntilEmpty();
+    expect(runs.turns).toEqual(["a1"]);
+    expect(state.kept).toEqual(["a3"]);
+    expect(harness.service.deliveryStatus({ sessionKey: CHAT, idempotencyKey: "a3" }).status).toBe("dropped");
+  });
+});
+
 /**
  * Each stamp that keeps a row on a turn of its own, as it would sit on a stored row. Some of them can never pass the
  * stored-payload check on a teammate's interrupt row, so the delivery path refuses them anyway; the eligibility rule

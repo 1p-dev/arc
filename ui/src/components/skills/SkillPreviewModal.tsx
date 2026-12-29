@@ -9,6 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { FileText, Loader2, X } from "lucide-react";
+import { QuietScroller } from "@/components/QuietScroller";
 import FileViewer from "@/components/workspace/FileViewer";
 import { GatewayContext } from "@/gateway/store";
 import { inferMimeType } from "@/lib/file-mime";
@@ -261,7 +262,10 @@ export default function SkillPreviewModal({
       {/* Body: file list + viewer */}
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
         {/* File list */}
-        <div className="max-h-36 w-full shrink-0 overflow-y-auto border-b border-border bg-card/40 sm:max-h-none sm:w-64 sm:border-b-0 sm:border-r">
+        <QuietScroller
+          frameClassName="max-h-36 w-full shrink-0 border-b border-border bg-card/40 sm:max-h-none sm:w-64 sm:border-b-0 sm:border-r"
+          className="overflow-y-auto"
+        >
           {listLoading && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground p-4">
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -292,7 +296,7 @@ export default function SkillPreviewModal({
               </button>
             ))}
           </div>
-        </div>
+        </QuietScroller>
 
         {/* Notes, then the viewer */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">

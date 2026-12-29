@@ -54,6 +54,7 @@ export {
   chartValueText,
   isAllowedLinkHref,
   isAllowedMediaUrl,
+  childrenOnlyControls,
   choiceRevealed,
   readChoiceReveal,
   readChart,

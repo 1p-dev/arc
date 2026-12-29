@@ -4,6 +4,8 @@ import type { ModelChoice } from "@/monitors/hooks";
 import type { AccountKind } from "@/lib/accountKind";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { modelNotRoutablePresentation } from "@/lib/notRoutable";
+import { hasPoolPlacedRefusal } from "@/lib/pickerProviderState";
+import { ExpandingBody } from "@/components/ui/ExpandingBody";
 import { cn } from "@/lib/utils";
 import { capabilityChips, modelDetailLines, modelDocsLink, type ModelRowFacts } from "./pickerRows";
 import {
@@ -90,7 +92,7 @@ export function ModelRow({
   const unusable = facts.disabled || runOnRefusal !== undefined;
   const notRoutable = modelNotRoutablePresentation(model);
   const servingRefusalText =
-    facts.servingRefusal && groupOffInArc
+    facts.servingRefusal && groupOffInArc && hasPoolPlacedRefusal(model)
       ? "Off in Arc. Switch it on in Accounts to use it."
       : facts.servingRefusal;
 
@@ -123,9 +125,6 @@ export function ModelRow({
       data-highlighted={highlighted || undefined}
       className={cn(
         "relative rounded-[9px] transition-colors",
-        // The fill runs 8px under an open card, as the mock's `.m` padding
-        // keeps it; a margin on the card would collapse out of the row.
-        expanded && "pb-2",
         highlighted ? ROW_CURRENT : !unusable && ROW_HOVER,
       )}
     >
@@ -287,16 +286,19 @@ export function ModelRow({
           aria-hidden
         />
       </button>
-      {expanded && (
+      {/* The fill runs 8px under an open card, as the mock's `.m` padding keeps it: inside what opens, so it comes and
+          goes with the card. */}
+      <ExpandingBody open={expanded} className="pb-2">
         <ModelDetails
           id={detailsId}
           name={facts.name}
           model={model}
           accountKind={accountKind}
           harness={facts.harness}
+          groupOffInArc={groupOffInArc}
           onMoreDetails={onMoreDetails}
         />
-      )}
+      </ExpandingBody>
     </div>
   );
 }
@@ -314,6 +316,7 @@ function ModelDetails({
   model,
   accountKind,
   harness,
+  groupOffInArc,
   onMoreDetails,
 }: {
   id: string;
@@ -321,9 +324,10 @@ function ModelDetails({
   model: ModelChoice;
   accountKind: AccountKind | undefined;
   harness: boolean;
+  groupOffInArc?: boolean;
   onMoreDetails: () => void;
 }) {
-  const lines = modelDetailLines(model, accountKind, undefined, { harness });
+  const lines = modelDetailLines(model, accountKind, undefined, { harness, groupOffInArc });
   const docs = modelDocsLink(model);
   return (
     <div

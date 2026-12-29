@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ChevronDown, Info, TriangleAlert } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Notice, NoticeText } from "@/components/ui/notice";
-import { mayChargePastPlan, usesInBillLine, type UsedForRow } from "@/gateway/accountUsedFor";
+import { usesInBillLine, type UsedForRow } from "@/gateway/accountUsedFor";
 import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 import { cn } from "@/lib/utils";
 import { listSentence } from "./usedForWords";
@@ -28,10 +28,8 @@ export interface ProvidersBillLineProps {
   /** Opens an account's panel and brings it into view. */
   onShow: (profileId: string) => void;
   /**
-   * Every account on the page has the runtime's answer. Without it the line
-   * never says that nothing can add to a bill: a legacy key or a failed read
-   * is no evidence of that. Nor does it while a use is on whose plan charges
-   * for use past what it includes.
+   * Every account on the page has the runtime's answer. Without it, the
+   * warning notes that some accounts could not be read, so there may be more.
    */
   complete: boolean;
 }
@@ -74,21 +72,12 @@ export function ProvidersBillLine({ accounts, quietKinds, onShow, complete }: Pr
     ) : null;
 
   if (total === 0) {
-    if (!complete || accounts.some((account) => mayChargePastPlan(account.rows))) {
-      return quiet ? (
-        <Notice data-bill-line="quiet">
-          <Info aria-hidden="true" />
-          {quiet}
-        </Notice>
-      ) : null;
-    }
-    return (
-      <Notice data-bill-line="none">
+    return quiet ? (
+      <Notice data-bill-line="quiet">
         <Info aria-hidden="true" />
-        <NoticeText>Nothing Arc uses by itself can add to a bill.</NoticeText>
         {quiet}
       </Notice>
-    );
+    ) : null;
   }
   const title = total === 1 ? "1 use can add to a bill" : `${total} uses can add to a bill`;
   return (

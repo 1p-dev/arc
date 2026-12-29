@@ -129,9 +129,9 @@ function VaultDeleteReferences({
         {references.length === 1 ? "1 thing still uses" : `${references.length} things still use`} this item and will break.
         Remove them first, or force delete if that breakage is intended.
       </NoticeText>
-      <div className="mt-3 max-h-48 divide-y divide-border overflow-y-auto rounded-lg bg-card pr-1 shadow-surface">
+      <div className="mt-3 max-h-48 divide-y divide-[hsl(var(--divider))] overflow-y-auto border-y border-[hsl(var(--divider))] pr-1">
         {references.map((reference) => (
-          <div key={`${reference.source}:${reference.referenceId}`} className="px-3 py-2 text-xs">
+          <div key={`${reference.source}:${reference.referenceId}`} className="py-2 text-xs">
             <div className="font-medium capitalize text-foreground">{reference.source.replaceAll("-", " ")}</div>
             <div className="mt-0.5 break-words text-muted-foreground">{reference.location}</div>
             {reference.purpose ? <div className="mt-0.5 break-words text-muted-foreground">{reference.purpose}</div> : null}
@@ -157,7 +157,7 @@ function VaultDeleteGrants({
       <NoticeText>
         {grants.length === 1 ? "1 active grant" : `${grants.length} active grants`} will also be removed.
       </NoticeText>
-      <div className="mt-3 max-h-36 divide-y divide-border overflow-y-auto rounded-lg bg-card pr-1 shadow-surface">
+      <div className="mt-3 max-h-36 divide-y divide-[hsl(var(--divider))] overflow-y-auto border-y border-[hsl(var(--divider))] pr-1">
         {grants.map((grant) => {
           const party = vaultParty(
             {
@@ -169,7 +169,7 @@ function VaultDeleteGrants({
             names,
           );
           return (
-            <div key={grant.id} className="px-3 py-2 text-xs">
+            <div key={grant.id} className="py-2 text-xs">
               <div className="font-medium text-foreground">{party.name}</div>
               <div className="mt-0.5 break-words text-muted-foreground">
                 {party.scope ? `${party.scope} · ` : ""}

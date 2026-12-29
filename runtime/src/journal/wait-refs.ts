@@ -85,7 +85,8 @@ export function resolveWaitRef(
   deps: WaitRefDeps = defaultWaitRefDeps(),
 ): WaitRefStatus {
   switch (wait.kind) {
-    case "session": {
+    case "session":
+    case "review": {
       const row = deps.sessionRow(wait.ref);
       if (!row) {
         return "missing";
@@ -131,6 +132,10 @@ const REFUSALS: Record<Exclude<JournalWait["kind"], "time" | "report">, Partial<
     missing: "no session here has that key: send the session key exactly as a journal read or teammate shows it.",
     ended: "that session has been closed (moved to the Trash), so it will not answer.",
   },
+  review: {
+    missing: "no session here has that key: send the session key exactly as a journal read or teammate shows it.",
+    ended: "that session has been closed (moved to the Trash), so it will not answer.",
+  },
   task: {
     // A task nobody has journaled yet is a warning (a hand-off before the worker's first entry), not a refusal.
     ended: "that task has already ended; read its last entry rather than wait on it.",
@@ -164,7 +169,7 @@ export function checkWaitRef(
   if (refusal) {
     return { ok: false, message: `waitsOn.ref: ${refusal}` };
   }
-  if (wait.kind === "session") {
+  if (wait.kind === "session" || wait.kind === "review") {
     const canonical = deps.sessionRow(wait.ref)?.canonicalKey ?? wait.ref;
     const ref = canonical !== wait.ref ? { ref: canonical } : {};
     return canonical === writer

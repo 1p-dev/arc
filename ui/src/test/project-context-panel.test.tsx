@@ -608,6 +608,10 @@ describe("Project Knowledge context connections", () => {
     expect(
       screen.getByRole("radio", { name: /Use as knowledge/ }),
     ).toBeChecked();
+    // Only the chosen row has an edge; the other keeps a clear one of the same width, so nothing moves.
+    const rowOf = (name: RegExp) => screen.getByRole("radio", { name }).closest("label");
+    expect(rowOf(/Use as knowledge/)).toHaveClass("border", "border-primary");
+    expect(rowOf(/Use and update/)).toHaveClass("border", "border-transparent");
     fireEvent.click(screen.getByRole("button", { name: "Add to project" }));
     await waitFor(() => expect(bulkCalls()).toHaveLength(3));
     expect(bulkCalls()[2]?.[1]).toMatchObject({
@@ -700,7 +704,7 @@ describe("Project Knowledge context connections", () => {
       "Fold connected",
     );
     expect(connectedBadge).toHaveTextContent("Fold connected");
-    expect(connectedBadge).toHaveClass("text-[hsl(var(--status-done))]");
+    expect(connectedBadge).toHaveClass("text-[hsl(var(--tone-success-fg))]");
     expect(connectedBadge.querySelector("svg")).not.toBeNull();
     expect(screen.queryByText("Missing Fold binding")).not.toBeInTheDocument();
     expect(screen.getByText("Fold unavailable")).toBeInTheDocument();

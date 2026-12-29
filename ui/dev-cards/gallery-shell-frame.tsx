@@ -3,12 +3,14 @@
  * frame with its top strip, top row, page and bottom bar, the Menu, the assistant's button, the toasts; on a desktop the
  * sidebar, the Admin rail and the floating corner) around stand-in pages, over the shell galleries' stand-in gateway
  * (gallery-shell-gateway.ts). The pages are stand-ins built from the real `PageShell`, `PageHeader`, the tab strip and
- * the chat `Thread`, because the real pages read far more of the runtime than the stand-in gateway answers. Nothing
+ * the chat `Thread`, because the real pages read far more of the runtime than the stand-in gateway answers; only the
+ * Inbox is the app's own page, over invented entries (gallery-shell-inbox.ts). Nothing
  * here ships; it sits outside the app's entry graph and is served by `vite` from `ui/` at
  * `/dev-cards/gallery-shell-frame.html`. `ui/e2e/mobile-frame.spec.ts` drives it and `gallery-shell-frame.shoot.mjs`
  * shoots it.
  *
  * Query parameters:
+ * - `page=inbox|inbox-entry`: the Inbox, with nothing open or with its first entry open; `others=1` adds its third tab.
  * - `page=new|chat|home|accounts`: the new chat page (the default), an open chat with a long thread, Home (the
  *   Dashboard), or Admin's Accounts page, the page of Frank's screenshot: its assistant's button, its own tabs in the
  *   sticky header and a list long enough to scroll under it.
@@ -17,6 +19,7 @@
  * - `ios=1`: the page reports `navigator.standalone`, as an app added to an iPhone's Home Screen does, so the rules
  *   for its status bar apply: the floor under the clock (lib/installed-app.ts).
  * - `scrolled=1`: the Accounts page starts scrolled, so its sticky header stands over the list.
+ * - `pictures=1`: some chats in the list have a picture of their own or several agents, and the unread counts are known.
  * - `voice=1`: the open chat is in a voice call, its panel (the orb, over the stand-in gateway's call that never
  *   connects) up and the bottom bar closed for it.
  *
@@ -62,12 +65,14 @@ import { SiteAssistProvider, SiteAssistRouteSync, useAssistDefinition } from "..
 import { defineAssist } from "../src/site-assist/schema";
 import SiteAssistButton from "../src/site-assist/SiteAssistButton";
 import { DeferredSiteAssistPanel } from "../src/site-assist/DeferredSiteAssistPanel";
+import Inbox from "../src/pages/Inbox";
 import { createShellGateway } from "./gallery-shell-gateway";
+import { GALLERY_INBOX_ENTRY_ID, withGalleryInbox } from "./gallery-shell-inbox";
 import { GALLERY_SESSION_KEY, GalleryChat, createGalleryThreads } from "./gallery-shell-thread";
 
 const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
-const PAGES = ["new", "chat", "home", "accounts"] as const;
+const PAGES = ["new", "chat", "home", "accounts", "inbox", "inbox-entry"] as const;
 type GalleryPage = (typeof PAGES)[number];
 const page: GalleryPage = PAGES.find((name) => name === params.get("page")) ?? "new";
 document.documentElement.classList.toggle("dark", theme === "dark");
@@ -84,9 +89,12 @@ const ROUTES: Record<GalleryPage, string> = {
   chat: chatPathForSessionKey(GALLERY_SESSION_KEY),
   home: "/dashboard",
   accounts: "/admin/accounts",
+  inbox: "/inbox",
+  "inbox-entry": `/inbox/${GALLERY_INBOX_ENTRY_ID}`,
 };
 
-const gateway = createShellGateway();
+const shellGateway = createShellGateway({ newerChats: Number(params.get("newer")) || 0, pictures: params.get("pictures") === "1" });
+const gateway = page.startsWith("inbox") ? withGalleryInbox(shellGateway, params.get("others") === "1") : shellGateway;
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const THREADS = createGalleryThreads();
 const noop = () => {};
@@ -250,6 +258,8 @@ function Gallery() {
                                           <Route path="/chat/*" element={<ChatStandIn fresh={false} />} />
                                           <Route path="/dashboard" element={<HomeStandIn />} />
                                           <Route path="/admin/accounts" element={<AccountsStandIn />} />
+                                          <Route path="/inbox" element={<Inbox />} />
+                                          <Route path="/inbox/:segment" element={<Inbox />} />
                                           <Route path="*" element={<HomeStandIn />} />
                                         </Route>
                                       </Routes>

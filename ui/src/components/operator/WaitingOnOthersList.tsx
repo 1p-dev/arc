@@ -3,29 +3,22 @@ import EmptyState from "@/components/EmptyState";
 import { QuestionTitle } from "@/components/operator/QuestionText";
 import type { OperatorRequest } from "@/gateway/jobsApi";
 import { isUrgentNotificationLevel, normalizeNotificationLevel } from "@/lib/notification-level";
+import { relativeTime } from "@/lib/relativeTime";
 import { cn } from "@/lib/utils";
 
-function formatAge(iso: string): string {
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return "—";
-  const seconds = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-  if (seconds < 60) return "just now";
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
-  return `${Math.floor(seconds / 86400)}d ago`;
-}
+const formatAge = (iso: string): string => relativeTime(iso) || "—";
 
 function statusMeta(status: OperatorRequest["status"]): { label: string; className: string } {
   switch (status) {
     case "pending":
       return {
         label: "Waiting",
-        className: "bg-[hsl(var(--status-warn))/0.12] text-[hsl(var(--status-warn))]",
+        className: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--tone-warning-fg))]",
       };
     case "answered":
       return {
         label: "Answered",
-        className: "bg-[hsl(var(--status-done))/0.12] text-[hsl(var(--status-done))]",
+        className: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--tone-success-fg))]",
       };
     case "timed_out":
       return {

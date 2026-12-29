@@ -1508,7 +1508,7 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
       expect(opLink, `operator-link ${JSON.stringify(blank)}`).toEqual({
         ok: false,
         code: "empty",
-        message: "Router management key is empty: relink it on Accounts",
+        message: "Router management key is empty: relink it on Accounts & Pools",
       });
 
       const ownerLink = await validateRouterManagementKeyVaultItem(
@@ -1522,7 +1522,7 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
       expect(ownerLink, `owner-held ${JSON.stringify(blank)}`).toEqual({
         ok: false,
         code: "empty",
-        message: "Router management key is empty: relink it on Accounts",
+        message: "Router management key is empty: relink it on Accounts & Pools",
       });
 
       const read = await readRouterManagementKeySecret("dummy-vault-item-1", {
@@ -1531,7 +1531,7 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
       expect(read, `read ${JSON.stringify(blank)}`).toEqual({
         ok: false,
         code: "empty",
-        message: "Router management key is empty: relink it on Accounts",
+        message: "Router management key is empty: relink it on Accounts & Pools",
       });
     }
 
@@ -1542,7 +1542,7 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
       expect(opLink, `operator-link ${placeholder}`).toEqual({
         ok: false,
         code: "placeholder",
-        message: "Router management key looks like an unresolved placeholder: relink it on Accounts",
+        message: "Router management key looks like an unresolved placeholder: relink it on Accounts & Pools",
       });
 
       const read = await readRouterManagementKeySecret("dummy-vault-item-1", {
@@ -1551,7 +1551,7 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
       expect(read, `read ${placeholder}`).toEqual({
         ok: false,
         code: "placeholder",
-        message: "Router management key looks like an unresolved placeholder: relink it on Accounts",
+        message: "Router management key looks like an unresolved placeholder: relink it on Accounts & Pools",
       });
     }
 
@@ -1575,50 +1575,50 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
       {
         label: "empty secret",
         result: { ok: true as const, secret: "" },
-        expectedBody: "Router management key is empty: relink it on Accounts.",
+        expectedBody: "Router management key is empty: relink it on Accounts & Pools.",
       },
       {
         label: "spaces secret",
         result: { ok: true as const, secret: "   " },
-        expectedBody: "Router management key is empty: relink it on Accounts.",
+        expectedBody: "Router management key is empty: relink it on Accounts & Pools.",
       },
       {
         label: "tab/newline secret",
         result: { ok: true as const, secret: "\t\r\n" },
-        expectedBody: "Router management key is empty: relink it on Accounts.",
+        expectedBody: "Router management key is empty: relink it on Accounts & Pools.",
       },
       {
         label: "vault empty code",
         result: {
           ok: false as const,
           code: "empty" as const,
-          message: "Router management key is empty: relink it on Accounts",
+          message: "Router management key is empty: relink it on Accounts & Pools",
         },
-        expectedBody: "Router management key is empty: relink it on Accounts.",
+        expectedBody: "Router management key is empty: relink it on Accounts & Pools.",
       },
       {
         label: "placeholder undefined secret",
         result: { ok: true as const, secret: "undefined" },
-        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
+        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts & Pools.",
       },
       {
         label: "placeholder vault ref secret",
         result: { ok: true as const, secret: "vault:item-1" }, // secret-scan-ok: inert placeholder fixture
-        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
+        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts & Pools.",
       },
       {
         label: "placeholder template secret",
         result: { ok: true as const, secret: "${MANAGEMENT_KEY}" },
-        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
+        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts & Pools.",
       },
       {
         label: "vault placeholder code",
         result: {
           ok: false as const,
           code: "placeholder" as const,
-          message: "Router management key looks like an unresolved placeholder: relink it on Accounts",
+          message: "Router management key looks like an unresolved placeholder: relink it on Accounts & Pools",
         },
-        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
+        expectedBody: "Router management key looks like an unresolved placeholder: relink it on Accounts & Pools.",
       },
     ];
     for (const tc of cases) {

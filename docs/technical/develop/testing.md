@@ -106,20 +106,17 @@ A live run against a real provider is the exception, and the isolation it gives 
 
 Setting a fixture up is the same work whether you do it by hand or ask the assistant: it drives the same runtime methods the pages use, and the Admin pages are where you check the result.
 
-## Take the runner lock
+## Serialising heavy runs on a shared machine
 
-Where several people or agents share one machine and one test runner, anything that must not overlap serialises through `scripts/lock.sh`.
+On a single-user checkout, `scripts/test-all.sh` and `scripts/check-landing.sh` run directly with no lock helper.
 
-1. Check the board: `scripts/lock.sh status`.
-2. Wrap the batch, declaring how long you expect to hold it. The command to run follows the bare separator:
+Where several people or agents share one machine, point `TEST_ALL_LOCK` (or `CHECK_LANDING_LOCK` for `scripts/check-landing.sh`) at an external lock helper so heavy runs serialise under the `test-runner` resource instead of competing for CPU and memory:
 
-   ```
-   scripts/lock.sh run --for 90 test-runner "issue 640 gate" -- scripts/test-all.sh
-   ```
+```sh
+TEST_ALL_LOCK=/path/to/lock-helper bash scripts/test-all.sh
+```
 
-3. Release by finishing. `run` holds a kernel lock for the wrapped command, so a crash or a kill releases it and there is never a stale lock to clear. `claim` exists for work spread across many tool calls and carries a TTL instead.
-
-Every spelling of the resource (`vitest`, `vitest-sweep`, `typecheck`, `tests` and the rest) folds onto the canonical name `test-runner`, because two agents holding two spellings are racing rather than queueing. `scripts/test-all.sh` takes the lock itself and refuses to run without the helper.
+When `TEST_ALL_LOCK` (or `CHECK_LANDING_LOCK`) is explicitly set, the script wraps itself through that helper and refuses to run if the path is missing rather than proceeding unlocked. Pass `--no-lock` to `scripts/test-all.sh` when you already hold the lock.
 
 ## The fail-before rule
 
@@ -133,8 +130,8 @@ A pin that has never failed has proven nothing.
 
 ## What a change must not do
 
-- **No full suite on a shared machine without the lock.** `scripts/test-all.sh` is 19 lanes and measured 86 minutes on 2026-08-31, when it was 18.
-- **No test against an installation in use.** `evals/` and `platform-tests/smoke/` are non-hermetic and are not run as a gate or as a suite-wide live run. A single file from them runs only as a named live proof, under the runner lock, with any receiver or port forward torn down afterwards. `npm run test:smoke` and `npm run test:e2e` in `platform-tests/` still name the quarantined directories, so they collect nothing.
+- **Do not run the full suite concurrently on a shared machine.** `scripts/test-all.sh` runs 27 lanes across runtime, UI, platform tests, services and type-checks (`scripts/test-all.sh --list` prints them) and takes over an hour on one host; serialise heavy runs with `TEST_ALL_LOCK` where a machine is shared.
+- **No test against an installation in use.** `evals/` and `platform-tests/smoke/` are non-hermetic and are not run as a gate or as a suite-wide live run. Run a single file from them only as a named live proof against a disposable installation, with any receiver or port forward torn down afterwards.
 - **No `--maxWorkers` through `pnpm test`.** The runner already sets it per lane, and vitest refuses a second value during argument parsing, so the run dies in under a second having collected nothing.
 - **No bare `npx vitest run` from `runtime/`.** It loads the default config and sweeps suites the runner deliberately withholds, producing hundreds of failures that read like a broken platform.
 - **Do not pass file filters through the `pnpm test` script inside `platform-tests/` or `ui/`.** In `platform-tests/` the argument separator reaches the bare package script and the filters are ignored, so unrelated suites start; in `ui/` the script is a bare `vitest run` and all files are collected. Use `pnpm exec vitest run <files>` in both, and read the file count in the summary.

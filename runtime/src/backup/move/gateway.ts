@@ -22,16 +22,15 @@ import type {
   ReauthProof,
 } from "../full-contracts.js";
 import { holdsAdmin } from "../gateway-paging.js";
-import type { ReauthClient } from "../reauth.js";
+import { verifySignedInAdminRestoreCaller, type BrowserRevealClient } from "../reauth.js";
 import { backupMove } from "./consumer.js";
 import { MoveSourceError } from "./errors.js";
 import { MovePullError } from "./target.js";
 
 type Respond = (ok: boolean, payload?: unknown, error?: { code: string; message: string; details?: unknown }) => void;
 
-type MoveGatewayClient = ReauthClient & {
-  connect?: { scopes?: unknown; client?: { id?: unknown } | null } | null;
-  internal?: { localHostOperator?: boolean } | null;
+type MoveGatewayClient = BrowserRevealClient & {
+  connect?: { scopes?: unknown; device?: { id?: string } | null; client?: { id?: unknown } | null } | null;
 };
 
 type MoveGatewayConnection = { principal?: { id?: string } };
@@ -137,6 +136,11 @@ export function registerBackupMoveGatewayMethods(api: MoveGatewayApi, options: M
   });
 
   api.registerGatewayMethod("backup.pull.start", async ({ params, respond, client }) => {
+    const admin = verifySignedInAdminRestoreCaller({ client });
+    if (!admin.ok) {
+      respond(false, undefined, { code: admin.code, message: admin.message });
+      return;
+    }
     const request: PullStartRequest = {
       code: typeof params?.code === "string" ? params.code : "",
       // As sent: `verifyReauthProof` reads and checks its shape, once.
@@ -149,7 +153,12 @@ export function registerBackupMoveGatewayMethods(api: MoveGatewayApi, options: M
     }
   });
 
-  api.registerGatewayMethod("backup.pull.confirm", async ({ params, respond }) => {
+  api.registerGatewayMethod("backup.pull.confirm", async ({ params, respond, client }) => {
+    const admin = verifySignedInAdminRestoreCaller({ client });
+    if (!admin.ok) {
+      respond(false, undefined, { code: admin.code, message: admin.message });
+      return;
+    }
     const request: PullConfirmRequest = { importId: textFromUnknown(params?.importId ?? "") };
     try {
       const confirmed: PullConfirmResponse = await backupMove().puller.confirm(request.importId);
@@ -159,7 +168,12 @@ export function registerBackupMoveGatewayMethods(api: MoveGatewayApi, options: M
     }
   });
 
-  api.registerGatewayMethod("backup.pull.status", ({ params, respond }) => {
+  api.registerGatewayMethod("backup.pull.status", ({ params, respond, client }) => {
+    const admin = verifySignedInAdminRestoreCaller({ client });
+    if (!admin.ok) {
+      respond(false, undefined, { code: admin.code, message: admin.message });
+      return;
+    }
     const status = backupMove().puller.status(textFromUnknown(params?.importId ?? ""));
     if (status) {
       respond(true, status);

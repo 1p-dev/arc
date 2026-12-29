@@ -8,6 +8,7 @@ import {
   HARNESSES_FOLLOW_CHAT,
   LAST_STEP_AUTOMATIC,
   LAST_STEP_SWITCH_ON_FIRST,
+  modelsOffWords,
   USED_FOR_WORDS,
   usedForNote,
 } from "@/components/settings/used-for/usedForWords";
@@ -39,6 +40,8 @@ export interface PlanUsesPanelProps {
   onConfirm?: ConfirmPlan;
   /** Leaves a correction, after Cancel or once it is saved. */
   onClose?: () => void;
+  /** Search chats by meaning still uses and bills this provider's model below the line on Memory search. */
+  meaningIndexUsesEmbedding?: boolean;
 }
 
 /**
@@ -56,6 +59,7 @@ export function PlanUsesPanel({
   disabled,
   onConfirm,
   onClose,
+  meaningIndexUsesEmbedding,
 }: PlanUsesPanelProps) {
   const [draft, setDraft] = useState<PlanDraft>(UNTOUCHED_DRAFT);
   const [saving, setSaving] = useState<"automatic" | "picked" | null>(null);
@@ -93,9 +97,9 @@ export function PlanUsesPanel({
     if (!isOn && coveredBy) return coveredWords(row.kind, coveredBy, nameOf);
     if (question) return isOn ? STARTS_ON_PRESS : USED_FOR_WORDS.off;
     // The plan answer changes nothing about the kind's own model switches, so this holds in both positions.
-    if (isOn && row.routable && row.modelsOff) return USED_FOR_WORDS.modelsOff;
+    if (isOn && row.routable && row.modelsOff) return modelsOffWords(row.kind, meaningIndexUsesEmbedding);
     // Away from the saved answer the row's own word on the bill no longer holds, only where the account comes.
-    return usedForNote(row, isOn, nameOf, onPlan !== saved?.onPlan);
+    return usedForNote(row, isOn, nameOf, onPlan !== saved?.onPlan, undefined, meaningIndexUsesEmbedding);
   };
 
   const billingLine =

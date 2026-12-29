@@ -68,7 +68,7 @@ vi.mock("@/lib/inbox/useInboxList", async () => ({
 }));
 
 import OperatorInbox from "@/components/OperatorInbox";
-import { openPanel, renderInboxApp, resetFakeInboxList, row, section, setInboxEntries, tray } from "./helpers/inbox-unified";
+import { openPanel, renderInboxApp, resetFakeInboxList, row, section, setInboxEntries, setInboxNotRead, tray } from "./helpers/inbox-unified";
 
 const created = new Date(Date.now() - 60_000).toISOString();
 
@@ -173,6 +173,68 @@ describe("Arrivals", () => {
     expect(ripple()).toBeNull();
     expect(shake()).toBeNull();
     expect(mocks.play).not.toHaveBeenCalled();
+  });
+
+  it("neither shakes nor rings when initial page load resolves with already-read waiting entries", () => {
+    setInboxNotRead();
+    renderInboxApp();
+    expect(ripple()).toBeNull();
+    expect(shake()).toBeNull();
+
+    arrive(Array.from({ length: 10 }, (_, i) => question(`r-${i}`, { unread: false })));
+    expect(tray()).toHaveAccessibleName("Inbox, 10 waiting for you");
+    expect(tray().querySelector("[data-inbox-badge]")?.getAttribute("data-inbox-badge")).toBe("waiting");
+    expect(within(tray()).getByText("9+")).toBeInTheDocument();
+    expect(ripple()).toBeNull();
+    expect(shake()).toBeNull();
+    expect(mocks.play).not.toHaveBeenCalled();
+  });
+
+  it("neither shakes nor rings when initial load resolves with unread entries, then shakes and rings for a later arrival", () => {
+    setInboxNotRead();
+    renderInboxApp();
+
+    const initial = [question("u-1", { unread: true }), question("u-2", { unread: true })];
+    arrive(initial);
+    expect(tray()).toHaveAccessibleName("Inbox, 2 unread, 2 waiting for you");
+    expect(tray().querySelector("[data-inbox-badge]")?.getAttribute("data-inbox-badge")).toBe("unread");
+    expect(ripple()).toBeNull();
+    expect(shake()).toBeNull();
+    expect(mocks.play).not.toHaveBeenCalled();
+
+    arrive([...initial, question("u-3", { unread: true })]);
+    expect(tray()).toHaveAccessibleName("Inbox, 3 unread, 3 waiting for you");
+    expect(ripple()).not.toBeNull();
+    expect(shake()).not.toBeNull();
+    expect(mocks.play).toHaveBeenCalledTimes(1);
+    expect(mocks.play).toHaveBeenLastCalledWith("negative");
+  });
+
+  it("neither shakes nor rings when an already-read entry enters the list after load", () => {
+    setInboxNotRead();
+    renderInboxApp();
+
+    arrive([question("r-1", { unread: false })]);
+    arrive([question("r-1", { unread: false }), question("r-2", { unread: false })]);
+    expect(ripple()).toBeNull();
+    expect(shake()).toBeNull();
+    expect(mocks.play).not.toHaveBeenCalled();
+  });
+
+  it("re-baselines across a scope reload without shaking or ringing for the new scope's existing entries", () => {
+    setInboxEntries([question("a-1", { unread: false })]);
+    renderInboxApp();
+
+    act(() => setInboxNotRead());
+    arrive([question("b-1", { unread: true }), question("b-2", { unread: false })]);
+    expect(ripple()).toBeNull();
+    expect(shake()).toBeNull();
+    expect(mocks.play).not.toHaveBeenCalled();
+
+    arrive([question("b-1", { unread: true }), question("b-2", { unread: false }), question("b-3", { unread: true })]);
+    expect(ripple()).not.toBeNull();
+    expect(shake()).not.toBeNull();
+    expect(mocks.play).toHaveBeenCalledTimes(1);
   });
 
   it("rings and shakes the tray once for each arrival, then opening the Inbox ends it (B50)", () => {

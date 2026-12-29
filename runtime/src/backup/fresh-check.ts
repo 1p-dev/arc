@@ -53,13 +53,19 @@ import { listTeamRecords } from "../teams/store.js";
 import { resolveConfigDir } from "../utils.js";
 import { isPlatformManagedVaultItem } from "../vault/managed-items.js";
 import { isBackupCodeVaultItem } from "../vault/provenance.js";
-import type { VaultItemMetadata } from "../vault/types.js";
+import type { VaultItemMetadata, VaultItemStatus } from "../vault/types.js";
 import { PERSONAL_NOTES_WORKSPACE_DESCRIPTION, bootDefaultKey, type WorkspaceFacts } from "./census.js";
 import { censusKey, type FreshCheckFinding, type FreshCheckResult, type FreshCheckStore } from "./full-contracts.js";
 import type { EntityType } from "./manifest.js";
+import {
+  isOwnInstallFoldVaultItem,
+  ownInstallFoldCredentialId,
+  singleActiveOwnInstallFoldVaultItem,
+} from "./own-fold-vault-item.js";
 import { findSkillDir } from "./pack-skills.js";
 import type { ListedEntity } from "./pack-types.js";
 import { listConfiguredChannelAccounts } from "./restore-hold.js";
+import { isUntouchedArcWelcomeChat } from "./welcome-chat.js";
 
 /**
  * Entity types whose candidate lists the check reads: every type with a
@@ -188,7 +194,21 @@ export interface FreshCheckSources {
   /** Vault item IDs directly referenced by active provider credentials or provider router management keys. Fails closed to an empty set on read error. */
   providerVaultItemIds?: () => Promise<ReadonlySet<string>>;
   apiKeys: () => Array<{ name: string; revokedAt: number | null }>;
-  vaultItems: () => Promise<Array<{ id?: string; title: string; metadata: VaultItemMetadata }>>;
+  vaultItems: () => Promise<
+    Array<{ id?: string; title: string; metadata: VaultItemMetadata; status?: VaultItemStatus }>
+  >;
+  /**
+   * The credential id (`endpoint:<hash>:process-env:FOLD_TOKEN`) for this
+   * install's own Fold address and `FOLD_TOKEN` environment variable, or null
+   * when either cannot be determined (then no Fold Vault item is exempt).
+   */
+  ownFoldCredentialId?: () => string | null;
+  /**
+   * True only when `sessionKey` is Arc's own onboarding welcome chat, was not
+   * imported, and no person has written or answered in it (Backups page only;
+   * fails closed to `false`).
+   */
+  isUntouchedWelcomeChat?: (sessionKey: string) => Promise<boolean> | boolean;
   /**
    * The stamp rows of who wrote each shared skill's NOTES.md (`skill_note_writers`). Throws when the table cannot
    * be read, and then no note is exempt.
@@ -233,6 +253,8 @@ const PERSONAL_NOTES_BOOT_DEFAULT_KEY = `workspace:description:${PERSONAL_NOTES_
 
 /** Stores exempted on the agent path when `ownTraces.allowSetupTraces` is true (replaced whole by a full restore). */
 const AGENT_SETUP_EXEMPT_LISTED_STORES: ReadonlySet<FreshCheckStore> = new Set(["providerConnections", "modelRouting"]);
+
+export { isOwnInstallFoldVaultItem, ownInstallFoldCredentialId };
 
 /** True when a candidate is one of the census's boot defaults, matched by the field the default names. */
 export function isBootDefault(
@@ -304,20 +326,31 @@ export async function checkFresh(
   const findings: FreshCheckFinding[] = [];
   const allowSetup = ownTraces?.allowSetupTraces === true;
   const rawExemptChat = ownTraces?.chatSessionKey?.trim() || null;
-  let canonicalizeChat: ((key: string) => string) | null = null;
+  let chatKeys: { canonicalize: (key: string) => string; onboardingKey: string } | null = null;
+  const loadChatKeys = async (): Promise<{ canonicalize: (key: string) => string; onboardingKey: string }> => {
+    const { canonicalSessionKey } = await import("../ui-cards/index.js");
+    const canonicalize = (key: string) => canonicalSessionKey(key);
+    return { canonicalize, onboardingKey: canonicalize(ONBOARDING_SESSION_KEY) };
+  };
   const exemptChatKeys = new Set<string>();
   let askingChatKey: string | null = null;
   if (rawExemptChat || allowSetup) {
-    const { canonicalSessionKey } = await import("../ui-cards/index.js");
-    canonicalizeChat = (key: string) => canonicalSessionKey(key);
+    chatKeys = await loadChatKeys();
     if (rawExemptChat) {
-      exemptChatKeys.add(canonicalizeChat(rawExemptChat));
-      askingChatKey = canonicalizeChat(rawExemptChat);
+      exemptChatKeys.add(chatKeys.canonicalize(rawExemptChat));
+      askingChatKey = chatKeys.canonicalize(rawExemptChat);
     }
     if (allowSetup) {
-      exemptChatKeys.add(canonicalizeChat(ONBOARDING_SESSION_KEY));
+      exemptChatKeys.add(chatKeys.onboardingKey);
     }
   }
+  const readIsUntouchedWelcomeChat = async (sessionKey: string): Promise<boolean> => {
+    try {
+      return Boolean(await (read.isUntouchedWelcomeChat ?? isUntouchedArcWelcomeChat)(sessionKey));
+    } catch {
+      return false;
+    }
+  };
   const exemptVaultItemIds = new Set<string>();
   const unlockVaultItemId = ownTraces?.unlockVaultItemId?.trim() || null;
   if (unlockVaultItemId) {
@@ -357,8 +390,11 @@ export async function checkFresh(
   for (const type of FRESH_CHECK_ENTITY_TYPES) {
     await yieldTurnIfDue();
     const candidates = await read.listCandidates(type, projectIds);
+    if (type === "chat" && candidates.length > 0 && !chatKeys) {
+      chatKeys = await loadChatKeys();
+    }
     let skillNoteWriters: readonly SkillNoteWriterRow[] | null = null;
-    if (type === "skill" && canonicalizeChat && askingChatKey !== null && candidates.length > 0) {
+    if (type === "skill" && chatKeys && askingChatKey !== null && candidates.length > 0) {
       try {
         skillNoteWriters = read.noteWriters();
       } catch {
@@ -371,14 +407,23 @@ export async function checkFresh(
         await yieldTurnIfDue();
       }
       const candidate = candidates[i];
+      let chatExempt = false;
+      if (type === "chat" && chatKeys) {
+        const canonical = chatKeys.canonicalize(candidate.id);
+        if (exemptChatKeys.has(canonical)) {
+          chatExempt = true;
+        } else if (!allowSetup && canonical === chatKeys.onboardingKey) {
+          chatExempt = await readIsUntouchedWelcomeChat(candidate.id);
+        }
+      }
       if (
         !isBootDefault(type, candidate, workspaceFacts) &&
-        !(type === "chat" && canonicalizeChat && exemptChatKeys.has(canonicalizeChat(candidate.id))) &&
+        !chatExempt &&
         !(
           type === "skill" &&
-          canonicalizeChat &&
+          chatKeys &&
           askingChatKey !== null &&
-          isOwnSkillNotes(read, candidate.id, askingChatKey, canonicalizeChat, skillNoteWriters)
+          isOwnSkillNotes(read, candidate.id, askingChatKey, chatKeys.canonicalize, skillNoteWriters)
         )
       ) {
         beyond.push(candidate);
@@ -423,12 +468,23 @@ export async function checkFresh(
   }
 
   await yieldTurnIfDue();
+  let ownFoldCredentialId: string | null = null;
+  try {
+    ownFoldCredentialId = (read.ownFoldCredentialId ?? ownInstallFoldCredentialId)();
+  } catch {
+    // Fail closed: when this install's own Fold address or key cannot be
+    // worked out, no Fold Vault item is exempt.
+    ownFoldCredentialId = null;
+  }
   let vaultItems: string[];
   try {
-    vaultItems = (await read.vaultItems())
+    const allVaultItems = await read.vaultItems();
+    const exemptOwnFoldItem = singleActiveOwnInstallFoldVaultItem(allVaultItems, ownFoldCredentialId);
+    vaultItems = allVaultItems
       .filter(
         (item) =>
           !isPlatformManagedVaultItem(item.metadata) &&
+          item !== exemptOwnFoldItem &&
           !(item.id ? exemptVaultItemIds.has(item.id) : false) &&
           // Agent path only: a backup code an earlier export or move minted (a retried move leaves them behind).
           // Both the locked sourceType and its matching tag are needed, and only the mint writes them.
@@ -523,8 +579,15 @@ function defaultSources(): FreshCheckSources {
         purpose: "fresh check before a full restore",
         operator: true,
       });
-      return items.map((item) => ({ id: item.id, title: item.metadata.title, metadata: item.metadata }));
+      return items.map((item) => ({
+        id: item.id,
+        title: item.metadata.title,
+        metadata: item.metadata,
+        status: item.status,
+      }));
     },
+    ownFoldCredentialId: () => ownInstallFoldCredentialId(),
+    isUntouchedWelcomeChat: (sessionKey) => isUntouchedArcWelcomeChat(sessionKey),
     noteWriters: () => readSkillNoteWriters(),
     skillFolder: (id) => {
       const dir = findSkillDir(id);

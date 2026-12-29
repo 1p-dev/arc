@@ -73,6 +73,38 @@ describe("a turn's first refusal", () => {
     expect(job?.card.message).not.toContain("Work");
     expect(delivered(job?.text)).not.toContain("Work");
   });
+
+  it("replaces raw provider error text in refusedTurn card attempts with generic copy in sandboxed sessions", () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        [ID]: {
+          type: "api_key",
+          provider: "openai",
+          key: "sk-test", // secret-scan-ok: inert fixture
+          metadata: { displayName: "Work" },
+        },
+      },
+      usageStats: { [ID]: { usageCooldownUntil: Date.now() + 3_600_000, usageCooldownReason: "weekly-limit" } },
+    };
+    const res = describeRefusedTurn({
+      cfg: undefined,
+      store,
+      provider: "openai",
+      model: "gpt-6.3-astra",
+      error: "429 usage limit reached for robin@example.com (Work)",
+      reason: "rate_limit",
+      profileId: ID,
+      requiresImageInput: false,
+      requiresTools: true,
+      context: { outside: false, unattended: false },
+      sandboxed: true,
+      runId: RUN,
+      ownMessage: false,
+    });
+    expect(res?.card.attempts[0]?.error).toBe("The request to OpenAI failed.");
+    expect(JSON.stringify(res)).not.toContain("robin@example.com");
+  });
 });
 
 describe("a turn that starts over after a compaction", () => {

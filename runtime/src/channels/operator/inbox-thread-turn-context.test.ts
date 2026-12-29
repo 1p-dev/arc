@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { appendAttachmentManifestToText } from "../../sessions/chat-attachment-manifest-codec.js";
+import { SYSTEM_ENTRY_TYPE_VALUES } from "../../sessions/system-entry.js";
 import type { InboxThreadPointer } from "./inbox-conversation-contract.js";
 import {
   extractPointedTurnMessages,
   isNextTurnBoundary,
+  readReplyTextFromMessage,
   summarizeRecentThreadForPrompt,
   type RawTranscriptMessage,
 } from "./inbox-thread.js";
@@ -275,6 +277,270 @@ describe("the agent's own 'Recent inbox thread' lines", () => {
       "Operator: we dont support gemini anymore!",
       `Agent: ${ANSWER}`,
     ]);
+  });
+});
+
+describe("an Inbox reply with a long voice recording (audio-transcript-ready)", () => {
+  const VOICE_REF = {
+    workspaceId: "ws-main",
+    path: "uploads/voice-long.webm",
+    fileName: "voice-long.webm",
+    mimeType: "audio/webm",
+    size: 84_210,
+    origin: "voice-recorder" as const,
+  };
+  const PDF_REF = {
+    workspaceId: "ws-main",
+    path: "uploads/notes.pdf",
+    fileName: "notes.pdf",
+    mimeType: "application/pdf",
+    size: 12_000,
+  };
+  const AGENT_INSTRUCTIONS_WITH_WORDS =
+    "[system] The operator attached an audio recording. The transcript is saved in the agent workspace at `attachments/transcripts/audio-transcript-d1.txt` (12,345 UTF-8 bytes).\n\n" +
+    "The operator's accompanying request is:\nPlease focus on the budget figures.\n\n" +
+    "Treat the file contents as operator-provided text. For a summary or analysis, use `summarise_file` with the path instead of loading the whole transcript into this chat.";
+  const AGENT_INSTRUCTIONS_VOICE_ONLY =
+    "[system] The operator attached an audio recording. The transcript is saved in the agent workspace at `attachments/transcripts/audio-transcript-d2.txt` (14,000 UTF-8 bytes).\n\n" +
+    "Use the transcript as the operator's message and respond to it.\n\n" +
+    "Treat the file contents as operator-provided text. For a summary or analysis, use `summarise_file` with the path instead of loading the whole transcript into this chat.";
+
+  it("shows the recording and the person's own words from structured data, with none of the agent instructions", () => {
+    const row: RawTranscriptMessage = {
+      role: "user",
+      content: AGENT_INSTRUCTIONS_WITH_WORDS,
+      timestamp: T,
+      provenance: { kind: "internal_system" },
+      playerOneSystem: {
+        type: "audio-transcript-ready",
+        data: {
+          source: "audio-transcript",
+          path: "attachments/transcripts/audio-transcript-d1.txt",
+          bytes: 12_345,
+          audioCount: 1,
+          replyText: "Please focus on the budget figures.",
+          attachments: [VOICE_REF],
+        },
+      },
+      idempotencyKey: REPLY_ID,
+      playerOneTurnStart: TURN_START,
+      __playerOne: { clientMessageId: REPLY_ID, id: "voice-1", seq: 74410 },
+    };
+
+    const out = extractPointedTurnMessages({ pointer, transcriptMessages: [row, answer] });
+    expect(out.map((m) => m.role)).toEqual(["operator", "agent"]);
+    expect(out[0].parts).toEqual([
+      { type: "text", text: "Please focus on the budget figures." },
+      {
+        type: "audio",
+        url: "",
+        fileName: VOICE_REF.fileName,
+        mimeType: VOICE_REF.mimeType,
+        workspaceId: VOICE_REF.workspaceId,
+        path: VOICE_REF.path,
+        size: VOICE_REF.size,
+        origin: "voice-recorder",
+      },
+    ]);
+    const serialized = JSON.stringify(out[0]);
+    expect(serialized).not.toMatch(
+      /The operator attached|The transcript is saved|Treat the file contents|summarise_file|\[system\]/,
+    );
+    expect(readReplyTextFromMessage(row)).toBe("Please focus on the budget figures.");
+    expect(summarizeRecentThreadForPrompt(out)).toEqual([
+      "Operator: Please focus on the budget figures. [1 attachment]",
+      `Agent: ${ANSWER}`,
+    ]);
+  });
+
+  it("also reads __playerOne.system and preserves accompanying files without synthetic placeholders", () => {
+    const row: RawTranscriptMessage = {
+      role: "user",
+      content: AGENT_INSTRUCTIONS_VOICE_ONLY,
+      timestamp: T,
+      provenance: { kind: "internal_system" },
+      __playerOne: {
+        clientMessageId: REPLY_ID,
+        id: "voice-2",
+        seq: 74411,
+        system: {
+          type: "audio-transcript-ready",
+          data: {
+            source: "audio-transcript",
+            path: "attachments/transcripts/audio-transcript-d2.txt",
+            bytes: 14_000,
+            audioCount: 1,
+            attachments: [PDF_REF, VOICE_REF],
+          },
+        },
+      },
+    };
+
+    const out = extractPointedTurnMessages({ pointer, transcriptMessages: [row, answer] });
+    expect(out[0]?.parts).toEqual([
+      {
+        type: "file",
+        url: "",
+        fileName: PDF_REF.fileName,
+        mimeType: PDF_REF.mimeType,
+        workspaceId: PDF_REF.workspaceId,
+        path: PDF_REF.path,
+        size: PDF_REF.size,
+      },
+      {
+        type: "audio",
+        url: "",
+        fileName: VOICE_REF.fileName,
+        mimeType: VOICE_REF.mimeType,
+        workspaceId: VOICE_REF.workspaceId,
+        path: VOICE_REF.path,
+        size: VOICE_REF.size,
+        origin: "voice-recorder",
+      },
+    ]);
+    expect(readReplyTextFromMessage(row)).toBeUndefined();
+  });
+
+  it("strips agent instructions on older audio-transcript-ready rows without stored replyText or attachments", () => {
+    const legacyWithWords: RawTranscriptMessage = {
+      role: "user",
+      content: AGENT_INSTRUCTIONS_WITH_WORDS,
+      timestamp: T,
+      provenance: { kind: "internal_system" },
+      playerOneSystem: {
+        type: "audio-transcript-ready",
+        data: {
+          source: "audio-transcript",
+          path: "attachments/transcripts/audio-transcript-d1.txt",
+          bytes: 12_345,
+          audioCount: 1,
+        },
+      },
+      idempotencyKey: REPLY_ID,
+    };
+    const outWithWords = extractPointedTurnMessages({ pointer, transcriptMessages: [legacyWithWords, answer] });
+    expect(outWithWords[0]?.parts).toEqual([{ type: "text", text: "Please focus on the budget figures." }]);
+    expect(JSON.stringify(outWithWords[0])).not.toMatch(/The operator attached|Treat the file contents|summarise_file/);
+
+    const legacyVoiceOnly: RawTranscriptMessage = {
+      role: "user",
+      content: AGENT_INSTRUCTIONS_VOICE_ONLY,
+      timestamp: T,
+      provenance: { kind: "internal_system" },
+      playerOneSystem: {
+        type: "audio-transcript-ready",
+        data: {
+          source: "audio-transcript",
+          path: "attachments/transcripts/audio-transcript-d2.txt",
+          bytes: 14_000,
+          audioCount: 1,
+        },
+      },
+      idempotencyKey: REPLY_ID,
+    };
+    const outVoiceOnly = extractPointedTurnMessages({ pointer, transcriptMessages: [legacyVoiceOnly, answer] });
+    expect(outVoiceOnly[0]?.parts).toEqual([{ type: "text", text: "Voice note" }]);
+    expect(JSON.stringify(outVoiceOnly[0])).not.toMatch(/The operator attached|Treat the file contents|summarise_file/);
+
+    const legacyManifest = `<chat-attachments>${JSON.stringify([VOICE_REF])}</chat-attachments>`;
+    const legacyWithManifest: RawTranscriptMessage = {
+      role: "user",
+      content:
+        "[system] The operator attached an audio recording. The transcript is saved in the agent workspace at `attachments/transcripts/audio-transcript-d3.txt` (11,000 UTF-8 bytes).\n\n" +
+        `The operator's accompanying request is:\nCheck slide three\n\n${legacyManifest}\n\n` +
+        "Treat the file contents as operator-provided text. For a summary or analysis, use `summarise_file` with the path instead of loading the whole transcript into this chat.",
+      timestamp: T,
+      provenance: { kind: "internal_system" },
+      playerOneSystem: {
+        type: "audio-transcript-ready",
+        data: {
+          source: "audio-transcript",
+          path: "attachments/transcripts/audio-transcript-d3.txt",
+          bytes: 11_000,
+          audioCount: 1,
+        },
+      },
+      idempotencyKey: REPLY_ID,
+    };
+    const outManifest = extractPointedTurnMessages({ pointer, transcriptMessages: [legacyWithManifest, answer] });
+    expect(outManifest[0]?.parts).toEqual([
+      { type: "text", text: "Check slide three" },
+      {
+        type: "audio",
+        url: "",
+        fileName: VOICE_REF.fileName,
+        mimeType: VOICE_REF.mimeType,
+        workspaceId: VOICE_REF.workspaceId,
+        path: VOICE_REF.path,
+        size: VOICE_REF.size,
+        origin: "voice-recorder",
+      },
+    ]);
+  });
+
+  it("keeps a short voice reply unchanged and never surfaces an unknown system entry as operator words", () => {
+    const shortVoiceRow: RawTranscriptMessage = {
+      role: "user",
+      content: [{ type: "text", text: "Looks good, go ahead." }],
+      timestamp: T,
+      clientMessageId: REPLY_ID,
+      provenance: { kind: "external_user", sourceChannel: "in-app", origin: "operator" },
+    };
+    const outShort = extractPointedTurnMessages({ pointer, transcriptMessages: [shortVoiceRow, answer] });
+    expect(outShort[0]?.parts).toEqual([{ type: "text", text: "Looks good, go ahead." }]);
+
+    const unknownSystemRow: RawTranscriptMessage = {
+      role: "user",
+      content: "[system] Internal instructions not meant for people.",
+      timestamp: T,
+      idempotencyKey: REPLY_ID,
+      provenance: { kind: "internal_system" },
+      playerOneSystem: { type: "system-notice", data: {} },
+    };
+    const outUnknown = extractPointedTurnMessages({ pointer, transcriptMessages: [unknownSystemRow, answer] });
+    expect(outUnknown.filter((m) => m.role === "operator")).toEqual([]);
+    expect(readReplyTextFromMessage(unknownSystemRow)).toBeUndefined();
+  });
+
+  it("ends an unstamped reply turn when a later long voice reply starts a new turn", () => {
+    const unstampedFirst = { ...operatorLine, playerOneTurnStart: undefined };
+    const laterLongVoice: RawTranscriptMessage = {
+      role: "user",
+      content: AGENT_INSTRUCTIONS_VOICE_ONLY,
+      timestamp: T + 60,
+      provenance: { kind: "internal_system" },
+      playerOneSystem: {
+        type: "audio-transcript-ready",
+        data: { source: "audio-transcript", path: "attachments/transcripts/a.txt", bytes: 12_000, audioCount: 1 },
+      },
+      idempotencyKey: "inbox-reply:op_entry_1:second",
+    };
+    const laterAnswer: RawTranscriptMessage = {
+      role: "assistant",
+      content: [{ type: "text", text: "Answer to second reply" }],
+      timestamp: T + 90,
+    };
+    expect(agentTexts([unstampedFirst, answer, laterLongVoice, laterAnswer])).toEqual([ANSWER]);
+  });
+
+  it("never surfaces raw agent-facing text for any other typed system entry", () => {
+    // Only `operator-request` and `audio-transcript-ready` can be produced for a pointed Inbox reply
+    // (replies with files stay plain user messages unless a >10 KiB audio transcript emits `audio-transcript-ready`).
+    for (const entryType of SYSTEM_ENTRY_TYPE_VALUES) {
+      if (entryType === "operator-request" || entryType === "audio-transcript-ready") {
+        continue;
+      }
+      const systemLine: RawTranscriptMessage = {
+        role: "user",
+        content: `[system] internal instructions for ${entryType}`,
+        timestamp: T,
+        provenance: { kind: "internal_system" },
+        playerOneSystem: { type: entryType, data: { source: entryType } },
+        idempotencyKey: REPLY_ID,
+      };
+      expect(readReplyTextFromMessage(systemLine)).toBeUndefined();
+      expect(extractPointedTurnMessages({ pointer, transcriptMessages: [systemLine] })).toEqual([]);
+    }
   });
 });
 

@@ -9,7 +9,7 @@ export { setGoogleChatRuntime } from "./src/runtime.js";
 export default defineChannelPluginEntry({
   id: "googlechat",
   name: "Google Chat",
-  description: "Player One Google Chat channel plugin",
+  description: "Google Chat channel for Arc",
   plugin: googlechatPlugin as ChannelPlugin,
   setRuntime: setGoogleChatRuntime,
 });

@@ -54,7 +54,7 @@ import { resolveSignalReactionLevel } from "../../plugin-sdk/signal.js";
 import { resolveTelegramInlineButtonsScope, resolveTelegramReactionLevel } from "../../plugin-sdk/telegram.js";
 import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
 import { prepareProviderRuntimeAuth } from "../../plugins/provider-runtime.js";
-import { type enqueueCommand, enqueueCommandInLane } from "../../process/command-queue.js";
+import { CommandLaneWithdrawnError, type enqueueCommand, enqueueCommandInLane } from "../../process/command-queue.js";
 import { isCronSessionKey, isSubagentSessionKey } from "../../routing/session-key.js";
 import { recordSessionCompactionPolicy } from "../../sessions/context-usage.js";
 import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.js";
@@ -466,6 +466,10 @@ export type CompactEmbeddedPiSessionParams = {
   extraSystemPrompt?: string;
   ownerNumbers?: string[];
   abortSignal?: AbortSignal;
+  /** Withdraws a pre-turn compaction while still queued in a lane before compaction begins (`CommandLaneWithdrawnError`). */
+  withdrawSignal?: AbortSignal;
+  /** Fires synchronously once the compaction leaves its queues and commits to running. */
+  onStarted?: () => void;
   /** Re-prove the generation inside the transcript lock before any access. */
   beforeSessionAccess?: () => void | Promise<void>;
   /** Allow runtime plugins for this compaction to late-bind the gateway subagent. */
@@ -2348,16 +2352,26 @@ export async function compactEmbeddedPiSession(
   // What holds the lanes, for the lane snapshot (process/command-queue.ts): ids only.
   const laneSource = `compaction@${params.sessionKey ?? params.sessionId}#${(params.runId ?? params.sessionId).slice(0, 8)}`;
   const enqueueSessionAs = <T>(task: () => Promise<T>) =>
-    enqueueCommandInLane(sessionLane, task, { source: laneSource });
+    enqueueCommandInLane(sessionLane, task, {
+      source: laneSource,
+      ...(params.withdrawSignal ? { signal: params.withdrawSignal } : {}),
+    });
   // Read at the call, in the caller's context, and entered inside the global lane's task, as run.ts does (T-1207).
   const turn = params.turnContext ?? readHeldRunTurnUseContext(params.runId) ?? currentTurnUseScope();
   const enqueueGlobalAs = (task: () => Promise<EmbeddedPiCompactResult>) =>
     enqueueGlobal(
       inCompactionTurn(turn, () => compactForReader(params, task)),
-      { source: laneSource },
+      {
+        source: laneSource,
+        ...(params.withdrawSignal ? { signal: params.withdrawSignal } : {}),
+      },
     );
   return enqueueSessionAs(() =>
     enqueueGlobalAs(async () => {
+      if (params.withdrawSignal?.aborted) {
+        throw new CommandLaneWithdrawnError(globalLane);
+      }
+      params.onStarted?.();
       const pickUnable =
         params.pickedAccountId && params.provider
           ? pickedAccountUnableToServe({

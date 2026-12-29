@@ -69,7 +69,10 @@ describe("Feishu dynamic-agent config transaction", () => {
     expect(result).toMatchObject({ created: true, agentId: `feishu-${senderOpenId}` });
     expect(writes).toEqual([
       expect.objectContaining({
-        options: { agentFileReviveIds: [`feishu-${senderOpenId}`] },
+        options: {
+          agentFileReviveIds: [`feishu-${senderOpenId}`],
+          writerLabel: "extension/feishu.dynamic-agent-create",
+        },
       }),
     ]);
   });

@@ -39,17 +39,17 @@ function statusBadge(status: Task["status"]) {
     case "planning":
       return <span className="text-[11px] px-1.5 py-0.5 rounded bg-info/20 text-info font-medium">Plan submitted</span>;
     case "approved":
-      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-success/20 text-success font-medium">Approved</span>;
+      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-success/15 text-success font-medium">Approved</span>;
     case "claimed":
-      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-warning/20 text-warning font-medium">Working</span>;
+      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-warning/15 text-warning font-medium">Working</span>;
     case "done":
-      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-success/20 text-success font-medium">Done</span>;
+      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-success/15 text-success font-medium">Done</span>;
     case "failed":
-      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-destructive/20 text-destructive font-medium">Failed</span>;
+      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-destructive/15 text-destructive font-medium">Failed</span>;
     case "dropped":
       return <span className="text-[11px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium">Dropped</span>;
     case "cancelled":
-      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-destructive/20 text-destructive font-medium">Cancelled</span>;
+      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-destructive/15 text-destructive font-medium">Cancelled</span>;
     default:
       return null;
   }
@@ -60,15 +60,15 @@ function runStatusBadge(status: Run["status"]) {
     case "planned":
       return <span className="text-[11px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium">Planned</span>;
     case "pending":
-      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-warning/20 text-warning font-medium">Pending</span>;
+      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-warning/15 text-warning font-medium">Pending</span>;
     case "active":
       return <span className="text-[11px] px-1.5 py-0.5 rounded bg-info/20 text-info font-medium">Active</span>;
     case "done":
-      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-success/20 text-success font-medium">Done</span>;
+      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-success/15 text-success font-medium">Done</span>;
     case "failed":
-      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-destructive/20 text-destructive font-medium">Failed</span>;
+      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-destructive/15 text-destructive font-medium">Failed</span>;
     case "cancelled":
-      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-destructive/20 text-destructive font-medium">Cancelled</span>;
+      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-destructive/15 text-destructive font-medium">Cancelled</span>;
     default:
       return null;
   }
@@ -284,9 +284,8 @@ export default function JobTaskBoard({
                   No tasks in this run yet.
                 </div>
               ) : (
-                <div className="rounded-xl bg-card border border-border">
-                  {/* 3-column Kanban: Pending | In Progress | Finished */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3">
+                // 3-column Kanban: Pending | In Progress | Finished. The columns stand on the page; only a task is a card.
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                     {tasksByColumn.map((column) => (
                       <div
                         key={`${group.runId}:col:${column.id}`}
@@ -389,13 +388,13 @@ export default function JobTaskBoard({
                                 </button>
                               )}
                               {isWorking && (
-                                <span className="ml-auto text-[11px] px-1.5 py-0.5 rounded bg-warning/20 text-warning font-medium">Working</span>
+                                <span className="ml-auto text-[11px] px-1.5 py-0.5 rounded bg-warning/15 text-warning font-medium">Working</span>
                               )}
                               {isFailed && (
                                 <button
                                   onClick={(e) => handleRetry(e, task)}
                                   disabled={retryingId === task.id}
-                                  className="ml-auto flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded bg-warning/10 text-warning font-medium hover:bg-warning/20 transition-colors disabled:opacity-50"
+                                  className="ml-auto flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded bg-warning/10 text-warning font-medium hover:bg-warning/15 transition-colors disabled:opacity-50"
                                 >
                                   <RotateCcw className={`w-3 h-3${retryingId === task.id ? " animate-spin" : ""}`} />
                                   {retryingId === task.id ? "Retrying..." : "Retry"}
@@ -408,7 +407,6 @@ export default function JobTaskBoard({
                         </div>
                       </div>
                     ))}
-                  </div>
                 </div>
               )
             )}

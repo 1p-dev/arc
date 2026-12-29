@@ -361,6 +361,10 @@
       "types": "./dist/plugin-sdk/param-readers.d.ts",
       "default": "./dist/plugin-sdk/param-readers.js"
     },
+    "./plugin-sdk/person-activity": {
+      "types": "./dist/plugin-sdk/person-activity.d.ts",
+      "default": "./dist/plugin-sdk/person-activity.js"
+    },
     "./plugin-sdk/player-one-filesystem-migrations": {
       "types": "./dist/plugin-sdk/player-one-filesystem-migrations.d.ts",
       "default": "./dist/plugin-sdk/player-one-filesystem-migrations.js"

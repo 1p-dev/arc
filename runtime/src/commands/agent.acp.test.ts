@@ -197,6 +197,8 @@ function resolveReadySession(
 
 function mockAcpManager(params: {
   runTurn: (params: unknown) => Promise<void>;
+  /** When true, `params.runTurn` owns calling `onTurnStart`/`onTurnSettled` (for testing pre-start withdrawal). */
+  skipAutoTurnHooks?: boolean;
   /** What the control plane reports when the turn was cut short on purpose (a newer message, Stop). */
   cancelled?: boolean;
   /** The sender of the newer prompt that cut it, as the control plane reports it. */
@@ -213,6 +215,10 @@ function mockAcpManager(params: {
     // As the real control plane does: the turn's hooks run around it while it
     // holds the session, and a turn that throws settles as failed.
     runTurn: async (input: unknown) => {
+      if (params.skipAutoTurnHooks) {
+        await params.runTurn(input);
+        return;
+      }
       const hooks = input as {
         skipTurn?: () => boolean;
         onTurnStart?: () => Promise<void> | void;
@@ -636,6 +642,65 @@ describe("agentCommand ACP runtime routing", () => {
       expect(row?.acp?.runtimeOptions?.model).toBe(ref);
       expect(row?.modelOverride).toBe(id);
     });
+  });
+
+  it("keeps pool-transition details on /model for direct owner non-main sandbox chats and owner agents, while omitting them in group chats", async () => {
+    const { ref } = servedCodexModel();
+
+    const runSwitch = async (opts: { ownerAuthoritySource: "connection" | "session-stamp"; groupId?: string }) =>
+      await withTempHome(async (home) => {
+        const storePath = path.join(home, "sessions.json");
+        const cfg = createAcpEnabledConfig(home, storePath);
+        cfg.acp = { ...cfg.acp, allowedAgents: ["codex", "kimi", "claude"] };
+        cfg.agents = {
+          ...cfg.agents,
+          defaults: {
+            ...cfg.agents?.defaults,
+            sandbox: { mode: "non-main" },
+          },
+        };
+        loadConfigSpy.mockReturnValue(cfg);
+        mockAcpManager({
+          runTurn: vi.fn(async () => {}),
+          resolveSession: (input) => resolveReadySession(input.sessionKey, "claude"),
+        });
+        writeAcpSessionStore(storePath, "claude", {
+          providerOverride: "anthropic",
+          authProfileOverride: "anthropic:work",
+          authProfileOverrideSource: "user",
+        });
+        vi.mocked(runtime.log).mockClear();
+        await agentCommand(
+          {
+            message: `/model ${ref}`,
+            sessionKey: "agent:claude:acp:test",
+            printReply: true,
+            senderIsOwner: true,
+            ...opts,
+          },
+          runtime,
+        );
+        return vi
+          .mocked(runtime.log)
+          .mock.calls.map(([first]) => String(first))
+          .join("\n");
+      });
+
+    // Owner direct Web UI harness chat under sandbox.mode: "non-main" keeps who-pays transition text.
+    expect(await runSwitch({ ownerAuthoritySource: "connection" })).toContain(
+      "no longer applies: its pool's accounts pay now",
+    );
+
+    // Owner's own agent (session-stamp -> isOperatorsOwnMessage false, senderIsOwner true) keeps who-pays transition text.
+    expect(await runSwitch({ ownerAuthoritySource: "session-stamp" })).toContain(
+      "no longer applies: its pool's accounts pay now",
+    );
+
+    // Group turn omits who-pays transition text even for owner.
+    const groupOut = await runSwitch({ ownerAuthoritySource: "connection", groupId: "group-1" });
+    expect(groupOut).toContain(`Model set to ${ref}`);
+    expect(groupOut).not.toContain("no longer applies");
+    expect(groupOut).not.toContain("pool's accounts pay now");
   });
 
   it("keeps the placeholder on a reply whose model nothing knows, which the footer shows as none", async () => {
@@ -2365,6 +2430,137 @@ describe("agentCommand ACP runtime routing", () => {
         });
       },
     );
+
+    it("gives back a waiting ACP turn withdrawn before onTurnStart without emitting lifecycle start/error or writing a user row", async () => {
+      const { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } =
+        await import("../player-one-db/database.js");
+      const { createSessionInputQueueStore } = await import("../agents/session-input/store.js");
+      const { CommandLaneWithdrawnError } = await import("../process/command-queue.js");
+
+      await withAcpSessionEnvInfo(async ({ home, storePath }) => {
+        setPlayerOneDbPathForTests(path.join(home, "1p.db"));
+        const sessionKey = "agent:codex:acp:test";
+        const clientMessageId = "teammate:acp-withdrawn";
+        const runId = "acp-withdrawn-run";
+        createSessionInputQueueStore(getPlayerOneDb()).enqueue({
+          sessionKey,
+          idempotencyKey: clientMessageId,
+          input: { kind: "user", text: "Waiting ACP message" },
+        });
+        const withdraw = new AbortController();
+        let onTurnStartedCount = 0;
+        let seenWithdrawSignal: AbortSignal | undefined;
+        mockAcpManager({
+          skipAutoTurnHooks: true,
+          runTurn: async (inputUnknown: unknown) => {
+            const input = inputUnknown as { withdrawSignal?: AbortSignal };
+            seenWithdrawSignal = input.withdrawSignal;
+            withdraw.abort(new Error("operator takes precedence"));
+            throw new CommandLaneWithdrawnError(`session:${sessionKey}`);
+          },
+          resolveSession: ({ sessionKey: key }) => resolveReadySession(key, "codex"),
+        });
+
+        const lifecycle = recordLifecyclePhases(runId);
+        try {
+          await expect(
+            agentCommand(
+              {
+                message: "Waiting ACP message",
+                sessionKey,
+                clientMessageId,
+                runId,
+                deliver: false,
+                withdrawSignal: withdraw.signal,
+                onTurnStarted: () => {
+                  onTurnStartedCount += 1;
+                },
+                inputProvenance: {
+                  kind: "inter_session",
+                  sourceSessionKey: "agent:main:main",
+                  sourceTool: "teammate",
+                  origin: "operator",
+                },
+              },
+              runtime,
+            ),
+          ).rejects.toMatchObject({ code: "TURN_GIVEN_BACK" });
+          expect(seenWithdrawSignal).toBe(withdraw.signal);
+          expect(onTurnStartedCount).toBe(0);
+          expect(lifecycle.phases).toEqual([]);
+          const transcriptPath = path.join(path.dirname(storePath), "acp-session-1.jsonl");
+          const persisted = fs.existsSync(transcriptPath) ? fs.readFileSync(transcriptPath, "utf8") : "";
+          expect(persisted).not.toContain("Waiting ACP message");
+        } finally {
+          lifecycle.stop();
+          closePlayerOneDb();
+          setPlayerOneDbPathForTests(null);
+        }
+      });
+    });
+
+    it("does not give back an ACP turn once onTurnStart has committed", async () => {
+      const { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } =
+        await import("../player-one-db/database.js");
+      const { createSessionInputQueueStore } = await import("../agents/session-input/store.js");
+      const { CommandLaneWithdrawnError } = await import("../process/command-queue.js");
+
+      await withAcpSessionEnvInfo(async ({ home }) => {
+        setPlayerOneDbPathForTests(path.join(home, "1p.db"));
+        const sessionKey = "agent:codex:acp:test";
+        const clientMessageId = "teammate:acp-started";
+        const runId = "acp-started-run";
+        createSessionInputQueueStore(getPlayerOneDb()).enqueue({
+          sessionKey,
+          idempotencyKey: clientMessageId,
+          input: { kind: "user", text: "Started ACP message" },
+        });
+        const withdraw = new AbortController();
+        let onTurnStartedCount = 0;
+        mockAcpManager({
+          skipAutoTurnHooks: true,
+          runTurn: async (inputUnknown: unknown) => {
+            const input = inputUnknown as { onTurnStart?: () => Promise<void> | void };
+            await input.onTurnStart?.();
+            withdraw.abort(new Error("operator takes precedence"));
+            throw new CommandLaneWithdrawnError(`session:${sessionKey}`);
+          },
+          resolveSession: ({ sessionKey: key }) => resolveReadySession(key, "codex"),
+        });
+
+        const lifecycle = recordLifecyclePhases(runId);
+        try {
+          await expect(
+            agentCommand(
+              {
+                message: "Started ACP message",
+                sessionKey,
+                clientMessageId,
+                runId,
+                deliver: false,
+                withdrawSignal: withdraw.signal,
+                onTurnStarted: () => {
+                  onTurnStartedCount += 1;
+                },
+                inputProvenance: {
+                  kind: "inter_session",
+                  sourceSessionKey: "agent:main:main",
+                  sourceTool: "teammate",
+                  origin: "operator",
+                },
+              },
+              runtime,
+            ),
+          ).rejects.toMatchObject({ code: "ACP_TURN_FAILED" });
+          expect(onTurnStartedCount).toBe(1);
+          expect(lifecycle.phases).toEqual(["start", "error"]);
+        } finally {
+          lifecycle.stop();
+          closePlayerOneDb();
+          setPlayerOneDbPathForTests(null);
+        }
+      });
+    });
   });
 
   describe("Inbox reply runtime notes on coding-app turns", () => {

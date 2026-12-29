@@ -2,7 +2,7 @@
   "name": "@1p-dev/google",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One Google AI Studio plugin",
+  "description": "Google AI Studio plugin for Arc",
   "type": "module",
   "player-one": {
     "extensions": [

@@ -5,13 +5,18 @@ import { fastModeOnAnswer } from "../../agents/fast-mode-cost.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { harnessChatModelRef } from "../../agents/harness-chat-model/chat-model-check.js";
 import { harnessChatModels } from "../../agents/harness-chat-model/chat-models.js";
+import { isAgentJailed } from "../../agents/policy/local-resource-principal.js";
+import { payingPoolIdOf } from "../../agents/routing/session-pool-rule.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox.js";
+import { chatIsHosted } from "../../agents/tools/policy/inside-session.js";
 import { REFUSAL_STAYS_SENTENCE } from "../../canon/displacement.js";
+import { channelCanAnswerAsOperator } from "../../channels/operator/inbound-authority.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { type SessionEntry, upsertSessionStoreEntry } from "../../config/sessions.js";
 import { setChatFastMode } from "../../config/sessions/fast-mode-account.js";
 import type { ExecAsk, ExecHost, ExecSecurity } from "../../infra/exec-approvals.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
+import { externalDirectChatOf } from "../../sessions/external-direct-chat.js";
 import { applyVerboseOverride } from "../../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel, formatModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
@@ -20,8 +25,10 @@ import {
   resolveModelPoolRefusal,
   resolvePoolOfSessionRow,
 } from "../../sessions/model-pool-refusal.js";
+import { isSoftwareSessionKey } from "../../sessions/session-key-utils.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { shouldHideAccount } from "../account-visibility.js";
+import { formatProviderModelRef } from "../model-runtime.js";
 import { ownerAllowFromConfigured } from "../owner-allow-from.js";
 import { formatThinkingLevels, reconcileThinkLevel } from "../thinking.js";
 import type { ReplyPayload } from "../types.js";
@@ -107,6 +114,11 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
     cfg: params.cfg,
     sessionKey: params.sessionKey,
   }).sandboxed;
+  const effectiveAccountChat = params.accountChat
+    ? { ...params.accountChat, sandboxed: params.accountChat.sandboxed ?? runtimeIsSandboxed }
+    : undefined;
+  const hideAccountInReply =
+    runtimeIsSandboxed || (effectiveAccountChat !== undefined && shouldHideAccount(effectiveAccountChat));
   const shouldHintDirectRuntime = directives.hasElevatedDirective && !runtimeIsSandboxed;
   const allowInternalExecPersistence = canPersistInternalExecDirective({
     surface: params.surface,
@@ -155,6 +167,32 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
       harnessDirectives = { ...directives, rawModelDirective: resolvedRef };
     }
   }
+  const harnessForOwner =
+    params.accountChat?.forOwner ??
+    (params.senderIsOwner === true || (params.fromOperator === true && isInternalMessageChannel(params.surface)));
+  const harnessDm = externalDirectChatOf(sessionKey);
+  const harnessUnownedLocalDm =
+    !harnessForOwner &&
+    !params.isGroup &&
+    sessionEntry?.chatType !== "group" &&
+    sessionEntry?.chatType !== "channel" &&
+    !runtimeIsSandboxed &&
+    !isAgentJailed(activeAgentId, { sessionKey }) &&
+    !chatIsHosted({ sessionKey }) &&
+    !ownerAllowFromConfigured(params.cfg.commands?.ownerAllowFrom) &&
+    Boolean(harnessDm && channelCanAnswerAsOperator(harnessDm.channel));
+  const hideHarnessAccount =
+    !harnessUnownedLocalDm &&
+    (params.isGroup === true ||
+      chatIsHosted({ sessionKey }) ||
+      isSoftwareSessionKey(sessionKey) ||
+      (!harnessForOwner && (isExternalNonOwner || runtimeIsSandboxed)) ||
+      shouldHideAccount({
+        forOwner: harnessForOwner,
+        sessionKey,
+        isGroup: params.isGroup,
+        chatType: sessionEntry?.chatType,
+      }));
   const harnessModel = await maybeHandleHarnessModelDirective({
     cfg: params.cfg,
     sessionKey,
@@ -163,6 +201,7 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
     ...(storePath ? { storePath } : {}),
     directives: harnessDirectives,
     ...(params.fromOperator ? { fromOperator: true } : {}),
+    ...(hideHarnessAccount ? { hideAccount: true } : {}),
   });
   if (harnessModel) {
     return harnessModel;
@@ -182,7 +221,12 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
     resetModelOverride,
     surface: params.surface,
     sessionEntry,
-    accountChat: params.accountChat,
+    ...(directives.hasModelDirective
+      ? {
+          poolId: payingPoolIdOf(resolvePoolOfSessionRow({ entry: sessionEntry, sessionKey, agentId: activeAgentId })),
+        }
+      : {}),
+    accountChat: effectiveAccountChat,
   });
   if (modelInfo) {
     return modelInfo;
@@ -212,7 +256,7 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
   }
   if (modelResolution.refusal) {
     return await answerRefusedPick({
-      ...refusedPinAnswer(modelResolution.refusal, params.accountChat),
+      ...refusedPinAnswer(modelResolution.refusal, effectiveAccountChat),
       chat: params,
       agentId: activeAgentId,
     });
@@ -254,10 +298,17 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
     });
     if (poolRefusal) {
       // The pool and its accounts are the owner's business: anyone else, or a group, reads that it can't run, not why.
-      const hidden = !params.accountChat || shouldHideAccount(params.accountChat);
+      const hidden = !effectiveAccountChat || shouldHideAccount(effectiveAccountChat);
       const text = hidden ? modelPoolRefusalForOthers(poolRefusal.candidate) : poolRefusal.message;
+      const refusal = hidden
+        ? {
+            ...poolRefusal,
+            message: text,
+            operatorMessage: poolRefusal.operatorMessage ?? poolRefusal.message,
+          }
+        : poolRefusal;
       return await answerRefusedPick({
-        refusal: poolRefusal,
+        refusal,
         text: `${text} ${REFUSAL_STAYS_SENTENCE}`,
         chat: params,
         agentId: activeAgentId,
@@ -357,7 +408,7 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
   const hideElevatedDiagnostics =
     params.isGroup === true ||
     (!isInternalMessageChannel(params.surface) && !params.senderIsOwner) ||
-    (params.accountChat !== undefined && shouldHideAccount(params.accountChat));
+    (effectiveAccountChat !== undefined && shouldHideAccount(effectiveAccountChat));
   const elevatedUnavailableReply = () => ({
     text: hideElevatedDiagnostics
       ? "Elevated mode is not available here."
@@ -615,7 +666,7 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
     }
   }
   if (modelSelection) {
-    const nextLabel = `${modelSelection.provider}/${modelSelection.model}`;
+    const nextLabel = formatProviderModelRef(modelSelection.provider, modelSelection.model);
     if (nextLabel !== initialModelLabel) {
       enqueueSystemEvent(formatModelSwitchEvent(nextLabel, modelSelection.alias), {
         sessionKey,
@@ -693,16 +744,16 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
   }
   if (shouldReconcileInheritedThink && inheritedThinkReconcile) {
     parts.push(
-      `Thinking level set to ${inheritedThinkReconcile.level} (${nextThinkLevel} not supported for ${resolvedProvider}/${resolvedModel}).`,
+      `Thinking level set to ${inheritedThinkReconcile.level} (${nextThinkLevel} not supported for ${formatProviderModelRef(resolvedProvider, resolvedModel)}).`,
     );
   }
   if (modelSelection) {
-    const label = `${modelSelection.provider}/${modelSelection.model}`;
+    const label = formatProviderModelRef(modelSelection.provider, modelSelection.model);
     const labelWithAlias = modelSelection.alias ? `${modelSelection.alias} (${label})` : label;
     parts.push(
       modelSelection.isDefault ? `Model reset to default (${labelWithAlias}).` : `Model set to ${labelWithAlias}.`,
     );
-    if (profileOverride) {
+    if (profileOverride && !hideAccountInReply) {
       parts.push(`Auth profile set to ${profileOverride}.`);
     }
   }

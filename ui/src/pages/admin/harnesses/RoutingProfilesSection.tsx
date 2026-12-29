@@ -213,6 +213,9 @@ function usesSuffix(profile: RoutingProfile): string {
   return uses ? ` ${uses}.` : "";
 }
 
+/** The model list inside the profile's card: its lines reach the card's edges, over the card's own `p-4`. */
+const PROFILE_LIST_CLASS = "-mx-4 [&_[role=list]]:px-1";
+
 /** One custom profile being made or changed: its name, its models in order, and its option at a limit. */
 function ProfileEditor({
   draft,
@@ -249,6 +252,7 @@ function ProfileEditor({
         saving={saving}
         chainKind="rule"
         showNoFailoverNotice={false}
+        flushListClassName={PROFILE_LIST_CLASS}
         addLabel="Add a model"
         header={({ addModel }) => (
           <SectionHeader headingId={`profile-${draft.id}-models`} title="Models" description="The first is what a harness starts on; it moves down the list when no account can serve one." actions={addModel} />

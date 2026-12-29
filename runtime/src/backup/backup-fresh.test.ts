@@ -2,12 +2,21 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SkillNoteWriterRow } from "../agents/memory/skill-note-writers.js";
+import {
+  foldEndpointCredentialId,
+  initialiseFoldEndpointCredentials,
+  resetFoldEndpointCredentialsForTests,
+} from "../knowledge/fold-endpoint-credentials.js";
+import { resetFoldSourceCredentialStoreForTests } from "../knowledge/fold-source-credentials.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { insertTeamRecord } from "../teams/store.js";
-import type { VaultItemMetadata } from "../vault/types.js";
+import { StaticVaultKeyProvider } from "../vault/key-provider.js";
+import { isPlatformManagedVaultItem } from "../vault/managed-items.js";
+import { closeVaultRuntimeForTests, getVaultService, setVaultRuntimeOptionsForTests } from "../vault/runtime.js";
+import type { VaultItemMetadata, VaultItemStatus } from "../vault/types.js";
 import { PERSONAL_NOTES_WORKSPACE_DESCRIPTION } from "./census.js";
 import {
   FRESH_CHECK_STORE_KEYS,
@@ -15,9 +24,11 @@ import {
   checkFresh,
   hasUsableProviderCredentials,
   isBootDefault,
+  isOwnInstallFoldVaultItem,
   operatorProviderAccountIds,
   operatorProviderConnections,
   operatorRoutingEntries,
+  ownInstallFoldCredentialId,
   providerManagementVaultItemIds,
   providerVaultItemIdsFromProfiles,
   type FreshCheckSources,
@@ -52,7 +63,7 @@ function newTenant(): {
   channels: unknown;
   providerAccounts: string[];
   apiKeys: Array<{ name: string; revokedAt: number | null }>;
-  vault: Array<{ id?: string; title: string; metadata: VaultItemMetadata }>;
+  vault: Array<{ id?: string; title: string; metadata: VaultItemMetadata; status?: VaultItemStatus }>;
   noteWriters: SkillNoteWriterRow[];
   skillFolders: Map<string, { files: string[]; notesSha256: string | null }>;
   listed: Record<(typeof LISTED)[number], string[]>;
@@ -1354,5 +1365,403 @@ describe("checkFresh ownTraces (agent full restore into a fresh Arc)", () => {
     }
     expect(noteWritersCalls).toBe(1);
     expect(ticks).toBeGreaterThan(0);
+  });
+});
+
+describe("checkFresh own Fold environment key (Docker and hosted)", () => {
+  const vaultArea = { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" } as const;
+  const providerArea = {
+    kind: "store",
+    censusKey: FRESH_CHECK_STORE_KEYS.providerAccounts,
+    store: "providerAccounts",
+  } as const;
+  const ENV_KEYS = [
+    "PLAYER_ONE_STATE_DIR",
+    "PLAYER_ONE_CONFIG_PATH",
+    "PLAYER_ONE_VAULT_INSTALLATION_PROFILE",
+    "FOLD_URL",
+    "FOLD_TOKEN",
+    "FOLD_ENDPOINTS",
+  ] as const;
+
+  let savedEnv: Record<string, string | undefined>;
+  let tmpDirs: string[];
+
+  beforeEach(() => {
+    savedEnv = {};
+    tmpDirs = [];
+    for (const key of ENV_KEYS) {
+      savedEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+    resetFoldEndpointCredentialsForTests();
+    resetFoldSourceCredentialStoreForTests();
+  });
+
+  afterEach(() => {
+    resetFoldEndpointCredentialsForTests();
+    resetFoldSourceCredentialStoreForTests();
+    closeVaultRuntimeForTests();
+    for (const key of ENV_KEYS) {
+      const value = savedEnv[key];
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    for (const dir of tmpDirs) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  async function bootRealFoldVault(foldUrl: string, foldToken: string) {
+    const dir = mkdtempSync(join(tmpdir(), "fresh-fold-vault-"));
+    tmpDirs.push(dir);
+    const configPath = join(dir, "1p.json");
+    writeFileSync(configPath, "{}\n", "utf8");
+    process.env.PLAYER_ONE_STATE_DIR = dir;
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+    process.env.PLAYER_ONE_VAULT_INSTALLATION_PROFILE = "vault-native";
+    process.env.FOLD_URL = foldUrl;
+    process.env.FOLD_TOKEN = foldToken;
+    resetFoldEndpointCredentialsForTests();
+    resetFoldSourceCredentialStoreForTests();
+    closeVaultRuntimeForTests();
+    setVaultRuntimeOptionsForTests({
+      dbPath: join(dir, "vault.db"),
+      keyProvider: new StaticVaultKeyProvider({
+        activeKeyId: "fresh-fold-test-key",
+        keys: { "fresh-fold-test-key": Buffer.alloc(32, 13) },
+        protection: "memory",
+      }),
+    });
+    const report = await initialiseFoldEndpointCredentials();
+    expect(report.imported).toBe(1);
+    const service = await getVaultService();
+    const items = await service.listItems({
+      principalType: "operator",
+      principalId: "fresh-fold-test",
+      operator: true,
+      consumer: "fresh-fold-test",
+      purpose: "list seeded Fold credential",
+    });
+    expect(items).toHaveLength(1);
+    // Narrow to fresh-check only: Fold's token is not platform-managed.
+    expect(isPlatformManagedVaultItem(items[0].metadata)).toBe(false);
+    return items.map((item) => ({
+      id: item.id,
+      title: item.metadata.title,
+      metadata: item.metadata,
+      status: item.status,
+    }));
+  }
+
+  function foldEnvItem(url: string, tokenVar = "FOLD_TOKEN", status: VaultItemStatus = "active", title?: string) {
+    const credentialId = foldEndpointCredentialId({ url, source: "process-env", sourceName: tokenVar });
+    const resolvedTitle = title ?? `Fold source ${credentialId}`;
+    return {
+      id: `v-${credentialId}`,
+      title: resolvedTitle,
+      status,
+      metadata: {
+        kind: "api-key" as const,
+        exposure: "legacy-exposed" as const,
+        title: resolvedTitle,
+        tags: ["fold", "context-source"],
+        aliases: [credentialId],
+        provenance: {
+          sourceType: "fold-source",
+          sourceId: `fold-source:${credentialId}`,
+          sourceName: credentialId,
+          provider: "fold",
+          consumers: [`fold-source:${credentialId}`],
+        },
+      },
+    };
+  }
+
+  it("treats an untouched Docker install with its own Fold key as fresh on page and agent paths", async () => {
+    const dockerUrl = "http://fold:3030";
+    const seeded = await bootRealFoldVault(dockerUrl, "fold_11223344_docker_test_token"); // secret-scan-ok: test canary
+
+    const pageWorld = newTenant();
+    pageWorld.vault = seeded;
+    expect(await checkFresh(sources(pageWorld), at)).toEqual({
+      fresh: true,
+      checkedAt: "2026-09-30T12:00:00.000Z",
+    });
+
+    // Agent path (asking chat only, and Gate B setup traces).
+    const agentWorld = newTenant();
+    agentWorld.candidates.chat = [{ id: "agent:main:main", name: "Restore chat" }];
+    agentWorld.vault = seeded;
+    expect(await checkFresh(sources(agentWorld), at, { chatSessionKey: "agent:main:main" })).toEqual({
+      fresh: true,
+      checkedAt: "2026-09-30T12:00:00.000Z",
+    });
+  });
+
+  it("treats an untouched hosted install with its chart Fold key as fresh on page and agent paths", async () => {
+    const hostedUrl = "http://localhost:3030";
+    const seeded = await bootRealFoldVault(hostedUrl, "fold_55667788_hosted_test_token"); // secret-scan-ok: test canary
+
+    const pageWorld = newTenant();
+    pageWorld.vault = seeded;
+    expect(await checkFresh(sources(pageWorld), at)).toEqual({
+      fresh: true,
+      checkedAt: "2026-09-30T12:00:00.000Z",
+    });
+
+    const agentWorld = newTenant();
+    agentWorld.candidates.chat = [{ id: "agent:main:main", name: "Restore chat" }];
+    agentWorld.vault = seeded;
+    expect(await checkFresh(sources(agentWorld), at, { chatSessionKey: "agent:main:main" })).toEqual({
+      fresh: true,
+      checkedAt: "2026-09-30T12:00:00.000Z",
+    });
+  });
+
+  it("still counts another Fold key, a config key, an extra Vault item, or an account on both paths", async () => {
+    const dockerUrl = "http://fold:3030";
+    process.env.FOLD_URL = dockerUrl;
+    process.env.FOLD_TOKEN = "fold_aabbccdd_own_token"; // secret-scan-ok: test canary
+    const ownFold = foldEnvItem(dockerUrl);
+
+    const otherFoldUrl = foldEnvItem("https://other-fold.example.test");
+    const extraEndpointVar = foldEnvItem(dockerUrl, "EXTRA_FOLD_TOKEN");
+    const configCredId = foldEndpointCredentialId({ url: dockerUrl, source: "config", sourceName: "fold.token" });
+    const configFold = {
+      id: "v-config-fold",
+      title: `Fold source ${configCredId}`,
+      metadata: {
+        kind: "api-key" as const,
+        title: `Fold source ${configCredId}`,
+        tags: ["fold", "context-source"],
+        aliases: [configCredId],
+        provenance: {
+          sourceType: "fold-source",
+          sourceId: `fold-source:${configCredId}`,
+          sourceName: configCredId,
+          provider: "fold",
+        },
+      },
+    };
+    // A person-entered key wearing the exact same title as the gateway's own Fold item is NEVER exempt.
+    const sameTitleUserKey = {
+      id: "v-user-fold",
+      title: ownFold.title,
+      metadata: {
+        kind: "api-key" as const,
+        title: ownFold.title,
+        tags: ["fold", "context-source"],
+        aliases: [],
+        provenance: {
+          sourceType: "user-prompt",
+          sourceId: "user-prompt:other-fold",
+        },
+      },
+    };
+    const unrelatedVaultItem = {
+      id: "v-stripe",
+      title: "Stripe key",
+      metadata: { kind: "api-key" as const, title: "Stripe key", tags: [], aliases: [] },
+    };
+
+    const agentTraces = { chatSessionKey: "agent:main:main" };
+    const agentSetupTraces = { chatSessionKey: "agent:main:main", allowSetupTraces: true };
+
+    // 1. Person's key for another Fold (different URL, FOLD_ENDPOINTS var, config key, or user-entered key).
+    for (const extra of [otherFoldUrl, extraEndpointVar, configFold, sameTitleUserKey]) {
+      const pageWorld = newTenant();
+      pageWorld.vault = [ownFold, extra];
+      expect(findings(await checkFresh(sources(pageWorld), at))).toEqual([
+        { area: vaultArea, count: 1, examples: [extra.title] },
+      ]);
+
+      const agentWorld = newTenant();
+      agentWorld.candidates.chat = [{ id: "agent:main:main", name: "Restore chat" }];
+      agentWorld.vault = [ownFold, extra];
+      expect(findings(await checkFresh(sources(agentWorld), at, agentTraces))).toEqual([
+        { area: vaultArea, count: 1, examples: [extra.title] },
+      ]);
+      expect(findings(await checkFresh(sources(agentWorld), at, agentSetupTraces))).toEqual([
+        { area: vaultArea, count: 1, examples: [extra.title] },
+      ]);
+    }
+
+    // 2. One more Vault item alongside Fold's own key.
+    const pageExtra = newTenant();
+    pageExtra.vault = [ownFold, unrelatedVaultItem];
+    expect(findings(await checkFresh(sources(pageExtra), at))).toEqual([
+      { area: vaultArea, count: 1, examples: ["Stripe key"] },
+    ]);
+
+    const agentExtra = newTenant();
+    agentExtra.candidates.chat = [{ id: "agent:main:main", name: "Restore chat" }];
+    agentExtra.vault = [ownFold, unrelatedVaultItem];
+    expect(findings(await checkFresh(sources(agentExtra), at, agentTraces))).toEqual([
+      { area: vaultArea, count: 1, examples: ["Stripe key"] },
+    ]);
+    expect(findings(await checkFresh(sources(agentExtra), at, agentSetupTraces))).toEqual([
+      { area: vaultArea, count: 1, examples: ["Stripe key"] },
+    ]);
+
+    // 3. Connected provider account alongside Fold's own key stays refused as today.
+    const pageAccount = newTenant();
+    pageAccount.vault = [ownFold];
+    pageAccount.providerAccounts = ["openai:default"];
+    expect(findings(await checkFresh(sources(pageAccount), at))).toEqual([
+      { area: providerArea, count: 1, examples: ["openai:default"] },
+    ]);
+
+    const agentAccount = newTenant();
+    agentAccount.candidates.chat = [{ id: "agent:main:main", name: "Restore chat" }];
+    agentAccount.vault = [ownFold];
+    agentAccount.providerAccounts = ["openai:default"];
+    expect(findings(await checkFresh(sources(agentAccount), at, agentTraces))).toEqual([
+      { area: providerArea, count: 1, examples: ["openai:default"] },
+    ]);
+  });
+
+  it("exempts nothing when this install's Fold address or FOLD_TOKEN cannot be worked out", async () => {
+    const ownFold = foldEnvItem("http://fold:3030");
+    const world = newTenant();
+    world.vault = [ownFold];
+
+    // Neither set.
+    expect(ownInstallFoldCredentialId({})).toBeNull();
+    expect(findings(await checkFresh(sources(world), at))).toEqual([
+      { area: vaultArea, count: 1, examples: [ownFold.title] },
+    ]);
+
+    // URL only (no FOLD_TOKEN).
+    process.env.FOLD_URL = "http://fold:3030";
+    delete process.env.FOLD_TOKEN;
+    expect(ownInstallFoldCredentialId()).toBeNull();
+    expect(findings(await checkFresh(sources(world), at))).toEqual([
+      { area: vaultArea, count: 1, examples: [ownFold.title] },
+    ]);
+
+    // Token only (no FOLD_URL).
+    delete process.env.FOLD_URL;
+    process.env.FOLD_TOKEN = "fold_11223344_only_token"; // secret-scan-ok: test canary
+    expect(ownInstallFoldCredentialId()).toBeNull();
+    expect(findings(await checkFresh(sources(world), at))).toEqual([
+      { area: vaultArea, count: 1, examples: [ownFold.title] },
+    ]);
+
+    // Slash-only URL fails closed.
+    process.env.FOLD_URL = "///";
+    expect(ownInstallFoldCredentialId()).toBeNull();
+    expect(findings(await checkFresh(sources(world), at))).toEqual([
+      { area: vaultArea, count: 1, examples: [ownFold.title] },
+    ]);
+
+    // Throwing reader fails closed.
+    process.env.FOLD_URL = "http://fold:3030";
+    const result = await checkFresh(
+      {
+        ...sources(world),
+        ownFoldCredentialId: () => {
+          throw new Error("env unreadable");
+        },
+      },
+      at,
+    );
+    expect(findings(result)).toEqual([{ area: vaultArea, count: 1, examples: [ownFold.title] }]);
+
+    // Secondary unrelated provenance source on an item disqualifies exemption.
+    const credId = ownInstallFoldCredentialId();
+    expect(credId).not.toBeNull();
+    expect(
+      isOwnInstallFoldVaultItem(
+        {
+          ...ownFold.metadata,
+          provenance: {
+            ...ownFold.metadata.provenance,
+            sources: [{ sourceType: "user-prompt", sourceId: "user-prompt:extra" }],
+          },
+        },
+        credId,
+      ),
+    ).toBe(false);
+  });
+
+  it("exempts nothing when the own Fold item is switched off or when more than one carries that provenance", async () => {
+    const dockerUrl = "http://fold:3030";
+    const seeded = await bootRealFoldVault(dockerUrl, "fold_11223344_docker_test_token"); // secret-scan-ok: test canary
+
+    // 1. Switched off (disabled) in the real Vault -> NOT exempt on either path.
+    const service = await getVaultService();
+    await service.setItemEnabled(
+      {
+        principalType: "operator",
+        principalId: "fresh-fold-test",
+        operator: true,
+        consumer: "fresh-fold-test",
+        purpose: "disable own Fold item for test",
+      },
+      seeded[0].id,
+      false,
+    );
+    const disabledItems = (
+      await service.listItems({
+        principalType: "operator",
+        principalId: "fresh-fold-test",
+        operator: true,
+        consumer: "fresh-fold-test",
+        purpose: "list disabled Fold item",
+      })
+    ).map((item) => ({ id: item.id, title: item.metadata.title, metadata: item.metadata, status: item.status }));
+    expect(disabledItems[0].status).toBe("disabled");
+
+    const disabledPage = newTenant();
+    disabledPage.vault = disabledItems;
+    expect(findings(await checkFresh(sources(disabledPage), at))).toEqual([
+      { area: vaultArea, count: 1, examples: [disabledItems[0].title] },
+    ]);
+
+    const disabledAgent = newTenant();
+    disabledAgent.candidates.chat = [{ id: "agent:main:main", name: "Restore chat" }];
+    disabledAgent.vault = disabledItems;
+    expect(findings(await checkFresh(sources(disabledAgent), at, { chatSessionKey: "agent:main:main" }))).toEqual([
+      { area: vaultArea, count: 1, examples: [disabledItems[0].title] },
+    ]);
+
+    // 2. Unknown/missing status fails closed (not exempt).
+    const noStatus = { ...foldEnvItem(dockerUrl), status: undefined };
+    const noStatusWorld = newTenant();
+    noStatusWorld.vault = [noStatus];
+    expect(findings(await checkFresh(sources(noStatusWorld), at))).toEqual([
+      { area: vaultArea, count: 1, examples: [noStatus.title] },
+    ]);
+
+    // 3. Two active own-Fold items -> NEITHER is exempt; both are named.
+    const first = { ...foldEnvItem(dockerUrl, "FOLD_TOKEN", "active", "Fold source first"), id: "v-fold-1" };
+    const second = { ...foldEnvItem(dockerUrl, "FOLD_TOKEN", "active", "Fold source second"), id: "v-fold-2" };
+    const twoActivePage = newTenant();
+    twoActivePage.vault = [first, second];
+    expect(findings(await checkFresh(sources(twoActivePage), at))).toEqual([
+      { area: vaultArea, count: 2, examples: ["Fold source first", "Fold source second"] },
+    ]);
+
+    const twoActiveAgent = newTenant();
+    twoActiveAgent.candidates.chat = [{ id: "agent:main:main", name: "Restore chat" }];
+    twoActiveAgent.vault = [first, second];
+    expect(findings(await checkFresh(sources(twoActiveAgent), at, { chatSessionKey: "agent:main:main" }))).toEqual([
+      { area: vaultArea, count: 2, examples: ["Fold source first", "Fold source second"] },
+    ]);
+
+    // 4. One active + one disabled with the same provenance -> still two items, so NEITHER is exempt.
+    const secondDisabled = {
+      ...foldEnvItem(dockerUrl, "FOLD_TOKEN", "disabled", "Fold source disabled copy"),
+      id: "v-fold-3",
+    };
+    const mixedTwo = newTenant();
+    mixedTwo.vault = [first, secondDisabled];
+    expect(findings(await checkFresh(sources(mixedTwo), at))).toEqual([
+      { area: vaultArea, count: 2, examples: ["Fold source first", "Fold source disabled copy"] },
+    ]);
   });
 });

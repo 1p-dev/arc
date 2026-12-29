@@ -63,6 +63,7 @@ import posixpath
 import re
 import subprocess
 import sys
+import tempfile
 
 # Paths that are prose and nothing reads at run time. They never make a lane
 # full. A graph lane still applies the reference and walker rules to them, so
@@ -785,6 +786,34 @@ def lane_members(root, directory, command):
 TEST_FILE_RE = re.compile(r"\.(test|spec)\.[cm]?[jt]sx?$")
 
 
+_HAS_GNU_GREP = None
+_GNU_GREP_ARG_BYTES = 512 * 1024
+
+
+def _has_gnu_grep():
+    global _HAS_GNU_GREP
+    if _HAS_GNU_GREP is None:
+        try:
+            r = subprocess.run(["grep", "--version"], capture_output=True, text=True, check=False)
+            _HAS_GNU_GREP = r.returncode == 0 and "GNU grep" in r.stdout
+        except OSError:
+            _HAS_GNU_GREP = False
+    return _HAS_GNU_GREP
+
+
+def _chunk_paths(paths, max_bytes=_GNU_GREP_ARG_BYTES):
+    chunk, size = [], 0
+    for path in paths:
+        step = len(path.encode("utf-8", errors="surrogateescape")) + 1
+        if chunk and size + step > max_bytes:
+            yield chunk
+            chunk, size = [], 0
+        chunk.append(path)
+        size += step
+    if chunk:
+        yield chunk
+
+
 class Package:
     """A lane package's tracked tests and support files, read once."""
 
@@ -798,6 +827,8 @@ class Package:
             p for p in self.modules
             if whole or SUPPORT_PATH_RE.search(p[len(self.dir) + 1:] if p.startswith(self.dir + "/") else p)
         ]
+        self._files_set = set(self.files)
+        self._modules_set = set(self.modules)
         self._walkers = None
         self._opaque = None
         self._dynamic = None
@@ -812,32 +843,87 @@ class Package:
         except OSError:
             return ""
 
+    def _gnu_grep_fixed(self, pats, search_files):
+        """GNU grep -F -f uses Aho-Corasick/kwset (O(corpus)), whereas git grep
+        evaluates large fixed pattern files linearly (~20 min vs ~2 s on a
+        release-size diff with 100k+ reference patterns)."""
+        existing = [f for f in search_files if os.path.isfile(os.path.join(self.root, f))]
+        if not existing:
+            return set()
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as tf:
+                tmp_path = tf.name
+                tf.write("\n".join(pats) + "\n")
+            env = {**os.environ, "LC_ALL": "C"}
+            hits = set()
+            for chunk in _chunk_paths(existing):
+                r = subprocess.run(
+                    ["grep", "-l", "-F", "-f", tmp_path, "--", *chunk],
+                    cwd=self.root,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    errors="replace",
+                    check=False,
+                )
+                if r.returncode not in (0, 1):
+                    return None
+                hits.update(p for p in r.stdout.splitlines() if p)
+            return hits
+        except OSError:
+            return None
+        finally:
+            if tmp_path:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+
     def grep(self, fixed=None, regex=None, files=None):
         """The files among `files` (default: the package's tests and support)
-        holding any of the fixed strings, or matching the regex. One git grep
+        holding any of the fixed strings, or matching the regex. One grep
         over the package, cached: every lane of a package asks the same
         question about the same change."""
         files = self.files if files is None else files
         if not files or (fixed is not None and not fixed):
             return []
-        key = ("F", tuple(fixed)) if fixed is not None else ("E", regex)
-        if key not in self._grep_cache:
-            if fixed is not None:
-                cmd = ["grep", "-l", "-F", "-f", "-", "--", self.dir]
-                stdin = "\n".join(fixed) + "\n"
+        if fixed is not None:
+            files_set = set(files)
+            if files_set.issubset(self._files_set):
+                scope_kind, search_files = "files", self.files
+            elif files_set.issubset(self._modules_set):
+                scope_kind, search_files = "modules", self.modules
             else:
-                cmd = ["grep", "-l", "-E", regex, "--", self.dir]
-                stdin = None
-            # A literal pathspec: the package directory, never a glob.
-            r = subprocess.run(
-                ["git", "-C", self.root, "--literal-pathspecs", *cmd],
-                input=stdin,
-                capture_output=True,
-                text=True,
-            )
-            if r.returncode not in (0, 1):
-                raise RuntimeError(f"git grep failed: {r.stderr.strip()}")
-            self._grep_cache[key] = {p for p in r.stdout.splitlines() if p}
+                scope_kind, search_files = "all", None
+            key = ("F", scope_kind, tuple(fixed))
+        else:
+            scope_kind, search_files = "all", None
+            key = ("E", regex)
+        if key not in self._grep_cache:
+            hits = None
+            if fixed is not None and search_files is not None and len(fixed) > 64 and _has_gnu_grep():
+                pats = [p for p in fixed if p and "\n" not in p]
+                if len(pats) == len(fixed):
+                    hits = self._gnu_grep_fixed(pats, search_files)
+            if hits is None:
+                if fixed is not None:
+                    cmd = ["grep", "-l", "-F", "-f", "-", "--", self.dir]
+                    stdin = "\n".join(fixed) + "\n"
+                else:
+                    cmd = ["grep", "-l", "-E", regex, "--", self.dir]
+                    stdin = None
+                # A literal pathspec: the package directory, never a glob.
+                r = subprocess.run(
+                    ["git", "-C", self.root, "--literal-pathspecs", *cmd],
+                    input=stdin,
+                    capture_output=True,
+                    text=True,
+                )
+                if r.returncode not in (0, 1):
+                    raise RuntimeError(f"git grep failed: {r.stderr.strip()}")
+                hits = {p for p in r.stdout.splitlines() if p}
+            self._grep_cache[key] = hits
         hits = self._grep_cache[key]
         return sorted(f for f in files if f in hits)
 
@@ -1159,16 +1245,40 @@ def decide_roots(lane, roots, changed):
     return "skip:no-change-in-roots"
 
 
-def decide_graph(lane, directory, command, roots, changed, is_tp, packages, hits, deleted=frozenset()):
+def _graph_full_reason(p, roots, is_tp, deleted, collects):
+    """If changed path `p` makes a graph lane run whole, return its `full:...` scope; else None."""
+    if is_doc(p):
+        return None
+    if matches_any(p, roots["full"]):
+        return f"full:{token('trigger=' + p)}"
+    reach = roots["reach"]
+    inside = in_reach(p, reach)
+    if config_reaches(p, reach):
+        return f"full:{token('config=' + p)}"
+    if not inside:
+        return None
+    if is_tp and matches_any(p, TEST_PARALLEL_TRIGGERS):
+        return f"full:{token('test-runner=' + p)}"
+    if is_support(p):
+        return f"full:{token('test-support=' + p)}"
+    if is_generated(p):
+        return f"full:{token('generated=' + p)}"
+    if snapshot_test(p):
+        return None
+    e = ext_of(p)
+    if e in MODULE_EXTENSIONS or e in GRAPH_ASSET_EXTENSIONS:
+        if TEST_FILE_RE.search(p) and not collects(p):
+            return None
+        if p in deleted and not TEST_FILE_RE.search(p):
+            return f"full:{token('deleted=' + p)}"
+        return None
+    return f"full:{token('non-module=' + p)}"
+
+
+def decide_graph(lane, directory, command, roots, changed, is_tp, packages, hits, deleted=frozenset(), strip_full=False):
     reach = roots["reach"]
     candidate = ""
     member = []
-    # What a computed import() may load: anything in the reach, and, for a
-    # file that builds a path into one of the lane's read-only roots (the
-    # runtime's *.ui-parity tests load ui/src modules), anything under that
-    # root.
-    reach_change = any(not is_doc(p) and in_reach(p, reach) for p in changed)
-    read_changes = [g for g in roots["read"] for p in changed if not is_doc(p) and matches(p, g)]
 
     def collects(test_path):
         """Does this lane run that test file? Unknown counts as yes."""
@@ -1176,22 +1286,22 @@ def decide_graph(lane, directory, command, roots, changed, is_tp, packages, hits
             member.append(lane_members(packages["__root__"], directory, command))
         return member[0] is None or member[0](test_path)
 
+    first_full = None
+    narrowed = []
     for p in changed:
+        reason = _graph_full_reason(p, roots, is_tp, deleted, collects)
+        if reason is not None:
+            if not strip_full:
+                return reason, None
+            if first_full is None:
+                first_full = reason
+            continue
+        narrowed.append(p)
         if is_doc(p):
             continue
-        if matches_any(p, roots["full"]):
-            return f"full:{token('trigger=' + p)}", None
         inside = in_reach(p, reach)
-        if config_reaches(p, reach):
-            return f"full:{token('config=' + p)}", None
         if not inside:
             continue
-        if is_tp and matches_any(p, TEST_PARALLEL_TRIGGERS):
-            return f"full:{token('test-runner=' + p)}", None
-        if is_support(p):
-            return f"full:{token('test-support=' + p)}", None
-        if is_generated(p):
-            return f"full:{token('generated=' + p)}", None
         if snapshot_test(p):
             if collects(snapshot_test(p)):
                 candidate = candidate or "candidate:snapshot"
@@ -1203,14 +1313,18 @@ def decide_graph(lane, directory, command, roots, changed, is_tp, packages, hits
             # finds by its import name.
             if TEST_FILE_RE.search(p) and not collects(p):
                 continue
-            # A deleted module is in no test's graph: vitest drops a
-            # dependency that does not exist, so the tests still importing it
-            # would select nothing and read as unaffected while they fail.
-            if p in deleted and not TEST_FILE_RE.search(p):
-                return f"full:{token('deleted=' + p)}", None
             candidate = candidate or "candidate:in-reach"
             continue
-        return f"full:{token('non-module=' + p)}", None
+    if first_full is not None:
+        if hits is None or not narrowed:
+            return first_full, None
+        changed = narrowed
+    # What a computed import() may load: anything in the reach, and, for a
+    # file that builds a path into one of the lane's read-only roots (the
+    # runtime's *.ui-parity tests load ui/src modules), anything under that
+    # root.
+    reach_change = any(not is_doc(p) and in_reach(p, reach) for p in changed)
+    read_changes = [g for g in roots["read"] if any(not is_doc(p) and matches(p, g) for p in changed)]
     if candidate and hits is None:
         return candidate, None
     if directory not in packages:
@@ -1246,10 +1360,17 @@ def decide_graph(lane, directory, command, roots, changed, is_tp, packages, hits
     # file counts on any change under it, a literal directory only for a file
     # that walks (itself, or through a module it imports, as the refusal
     # guard walks runtime/src through tool-refusal.producers.ts).
+    changed_set = set(changed)
+    changed_dirs = set()
+    for p in changed:
+        idx = p.find("/")
+        while idx != -1:
+            changed_dirs.add(p[:idx])
+            idx = p.find("/", idx + 1)
     rooted = []
     for f, (always, walked, walks) in pkg.rooted.items():
-        if any(p == d or p.startswith(d + "/") for p in changed for d in always) or (
-            walks and any(p.startswith(d + "/") for p in changed for d in walked)
+        if any(d in changed_set or d in changed_dirs for d in always) or (
+            walks and any(d in changed_dirs for d in walked)
         ):
             rooted.append(f)
 
@@ -1285,7 +1406,7 @@ def decide_graph(lane, directory, command, roots, changed, is_tp, packages, hits
         elif any(counts_dynamic(f) for f in dynamic):
             candidate = "candidate:dynamic-import"
     if not candidate:
-        return "skip:no-change-in-reach", None
+        return (first_full, None) if first_full is not None else ("skip:no-change-in-reach", None)
     detail = None
     if hits is not None:
         detail = {
@@ -1296,16 +1417,18 @@ def decide_graph(lane, directory, command, roots, changed, is_tp, packages, hits
             "opaqueSupport": pkg.opaque,
             "dynamicImport": dynamic,
         }
-    return candidate, detail
+    return (first_full or candidate), detail
 
 
 def cmd_scope(args):
     changed, force, deleted = read_changed(args.changed)
     packages = {"__root__": args.root}
     hits = {} if args.hits_out else None
+    strip_full = getattr(args, "strip_full", False)
     out = []
     global_hit = next((p for p in changed if matches_any(p, GLOBAL_TRIGGERS)), None)
     tc_hit = next((p for p in changed if matches_any(p, TYPECHECK_TRIGGERS)), None)
+    non_global_changed = [p for p in changed if not matches_any(p, GLOBAL_TRIGGERS)] if (strip_full and global_hit) else changed
     for raw in sys.stdin:
         line = raw.rstrip("\n")
         if not line.strip():
@@ -1317,6 +1440,13 @@ def cmd_scope(args):
             scope = f"full:{token('force-all=' + force)}"
         elif global_hit:
             scope = f"full:{token('global-trigger=' + global_hit)}"
+            if strip_full and hits is not None and kind == "graph" and non_global_changed:
+                is_tp = resolves_to_test_parallel(args.root, directory, command)
+                _, detail = decide_graph(
+                    lane, directory, command, roots, non_global_changed, is_tp, packages, hits, deleted, strip_full=True
+                )
+                if detail is not None:
+                    hits[lane] = detail
         elif lane.startswith("tc-") and tc_hit:
             scope = f"full:{token('typecheck-baseline=' + tc_hit)}"
         elif kind is None:
@@ -1329,7 +1459,9 @@ def cmd_scope(args):
             scope = decide_roots(lane, roots["reach"], changed)
         else:
             is_tp = resolves_to_test_parallel(args.root, directory, command)
-            scope, detail = decide_graph(lane, directory, command, roots, changed, is_tp, packages, hits, deleted)
+            scope, detail = decide_graph(
+                lane, directory, command, roots, changed, is_tp, packages, hits, deleted, strip_full=strip_full
+            )
             if detail is not None:
                 hits[lane] = detail
         out.append(f"{lane}\t{scope}")
@@ -1350,6 +1482,11 @@ def main():
     s.add_argument("--root", required=True)
     s.add_argument("--changed", required=True)
     s.add_argument("--hits-out")
+    s.add_argument(
+        "--strip-full",
+        action="store_true",
+        help="When a graph lane is full, still compute hits for the narrowable paths in one pass.",
+    )
     args = ap.parse_args()
     if args.cmd == "changed":
         return cmd_changed(args)

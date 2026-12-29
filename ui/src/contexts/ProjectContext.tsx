@@ -13,6 +13,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import { useFeatures, useGateway } from "@/gateway/hooks";
 import { recordProjectUsage } from "@/hooks/useRecentProjects";
+import { noteExplicitProjectChoice } from "@/lib/chat-project-adoption";
 import { isNewChatPath } from "@/lib/chat-routes";
 import {
   projectScopeRouteSeed,
@@ -268,6 +269,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
   const setSelectedProjectId = useCallback(
     (id: string) => {
+      noteExplicitProjectChoice();
       const projectId = id || DEFAULT_PROJECT_ID;
       const nextScope = { kind: "project", projectId } as const;
       setSelectionState((current) => ({
@@ -287,6 +289,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
   const setAllProjects = useCallback(
     (nextAllProjects: boolean) => {
+      noteExplicitProjectChoice();
       const nextScope: ResolvedProjectScope = nextAllProjects
         ? { kind: "allProjects" }
         : { kind: "project", projectId: lastProjectId };

@@ -1,7 +1,7 @@
 {
   "name": "@1p-dev/irc",
   "version": "2026.3.22",
-  "description": "Player One IRC channel plugin",
+  "description": "IRC channel for Arc",
   "type": "module",
   "dependencies": {
     "zod": "^4.4.3"

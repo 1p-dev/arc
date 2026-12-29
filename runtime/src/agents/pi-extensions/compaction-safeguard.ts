@@ -16,6 +16,10 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { redactRunNoticeUrlInText } from "../../run-notice/redact.js";
 import { extractKeywords, isQueryStopWordToken } from "../../search/query-expansion.js";
 import { readStampedTurnNo } from "../../sessions/external-user-input.js";
+import {
+  isFailedRestartResumeMessage,
+  isNonSandboxedAccountFailoverEntry,
+} from "../../sessions/owner-failure-redaction.js";
 import { isCardOnlySystemEntry } from "../../sessions/system-entry-reader.js";
 import { applyAccountPlanCost } from "../account-plan-cost.js";
 import { runWithAuthProfileRotation } from "../auth-profile-rotation.js";
@@ -67,7 +71,7 @@ import {
   repairToolUseResultPairing,
   stripToolResultDetails,
 } from "../session-transcript-repair.js";
-import { isRedeliveredContextMessage } from "../system-message-context.js";
+import { isPlanUsageNoticeMessage, isRedeliveredContextMessage } from "../system-message-context.js";
 import { testHarnessContextHeaders } from "../test-harness/stream-wrapper.js";
 import { readHeldRunTurnUseContext } from "../turn-origin.js";
 import { resolveCompactionInstructions } from "./compaction-instructions.js";
@@ -214,7 +218,13 @@ type MarkedCompactionSourceResult =
  *   them, so its summary must not tell it.
  */
 function isExcludedFromCompactionSummary(message: AgentMessage): boolean {
-  return isRedeliveredContextMessage(message) || isOperatorDeviceEntry(message) || isCardOnlySystemEntry(message);
+  return (
+    isRedeliveredContextMessage(message) ||
+    isOperatorDeviceEntry(message) ||
+    isCardOnlySystemEntry(message) ||
+    isPlanUsageNoticeMessage(message) ||
+    isNonSandboxedAccountFailoverEntry(message)
+  );
 }
 
 /**
@@ -231,12 +241,17 @@ function messageFromDiscardedEntry(entry: SessionEntry): AgentMessage | undefine
     return undefined;
   }
   const message = sessionEntryToContextMessages(entry)[0];
-  return message && isExcludedFromCompactionSummary(message) ? undefined : message;
+  if (!message || isExcludedFromCompactionSummary(message) || isFailedRestartResumeMessage(message)) {
+    return undefined;
+  }
+  return message;
 }
 
-/** The messages the summariser reads: everything except redelivered context and operator-device entries. */
+/** The messages the summariser reads: everything except redelivered context, operator-device, and failed restart-resume entries. */
 function withoutExcludedCompactionMessages(messages: readonly AgentMessage[]): AgentMessage[] {
-  return messages.filter((message) => !isExcludedFromCompactionSummary(message));
+  return messages.filter(
+    (message) => !isExcludedFromCompactionSummary(message) && !isFailedRestartResumeMessage(message),
+  );
 }
 
 /** The range a compaction replaces: its first and last entries, with their turn numbers and times. */

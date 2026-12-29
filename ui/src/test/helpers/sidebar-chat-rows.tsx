@@ -61,6 +61,8 @@ export interface ChatRowsHarnessProps {
   runningKeys?: string[];
   pinnedKeys?: string[];
   projectOrganisation?: boolean;
+  /** Sidekick's panel. */
+  oneLine?: boolean;
   draggable?: boolean;
   openSession?: ChatRowContext["openSession"];
   onMenuAction?: ChatRowContext["onMenuAction"];
@@ -75,6 +77,7 @@ export function ChatRowsHarness({
   runningKeys = [],
   pinnedKeys = [],
   projectOrganisation = false,
+  oneLine,
   draggable = false,
   openSession = vi.fn(),
   onMenuAction,
@@ -108,6 +111,7 @@ export function ChatRowsHarness({
     { key: "cancel-selection", label: "Cancel selection", separatorBefore: true, onSelect: gestures.clearSelection },
   ];
   const ctx: ChatRowContext = {
+    oneLine,
     activeKey,
     activeKeyLookup: running,
     liveCallKeys: new Set(),

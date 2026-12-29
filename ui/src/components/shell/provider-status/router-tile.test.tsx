@@ -402,3 +402,297 @@ describe("P4-2 header usage tiles: standard per-profile snapshots for direct & v
     );
   });
 });
+
+describe("router-switched-off accounts leave the header panel", () => {
+  const via = (prefix: string) => ({
+    adapter: "cliproxy",
+    connectionProfileId: "cliproxy:default",
+    prefix,
+    ref: `ref-${prefix}`,
+    label: "CLIProxyAPI",
+  });
+
+  it("hides an account switched off in its router while keeping active, cooling, at-limit, and signed-out tiles", async () => {
+    const accounts = await accountsFromOnboard([
+      {
+        id: "anthropic:via:cliproxy:a1",
+        provider: "anthropic",
+        source: "profile",
+        type: "oauth",
+        accountKind: "subscription",
+        customName: "Harbour",
+        via: via("a1"),
+        account: { provider: "anthropic", profileSource: "oauth", email: "harbour@example.com", planLabel: "Claude Pro", fetchedAt: NOW },
+      },
+      {
+        id: "anthropic:via:cliproxy:a2",
+        provider: "anthropic",
+        source: "profile",
+        type: "oauth",
+        accountKind: "subscription",
+        customName: "Breeze",
+        via: via("a2"),
+        account: { provider: "anthropic", profileSource: "oauth", email: "breeze@example.com", planLabel: "Claude Pro", fetchedAt: NOW },
+      },
+      {
+        id: "openai-codex:via:cliproxy:a3",
+        provider: "openai-codex",
+        source: "profile",
+        type: "oauth",
+        accountKind: "subscription",
+        customName: "Lantern",
+        via: via("a3"),
+        account: { provider: "openai-codex", profileSource: "oauth", email: "lantern@example.com", planLabel: "ChatGPT Plus", fetchedAt: NOW },
+      },
+      {
+        id: "google-antigravity:via:cliproxy:a4",
+        provider: "google-antigravity",
+        source: "profile",
+        type: "oauth",
+        accountKind: "subscription",
+        customName: "Cove",
+        via: via("a4"),
+        account: { provider: "google-antigravity", profileSource: "oauth", email: "cove@example.com", planLabel: "Google AI Pro", fetchedAt: NOW },
+      },
+      {
+        id: "anthropic:via:cliproxy:a5",
+        provider: "anthropic",
+        source: "profile",
+        type: "oauth",
+        accountKind: "subscription",
+        customName: "Drift",
+        via: via("a5"),
+        disabledInRouter: true,
+        routerPaused: true,
+        account: { provider: "anthropic", profileSource: "oauth", email: "drift@example.com", planLabel: "Claude Pro", fetchedAt: NOW },
+      },
+    ]);
+
+    const providers: ProviderUsageSnapshot[] = [
+      {
+        provider: "anthropic",
+        displayName: "Claude",
+        profileId: "anthropic:via:cliproxy:a1",
+        viaLabel: "CLIProxyAPI",
+        status: "active",
+        observedAt: NOW,
+        lastSuccessAt: NOW,
+        windows: [{ label: "5h", usedPercent: 34 }],
+      },
+      {
+        provider: "anthropic",
+        displayName: "Claude",
+        profileId: "anthropic:via:cliproxy:a2",
+        viaLabel: "CLIProxyAPI",
+        status: "cooling",
+        externalCooldown: { until: NOW + 25 * 60_000, reason: "rate_limit" },
+        observedAt: NOW,
+        lastSuccessAt: NOW,
+        windows: [],
+      },
+      {
+        provider: "openai-codex",
+        displayName: "ChatGPT",
+        profileId: "openai-codex:via:cliproxy:a3",
+        viaLabel: "CLIProxyAPI",
+        status: "blocked",
+        limitsReached: true,
+        observedAt: NOW,
+        lastSuccessAt: NOW,
+        windows: [{ label: "5h", usedPercent: 100, blocked: true, retryAt: NOW + 3 * HOUR }],
+      },
+      {
+        provider: "google-antigravity",
+        displayName: "Google Antigravity",
+        profileId: "google-antigravity:via:cliproxy:a4",
+        viaLabel: "CLIProxyAPI",
+        status: "needs-sign-in",
+        observedAt: NOW,
+        windows: [],
+      },
+      {
+        provider: "anthropic",
+        displayName: "Claude",
+        profileId: "anthropic:via:cliproxy:a5",
+        viaLabel: "CLIProxyAPI",
+        status: "disabled",
+        error: "Disabled in CLIProxyAPI",
+        stale: false,
+        windows: [],
+      },
+    ];
+
+    const chips = buildHeaderChips({ providers, accounts, ollamaTokens: null, grokTokens: null, now: NOW });
+    expect(chips.map((c) => c.profileId)).toEqual([
+      "anthropic:via:cliproxy:a1",
+      "anthropic:via:cliproxy:a2",
+      "openai-codex:via:cliproxy:a3",
+      "google-antigravity:via:cliproxy:a4",
+    ]);
+
+    // Also hidden before usage.status arrives (onboard.status alone marks it off in router).
+    const beforeUsage = buildHeaderChips({ providers: [], accounts, ollamaTokens: null, grokTokens: null, now: NOW });
+    expect(beforeUsage.map((c) => c.profileId)).not.toContain("anthropic:via:cliproxy:a5");
+
+    // Also hidden when usage.status arrives before onboard.status with status: "disabled" on a router snapshot.
+    const beforeAccounts = buildHeaderChips({ providers, accounts: null, ollamaTokens: null, grokTokens: null, now: NOW });
+    expect(beforeAccounts.map((c) => c.profileId)).not.toContain("anthropic:via:cliproxy:a5");
+    expect(beforeAccounts.map((c) => c.profileId)).toHaveLength(4);
+  });
+
+  it("emits no tile for a provider when every account of that provider is switched off in its router", async () => {
+    const accounts = await accountsFromOnboard([
+      {
+        id: "google-antigravity:via:cliproxy:a1",
+        provider: "google-antigravity",
+        source: "profile",
+        type: "oauth",
+        accountKind: "subscription",
+        customName: "Drift",
+        via: via("a1"),
+        disabledInRouter: true,
+        routerPaused: true,
+        account: { provider: "google-antigravity", profileSource: "oauth", email: "drift@example.com", fetchedAt: NOW },
+      },
+      {
+        id: "xai:via:cliproxy:a2",
+        provider: "xai",
+        source: "profile",
+        type: "oauth",
+        accountKind: "subscription",
+        customName: "Meadow",
+        via: via("a2"),
+        disabledInRouter: true,
+        routerPaused: true,
+        account: { provider: "xai", profileSource: "oauth", email: "meadow@example.com", fetchedAt: NOW },
+      },
+    ]);
+
+    const providers: ProviderUsageSnapshot[] = [
+      {
+        provider: "google-antigravity",
+        displayName: "Google Antigravity",
+        profileId: "google-antigravity:via:cliproxy:a1",
+        viaLabel: "CLIProxyAPI",
+        status: "disabled",
+        error: "Disabled in CLIProxyAPI",
+        windows: [],
+      },
+      {
+        provider: "xai",
+        displayName: "Grok",
+        profileId: "xai:via:cliproxy:a2",
+        viaLabel: "CLIProxyAPI",
+        status: "disabled",
+        error: "Disabled in CLIProxyAPI",
+        windows: [],
+      },
+    ];
+
+    const chips = buildHeaderChips({ providers, accounts, ollamaTokens: null, grokTokens: null, now: NOW });
+    expect(chips).toEqual([]);
+  });
+
+  it("distinguishes other disabled shapes: keeps vendor-suspended, lapsed timed disables, and not-used-in-arc tiles", async () => {
+    const accounts = await accountsFromOnboard([
+      // Vendor-suspended router account: CLIProxyAPI also marks it disabled, but vendor suspension outranks it.
+      {
+        id: "google-antigravity:via:cliproxy:a6",
+        provider: "google-antigravity",
+        source: "profile",
+        type: "oauth",
+        accountKind: "subscription",
+        customName: "Suspended Cove",
+        via: via("a6"),
+        disabledInRouter: true,
+        routerPaused: true,
+        suspendedByProvider: { appealUrl: "https://example.test/appeal" },
+        account: { provider: "google-antigravity", profileSource: "oauth", email: "suspended@example.com", fetchedAt: NOW },
+      },
+      // Timed Arc disable whose deadline has passed: keeps its tile even if a stale snapshot still says disabled.
+      {
+        id: "anthropic:via:cliproxy:a7",
+        provider: "anthropic",
+        source: "profile",
+        type: "oauth",
+        accountKind: "subscription",
+        customName: "Resumed Pine",
+        via: via("a7"),
+        disabled: { until: NOW - 1, setAt: NOW - HOUR },
+        account: { provider: "anthropic", profileSource: "oauth", email: "pine@example.com", fetchedAt: NOW },
+      },
+      // Not used in Arc (not paused in router): keeps its own "Not used in Arc" tile state.
+      {
+        id: "openai-codex:via:cliproxy:a8",
+        provider: "openai-codex",
+        source: "profile",
+        type: "oauth",
+        accountKind: "subscription",
+        customName: "Manual Ridge",
+        via: via("a8"),
+        uses: { arc: { allowed: false, default: "off" } },
+        account: { provider: "openai-codex", profileSource: "oauth", email: "ridge@example.com", fetchedAt: NOW },
+      },
+      // Active Arc disable (turned off in Arc): stays hidden.
+      {
+        id: "anthropic:via:cliproxy:a9",
+        provider: "anthropic",
+        source: "profile",
+        type: "oauth",
+        accountKind: "subscription",
+        customName: "Off in Arc",
+        via: via("a9"),
+        disabled: { until: null, setAt: NOW - HOUR },
+        account: { provider: "anthropic", profileSource: "oauth", email: "off@example.com", fetchedAt: NOW },
+      },
+    ]);
+
+    const providers: ProviderUsageSnapshot[] = [
+      {
+        provider: "google-antigravity",
+        displayName: "Google Antigravity",
+        profileId: "google-antigravity:via:cliproxy:a6",
+        viaLabel: "CLIProxyAPI",
+        status: "disabled",
+        error: "Disabled in CLIProxyAPI",
+        windows: [],
+      },
+      {
+        provider: "anthropic",
+        displayName: "Claude",
+        profileId: "anthropic:via:cliproxy:a7",
+        viaLabel: "CLIProxyAPI",
+        status: "disabled",
+        error: "Usage not read: turned off",
+        windows: [],
+      },
+      {
+        provider: "openai-codex",
+        displayName: "ChatGPT",
+        profileId: "openai-codex:via:cliproxy:a8",
+        viaLabel: "CLIProxyAPI",
+        status: "disabled",
+        error: "Usage not read: not used in Arc",
+        windows: [],
+      },
+      {
+        provider: "anthropic",
+        displayName: "Claude",
+        profileId: "anthropic:via:cliproxy:a9",
+        viaLabel: "CLIProxyAPI",
+        status: "disabled",
+        error: "Usage not read: turned off",
+        windows: [],
+      },
+    ];
+
+    const chips = buildHeaderChips({ providers, accounts, ollamaTokens: null, grokTokens: null, now: NOW });
+    expect(chips.map((c) => c.profileId)).toEqual([
+      "google-antigravity:via:cliproxy:a6",
+      "anthropic:via:cliproxy:a7",
+      "openai-codex:via:cliproxy:a8",
+    ]);
+    const manualChip = chips.find((c) => c.profileId === "openai-codex:via:cliproxy:a8")!;
+    expect(headerChipTileState(manualChip, null)).toEqual({ kind: "not-used-in-arc" });
+  });
+});

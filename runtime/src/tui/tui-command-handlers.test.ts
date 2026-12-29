@@ -1,4 +1,7 @@
+import type { Component } from "@earendil-works/pi-tui";
 import { describe, expect, it, vi } from "vitest";
+import { stripAnsi } from "../terminal/ansi.js";
+import type { FilterableSelectList } from "./components/filterable-select-list.js";
 import { createCommandHandlers } from "./tui-command-handlers.js";
 
 type LoadHistoryMock = ReturnType<typeof vi.fn> & (() => Promise<void>);
@@ -7,6 +10,7 @@ type SetSessionMock = ReturnType<typeof vi.fn> & ((key: string) => Promise<void>
 
 function createHarness(params?: {
   sendChat?: ReturnType<typeof vi.fn>;
+  listSessions?: ReturnType<typeof vi.fn>;
   setSession?: SetSessionMock;
   loadHistory?: LoadHistoryMock;
   setActivityStatus?: SetActivityStatusMock;
@@ -14,7 +18,9 @@ function createHarness(params?: {
   activeChatRunId?: string | null;
 }) {
   const sendChat = params?.sendChat ?? vi.fn().mockResolvedValue({ runId: "r1" });
+  const listSessions = params?.listSessions ?? vi.fn().mockResolvedValue({ sessions: [], total: 0 });
   const setSession = params?.setSession ?? (vi.fn().mockResolvedValue(undefined) as SetSessionMock);
+  const openOverlay = vi.fn<(component: Component) => void>();
   const addUser = vi.fn();
   const addSystem = vi.fn();
   const requestRender = vi.fn();
@@ -23,20 +29,21 @@ function createHarness(params?: {
   const loadHistory = params?.loadHistory ?? (vi.fn().mockResolvedValue(undefined) as LoadHistoryMock);
   const setActivityStatus = params?.setActivityStatus ?? (vi.fn() as SetActivityStatusMock);
   const state = {
+    currentAgentId: "main",
     currentSessionKey: "agent:main:main",
     activeChatRunId: params?.activeChatRunId ?? null,
     isConnected: params?.isConnected ?? true,
     sessionInfo: {},
   };
 
-  const { handleCommand } = createCommandHandlers({
-    client: { sendChat } as never,
+  const { handleCommand, openSessionSelector } = createCommandHandlers({
+    client: { sendChat, listSessions } as never,
     chatLog: { addUser, addSystem } as never,
     tui: { requestRender } as never,
     opts: {},
     state: state as never,
     deliverDefault: false,
-    openOverlay: vi.fn(),
+    openOverlay,
     closeOverlay: vi.fn(),
     refreshSessionInfo: vi.fn(),
     loadHistory,
@@ -44,7 +51,7 @@ function createHarness(params?: {
     refreshAgents: vi.fn(),
     abortActive: vi.fn(),
     setActivityStatus,
-    formatSessionKey: vi.fn(),
+    formatSessionKey: vi.fn((key: string) => key.replace(/^agent:main:/, "")),
     applySessionInfoFromPatch: vi.fn(),
     noteLocalRunId,
     noteLocalBtwRunId,
@@ -55,7 +62,10 @@ function createHarness(params?: {
 
   return {
     handleCommand,
+    openSessionSelector,
+    openOverlay,
     sendChat,
+    listSessions,
     setSession,
     addUser,
     addSystem,
@@ -179,5 +189,66 @@ describe("tui command handlers", () => {
     expect(addUser).not.toHaveBeenCalled();
     expect(addSystem).toHaveBeenCalledWith("not connected to gateway — message not sent");
     expect(setActivityStatus).toHaveBeenLastCalledWith("disconnected");
+  });
+
+  it("strips raw chat-attachments blocks (complete and truncated) from session picker previews, titles, and search text", async () => {
+    const fullManifest =
+      '<chat-attachments>[{"workspaceId":"ws-1","path":"uploads/report.pdf","fileName":"report.pdf","mimeType":"application/pdf","size":1024}]</chat-attachments>';
+    const cutManifest =
+      '<chat-attachments>[{"workspaceId":"ws-cut","path":"uploads/budget.csv","fileName":"budget.csv","mimeType":"text/cs';
+    const now = Date.now();
+    const listSessions = vi.fn().mockResolvedValue({
+      total: 4,
+      sessions: [
+        {
+          key: "agent:main:words-and-file",
+          derivedTitle: "Budget review",
+          updatedAt: now,
+          lastMessagePreview: `Please review this\n\n${fullManifest}`,
+        },
+        {
+          key: "agent:main:file-only",
+          derivedTitle: fullManifest,
+          updatedAt: now,
+          lastMessagePreview: fullManifest,
+        },
+        {
+          key: "agent:main:cut-words-and-file",
+          derivedTitle: "Cut preview",
+          updatedAt: now,
+          lastMessagePreview: `Long explanation of the figures here\n\n${cutManifest}`,
+        },
+        {
+          key: "agent:main:cut-file-only",
+          derivedTitle: cutManifest,
+          updatedAt: now,
+          lastMessagePreview: cutManifest,
+        },
+      ],
+    });
+
+    const { openSessionSelector, openOverlay } = createHarness({ listSessions });
+    await openSessionSelector();
+
+    expect(openOverlay).toHaveBeenCalledOnce();
+    const selector = openOverlay.mock.calls[0]?.[0] as FilterableSelectList;
+    const renderedWide = stripAnsi(selector.render(120).join("\n"));
+    const renderedNarrow = stripAnsi(selector.render(60).join("\n"));
+
+    for (const rendered of [renderedWide, renderedNarrow]) {
+      expect(rendered).not.toContain("<chat-attachments");
+      expect(rendered).not.toContain("workspaceId");
+      expect(rendered).not.toContain("uploads/report.pdf");
+      expect(rendered).not.toContain("uploads/budget.csv");
+    }
+    expect(renderedWide).toContain("Please review this");
+    expect(renderedWide).toContain("Attached file");
+    expect(renderedWide).toContain("Long explanation of the figures here");
+
+    // Raw attachment JSON must not match when filtering the list.
+    for (const ch of "workspaceId") {
+      selector.handleInput(ch);
+    }
+    expect(selector.getSelectedItem()).toBeNull();
   });
 });

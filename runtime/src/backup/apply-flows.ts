@@ -36,6 +36,7 @@ import type { EntityApplier } from "./apply-types.js";
 import { resolveImportedAutomationOrigin } from "./import-origin.js";
 import { flowArchiveSegment, splitFlowId, type PortableFlowTriggerState } from "./pack.js";
 import { restoreRedacted } from "./redact.js";
+import { heldItemName } from "./restore-hold.js";
 
 // ---------------------------------------------------------------------------
 // Flow applier: restore the source dir byte-exact (so sourceHash matches and
@@ -533,7 +534,13 @@ export const flowApplier: EntityApplier = {
       disableSchedules: ctx.hold === undefined,
     });
     if (ctx.hold && heldTriggers.length > 0) {
-      ctx.hold.add({ kind: "flowTrigger", flowId: targetId, subscriptionIds: heldTriggers });
+      const name = heldItemName(flowName, targetId);
+      ctx.hold.add({
+        kind: "flowTrigger",
+        flowId: targetId,
+        ...(name ? { name } : {}),
+        subscriptionIds: heldTriggers,
+      });
     }
     return true;
   },

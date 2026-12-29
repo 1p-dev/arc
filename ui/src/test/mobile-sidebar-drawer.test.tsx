@@ -74,6 +74,10 @@ vi.mock("@/components/sidebar/Sidebar", () => ({
       <label data-sidebar-chat-search>
         <input aria-label="Search chats" defaultValue="" />
       </label>
+      {/* The sidebar's agent picker (SidebarAgentPicker), by the mark the Menu reads. */}
+      <div data-sidebar-agent-picker>
+        <button type="button">All agents</button>
+      </div>
     </nav>
   ),
 }));
@@ -451,6 +455,14 @@ describe("mobile sidebar drawer", () => {
     fireEvent.change(field, { target: { value: "" } });
     fireEvent.keyDown(field, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Navigation menu" })).not.toBeInTheDocument());
+  });
+
+  it("lets Escape in the agent picker close the picker first instead of the Menu", async () => {
+    render(<MobileNavigationHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    await screen.findByRole("dialog", { name: "Navigation menu" });
+    fireEvent.keyDown(screen.getByRole("button", { name: "All agents" }), { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "Navigation menu" })).toBeInTheDocument();
   });
 
   it("closes when the backdrop is pressed", async () => {

@@ -58,6 +58,7 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
 import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
+import { relativeTime } from "@/lib/relativeTime";
 // Constants
 
 const PAGE_SIZE = 30;
@@ -73,18 +74,6 @@ const typeFilters: Array<{ label: string; value: TypeFilter }> = [
   { label: "Job", value: "job" },
 ];
 // Helpers
-
-function relativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const secs = Math.floor(diff / 1000);
-  if (secs < 60) return "just now";
-  const mins = Math.floor(secs / 60);
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
-}
 
 function WorkspaceRemoteControl({
   remote,
@@ -330,7 +319,7 @@ function FoldOverviewCard({
 
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-icon/12">
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-icon/[0.12]">
         <Brain className="h-4.5 w-4.5 text-brand-icon" />
       </div>
       <div className="min-w-0 flex-1">

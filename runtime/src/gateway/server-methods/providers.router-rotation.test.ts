@@ -608,7 +608,7 @@ describe("providers.connect same-address CLIProxyAPI in-place rotation (T-1212 P
     for (const client of [agentLoopbackClient, null]) {
       const [ok, , error] = await connectAs(client, elsewhere, second.ref, fingerprint);
       expect(ok).toBe(false);
-      expect(error?.message).toContain("the operator's to change (Admin → Accounts, the router's address)");
+      expect(error?.message).toContain("the operator's to change (Admin → Accounts & Pools, the router's address)");
       expect(error?.details?.routerReplaceConfirm).toBeUndefined();
       for (const provider of [
         { id: "cliproxy", type: "cliproxy", baseUrl: `${elsewhere}/v1`, api: "openai-completions" },
@@ -617,7 +617,9 @@ describe("providers.connect same-address CLIProxyAPI in-place rotation (T-1212 P
       ]) {
         const [setOk, , setError] = await call("providers.set", { provider }, client);
         expect(setOk).toBe(false);
-        expect(setError?.message).toContain("the operator's to change (Admin → Accounts, the router's address)");
+        expect(setError?.message).toContain(
+          "the operator's to change (Admin → Accounts & Pools, the router's address)",
+        );
       }
     }
     expect(getProvider("cliproxy")?.baseUrl).toBe(`${routerA.baseUrl}/v1`);
@@ -633,7 +635,7 @@ describe("providers.connect same-address CLIProxyAPI in-place rotation (T-1212 P
       await call("providers.set", { provider: moved }, agentLoopbackClient),
     ]) {
       expect(ok).toBe(false);
-      expect(error?.message).toContain("Admin → Accounts, where the router's address is in its Settings");
+      expect(error?.message).toContain("Admin → Accounts & Pools, where the router's address is in its Settings");
     }
     upsertProvider({ ...row }, "operator");
 

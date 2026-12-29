@@ -9,7 +9,7 @@ Nothing connects: the runner is stubbed before it starts the worker.
 import asyncio
 import json
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 from pipecat.frames.frames import BotStartedSpeakingFrame, BotStoppedSpeakingFrame
@@ -309,6 +309,8 @@ class FastVoiceToolFlowTests(unittest.IsolatedAsyncioTestCase):
             patch.object(bot_module, "record_voice_transcript", record),
             patch("voice_bot.fast_voice_tools.run_voice_tool", self.tools.run),
             patch("pipecat.services.openai.realtime.llm.websocket_connect", connect),
+            # The cues' own connection: these tests speak none.
+            patch("voice_bot.providers.OpenAIReplyTTSService._connect_websocket", AsyncMock()),
         ):
             target.start()
             self.addCleanup(target.stop)

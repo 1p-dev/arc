@@ -35,6 +35,7 @@ import { workspaceGet } from "../../workspaces/manager.js";
 import { isPowerPointPath, renderPowerPointPreviewPdf } from "../../workspaces/pptx-preview.js";
 import { signedFileLinkMessage } from "../../workspaces/signed-file-link.js";
 import { ADMIN_SCOPE, operatorScopesSatisfy, READ_SCOPE, WRITE_SCOPE, type OperatorScope } from "../method-scopes.js";
+import { peekProcessPlayerOneAuthService } from "../player-one-auth-process.js";
 import { buildContentDisposition } from "./content-disposition.js";
 import { answerFromOpenFile, openInsideRoot, openPrivateFile, type OpenFile } from "./open-file-response.js";
 import { createWorkspacePdfRoute, defaultWorkspacePdfDeps, WORKSPACE_PDF_PATH } from "./workspace-pdf-route.js";
@@ -213,7 +214,7 @@ function hmacHex(secret: string, message: string): string {
 // of the shared master token. Cached against both the in-process pairing epoch
 // and on-disk file signatures for paired.json and revoked.json so revocations
 // take effect immediately.
-type DeviceOperatorToken = { token: string; scopes: string[] };
+type DeviceOperatorToken = { token: string; scopes: string[]; isPlatformToken: boolean };
 let cachedDeviceTokens: {
   stateDir: string;
   epoch: number;
@@ -297,7 +298,7 @@ function loadDeviceTokenMap(): Record<string, DeviceOperatorToken> {
         const scopes = Array.isArray(tok.scopes)
           ? tok.scopes.filter((scope): scope is string => typeof scope === "string")
           : [];
-        map[normalizedId] = { token: tok.token, scopes };
+        map[normalizedId] = { token: tok.token, scopes, isPlatformToken: Boolean(d?.platformSignIn) };
       }
     }
   } catch {
@@ -314,21 +315,26 @@ function getDeviceToken(deviceId: string): string | undefined {
   return loadDeviceTokenMap()[deviceId]?.token;
 }
 
-// The scopes of the non-revoked paired device whose operator token `bearer` is,
-// or undefined. A Bearer header carries no deviceId, so every known device
-// token is compared (timing-safe). A revoked token is dropped from the map, so
-// it stops working.
-function deviceScopesForBearer(bearer: string): string[] | undefined {
+type MatchedDeviceToken = { deviceId: string; scopes: string[]; isPlatformToken: boolean };
+
+// The non-revoked paired device whose operator token `bearer` is, or undefined.
+// A Bearer header carries no deviceId, so every known device token is compared
+// (timing-safe). A revoked token is dropped from the map, so it stops working.
+function deviceForBearer(bearer: string): MatchedDeviceToken | undefined {
   if (!bearer) {
     return undefined;
   }
-  let matched: string[] | undefined;
-  for (const entry of Object.values(loadDeviceTokenMap())) {
+  let matched: MatchedDeviceToken | undefined;
+  for (const [deviceId, entry] of Object.entries(loadDeviceTokenMap())) {
     if (timingSafeCompare(entry.token, bearer)) {
-      matched = entry.scopes;
+      matched = { deviceId, scopes: entry.scopes, isPlatformToken: entry.isPlatformToken };
     }
   }
   return matched;
+}
+
+function deviceScopesForBearer(bearer: string): string[] | undefined {
+  return deviceForBearer(bearer)?.scopes;
 }
 
 type HeaderCarrier = { headers?: IncomingMessage["headers"] };
@@ -682,17 +688,39 @@ async function removeUploadSession(uploadId: string, known?: UploadSessionMeta |
 }
 
 /**
+ * Authorizes a backup-import upload step: either the shared runtime gateway
+ * token, or a non-platform-token paired device holding `operator.admin` bound
+ * to a signed-in administrator session.
+ */
+function authorizesBackupUpload(req: HeaderCarrier): boolean {
+  const secret = getGatewayToken(); // secret-scan-ok: reads the configured token, holds no literal
+  const bearer = readBearer(req);
+  if (!secret || !bearer) {
+    return false;
+  }
+  if (timingSafeCompare(secret, bearer)) {
+    return true;
+  }
+  const device = deviceForBearer(bearer);
+  if (!device || device.isPlatformToken || !operatorScopesSatisfy(device.scopes, ADMIN_SCOPE)) {
+    return false;
+  }
+  const user = peekProcessPlayerOneAuthService()?.getUserByDeviceId(device.deviceId) ?? null;
+  return Boolean(user && (user.role === "admin" || user.isSeedUser));
+}
+
+/**
  * A backup part can carry every secret of an instance and a restore replaces
- * its stores, so every step of a backup-import upload needs what the
- * restore's own methods need: the shared token, or a paired device holding
- * `operator.admin`, in the Authorization header. Answers 403 and returns true
+ * its stores, so every step of a backup-import upload needs the shared runtime
+ * token or a signed-in administrator's browser device token holding
+ * `operator.admin` in the Authorization header. Answers 403 and returns true
  * when the caller does not.
  */
 function refuseBackupUpload(req: HeaderCarrier, res: ServerResponse): boolean {
-  if (checkBearerAuth(req, { deviceScope: ADMIN_SCOPE })) {
+  if (authorizesBackupUpload(req)) {
     return false;
   }
-  json(res, 403, { error: "forbidden", message: "Restoring a backup needs an operator with admin rights" });
+  json(res, 403, { error: "forbidden", message: "Restoring a backup needs a signed-in administrator" });
   return true;
 }
 

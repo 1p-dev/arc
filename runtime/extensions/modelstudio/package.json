@@ -2,7 +2,7 @@
   "name": "@1p-dev/modelstudio-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One Model Studio provider plugin",
+  "description": "Model Studio provider for Arc",
   "type": "module",
   "player-one": {
     "extensions": [

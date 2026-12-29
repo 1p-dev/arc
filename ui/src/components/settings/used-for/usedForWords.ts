@@ -1,3 +1,4 @@
+import { MEANING_INDEX_STILL_USES_PROVIDER } from "@/components/routing-list/copy";
 import { usesThatBill, type UsedForAnswer, type UsedForRow } from "@/gateway/accountUsedFor";
 import { BILLING_LABELS } from "@/lib/billingPhrase";
 import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
@@ -96,6 +97,11 @@ function boundOnWords(kind: RoutingKind, position: number | undefined): string |
   return undefined;
 }
 
+/** The note for a kind that is on at the account level while none of its models are in the automatic list. */
+export function modelsOffWords(kind: RoutingKind, meaningIndexUsesEmbedding = false): string {
+  return kind === "embedding" && meaningIndexUsesEmbedding ? MEANING_INDEX_STILL_USES_PROVIDER : USED_FOR_WORDS.modelsOff;
+}
+
 /**
  * The quiet line under a kind, as frames 1 and 2 word it, from the runtime's
  * answer for the row and where its switch stands: where the account comes in
@@ -110,12 +116,13 @@ export function usedForNote(
   nameOf: (profileId: string) => string | undefined,
   inStep = false,
   routerName?: string,
+  meaningIndexUsesEmbedding = false,
 ): string {
   if (row.planInUse && !inStep) {
     return on ? planInUseWords(row.planInUse.label, row.kind) : USED_FOR_WORDS.off;
   }
   if (on) {
-    if (row.routable && row.modelsOff && !inStep) return USED_FOR_WORDS.modelsOff;
+    if (row.routable && row.modelsOff && !inStep) return modelsOffWords(row.kind, meaningIndexUsesEmbedding);
     const position = row.routable ? row.position : undefined;
     const lead = boundOnWords(row.kind, position) ?? (position ? choiceWords(position) : USED_FOR_WORDS.on);
     // The record speaks only for the use as the runtime has it: not for a switch the person just moved.
@@ -207,10 +214,10 @@ export function lastStepPerUseWhy(rows: readonly UsedForRow[]): string {
 }
 
 /** What “Use automatically” ends while Chat is switched on beside the free trial. */
-export const AUTOMATIC_ENDS_TRIAL = `“${LAST_STEP_AUTOMATIC}” with Chat on ends your Player One free trial.`;
+export const AUTOMATIC_ENDS_TRIAL = `“${LAST_STEP_AUTOMATIC}” with Chat on ends your free Player One AI.`;
 
 /** What the Chat switch itself ends, where a switch saves at once. */
-export const CHAT_ON_ENDS_TRIAL = "Switching Chat on ends your Player One free trial.";
+export const CHAT_ON_ENDS_TRIAL = "Switching Chat on ends your free Player One AI.";
 
 /** Said above the last step's buttons while Chat is switched on beside the free trial: confirming it ends the trial. */
 export function lastStepEndsTrial(

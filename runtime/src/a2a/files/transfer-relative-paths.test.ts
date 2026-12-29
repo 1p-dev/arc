@@ -58,6 +58,24 @@ describe("a set's relative paths", () => {
         { path: "attachments/2026/sep/21/notes.txt", fileName: "notes.txt" },
       ]),
     ).toEqual(["photo.jpg", "notes.txt"]);
+    // Each upload also has a random folder of its own. Two files of one name still arrive side by side.
+    expect(
+      a2aSafeTransferRelativePaths([
+        { path: "attachments/2026/dec/24/1a2b3c4d/photo.jpg", fileName: "photo.jpg" },
+        { path: "attachments/2026/dec/24/5e6f7a8b/photo.jpg", fileName: "photo.jpg" },
+        { path: "attachments/2026/dec/24/9c0d1e2f/notes.txt", fileName: "notes.txt" },
+      ]),
+    ).toEqual(["photo.jpg", "photo (2).jpg", "notes.txt"]);
+    // So do a sandboxed agent's copies of two uploads.
+    const copies = `media/inbound/${"ab".repeat(16)}/operator`;
+    expect(
+      a2aSafeTransferRelativePaths([{ path: `${copies}/1a2b3c4d/a.png` }, { path: `${copies}/5e6f7a8b/b.png` }]),
+    ).toEqual(["a.png", "b.png"]);
+    // A folder of a person's own that only looks like one is kept.
+    expect(a2aSafeTransferRelativePaths([{ path: "kb/1a2b3c4d/a.md" }, { path: "kb/5e6f7a8b/a.md" }])).toEqual([
+      "1a2b3c4d/a.md",
+      "5e6f7a8b/a.md",
+    ]);
     // One file is its name alone, and the person's own name for it wins.
     expect(a2aSafeTransferRelativePaths([{ path: "deep/down/here/report-7f3a.pdf", fileName: "Report.pdf" }])).toEqual([
       "Report.pdf",

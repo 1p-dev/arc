@@ -83,6 +83,7 @@ describe("CompactLayout", () => {
       compact: true,
       sidebar: false,
       viewer: false,
+      desktop: false,
       surface: "sidekick-desktop",
       env: { os: "Windows", osVersion: "11", device: "WORKSTATION-1" },
     });

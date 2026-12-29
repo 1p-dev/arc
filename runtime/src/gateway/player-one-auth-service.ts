@@ -190,9 +190,10 @@ export type PlayerOneAuthUser = {
   isSeedUser: boolean;
 };
 
-/** Who a renewal key belongs to, and the one device its bootstrap tokens may pair when it is bound to one. */
+/** Who a renewal key belongs to, the device it renews, and the one device all of its bootstrap tokens pair when device-bound. */
 export type PlayerOneAuthCompanionKeyHolder = {
   user: PlayerOneAuthUser;
+  deviceId: string;
   boundDeviceId?: string;
   /** When the key was presented, for the token minted on it (`issueBootstrapToken`). */
   presentedAtMs: number;
@@ -558,7 +559,7 @@ export interface PlayerOneAuthService {
     /** As for `issueBootstrapToken`. */
     grantedAtMs?: number;
   }): Promise<string | null>;
-  /** The user a renewal key belongs to, or null when it is unknown or revoked. */
+  /** The user a renewal key belongs to, or null when it is unknown, revoked, or ineligible. */
   redeemCompanionKey(key: string): Promise<PlayerOneAuthCompanionKeyHolder | null>;
   /** Sign-out from the companion: the key stops being an authority. */
   revokeCompanionKey(key: string): Promise<boolean>;
@@ -1925,6 +1926,7 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
       }
       return {
         user: publicUser(user),
+        deviceId: found.deviceId,
         ...(found.deviceBound ? { boundDeviceId: found.deviceId } : {}),
         presentedAtMs,
       };

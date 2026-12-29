@@ -23,6 +23,8 @@ export interface ApplyContext {
   resolution: CollisionResolution;
   /** Whether secret fields were included in the export. */
   includeSecrets: boolean;
+  /** True when this apply has no import plan (the oldest backup format, V1). */
+  unplanned?: boolean;
   /** Immutable source-to-target identity map from the reviewed import plan. */
   entityIdMap?: Record<string, string>;
   /** Immutable source-to-target Project map from the reviewed import plan. */
@@ -80,6 +82,19 @@ export interface ApplyContext {
    * fails closed: imported automations receive no operator origin.
    */
   approvingTurn?: TurnOrigin;
+  /** Acting user id on this Arc for the apply, when available. */
+  actor?: string;
+  /** True when this apply includes the `instance` part (a full restore). */
+  isFullRestore?: boolean;
+  /**
+   * Participation dump coverage on a full restore whose `instance` bundle
+   * carries a `session_operator_last` dump:
+   * - `skip-all`: multi-person dump; `chatApplier` never writes transcript rows.
+   * - `skip-keys`: single-person dump; `chatApplier` skips keys already in the
+   *   dump (so no chat gets entries from both sources) and derives rows from the
+   *   transcript only for chats missing from the table.
+   */
+  instanceOperatorParticipation?: { mode: "skip-all" } | { mode: "skip-keys"; coveredSessionKeys: ReadonlySet<string> };
 }
 
 export interface EntityApplier {

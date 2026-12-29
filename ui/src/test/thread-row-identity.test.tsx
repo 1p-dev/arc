@@ -289,6 +289,33 @@ describe("the thread keeps its rows across a new turn", () => {
     expect(mounts.reply).toBe(replyMounts);
   });
 
+  it("never has a stopped reply's words out of the page as they go to a card of their own", async () => {
+    const asked = { role: "user", content: "How are takings?", transcriptSeqs: [700] } as RawChatMessage;
+    const step = { type: "text", text: "I'll read the reports first." };
+    const words = "Saturdays are well ahead.";
+    const running = { role: "assistant", content: [step, { type: "text", text: words, messageStart: true }], transcriptSeqs: [701] } as RawChatMessage;
+    const { container, rerender } = render(<Harness rows={[asked, running]} isRunning={false} />);
+    await settle();
+    expect(screen.getByText(words)).toBeInTheDocument();
+    const cards = mounts.reply;
+
+    // Told after each commit, as the library's own observer is, which reads the layout.
+    const seen: number[] = [];
+    const observer = new MutationObserver(() => seen.push(container.textContent!.split(words).length - 1));
+    observer.observe(container, { childList: true, subtree: true, characterData: true });
+    const saved = [
+      { role: "assistant", content: [step], transcriptSeqs: [701] },
+      { role: "assistant", content: words, failedAttempt: { reason: "aborted" }, transcriptSeqs: [702] },
+    ] as RawChatMessage[];
+    rerender(<Harness rows={[asked, ...saved]} isRunning={false} />);
+    await settle();
+    observer.disconnect();
+
+    expect(mounts.reply, "the words have a card of their own").toBe(cards + 1);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(new Set(seen)).toEqual(new Set([1]));
+  });
+
   it("keeps the cards already shown when older history is loaded above them", async () => {
     const all = history(14);
     const recent = all.slice(-20);

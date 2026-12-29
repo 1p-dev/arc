@@ -2,7 +2,7 @@
   "name": "@1p-dev/zai-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One Z.AI provider plugin",
+  "description": "Z.AI provider for Arc",
   "type": "module",
   "player-one": {
     "extensions": [

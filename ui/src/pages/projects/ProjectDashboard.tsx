@@ -1548,11 +1548,11 @@ function ProjectAdvanced({
       </Notice>
       <div className="space-y-5 p-5">
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="rounded-lg border border-border p-3">
+          <div>
             <p className="text-xs text-muted-foreground">Chats to review</p>
             <p className="mt-1 text-2xl font-semibold">{chatTotal}</p>
           </div>
-          <div className="rounded-lg border border-border p-3">
+          <div>
             <p className="text-xs text-muted-foreground">Resources to review</p>
             <p className="mt-1 text-2xl font-semibold">{resourceTotal}</p>
           </div>
@@ -1561,11 +1561,11 @@ function ProjectAdvanced({
           <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
             Current resource impact
           </p>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-x-6 sm:grid-cols-2 lg:grid-cols-4">
             {RESOURCE_SECTIONS.map(({ type, label }) => (
               <div
                 key={type}
-                className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm"
+                className="flex items-center justify-between gap-3 border-b border-[hsl(var(--divider))] py-2 text-sm"
               >
                 <span className="truncate text-muted-foreground">{label}</span>
                 <span className="font-medium">{project.counts[type]}</span>
@@ -1595,7 +1595,7 @@ function ProjectAdvanced({
           </p>
         </div>
 
-        <div className="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+        <div className="text-sm text-muted-foreground">
           The assistant first inventories chats and every resource type, then
           gives you an itemised plan. It cannot move, unlink, permanently delete,
           or delete the project until you confirm that exact plan in the logged

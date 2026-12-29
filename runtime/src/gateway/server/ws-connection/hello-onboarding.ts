@@ -2,10 +2,13 @@ import { backfillAccountProfiles } from "../../../agents/auth-profiles/account-i
 import { checkOnboardStatus, type OnboardStatus } from "../../../agents/auth-profiles/onboard-status.js";
 import { getAuthProfileStoreGeneration } from "../../../agents/auth-profiles/store.js";
 import { getCatalogChangeGeneration } from "../../../agents/providers/events.js";
+import { listImportsByStatus } from "../../../backup/registry.js";
+import { unreleasedHold } from "../../../backup/restore-state.js";
 import { resolvePlayerOneStateDir } from "../../../canon/paths.js";
 import { getConfigSourcesGeneration } from "../../../config/config-source-key.js";
 import { roleScopesAllow } from "../../../shared/operator-scope-compat.js";
-import { WRITE_SCOPE } from "../../method-scopes.js";
+import { ADMIN_SCOPE, WRITE_SCOPE } from "../../method-scopes.js";
+import { peekProcessPlayerOneAuthService } from "../../player-one-auth-process.js";
 import type { Snapshot } from "../../protocol/index.js";
 import { isOnboardingCompletedAsync } from "../../server-methods/platform-status.js";
 import { getHelloOnboardingCacheState, invalidateHelloOnboardingCache } from "./hello-onboarding-cache.js";
@@ -25,6 +28,96 @@ export interface HelloOnboardingDeps {
   isOnboarded?: () => boolean | Promise<boolean>;
   readOnboardStatus?: (stateDir: string) => OnboardStatus;
   stateDir?: () => string;
+  isAdminDevice?: (deviceId: string) => boolean;
+  findPendingRestoreImportId?: () => string | undefined;
+}
+
+export interface PreAccountRestoreCallerParams {
+  role: string;
+  scopes: readonly string[];
+  deviceId?: string;
+  isAppSession?: boolean;
+  isLocalRuntimeCapability?: boolean;
+  isPlatformToken?: boolean;
+  isPlatformCaller?: boolean;
+  isLocalHostOperator?: boolean;
+  isApiKeyCaller?: boolean;
+}
+
+function isSignedInAdministratorDevice(deviceId: string): boolean {
+  const service = peekProcessPlayerOneAuthService();
+  const user = service?.getUserByDeviceId(deviceId);
+  return Boolean(user && (user.role === "admin" || user.isSeedUser));
+}
+
+/**
+ * True only when the requesting browser connection belongs to a signed-in
+ * owner/administrator holding `operator.admin` (never an app, capability,
+ * platform-caller, CLI, read-only, or non-admin user connection). Matches the
+ * server-side administrator rule enforced by `verifyReauthProof`.
+ */
+export function isSignedInAdminRestoreCaller(
+  params: PreAccountRestoreCallerParams,
+  deps?: Pick<HelloOnboardingDeps, "isAdminDevice">,
+): boolean {
+  if (
+    params.role !== "operator" ||
+    params.isAppSession ||
+    params.isLocalRuntimeCapability ||
+    params.isPlatformToken ||
+    params.isPlatformCaller ||
+    params.isLocalHostOperator ||
+    params.isApiKeyCaller
+  ) {
+    return false;
+  }
+  if (!roleScopesAllow({ role: params.role, requestedScopes: [ADMIN_SCOPE], allowedScopes: params.scopes })) {
+    return false;
+  }
+  const deviceId = params.deviceId?.trim();
+  if (!deviceId) {
+    return false;
+  }
+  return (deps?.isAdminDevice ?? isSignedInAdministratorDevice)(deviceId);
+}
+
+/**
+ * The newest full restore still waiting on its restart or on Go live (an
+ * unreleased hold with at least one held item), or undefined. Only consulted
+ * when an administrator connects before any AI account exists so a restore
+ * that brought no account is never covered by the first screen after restart.
+ */
+export function findPendingPreAccountRestoreImportId(): string | undefined {
+  try {
+    const records = listImportsByStatus(["awaiting_restart", "applied", "needs_attention"]);
+    for (let i = records.length - 1; i >= 0; i -= 1) {
+      const rec = records[i];
+      if (rec.status === "awaiting_restart") {
+        return rec.id;
+      }
+      const hold = unreleasedHold(rec);
+      if (hold && hold.items.length > 0) {
+        return rec.id;
+      }
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function resolvePreAccountRestoreFields(
+  params: PreAccountRestoreCallerParams & { hasCredentials: boolean },
+  deps?: Pick<HelloOnboardingDeps, "isAdminDevice" | "findPendingRestoreImportId">,
+): { canRestoreBeforeAccount?: true; pendingRestoreImportId?: string } {
+  if (params.hasCredentials || !isSignedInAdminRestoreCaller(params, deps)) {
+    return {};
+  }
+  const pendingRestoreImportId = (deps?.findPendingRestoreImportId ?? findPendingPreAccountRestoreImportId)();
+  return {
+    canRestoreBeforeAccount: true,
+    ...(pendingRestoreImportId ? { pendingRestoreImportId } : {}),
+  };
 }
 
 export interface HelloAccountBackfillDeps {
@@ -82,12 +175,7 @@ function readCachedOnboardStatus(
  * async reader (sticky in memory once complete).
  */
 export async function resolveHelloOnboardingSnapshot(
-  params: {
-    role: string;
-    scopes: readonly string[];
-    isAppSession: boolean;
-    isLocalRuntimeCapability: boolean;
-  },
+  params: PreAccountRestoreCallerParams,
   deps: HelloOnboardingDeps = {},
 ): Promise<HelloOnboardingSnapshot | undefined> {
   if (params.isLocalRuntimeCapability || params.isAppSession || params.role !== "operator") {
@@ -107,9 +195,11 @@ export async function resolveHelloOnboardingSnapshot(
     const readIsOnboarded = deps.isOnboarded ?? isOnboardingCompletedAsync;
     const hasCredentials = Boolean(await readHasCredentials()); // secret-scan-ok: boolean readiness flag
     const onboarded = Boolean(await readIsOnboarded());
+    const restoreFields = resolvePreAccountRestoreFields({ ...params, hasCredentials }, deps);
     return {
       hasCredentials, // secret-scan-ok: boolean readiness flag
       onboarded,
+      ...restoreFields,
     };
   } catch {
     return undefined;

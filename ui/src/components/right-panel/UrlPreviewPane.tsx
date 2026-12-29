@@ -981,7 +981,7 @@ function BlockedCard({ url, block }: { url: string; block: { reason: string; hea
 
   return (
     <div className="flex h-full min-h-0 flex-col items-center justify-center gap-4 p-8 text-center">
-      <div className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]">
+      <div className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--tone-warning-fg))]">
         <ShieldAlert className="h-6 w-6" />
       </div>
       <div className="max-w-md space-y-2">

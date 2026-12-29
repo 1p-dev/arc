@@ -48,6 +48,31 @@ export function saveProviderAlertMutes(mutes: ProviderAlertMutes): void {
 }
 
 /**
+ * Re-keys saved mutes stored under an older key (such as a raw provider id
+ * before that provider gained a display name on a family-keyed tile) to the
+ * tile's current key. Keeps any mute already stored under the current key.
+ */
+export function migrateProviderAlertMuteKeys(
+  mutes: ProviderAlertMutes,
+  aliases: Readonly<Record<string, string>>,
+): ProviderAlertMutes {
+  let next = mutes;
+
+  for (const [legacyKey, currentKey] of Object.entries(aliases)) {
+    if (!legacyKey || !currentKey || legacyKey === currentKey) continue;
+    if (!Object.prototype.hasOwnProperty.call(next, legacyKey)) continue;
+
+    if (next === mutes) next = { ...mutes };
+    if (!Object.prototype.hasOwnProperty.call(next, currentKey)) {
+      next[currentKey] = next[legacyKey];
+    }
+    delete next[legacyKey];
+  }
+
+  return next;
+}
+
+/**
  * State-scoped mutes survive only whilst the provider has the acknowledged
  * state. Permanent mutes pass through unchanged. Missing providers are left
  * alone during loading so an initial empty render cannot erase saved mutes.

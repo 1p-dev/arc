@@ -1,5 +1,6 @@
 import { Search } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { SEGMENT_ICON_STROKE } from "./corner-segments";
 import {
@@ -25,16 +26,16 @@ import {
  * Width: min(440px, the page column minus the corner on both sides minus
  * 48px), never under 180px. The track (.shell-search-track in index.css) is
  * that formula with no floor, so a ResizeObserver on it sees the column, the
- * corner and the sidebar move; under 180px the pill gives way to a 32px round
- * button at the same spot, so it never runs under the corner (the mock's
- * 160px floor would).
+ * corner and the sidebar move; under 180px the pill gives way to the corner's
+ * own search button (`model.pillFits`, CornerSearchButton), as on every other
+ * page, so it never runs under the corner (the mock's 160px floor would).
  *
  * ClearType (ruling 4): the floating row's surface (.shell-float) is opaque
  * bg-card with the inset square backing, no blur and no opacity on text, so
  * Chrome sees opaque paint behind the text even while the pill is composited
  * over a scrolling page.
  */
-/** Under this the pill collapses to the round button; the track's own formula is in index.css. */
+/** Under this the corner's search button stands in for the pill; the track's own formula is in index.css. */
 export const SHELL_SEARCH_MIN_PX = 180;
 
 /**
@@ -53,29 +54,31 @@ export interface ShellSearchProps {
 }
 
 export function ShellSearch({ model }: ShellSearchProps) {
-  return model.showPill ? <LauncherPill /> : null;
+  return model.showPill ? <LauncherPill fits={model.pillFits} onFits={model.setPillFits} /> : null;
 }
 
-function LauncherPill() {
+function LauncherPill({ fits, onFits }: { fits: boolean; onFits: (fits: boolean) => void }) {
   const navigate = useNavigate();
   const trackRef = useRef<HTMLDivElement>(null);
-  const [collapsed, setCollapsed] = useState(false);
 
+  // The corner widens by its button when the pill goes, which narrows the track further, so the pill comes back only
+  // with that much more room: at the limit the two never take turns. flushSync, so the swap paints in the same frame
+  // as the resize.
   useLayoutEffect(() => {
     const track = trackRef.current;
     if (!track) return;
     const measure = () => {
-      const width = track.getBoundingClientRect().width;
-      // 0 is "not laid out" (the layer is display: none below lg, jsdom has
-      // no layout), not "no room": keep the last verdict.
-      if (width === 0) return;
-      setCollapsed(width < SHELL_SEARCH_MIN_PX);
+      // No box at all: the layer is display: none below lg, where the page has neither.
+      const laidOut = track.getClientRects().length > 0;
+      onFits(!laidOut || track.getBoundingClientRect().width >= SHELL_SEARCH_MIN_PX);
     };
-    measure();
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => flushSync(measure));
     observer.observe(track);
-    return () => observer.disconnect();
-  }, []);
+    return () => {
+      observer.disconnect();
+      onFits(true);
+    };
+  }, [onFits]);
 
   const open = () => navigate("/search");
   const target = { [SHELL_SEARCH_TARGET_ATTR]: "" };
@@ -84,23 +87,11 @@ function LauncherPill() {
     <div
       ref={trackRef}
       data-shell-search
-      data-collapsed={collapsed ? "" : undefined}
-      className="shell-search-track pointer-events-none mx-auto flex justify-center"
+      data-collapsed={fits ? undefined : ""}
+      // The height is the pill's, there or not, so that the track's box tells no room from not laid out.
+      className="shell-search-track pointer-events-none mx-auto flex h-8 justify-center"
     >
-      {collapsed ? (
-        <button
-          type="button"
-          onClick={open}
-          {...target}
-          title="Search chats, agents, sessions and files"
-          aria-label="Search"
-          aria-keyshortcuts="Control+K Meta+K"
-          // A circle, so it opts out of the global squircle (the mock's .round).
-          className="shell-float pointer-events-auto flex w-8 shrink-0 items-center justify-center text-muted-foreground hover:shadow-floating"
-        >
-          <Search className="h-4 w-4" strokeWidth={SEGMENT_ICON_STROKE} aria-hidden="true" />
-        </button>
-      ) : (
+      {fits ? (
         <button
           type="button"
           onClick={open}
@@ -115,7 +106,7 @@ function LauncherPill() {
             {shellSearchShortcutLabel()}
           </kbd>
         </button>
-      )}
+      ) : null}
     </div>
   );
 }

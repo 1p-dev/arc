@@ -13,6 +13,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useFlows } from "@/hooks/useFlows";
 import { isEntityInProject, useProjectLinksState } from "@/hooks/useProjectLinks";
 import { cn } from "@/lib/utils";
+import { relativeToNow } from "@/lib/relativeTime";
 import { SCHEDULED_CARD, SCHEDULED_HEADER_ROW, SCHEDULED_ROW } from "./scheduled-styles";
 
 function flowKey(flow: { workspaceId: string; name: string }): string {
@@ -22,28 +23,6 @@ function flowKey(flow: { workspaceId: string; name: string }): string {
 /** The trigger rows' columns, the job rows' rhythm: tile, flow, schedule, next, last, fires. */
 const TRIGGER_GRID =
   "grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 md:grid-cols-[2rem_minmax(10rem,1.2fr)_minmax(8rem,1fr)_5rem_5rem_3rem_1rem] md:gap-x-4";
-
-function formatRelative(ms: number | undefined | null): string {
-  if (!ms) return "—";
-  const diff = Date.now() - ms;
-  if (diff < 0) {
-    const f = Math.abs(diff);
-    const s = Math.floor(f / 1000);
-    if (s < 60) return `in ${s}s`;
-    const m = Math.floor(s / 60);
-    if (m < 60) return `in ${m}m`;
-    const h = Math.floor(m / 60);
-    if (h < 24) return `in ${h}h`;
-    return `in ${Math.floor(h / 24)}d`;
-  }
-  const s = Math.floor(diff / 1000);
-  if (s < 45) return `${s}s ago`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
-}
 
 export default function FlowTriggersSection() {
   const { ready } = useProject();
@@ -153,10 +132,10 @@ function ResolvedFlowTriggersSection() {
                   ) : null}
                 </div>
                 <div className="whitespace-nowrap text-right text-sm tabular-nums text-foreground">
-                  {formatRelative(r.sub.nextFireAt)}
+                  {relativeToNow(r.sub.nextFireAt)}
                 </div>
                 <div className="hidden whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground md:block">
-                  {formatRelative(r.sub.lastFiredAt)}
+                  {relativeToNow(r.sub.lastFiredAt)}
                 </div>
                 <div className="hidden text-right text-xs tabular-nums text-muted-foreground md:block">
                   {r.sub.fireCount}

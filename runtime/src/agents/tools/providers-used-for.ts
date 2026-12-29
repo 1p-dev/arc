@@ -105,7 +105,7 @@ export async function readUsedFor(
 /** What a row's `modelsOff` means, for an answer that has one. */
 export function modelsOffNote(accounts: readonly AccountUsedFor[]): string | undefined {
   return accounts.some((account) => account.rows.some((row) => row.modelsOff === true))
-    ? "A row with `modelsOff` is switched on for the account, but the operator's switches on that kind's own page leave none of the provider's models used automatically, so the account is not used for it by itself."
+    ? "A row with `modelsOff` is switched on for the account, but the operator's switches on that kind's own page leave none of the provider's models used automatically, so the account is not used for it by itself, except by a Search chats by meaning index already built on one of them."
     : undefined;
 }
 

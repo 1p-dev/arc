@@ -20,13 +20,17 @@ import {
 } from "@/hooks/useHorizontalSwipeGesture";
 
 /**
- * Escape in the sidebar's chat search clears the search first (SidebarChatSearchField), and only an Escape with the
- * field empty, or anywhere else in the Menu, closes it. The Menu's dialog hears Escape on the document before the
- * field does, so it lets this one by while the field holds text; the field then empties itself and keeps the caret.
+ * Escape in the sidebar's chat search clears the search first (SidebarChatSearchField), and Escape in the open agent
+ * picker closes the picker first (SidebarRecentChats), instead of taking the whole Menu with it. The Menu's dialog
+ * hears Escape on the document before either control does, so it lets those by.
  */
-function keepEscapeForTheSearch(event: KeyboardEvent): void {
+function keepEscapeInMenu(event: KeyboardEvent): void {
   const target = event.target;
   if (target instanceof HTMLInputElement && target.value !== "" && target.closest("[data-sidebar-chat-search]")) {
+    event.preventDefault();
+    return;
+  }
+  if (target instanceof Element && target.closest("[data-sidebar-agent-picker]")) {
     event.preventDefault();
   }
 }
@@ -101,7 +105,7 @@ export default function PhoneMenu({
           // The top is set here, not as top-0: tailwind-merge does not know the safe-* spacing keys, so a top-0 would
           // not replace the side sheet's top-safe-top, and the Menu would start a clock's room down.
           style={{ ...closeSwipe.style, top: 0 }}
-          onEscapeKeyDown={keepEscapeForTheSearch}
+          onEscapeKeyDown={keepEscapeInMenu}
           onCloseAutoFocus={(event) => {
             if (!triggerRef?.current) return;
             event.preventDefault();

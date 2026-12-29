@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { ExpandingBody } from "@/components/ui/ExpandingBody";
 import type { VoiceServicePart } from "../voice-page-tabs";
 import { VoiceSettingRow } from "../VoiceSettingRow";
 import { useOpenedByLink } from "./useOpenedByLink";
@@ -57,11 +58,11 @@ export function ServiceRow({
           </Button>
         }
       />
-      {open ? (
+      <ExpandingBody open={open}>
         <div id={bodyId} className="divide-y divide-border border-t border-border">
           {children}
         </div>
-      ) : null}
+      </ExpandingBody>
     </div>
   );
 }

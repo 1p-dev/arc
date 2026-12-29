@@ -34,6 +34,7 @@ export type PoolAccountDescriptor = {
   machineSignIn?: { nodeId: string; status: string; plan?: string; planAt?: number; computer?: string };
   baseUrl?: string;
   keyless?: true;
+  endpointLocation?: string;
 };
 
 const INTERNAL_VIA_TOKEN_RE = /(?:^|[\s:(·-]+)(?:[a-z0-9_-]+:)?via:[a-z0-9_-]+(?::[a-z0-9_-]+)+\)?/gi;
@@ -235,10 +236,27 @@ function formatPlanLastReadShort(ms: number | undefined): string | undefined {
 }
 
 /**
+ * Short location label for a keyless endpoint from `onboard.status`'s `endpointLocation` field:
+ * - `"this machine"` -> `"Local"`
+ * - a host name alone (no scheme, path, query, fragment, userinfo, port or spaces) -> that host name
+ * - absent or malformed -> `undefined` (no word)
+ */
+export function endpointLocationLabel(location: string | undefined): string | undefined {
+  if (typeof location !== "string") return undefined;
+  const trimmed = location.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.toLowerCase() === "this machine") return "Local";
+  if (/[\s/@?#]/.test(trimmed)) return undefined;
+  if (trimmed.includes(":") && !(trimmed.startsWith("[") && trimmed.endsWith("]"))) return undefined;
+  return trimmed;
+}
+
+/**
  * Concise tag shown on every flat account row:
  * - Synced virtual account: `<Service> · via <Router>` (plus optional plan tier)
  * - Direct account: `<Service> · Direct` (plus optional plan tier)
- * - Keyless / local endpoint: `<Service> · Local`
+ * - Keyless endpoint: `<Service> · Local` (on this machine), `<Service> · <host>` (elsewhere),
+ *   or `<Service>` when no address is known or host Google Cloud credentials are used
  * - Machine sign-in: `<Plan> [(last read <time>)] · <Computer>` or `Antigravity · <Computer>`
  *
  * Guarantees zero internal IDs (`via:cliproxy:a1`, raw UUIDs) ever appear.
@@ -266,8 +284,23 @@ export function accountRowTag(
   if (viaLabel && isViaAccount(info)) {
     return [service, `via ${viaLabel}`, plan].filter((part): part is string => Boolean(part)).join(" · ");
   }
-  const transport = info.keyless ? "Local" : "Direct";
+  const transport = info.keyless ? endpointLocationLabel(info.endpointLocation) : "Direct";
   return [service, transport, plan].filter((part): part is string => Boolean(part)).join(" · ");
+}
+
+function normalizeAccountLine(value: string): string {
+  return value.replace(/\s+/g, "").toLowerCase();
+}
+
+/**
+ * Second line under an account row's name, or `undefined` when it repeats the
+ * first line (upper/lower case and spaces aside).
+ */
+export function accountRowSubline(name: string, tag: string): string | undefined {
+  const trimmed = tag.trim();
+  if (!trimmed) return undefined;
+  if (normalizeAccountLine(name) === normalizeAccountLine(trimmed)) return undefined;
+  return trimmed;
 }
 
 /**

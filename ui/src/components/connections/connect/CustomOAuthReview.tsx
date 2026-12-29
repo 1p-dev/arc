@@ -26,7 +26,7 @@ export function CustomOAuthReview({
         </NoticeText>
       </Notice>
 
-      <dl className="divide-y divide-border rounded-xl border text-xs">
+      <dl className="divide-y divide-[hsl(var(--divider))] border-y border-[hsl(var(--divider))] text-xs">
         <Row label="Connection name" value={config.name} />
         <Row label="Authorization URL" value={config.authorizeUrl} mono />
         <Row label="Token URL" value={config.tokenUrl} mono detail={`Pinned host: ${config.tokenHost}`} />
@@ -37,7 +37,7 @@ export function CustomOAuthReview({
           detail={config.revocationHost ? `Pinned host: ${config.revocationHost}` : undefined}
         />
         <Row label="API target" value={apiTarget} mono detail={`Pinned host: ${config.apiHost}`} />
-        <div className="grid grid-cols-1 gap-1 px-3.5 py-2.5 sm:grid-cols-[9rem_1fr] sm:gap-3">
+        <div className="grid grid-cols-1 gap-1 py-2.5 sm:grid-cols-[9rem_1fr] sm:gap-3">
           <dt className="font-medium text-muted-foreground">HTTP access</dt>
           <dd className="space-y-1">
             <span
@@ -61,7 +61,7 @@ export function CustomOAuthReview({
             )}
           </dd>
         </div>
-        <div className="grid grid-cols-1 gap-1 px-3.5 py-2.5 sm:grid-cols-[9rem_1fr] sm:gap-3">
+        <div className="grid grid-cols-1 gap-1 py-2.5 sm:grid-cols-[9rem_1fr] sm:gap-3">
           <dt className="font-medium text-muted-foreground">OAuth scopes</dt>
           <dd className="flex flex-wrap gap-1.5">
             {config.requestedScopes.map((scope) => (
@@ -93,7 +93,7 @@ export function CustomOAuthReview({
 
 function Row({ label, value, mono, detail }: { label: string; value: string; mono?: boolean; detail?: string }) {
   return (
-    <div className="grid grid-cols-1 gap-1 px-3.5 py-2.5 sm:grid-cols-[9rem_1fr] sm:gap-3">
+    <div className="grid grid-cols-1 gap-1 py-2.5 sm:grid-cols-[9rem_1fr] sm:gap-3">
       <dt className="font-medium text-muted-foreground">{label}</dt>
       <dd className="min-w-0 space-y-0.5">
         <div className={mono ? "break-all font-mono text-[11px] text-foreground" : "break-words text-foreground"}>

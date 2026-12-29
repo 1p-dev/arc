@@ -44,4 +44,26 @@ describe("oc_context_usage in a coding-harness session", () => {
       note: "OpenCode has not reported how much of its context is used, so how full it is isn't known.",
     });
   });
+
+  it("strips trailing account selectors from visible model fields on uncached and cached answers", async () => {
+    state.usage = {
+      ...emptySessionContextUsage(KEY),
+      model: "claude-sonnet-4-6@anthropic:work",
+      modelOverride: "vertex-ai_claude-haiku-4-5@20251001@custom:work",
+      usageModel: "@cf/openai/gpt-oss-20b@openai:acct/team",
+      authProfileId: "anthropic:work",
+    };
+    const expected = {
+      status: "ok",
+      model: "claude-sonnet-4-6",
+      modelOverride: "vertex-ai_claude-haiku-4-5@20251001",
+      usageModel: "@cf/openai/gpt-oss-20b",
+    };
+    const first = await run();
+    const cached = await run();
+    expect(first).toMatchObject({ ...expected, cached: false });
+    expect(cached).toMatchObject({ ...expected, cached: true });
+    expect(first).not.toHaveProperty("authProfileId");
+    expect(cached).not.toHaveProperty("authProfileId");
+  });
 });

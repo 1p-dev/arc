@@ -1211,7 +1211,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
               ) : (
                 <button
                   type="button"
-                  className="flex items-center gap-1 shrink-0 text-destructive/70 hover:text-destructive transition-colors cursor-pointer"
+                  className="flex items-center gap-1 shrink-0 text-destructive hover:text-destructive/80 transition-colors cursor-pointer"
                   onClick={() => setConfirmingDelete(true)}
                 >
                   <Trash2 className="h-3 w-3" />

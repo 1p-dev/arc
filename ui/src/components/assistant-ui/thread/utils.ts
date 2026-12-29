@@ -21,18 +21,33 @@ export function formatMessageTime(date: Date, now: Date = new Date()): string {
   return formatClockTime(date, now);
 }
 
+/** Whether two instants fall on the same local calendar day. */
+export function isSameCalendarDay(date: Date, now: Date = new Date()): boolean {
+  return (
+    date.getDate() === now.getDate() &&
+    date.getMonth() === now.getMonth() &&
+    date.getFullYear() === now.getFullYear()
+  );
+}
+
+/** Short date in the reader's locale (e.g. "24 Dec" / "Dec 24"), matching `formatClockTime`. */
+export function formatShortDate(date: Date): string {
+  return date.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
+/** Whether `formatMessageTime` formats this instant with another day's date ("10:30 AM (Dec 24)"). */
+export function isOtherDayMessageTime(date: Date, now: Date = new Date()): boolean {
+  const diffMin = Math.floor((now.getTime() - date.getTime()) / 60_000);
+  return diffMin >= 60 && !isSameCalendarDay(date, now);
+}
+
 /** The time of day, with the date when it is not today's: for a moment that
  *  is a fact about the past (when a response was interrupted), where "3m ago"
  *  would need a tick to stay true. */
 export function formatClockTime(date: Date, now: Date = new Date()): string {
   const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const sameDay =
-    date.getDate() === now.getDate() &&
-    date.getMonth() === now.getMonth() &&
-    date.getFullYear() === now.getFullYear();
-  if (sameDay) return time;
-  const dateStr = date.toLocaleDateString([], { day: "numeric", month: "short" });
-  return `${time} (${dateStr})`;
+  if (isSameCalendarDay(date, now)) return time;
+  return `${time} (${formatShortDate(date)})`;
 }
 
 export function formatModelLabel(raw: string, full?: boolean): string {

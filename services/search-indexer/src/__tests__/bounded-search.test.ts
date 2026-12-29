@@ -346,6 +346,45 @@ describe("search runner process churn", () => {
     expect(forks.count).toBeLessThanOrEqual(2);
   }, 20_000);
 
+  it("does not hand a queued search that is about to expire to a replacement process", async () => {
+    forks.count = 0;
+    const pidFile = path.join(tempDir(), "spin.pid");
+    process.env.SPIN_PID_FILE = pidFile;
+    cleanups.push(() => {
+      delete process.env.SPIN_PID_FILE;
+    });
+    let now = 1_000;
+    const runner = new SearchRunner({
+      dbPath: "unused",
+      timeoutMs: 1_000,
+      minRemainingMs: 250,
+      now: () => now,
+      processes: 1,
+      maxQueued: 8,
+      entry: SPINNING_ENTRY,
+    });
+    cleanups.push(() => runner.close());
+
+    const stuckCaller = new AbortController();
+    const stuck = runner.run(request("spin"), stuckCaller.signal).catch((error: unknown) => error);
+    await expect.poll(() => fs.existsSync(pidFile), { timeout: 5_000 }).toBe(true);
+
+    // Force the queued search's remaining budget below minRemainingMs before the
+    // replacement process becomes ready, without depending on wall-clock timing.
+    const expiring = runner.run(request("spin")).catch((error: unknown) => error);
+    now += 950;
+    const fresh = runner.run(request("fresh"));
+
+    stuckCaller.abort();
+    expect(await stuck).toBeInstanceOf(SearchAbandonedError);
+
+    const expiringError = await expiring;
+    expect(expiringError).toBeInstanceOf(SearchTimeoutError);
+    expect((expiringError as Error).message).toContain("waited");
+    await expect(fresh).resolves.toContain('"fresh"');
+    expect(forks.count).toBe(2);
+  }, 20_000);
+
   it("settles a search whose process dropped its channel before exiting", async () => {
     const pidFile = path.join(tempDir(), "lost.pid");
     process.env.SPIN_PID_FILE = pidFile;

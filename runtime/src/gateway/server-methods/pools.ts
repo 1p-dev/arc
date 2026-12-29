@@ -39,6 +39,8 @@ import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
 import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { resolveProjectIdsForAgentIds } from "../../agents/harnesses/machine-sign-in-usage.js";
+import { readOperatorDisabledProviderIds } from "../../agents/model-selection.js";
+import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { describePoolPayer, emptyDefaultFailClosedPool } from "../../agents/routing/active-pool.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
 import { isRoutingStorePoolsLost } from "../../agents/routing/pool-fence-seen.js";
@@ -92,7 +94,11 @@ import {
 import { assignProjectAccountPools } from "../../agents/routing/project-pool-assign.js";
 import { effectiveAllowedPoolsForProject, normalizePoolRuleRef } from "../../agents/routing/session-pool-rule.js";
 import { openRoutingStoreHandle, readRoutingTable } from "../../agents/routing/store.js";
-import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../../canon/availability.js";
+import {
+  hasTerminalOAuthRefreshEvidence,
+  isOperatorDisableActive,
+  isProviderSwitchedOff,
+} from "../../canon/availability.js";
 import {
   HARNESS_IDS,
   type HarnessId,
@@ -113,6 +119,7 @@ import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
 import { listProjectIdsForEntities, listProjects } from "../../projects/store.js";
 import { countLiveApiKeysByPool } from "../api-keys-store.js";
 import { isPlatformCallerClient } from "../platform-caller.js";
+import { switchedOffRouterOf } from "../protocol-proxy-provider-off.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { withholdsSessionTarget } from "../session-target-access.js";
 import { isOwnerOperatorCaller } from "./agent-config-writer.js";
@@ -422,6 +429,7 @@ function countReadyAccounts(accountOrder: readonly string[], store: AuthProfileS
   if (!store?.profiles) {
     return 0;
   }
+  const switchedOff = readOperatorDisabledProviderIds();
   let ready = 0;
   for (const profileId of accountOrder) {
     const cred = store.profiles[profileId];
@@ -434,6 +442,12 @@ function countReadyAccounts(accountOrder: readonly string[], store: AuthProfileS
       continue;
     }
     if (isOperatorDisableActive(store.operatorDisabled?.[profileId], now)) {
+      continue;
+    }
+    if (
+      isProviderSwitchedOff(cred.provider, switchedOff, normalizeProviderIdForAuth) ||
+      switchedOffRouterOf(store, profileId, switchedOff) !== undefined
+    ) {
       continue;
     }
     if (hasTerminalOAuthRefreshEvidence(store.usageStats?.[profileId]?.oauthRefreshFailure)) {

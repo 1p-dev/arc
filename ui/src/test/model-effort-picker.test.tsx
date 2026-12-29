@@ -703,7 +703,7 @@ describe("the panel", () => {
     expect(call?.servingProvider).toBe(FLAGSHIP.provider);
   });
 
-  it("ends the provider column with Add an account, linking to Admin, Accounts", async () => {
+  it("ends the provider column with Add an account, linking to Admin, Accounts & Pools", async () => {
     renderPicker();
     await openPicker();
     const link = screen.getByRole("link", { name: /Add an account/ });
@@ -1488,12 +1488,12 @@ describe("expanding a row (B56)", () => {
   it("keeps the row's fill 8px under the open card, as the mock's padding does", async () => {
     renderPicker();
     await openPicker();
-    expect(row(FLAGSHIP)).not.toHaveClass("pb-2");
     fireEvent.click(within(row(FLAGSHIP)).getByRole("button", { name: `Show details for ${FLAGSHIP.name}` }));
     const card = row(FLAGSHIP).querySelector("dl")!.parentElement!;
-    // Padding on the row, not a margin on the card, which would collapse out
-    // of the row and leave the fill flush with the card.
-    expect(row(FLAGSHIP)).toHaveClass("pb-2");
+    // Padding inside what opens: on the row it would snap in before the card
+    // and out after it, and nothing may move by itself.
+    expect(row(FLAGSHIP)).not.toHaveClass("pb-2");
+    expect(card.parentElement).toHaveClass("flow-root", "pb-2");
     expect(card.className).not.toMatch(/\bmb-/);
   });
 
@@ -2372,6 +2372,38 @@ describe("a chat with a coding harness", () => {
       expect(trigger().querySelector("[data-composer-effort-label]")?.textContent).toBe("High");
     });
 
+    it("labels Automatic and says the harness decides when no effort level is in force", async () => {
+      renderPicker({ harness: withEfforts({ effort: undefined, agentDefaultEffort: undefined }) });
+      await openPicker();
+      const area = effortArea()!;
+      expect(area.querySelector("b")?.textContent).toBe("Automatic");
+      expect(within(area).getAllByRole("radio").every((r) => r.getAttribute("aria-checked") === "false")).toBe(true);
+      expect(area.querySelector("[data-effort-note]")?.textContent).toBe("Automatic leaves it to Claude Code.");
+
+      fireEvent.click(within(area).getByRole("radio", { name: "High" }));
+      expect(area.querySelector("b")?.textContent).toBe("High");
+      expect(within(area).getByRole("radio", { name: "High" })).toHaveAttribute("aria-checked", "true");
+      expect(area.querySelector("[data-effort-note]")?.textContent).not.toBe("Automatic leaves it to Claude Code.");
+      expect(applyButton()).toBeEnabled();
+    });
+
+    it.each([
+      ["source is unreadable", { source: "unreadable" as const, models: [] as string[], effort: undefined, agentDefaultEffort: undefined }],
+      ["routeUnreadable is set on an agent-listed chat", { source: "agent" as const, routeUnreadable: true as const, effort: undefined, agentDefaultEffort: undefined }],
+    ])("says nothing about Automatic when the route can't be read (%s)", async (_label, over) => {
+      renderPicker({ harness: withEfforts(over) });
+      await openPicker();
+      const area = effortArea()!;
+      expect(area.textContent).not.toContain("Automatic");
+      expect(area.querySelector("b")).toBeNull();
+      expect(within(area).getAllByRole("radio").every((r) => r.getAttribute("aria-checked") === "false")).toBe(true);
+      expect(area.querySelector("[data-effort-note]")?.textContent).toBe(effortLevelNote(null));
+
+      fireEvent.click(within(area).getByRole("radio", { name: "High" }));
+      expect(area.querySelector("b")?.textContent).toBe("High");
+      expect(applyButton()).toBeEnabled();
+    });
+
     it("shows no effort where its model takes no level there", async () => {
       renderPicker({ harness: withEfforts({ efforts: { [ref(MINI)]: [], [ref(FLAGSHIP)]: [] }, effortLevels: [] }) });
       await openPicker();
@@ -2419,5 +2451,100 @@ describe("a chat with a coding harness", () => {
         expect(within(effortArea()!).getByRole("radio", { name: /^Medium/ })).toHaveAttribute("aria-checked", "true");
       });
     });
+  });
+
+  it("keeps a provider with a switched-off plan at base while confirmedModel is still on that provider during a queued switch", async () => {
+    const xaiRefused: ModelChoice = {
+      provider: "xai",
+      id: "grok-4.7",
+      name: "Grok 4.7",
+      connected: true,
+      contextWindow: 1_000_000,
+      reasoning: true,
+      releasedAt: "2026-11-01",
+      billing: "pay_per_use",
+      servingRefusal: {
+        code: "only_when_picked",
+        placedLabel: "xAI (sign-in)",
+        keptOutLabel: "xAI (API key)",
+        message: "xAI (sign-in) is switched off in Arc. xAI (API key) is used for chat only when you pick it.",
+      },
+      verdict: {
+        automatic: false,
+        pickable: false,
+        enabled: true,
+        canBill: true,
+        billingPhrase: "pay_per_use",
+        reason: "only_when_picked_account",
+        explanation: "xAI (sign-in) is switched off in Arc. xAI (API key) is used for chat only when you pick it.",
+      },
+    };
+    mocks.models = [FLAGSHIP, xaiRefused];
+    mocks.providers = [
+      {
+        id: `${FLAGSHIP.provider}:default`,
+        provider: FLAGSHIP.provider,
+        source: "profile",
+        type: "oauth",
+        accountKind: "subscription",
+        billing: "in_your_plan",
+        place: "routable",
+        routable: true,
+        uses: { arc: { allowed: true, default: "on" } },
+      },
+      {
+        id: "xai:default",
+        provider: "xai",
+        source: "profile",
+        type: "oauth",
+        accountKind: "subscription",
+        billing: "in_your_plan",
+        place: "routable",
+        routable: false,
+        uses: { arc: { allowed: false, default: "on" } },
+      },
+      {
+        id: "xai:api-key",
+        provider: "xai",
+        source: "profile",
+        type: "api_key",
+        accountKind: "api",
+        billing: "pay_per_use",
+        place: "not_routable",
+        routable: false,
+        uses: { arc: { allowed: true, default: "on" } },
+      },
+    ];
+    mocks.ctx = chatModel({
+      activeModel: ref(FLAGSHIP),
+      confirmedModel: "xai/grok-4.7",
+      effectiveModel: ref(FLAGSHIP),
+      pendingApply: true,
+      isChatStarted: () => true,
+      sessionSettingsRead: true,
+    });
+    renderPicker();
+    await openPicker();
+    const xaiBtnWhileQueued = document.querySelector<HTMLElement>('[data-provider="xai"]')!;
+    expect(within(xaiBtnWhileQueued).getByText("API")).toBeTruthy();
+    expect(within(xaiBtnWhileQueued).queryByText("Sub")).toBeNull();
+    expect(document.querySelectorAll("[data-group-off-in-arc]")).toHaveLength(0);
+
+    // Once the queued switch lands and confirmedModel moves off xAI, xAI shows Sub + Off in Arc.
+    cleanup();
+    mocks.ctx = chatModel({
+      activeModel: ref(FLAGSHIP),
+      confirmedModel: ref(FLAGSHIP),
+      effectiveModel: ref(FLAGSHIP),
+      pendingApply: false,
+      isChatStarted: () => true,
+      sessionSettingsRead: true,
+    });
+    renderPicker();
+    await openPicker();
+    const xaiBtnSettled = document.querySelector<HTMLElement>('[data-provider="xai"]')!;
+    expect(within(xaiBtnSettled).getByText("Sub")).toBeTruthy();
+    expect(within(xaiBtnSettled).getByText("Off in Arc")).toBeTruthy();
+    expect(document.querySelectorAll("[data-group-off-in-arc]")).toHaveLength(1);
   });
 });

@@ -55,7 +55,7 @@
   --tone-success: var(--status-done);
   --tone-success-fg: 162.9 93.5% 24.3%;
   --tone-warning: var(--status-warn);
-  --tone-warning-fg: 26 90.5% 37.1%;
+  --tone-warning-fg: 26 90.5% 35%;
   --tone-danger: 0 84.2% 60.2%;
   --tone-danger-fg: 0 73.7% 41.8%;
   --all-projects: 0 74% 42%;
@@ -97,7 +97,7 @@
   --tone-info-fg: 213.1 93.9% 67.8%;
   --tone-success-fg: 158.1 64.4% 51.6%;
   --tone-warning-fg: 43.3 96.4% 56.3%;
-  --tone-danger-fg: 0 90.6% 70.8%;
+  --tone-danger-fg: 0 100% 77%;
   --all-projects: 0 74% 42%;
   --shadow-surface: 0 0 0 1px rgb(255 255 255 / 0.06), 0 0 24px rgb(0 0 0 / 0.35);
   --shadow-raised: 0 0 0 1px rgb(255 255 255 / 0.09), 0 0 32px rgb(0 0 0 / 0.5);

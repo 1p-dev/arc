@@ -17,9 +17,19 @@
  * Values only: nothing held open is kept here. Time comes in as a parameter.
  */
 
+import type { Stats } from "node:fs";
 import type { ParsedRecord } from "./parse.js";
 
 export type Parsed = { records: ParsedRecord[]; truncated: boolean };
+export type FileEntry = Pick<Stats, "dev" | "ino" | "size" | "mtimeMs" | "ctimeMs"> & {
+  readAt: number;
+  record: ParsedRecord | null;
+};
+export type WorkspaceScan = {
+  exhausted: boolean;
+  origins: Map<string, readonly string[]>;
+  multiOrigins: ReadonlySet<string>;
+};
 
 /** The fewest parsed lists kept: one repo's checkout, with room for a pull's new HEAD beside its old one. */
 const PARSED_ENTRIES_MIN = 4;
@@ -37,7 +47,7 @@ export function makeRoomForRepos(repos: number): void {
 }
 /** The most records the kept lists hold between them (about 1.5 KB each); the oldest lists go first, the newest always stays. */
 export const PARSED_RECORDS_MAX = 30_000;
-const LOCATION_ENTRIES = 16;
+const LOCATION_ENTRIES = 64;
 /** How long a list kept for a checkout whose HEAD cannot be read is answered again. */
 export const UNREADABLE_HEAD_TTL_MS = 30_000;
 /** How long a list parsed while the checkout was changing (a pull under way) is answered again. */
@@ -46,7 +56,9 @@ export const UNSETTLED_TTL_MS = 5_000;
 export const LOCATION_TTL_MS = 60_000;
 
 const parsedLists = new Map<string, { parsed: Parsed; until: number }>();
+const parsedFiles = new Map<string, Map<string, FileEntry>>();
 const locations = new Map<string, { segments: readonly string[]; until: number }>();
+const workspaceScans = new Map<string, WorkspaceScan & { until: number }>();
 const inFlight = new Map<string, Promise<unknown>>();
 
 /** Puts `value` last (newest) and drops the oldest past `max`. */
@@ -87,12 +99,42 @@ function recordsKept(): number {
   return total;
 }
 
+export function keptFiles(key: string): ReadonlyMap<string, FileEntry> | undefined {
+  return parsedFiles.get(key);
+}
+
+export function keepFiles(key: string, files: Map<string, FileEntry>): void {
+  if (files.size === 0) {
+    parsedFiles.delete(key);
+    return;
+  }
+  keep(parsedFiles, key, files, parsedEntries);
+  let total = [...parsedFiles.values()].reduce((n, entries) => n + entries.size, 0);
+  while (parsedFiles.size > 1 && total > PARSED_RECORDS_MAX) {
+    const oldest = parsedFiles.keys().next().value as string;
+    total -= parsedFiles.get(oldest)?.size ?? 0;
+    parsedFiles.delete(oldest);
+  }
+}
+
+export function keptWorkspaceScan(workspaceReal: string, now: number): WorkspaceScan | undefined {
+  return fresh(workspaceScans, workspaceReal, now);
+}
+
+export function keepWorkspaceScan(workspaceReal: string, scan: WorkspaceScan, until: number): void {
+  keep(workspaceScans, workspaceReal, { ...scan, until }, LOCATION_ENTRIES);
+}
+
 /** The folder names from a workspace's root to the checkout found there, when found lately. */
 export function keptLocation(key: string, now: number): readonly string[] | undefined {
   return fresh(locations, key, now)?.segments;
 }
 
-export function keepLocation(key: string, segments: readonly string[], until: number): void {
+export function keepLocation(key: string, segments: readonly string[] | null, until: number): void {
+  if (!segments) {
+    locations.delete(key);
+    return;
+  }
   keep(locations, key, { segments, until }, LOCATION_ENTRIES);
 }
 
@@ -112,7 +154,9 @@ export function singleFlight<T>(key: string, work: () => Promise<T>): Promise<T>
 export const __testing = {
   clear: () => {
     parsedLists.clear();
+    parsedFiles.clear();
     locations.clear();
+    workspaceScans.clear();
   },
   parsedSize: () => parsedLists.size,
   parsedRecords: recordsKept,

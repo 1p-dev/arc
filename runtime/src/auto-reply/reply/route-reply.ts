@@ -13,11 +13,14 @@ import { getChannelPlugin, normalizeChannelId } from "../../channels/plugins/ind
 import type { PlayerOneConfig } from "../../config/config.js";
 import { buildOutboundSessionContext } from "../../infra/outbound/session-context.js";
 import { hasReplyPayloadContent } from "../../interactive/payload.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { INTERNAL_MESSAGE_CHANNEL, normalizeMessageChannel } from "../../utils/message-channel.js";
 import type { OriginatingChannelType } from "../templating.js";
 import type { ReplyPayload } from "../types.js";
 import { normalizeReplyPayload } from "./normalize-reply.js";
 import { formatBtwTextForExternalDelivery, shouldSuppressReasoningPayload } from "./reply-payloads.js";
+
+const log = createSubsystemLogger("auto-reply/route-reply");
 
 let deliverRuntimePromise: Promise<typeof import("../../infra/outbound/deliver-runtime.js")> | null = null;
 
@@ -199,6 +202,15 @@ export async function routeReply(params: RouteReplyParams): Promise<RouteReplyRe
     });
 
     const last = results.at(-1);
+    // As the reply dispatcher does after its own send: what the reply carried counts as told, and isn't said again.
+    // A plugin's hook that cancels the send leaves no result: nothing was told.
+    if (last) {
+      try {
+        await normalized.onDelivered?.();
+      } catch (err) {
+        log.warn(`mark after a routed reply failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
     return { ok: true, messageId: last?.messageId };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

@@ -13,6 +13,9 @@
  * chevron; on every other page it is the bell alone. The stored layout is not
  * touched by this; it is a display rule.
  *
+ * It is the bell alone too where the page column has no room for the full
+ * corner beside the page's own buttons (corner-room.ts).
+ *
  * The corner tells the page column how wide it is through --shell-corner-w
  * (on the nearest [data-shell-page-column]), which the search pill's track
  * subtracts from both sides so the two never overlap. A ResizeObserver keeps
@@ -30,7 +33,7 @@
  * (B74): both go through orderCornerWidgets, and the rest keep their order.
  */
 import { Check, ChevronDown } from "lucide-react";
-import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
   DropdownMenu,
@@ -42,6 +45,9 @@ import {
 import OperatorInbox from "@/components/OperatorInbox";
 import { setCornerPageSlot } from "./corner-page-slot";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useWindowAtMost } from "@/hooks/useWindowAtMost";
+import { sessionKeyFromChatPath } from "@/lib/chat-routes";
+import { useLiveTelephoneCall } from "@/lib/telephony-call-store";
 import { PhoneCorner } from "@/mobile/PhoneCorner";
 import { useSystemResources } from "@/monitors/hooks";
 import {
@@ -54,7 +60,11 @@ import {
 import { CORNER_PILL_CLASS, CORNER_POPUP_PLACEMENT, SEGMENT_ICON_STROKE, ShellTouchReach } from "./corner-segments";
 import { PanelsToggle } from "@/components/panels/PanelsToggle";
 import { CornerSearchButton } from "./CornerSearchButton";
+import { CORNER_SUFFIXES_HIDDEN_MAX_PX, fullCornerNeedPx, useCornerFits } from "./corner-room";
+import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
+import { usePresentation } from "@/contexts/PresentationContext";
 import { usePanelsOpen } from "@/lib/panels-open-store";
+import { SIDEKICK_WINDOW_STATE_EVENT, shellCornerRightInsetPx } from "@/lib/sidekick-desktop-window";
 import { isFullCornerRoute, useCornerWidgets, useShellCorner, useTokensToday } from "./useShellCorner";
 
 /** The corner's inset from the page column's right edge (Layout's `right-3`). */
@@ -70,7 +80,7 @@ const CHEVRON_ROW_INSET_PX = (32 - 24) / 2;
 export interface ShellCornerProps {
   activeJobs: number;
   scheduledTasks: number;
-  /** Opens search; absent where the page has the launcher pill (B6, B75). */
+  /** Opens search; absent where the page shows the launcher pill (B6, B75). */
   onSearch?: () => void;
 }
 
@@ -81,14 +91,29 @@ export function ShellCorner(props: ShellCornerProps) {
 
 function DesktopCorner({ activeJobs, scheduledTasks, onSearch }: ShellCornerProps) {
   const { pathname } = useLocation();
+  const { previewActive } = useSidebarCollapse();
+  const desktopWindow = Boolean(usePresentation().desktop);
   // Tabs open beside the chat shrink the corner to the bell (private-repo/1p/plans/panels/ ruling 9).
-  const panelsOpen = usePanelsOpen();
-  const full = isFullCornerRoute(pathname) && !panelsOpen;
-  const showReadouts = full;
+  // `previewActive` is there from the first render of a chat this browser last saw with tabs.
+  const panelsOpen = usePanelsOpen() || previewActive;
   const widgets = useCornerWidgets();
   const { items, enabled, toggle, reset } = useShellCorner();
+  const picked = items
+    .map((key) => widgets.find((widget) => widget.key === key))
+    .filter((widget): widget is CornerWidget => widget !== undefined);
   const rootRef = useRef<HTMLDivElement>(null);
+  const suffixes = !useWindowAtMost(CORNER_SUFFIXES_HIDDEN_MAX_PX);
+  const liveCall = useLiveTelephoneCall(sessionKeyFromChatPath(pathname) ?? undefined) !== null;
+  const fits = useCornerFits(rootRef, fullCornerNeedPx(picked, { suffixes, liveCall }));
   const [menuOpen, setMenuOpen] = useState(false);
+  // Its own menu keeps the corner full while it is open: a widget ticked there can ask for more room than there is, and
+  // the menu would go from under the pointer that could untick it. The corner gives way when the menu closes.
+  const full = isFullCornerRoute(pathname) && !panelsOpen && (fits || menuOpen);
+  const showReadouts = full;
+  // A menu taken away while open (another page, tabs) never says that it closed.
+  useEffect(() => {
+    if (!full) setMenuOpen(false);
+  }, [full]);
 
   // The readouts' sources. The resources monitor is the shared singleton the
   // chip already runs; today's token total is fetched only while its segment
@@ -114,11 +139,7 @@ function DesktopCorner({ activeJobs, scheduledTasks, onSearch }: ShellCornerProp
   // The chosen widgets, provider status first and the rest in their stored
   // order (B74), each kind in its own container. A "whenActive" widget with
   // nothing to say is left out until it has (B43).
-  const chosen = orderCornerWidgets(
-    items
-      .map((key) => widgets.find((widget) => widget.key === key))
-      .filter((widget): widget is CornerWidget => widget !== undefined && !isCornerWidgetDormant(widget, ctx)),
-  );
+  const chosen = orderCornerWidgets(picked.filter((widget) => !isCornerWidgetDormant(widget, ctx)));
   const readouts = showReadouts ? chosen.filter((widget) => widget.kind === "readout") : [];
   const icons = full ? chosen.filter((widget) => widget.kind === "icon") : [];
 
@@ -127,22 +148,28 @@ function DesktopCorner({ activeJobs, scheduledTasks, onSearch }: ShellCornerProp
     const column = root?.closest<HTMLElement>("[data-shell-page-column]");
     if (!root || !column) return;
     const apply = () => {
-      column.style.setProperty("--shell-corner-w", `${Math.ceil(root.offsetWidth) + SHELL_CORNER_INSET_PX}px`);
+      const inset = shellCornerRightInsetPx(SHELL_CORNER_INSET_PX, root.ownerDocument);
+      column.style.setProperty("--shell-corner-w", `${Math.ceil(root.offsetWidth) + inset}px`);
     };
     apply();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(apply);
     observer?.observe(root);
+    const win = root.ownerDocument.defaultView;
+    win?.addEventListener(SIDEKICK_WINDOW_STATE_EVENT, apply);
     return () => {
       observer?.disconnect();
+      win?.removeEventListener(SIDEKICK_WINDOW_STATE_EVENT, apply);
       column.style.removeProperty("--shell-corner-w");
     };
-  }, []);
+    // Written anew with each change of form, so that the search pill makes room in the same frame.
+  }, [full]);
 
   return (
     <div
       ref={rootRef}
       data-shell-corner-root
       data-shell-corner-mode={full ? "full" : "bell"}
+      data-sidekick-no-drag={desktopWindow ? "" : undefined}
       // The round widgets and the chevron are circles, so they opt out of the
       // global squircle as the mock's .round does (dev-skills/ui-surfaces);
       // .shell-float rounds the surfaced ones, and this the bare chevron.
@@ -194,6 +221,14 @@ function DesktopCorner({ activeJobs, scheduledTasks, onSearch }: ShellCornerProp
             {...CORNER_POPUP_PLACEMENT}
             sideOffset={CORNER_POPUP_PLACEMENT.sideOffset + CHEVRON_ROW_INSET_PX}
             data-shell-corner=""
+            onCloseAutoFocus={(event) => {
+              // Where the corner gave way as the menu closed, the chevron is gone: the focus goes to the bell, unless
+              // something else has taken it.
+              const root = rootRef.current;
+              if (!root || root.querySelector("[data-shell-corner-chevron]")) return;
+              event.preventDefault();
+              if (document.activeElement === document.body) root.querySelector<HTMLElement>("[data-shell-bell]")?.focus();
+            }}
             className="w-[248px] rounded-[14px] border-0 bg-popover p-1.5 shadow-floating"
           >
             <div className="flex items-baseline justify-between px-2.5 pb-1.5 pt-2">
@@ -231,11 +266,11 @@ function DesktopCorner({ activeJobs, scheduledTasks, onSearch }: ShellCornerProp
                   data-shell-corner-menu-item={widget.key}
                   className="group h-[34px] gap-2.5 rounded-[9px] px-2 py-0 text-sm tracking-normal [&>span:first-child]:hidden"
                 >
-                  {/* The mock's .tick: its unticked border is the Hairline. */}
+                  {/* The mock's .tick, its unticked edge in the switch's off colour: the Hairline all but vanished on the menu. */}
                   <span
                     aria-hidden="true"
                     data-shell-corner-tick
-                    className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border-[1.5px] border-input text-primary-foreground group-data-[state=checked]:border-primary group-data-[state=checked]:bg-primary"
+                    className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border-[1.5px] border-[hsl(var(--switch-off))] text-primary-foreground group-data-[state=checked]:border-primary group-data-[state=checked]:bg-primary"
                   >
                     <Check className="invisible h-[11px] w-[11px] group-data-[state=checked]:visible" strokeWidth={2.5} />
                   </span>

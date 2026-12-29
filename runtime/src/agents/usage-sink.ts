@@ -24,6 +24,10 @@ export type SystemUsageReport = {
   sessionKey?: string;
   /** The auth profile id of the account that served the call, when known. The store keeps it hashed only. */
   accountProfileId?: string;
+  /** Which account behind a CLIProxyAPI router served the call (`X-CPA-TRACE-ID`), when known. */
+  routerTrace?: { authIndex: string; requestId: string };
+  /** The provider (router connection) the call went through, recorded beside `routerTrace`. */
+  routerProvider?: string;
 };
 
 let sink: ((report: SystemUsageReport) => void) | null = null;

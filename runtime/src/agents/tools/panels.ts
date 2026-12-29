@@ -28,7 +28,7 @@ export const PANELS_TOOL_NAME = "panels";
 
 export const PANELS_TOOL_DESCRIPTION =
   "Show things to the person in tabs beside the chat and manage those tabs. " +
-  "The person sees one tab at a time under a tab strip (while any tab is open the sidebar hides and the chat narrows beside it). " +
+  "The person sees one tab at a time under a tab strip (while any tab is open the chat list hides — and the ribbon too at 1280 px or narrower — and the chat narrows beside it). " +
   "Each result lists every open tab with its id; the person can switch and close tabs too, and you are told what they did. " +
   "Load the panels skill for when to use which kind.";
 

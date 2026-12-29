@@ -73,7 +73,7 @@ function StatusLine({ progress, now }: { progress: Exclude<ChatMeaningProgress, 
   );
 }
 
-const OPEN_ACCOUNTS = { to: "/admin/accounts", label: "Open Accounts" };
+const OPEN_ACCOUNTS = { to: "/admin/accounts", label: "Open Accounts & Pools" };
 /** What the operator did to the bound model, and what undoes it. An ignored model is given back by the main assistant. */
 const MODEL_OFF = {
   "turned-off": { is: "turned off for Memory search", undo: 'turn it back on, under "Turned off" on Memory search' },
@@ -97,7 +97,7 @@ function PausedHelp({
   provider: string | null;
   rebuildName: string | null;
 }) {
-  const account = provider ? `${provider} on the Accounts page` : "the account on the Accounts page";
+  const account = provider ? `${provider} on Accounts & Pools` : "the account on Accounts & Pools";
   const [why, todo, link]: [string, string, { to: string; label: string } | null] =
     progress.why === "turned-off" || progress.why === "ignored" || progress.why === "turned-off-and-ignored"
       ? [

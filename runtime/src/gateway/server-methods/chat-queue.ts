@@ -207,6 +207,17 @@ function resolveComposerQueueService(): GatewayComposerQueueService {
     },
     resumeComposerQueue: (params) => {
       const now = Date.now();
+      if (params.idempotencyKey !== undefined) {
+        const { retried } = store.retryComposerItem({
+          sessionKey: params.sessionKey,
+          idempotencyKey: params.idempotencyKey,
+          now,
+        });
+        return {
+          ok: true,
+          queue: retried ? publish(params.sessionKey) : store.readComposerSnapshot(params.sessionKey),
+        };
+      }
       store.setComposerQueuePaused({
         sessionKey: params.sessionKey,
         paused: false,
@@ -222,6 +233,7 @@ function resolveComposerQueueService(): GatewayComposerQueueService {
       return { ok: true, queue: publish(params.sessionKey) };
     },
     notifySessionTurnEnded: () => {},
+    withdrawWaitingTurnForOperator: () => false,
     releaseCooldownWait: (sessionKey) => store.releaseCooldownWait(sessionKey, Date.now()),
     clearCooldownWaitOnStop: (sessionKey) => store.clearCooldownWaitOnStop(sessionKey, Date.now()),
   };
@@ -1284,10 +1296,18 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       respond(false, appRefusal.payload, appRefusal.error);
       return;
     }
+    const service = resolveComposerQueueService();
+    if (p.idempotencyKey !== undefined) {
+      const res = service.resumeComposerQueue({
+        sessionKey: canonicalKey,
+        idempotencyKey: p.idempotencyKey,
+      });
+      respond(true, res, undefined);
+      return;
+    }
     const clearedWait = await import("../session-cooldown-wake.runtime.js")
       .then(({ clearSessionCooldownWait }) => clearSessionCooldownWait(canonicalKey))
       .catch(() => false);
-    const service = resolveComposerQueueService();
     const res = service.resumeComposerQueue({ sessionKey: canonicalKey });
     if (clearedWait) {
       const connIds = context?.getSessionEventSubscriberConnIds?.();

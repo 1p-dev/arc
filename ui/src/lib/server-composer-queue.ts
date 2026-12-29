@@ -50,8 +50,10 @@ export interface ServerComposerQueueItem {
   patch?: Record<string, unknown>;
   processingKind?: "audio";
   steerRejectReason?: string;
-  /** It can't join the running reply (a command, a pasted image, a card's answer): it runs as a turn of its own. */
+  /** It can't join the running reply (a command, inline file data, picks, a card's answer): it runs as a turn of its own. */
   ownTurn?: true;
+  /** Beside `ownTurn`: this message's own reply has started, so the running reply is its own. */
+  ownTurnStarted?: true;
   deliveryIssue?: string;
   /** The runtime's mark that `deliveryIssue` lies in the attached file. */
   attachmentAtFault?: true;
@@ -177,6 +179,7 @@ function normalizeServerQueueItem(raw: unknown): ServerComposerQueueItem | null 
       ? { steerRejectReason: rec.steerRejectReason }
       : {}),
     ...(rec.ownTurn === true ? { ownTurn: true as const } : {}),
+    ...(rec.ownTurn === true && rec.ownTurnStarted === true ? { ownTurnStarted: true as const } : {}),
     ...(typeof rec.deliveryIssue === "string" && rec.deliveryIssue
       ? { deliveryIssue: rec.deliveryIssue }
       : {}),

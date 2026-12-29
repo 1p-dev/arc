@@ -90,7 +90,7 @@ describe("the chat's GitHub Copilot sign-in card", () => {
   });
 
   it("says that Chat was left off for the free trial, only when the done entry says so", () => {
-    const LEFT_OFF = "Chat was left off for this account, because switching it on ends your Player One free trial.";
+    const LEFT_OFF = "Chat was left off for this account, because switching it on ends your free Player One AI.";
     const done = { signInId: "boot.1.uuid", status: "done", login: "octocat", profileId: "github-copilot:octocat" };
     render(<ProviderSignInCard system={{ data: { ...done, chatHeldForTrial: true } }} />);
     expect(screen.getByRole("status")).toHaveTextContent("Signed in to GitHub as octocat. GitHub Copilot is connected.");

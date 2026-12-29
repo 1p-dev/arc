@@ -1,31 +1,39 @@
 # Public PR and main-branch check, running on GitHub-hosted ubuntu-24.04.
 #
-# Why (open-source plan step 5, Mai N3 / Q7, 13 Dec 2026):
+# Why:
 # On a public repository, no self-hosted runner may ever serve a public trigger
 # (pull_request, fork PRs, etc.). This workflow runs exclusively on GitHub's
 # ubuntu-24.04 runners with read-only contents permission, persist-credentials
 # disabled, and zero secrets.
 #
-# Private-repo cost guard: while 1p-dev/arc is still private, every job is
-# skipped on pull_request and push so it spends zero hosted minutes; automatic
-# runs activate once the repository is public. workflow_dispatch is always
-# allowed so maintainers can verify this workflow before going public.
+# Private-repo cost guard: on a private repository (a private fork, say) the
+# entry job is skipped on pull_request and push, so every downstream job is
+# skipped and no hosted minutes are spent. workflow_dispatch always runs.
 #
-# Important GitHub-side fence (N3): on a public repository, pull_request runs
-# the workflow files from the PR itself, so an outsider could add their own
+# Important GitHub-side fence: on a public repository, pull_request runs the
+# workflow files from the PR itself, so an outsider could add their own
 # `runs-on: self-hosted` job. The actual enforcement lives in GitHub settings:
 # every self-hosted runner group excludes public repos, zero repo-level
 # self-hosted runners exist on 1p-dev/arc, and fork PRs from first-time
 # outside contributors require maintainer approval.
 #
-# Browser lane: when check-landing selects a *.chromium.test.ts file
-# (`runner image: browser`), this workflow installs Playwright's Chromium and
-# headless shell with OS dependencies on ubuntu-24.04 and runs the full plan.
+# Sharding & memory bounds: a release-size push can select thousands of runtime
+# and platform tests plus UI, web-sdk, and search-indexer checks, which cannot
+# fit inside one hosted runner's memory or wall-clock budget. `plan` computes
+# the check-landing selection once and fans out independent jobs (`core`,
+# sharded `runtime-tests` and `platform-tests`, `ui`, `web-sdk`,
+# `search-indexer`), while `check-landing` remains the single required status
+# check that aggregates every outcome.
+#
+# Browser lane: only the shards whose slice contains a *.chromium.test.ts(x)
+# file (`browser: 1`) install Playwright's Chromium and headless shell with OS
+# dependencies on ubuntu-24.04.
 name: Public CI
 
 # No paths-ignore here: when `Public CI / check-landing` is a required status
-# check on main, docs-only PRs must still report green (check-landing detects
-# "Nothing to check" and exits in ~15 s without installing dependencies).
+# check on main, docs-only PRs must still report green (plan detects "Nothing
+# to check", skips every worker job, and check-landing passes in ~30 s without
+# installing dependencies).
 on:
   pull_request:
     branches: [main]
@@ -54,17 +62,38 @@ env:
   NODE_VERSION: "22"
 
 jobs:
-  check-landing:
-    # Public repo only for automatic triggers (zero private hosted minutes before
-    # cutover); workflow_dispatch always runs so maintainers can verify now.
+  # Lightweight entry gate with zero repository code: enforces private-repo
+  # dormancy and draft-PR skipping so `check-landing` can require
+  # `needs.gate.result == 'success'` and still run (and fail red) if `plan`
+  # fails on secret scanning or an invalid diff.
+  gate:
+    # Automatic triggers run on public repositories only; workflow_dispatch
+    # always runs.
     # Draft PRs wait until marked ready. Fork PRs run on hosted ubuntu-24.04
     # (gated by GitHub's first-time contributor approval setting).
     if: (!github.event.repository.private || github.event_name == 'workflow_dispatch') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
-    # Whole-tree check-landing (e.g. lockfile or shared-config changes) was
-    # measured at ~45-60 min on loaded 16 GiB machines, and 4-core hosted
-    # runners are smaller, so allow 90 min headroom.
-    timeout-minutes: 90
+    timeout-minutes: 10
+    steps:
+      - name: Public CI active
+        run: echo "Public CI active"
+
+  plan:
+    needs: [gate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      base: ${{ steps.diff.outputs.base }}
+      run_core: ${{ steps.plan.outputs.run_core }}
+      needs_runtime_build: ${{ steps.plan.outputs.needs_runtime_build }}
+      run_ci_tests: ${{ steps.plan.outputs.run_ci_tests }}
+      run_runtime: ${{ steps.plan.outputs.run_runtime }}
+      runtime_matrix: ${{ steps.plan.outputs.runtime_matrix }}
+      run_platform: ${{ steps.plan.outputs.run_platform }}
+      platform_matrix: ${{ steps.plan.outputs.platform_matrix }}
+      check_ui: ${{ steps.plan.outputs.check_ui }}
+      check_web_sdk: ${{ steps.plan.outputs.check_web_sdk }}
+      check_search_indexer: ${{ steps.plan.outputs.check_search_indexer }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -74,6 +103,7 @@ jobs:
           persist-credentials: false
 
       - name: Resolve diff base
+        id: diff
         env:
           EVENT_NAME: ${{ github.event_name }}
           PUSH_BEFORE: ${{ github.event.before }}
@@ -113,6 +143,7 @@ jobs:
           fi
           echo "event=$EVENT_NAME head=$(git rev-parse HEAD) base=$BASE"
           echo "BASE=$BASE" >> "$GITHUB_ENV"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -152,107 +183,591 @@ jobs:
           fi
           node "$SCAN_SCRIPT" --config "$SCAN_CONFIG" --range "${BASE}..${SCAN_HEAD}" --hide-values
 
-      - name: Enable corepack
-        run: corepack enable && corepack prepare "$(node -p "require('./runtime/package.json').packageManager")" --activate
-
       - name: Plan checks
+        id: plan
         run: |
           set -euo pipefail
           bash scripts/check-landing.sh --list --since "$BASE" | tee "$RUNNER_TEMP/plan.txt"
-          if grep -qx 'runner image: browser' "$RUNNER_TEMP/plan.txt"; then
-            echo "NEEDS_BROWSER=1" >> "$GITHUB_ENV"
-          fi
-          if grep -q 'Nothing to check' "$RUNNER_TEMP/plan.txt"; then
-            echo "NOTHING_CORE=1" >> "$GITHUB_ENV"
-          fi
+          CHECK_UI=0
+          CHECK_WEB_SDK=0
+          CHECK_SEARCH_INDEXER=0
           if [ -n "$(git diff --name-only "$BASE" HEAD -- ui/)" ]; then
-            echo "CHECK_UI=1" >> "$GITHUB_ENV"
+            CHECK_UI=1
           fi
           if [ -n "$(git diff --name-only "$BASE" HEAD -- packages/web-sdk/)" ]; then
-            echo "CHECK_WEB_SDK=1" >> "$GITHUB_ENV"
+            CHECK_WEB_SDK=1
           fi
           if [ -n "$(git diff --name-only "$BASE" HEAD -- services/search-indexer/)" ]; then
-            echo "CHECK_SEARCH_INDEXER=1" >> "$GITHUB_ENV"
+            CHECK_SEARCH_INDEXER=1
           fi
+          python3 - "$RUNNER_TEMP/plan.txt" "$GITHUB_OUTPUT" "$CHECK_UI" "$CHECK_WEB_SDK" "$CHECK_SEARCH_INDEXER" <<'PY'
+          import json, math, re, sys
 
-      # Private GitHub-hosted ubuntu-24.04 runners have 7 GiB RAM (public ones
-      # have 16 GiB). Add swap on low-RAM runners so tsgo and plugin-sdk dts
-      # emit never OOM during pre-cutover verification.
+          plan_path, out_path, check_ui, check_web_sdk, check_search_indexer = sys.argv[1:]
+          lines = open(plan_path, encoding="utf-8").read().splitlines()
+
+          has_boundaries = False
+          has_dts = False
+          lint_files = []
+          runtime_tests = []
+          platform_tests = []
+          ci_tests = []
+          expected_counts = {}
+          runner_image = "default"
+          nothing = any("Nothing to check." in line for line in lines)
+
+          section = None
+          for line in lines:
+              if line == "boundaries: pnpm --dir runtime check:boundaries":
+                  has_boundaries = True
+                  section = None
+              elif line.startswith("plugin-sdk-dts: "):
+                  has_dts = True
+                  section = None
+              elif m := re.fullmatch(r"lint \((\d+)\):", line):
+                  expected_counts["lint"] = int(m.group(1))
+                  section = "lint"
+              elif m := re.fullmatch(r"runtime whole-tree tests \((\d+)\):", line):
+                  expected_counts["runtime"] = int(m.group(1))
+                  section = "runtime"
+              elif m := re.fullmatch(r"platform whole-tree tests \((\d+)\):", line):
+                  expected_counts["platform"] = int(m.group(1))
+                  section = "platform"
+              elif line == "CI tests:":
+                  section = "ci"
+              elif line.startswith("runner image: "):
+                  runner_image = line.split(": ", 1)[1].strip()
+                  section = None
+              elif line.startswith("step limits: "):
+                  section = None
+              elif line.startswith("  ") and section:
+                  item = line[2:]
+                  if section == "lint":
+                      lint_files.append(item)
+                  elif section == "runtime":
+                      runtime_tests.append(item)
+                  elif section == "platform":
+                      platform_tests.append(item)
+                  elif section == "ci":
+                      ci_tests.append(item)
+              else:
+                  section = None
+
+          if not nothing:
+              for key, items in (("lint", lint_files), ("runtime", runtime_tests), ("platform", platform_tests)):
+                  if key in expected_counts and expected_counts[key] != len(items):
+                      raise SystemExit(f"plan parser mismatch for {key}: header={expected_counts[key]} parsed={len(items)}")
+
+          def is_chromium(path):
+              return path.endswith(".chromium.test.ts") or path.endswith(".chromium.test.tsx")
+
+          def build_matrix(tests, target_per_shard, max_shards):
+              if not tests:
+                  return [{"shard": 1, "total": 1, "count": 0, "browser": 0}]
+              total = max(1, min(max_shards, math.ceil(len(tests) / target_per_shard)))
+              entries = []
+              for idx in range(1, total + 1):
+                  shard_tests = [t for k, t in enumerate(tests) if k % total == idx - 1]
+                  entries.append({
+                      "shard": idx,
+                      "total": total,
+                      "count": len(shard_tests),
+                      "browser": 1 if any(is_chromium(t) for t in shard_tests) else 0,
+                  })
+              return entries
+
+          runtime_matrix = build_matrix(runtime_tests, target_per_shard=200, max_shards=16)
+          platform_matrix = build_matrix(platform_tests, target_per_shard=150, max_shards=4)
+
+          if runner_image == "browser" and not any(e["browser"] == 1 for e in (*runtime_matrix, *platform_matrix)):
+              raise SystemExit("plan requested runner image: browser, but no shard carried browser=1")
+
+          needs_runtime_build = 1 if (has_boundaries or has_dts or lint_files) else 0
+          run_ci_tests = 1 if ci_tests else 0
+          run_core = 1 if (needs_runtime_build or run_ci_tests) else 0
+          run_runtime = 1 if runtime_tests else 0
+          run_platform = 1 if platform_tests else 0
+
+          outputs = {
+              "run_core": str(run_core),
+              "needs_runtime_build": str(needs_runtime_build),
+              "run_ci_tests": str(run_ci_tests),
+              "run_runtime": str(run_runtime),
+              "runtime_matrix": json.dumps(runtime_matrix, separators=(",", ":")),
+              "run_platform": str(run_platform),
+              "platform_matrix": json.dumps(platform_matrix, separators=(",", ":")),
+              "check_ui": check_ui,
+              "check_web_sdk": check_web_sdk,
+              "check_search_indexer": check_search_indexer,
+          }
+          with open(out_path, "a", encoding="utf-8") as fh:
+              for k, v in outputs.items():
+                  fh.write(f"{k}={v}\n")
+          print(
+              f"plan summary: core={run_core} (build={needs_runtime_build}, ci={run_ci_tests}) "
+              f"runtime={len(runtime_tests)} ({len(runtime_matrix) if run_runtime else 0} shard(s)) "
+              f"platform={len(platform_tests)} ({len(platform_matrix) if run_platform else 0} shard(s)) "
+              f"ui={check_ui} web-sdk={check_web_sdk} search-indexer={check_search_indexer}"
+          )
+          PY
+
+  core:
+    needs: [plan]
+    if: needs.plan.outputs.run_core == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Enable corepack
+        run: corepack enable && corepack prepare "$(node -p "require('./runtime/package.json').packageManager")" --activate
+
+      # Only add swap on low-RAM runners, and never starve / (and /tmp, where
+      # backup tests require >= 2 GiB free) when /mnt shares /.
       - name: Add swap on low-RAM runners
-        if: env.NOTHING_CORE != '1' || env.CHECK_UI == '1' || env.CHECK_SEARCH_INDEXER == '1'
         run: |
           set -euo pipefail
           mem_kb="$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)"
-          if [ "${mem_kb:-0}" -lt 12582912 ]; then
-            sudo fallocate -l 8G /mnt/ci.swap
-            sudo chmod 600 /mnt/ci.swap
-            sudo mkswap /mnt/ci.swap
-            sudo swapon /mnt/ci.swap
-            free -g
-          else
+          if [ "${mem_kb:-0}" -ge 12582912 ]; then
             echo "Runner has >= 12 GiB RAM; swap not needed."
+            exit 0
           fi
+          mnt_target="$(df --output=target /mnt | tail -n 1 | xargs)"
+          avail_gb="$(df -BG --output=avail /mnt | tail -n 1 | tr -dc '0-9')"
+          size=""
+          if [ "$mnt_target" != "/" ]; then
+            if [ "${avail_gb:-0}" -ge 10 ]; then
+              size="8G"
+            elif [ "${avail_gb:-0}" -ge 6 ]; then
+              size="4G"
+            fi
+          elif [ "${avail_gb:-0}" -ge 18 ]; then
+            size="4G"
+          elif [ "${avail_gb:-0}" -ge 15 ]; then
+            size="2G"
+          fi
+          if [ -z "$size" ]; then
+            echo "Skipping swap: /mnt (mount=${mnt_target}) has ${avail_gb:-0}G free."
+            exit 0
+          fi
+          sudo fallocate -l "$size" /mnt/ci.swap
+          sudo chmod 600 /mnt/ci.swap
+          sudo mkswap /mnt/ci.swap
+          sudo swapon /mnt/ci.swap
+          free -g
 
-      - name: Install core dependencies
-        if: env.NOTHING_CORE != '1' || env.CHECK_SEARCH_INDEXER == '1'
+      - name: Install dependencies
+        env:
+          RUN_CI_TESTS: ${{ needs.plan.outputs.run_ci_tests }}
         run: |
           set -euo pipefail
           pnpm --dir runtime install --frozen-lockfile
-          if [ "${NOTHING_CORE:-}" != "1" ]; then
+          if [ "$RUN_CI_TESTS" = "1" ]; then
             npm --prefix platform-tests ci
-            npm --prefix ui ci
           fi
 
-      - name: Install UI dependencies
-        if: env.NOTHING_CORE == '1' && env.CHECK_UI == '1'
-        run: npm --prefix ui ci
-
-      # Browser lane: install Playwright's Chromium and headless shell
-      # with OS dependencies only when check-landing selects *.chromium.test.ts.
-      - name: Install Chromium for browser lane
-        if: env.NOTHING_CORE != '1' && env.NEEDS_BROWSER == '1'
-        run: pnpm --dir runtime exec playwright-core install --with-deps chromium chromium-headless-shell
-
-      # check-landing imports the plugin SDK through runtime/dist, which a fresh
-      # checkout lacks.
       - name: Build runtime dist
-        if: env.NOTHING_CORE != '1'
+        if: needs.plan.outputs.needs_runtime_build == '1'
         env:
           NODE_OPTIONS: --max-old-space-size=6144
         run: |
           set -euo pipefail
-          pnpm --dir runtime run build && bash scripts/ci/battery-artefacts.sh build
+          pnpm --dir runtime run build
           # The dist's plugin-SDK declarations are now built from this tree, so
           # check-landing skips its own declaration build.
           echo "RUN_ON_DIST_TREE=$(git rev-parse HEAD:runtime)" >> "$GITHUB_ENV"
 
-      - name: Run check-landing
-        if: env.NOTHING_CORE != '1'
-        env:
-          # Hosted runners are slower than the dev box; scale self-timed test budgets.
-          PLAYER_ONE_TEST_TIMEOUT_SCALE: "3"
-        run: bash scripts/check-landing.sh --since "$BASE"
+      - name: Build battery artefacts for CI tests
+        if: needs.plan.outputs.run_ci_tests == '1'
+        run: bash scripts/ci/battery-artefacts.sh build
 
-      - name: Run UI checks
-        if: env.CHECK_UI == '1'
+      - name: Run core check-landing steps
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+          PLAYER_ONE_TEST_TIMEOUT_SCALE: "3"
+        run: bash scripts/check-landing.sh --since "$BASE" --only=core
+
+  runtime-tests:
+    needs: [plan]
+    if: needs.plan.outputs.run_runtime == '1'
+    name: runtime-tests (${{ matrix.shard.shard }}/${{ matrix.shard.total }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.runtime_matrix || '[{"shard":1,"total":1,"count":0,"browser":0}]') }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Enable corepack
+        run: corepack enable && corepack prepare "$(node -p "require('./runtime/package.json').packageManager")" --activate
+
+      # Only add swap on low-RAM runners, and never starve / (and /tmp, where
+      # backup tests require >= 2 GiB free) when /mnt shares /.
+      - name: Add swap on low-RAM runners
         run: |
           set -euo pipefail
+          mem_kb="$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)"
+          if [ "${mem_kb:-0}" -ge 12582912 ]; then
+            echo "Runner has >= 12 GiB RAM; swap not needed."
+            exit 0
+          fi
+          mnt_target="$(df --output=target /mnt | tail -n 1 | xargs)"
+          avail_gb="$(df -BG --output=avail /mnt | tail -n 1 | tr -dc '0-9')"
+          size=""
+          if [ "$mnt_target" != "/" ]; then
+            if [ "${avail_gb:-0}" -ge 10 ]; then
+              size="8G"
+            elif [ "${avail_gb:-0}" -ge 6 ]; then
+              size="4G"
+            fi
+          elif [ "${avail_gb:-0}" -ge 18 ]; then
+            size="4G"
+          elif [ "${avail_gb:-0}" -ge 15 ]; then
+            size="2G"
+          fi
+          if [ -z "$size" ]; then
+            echo "Skipping swap: /mnt (mount=${mnt_target}) has ${avail_gb:-0}G free."
+            exit 0
+          fi
+          sudo fallocate -l "$size" /mnt/ci.swap
+          sudo chmod 600 /mnt/ci.swap
+          sudo mkswap /mnt/ci.swap
+          sudo swapon /mnt/ci.swap
+          free -g
+
+      - name: Install runtime and UI dependencies
+        run: |
+          set -euo pipefail
+          pnpm --dir runtime install --frozen-lockfile
+          npm --prefix ui ci
+
+      - name: Install Chromium for browser lane
+        if: matrix.shard.browser == 1
+        run: pnpm --dir runtime exec playwright-core install --with-deps chromium chromium-headless-shell
+
+      - name: Build runtime dist
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: pnpm --dir runtime run build
+
+      - name: Run runtime whole-tree shard
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+          SHARD: ${{ matrix.shard.shard }}
+          SHARD_TOTAL: ${{ matrix.shard.total }}
+          PLAYER_ONE_TEST_TIMEOUT_SCALE: "3"
+          CHECK_LANDING_WHOLE_TREE_LIMIT: "60m"
+          CHECK_LANDING_VITEST_BATCH_SIZE: "50"
+          CHECK_LANDING_VITEST_MAX_WORKERS: "2"
+          CHECK_LANDING_NODE_MAX_OLD_SPACE_MB: "4096"
+        run: bash scripts/check-landing.sh --since "$BASE" --only=runtime-whole --shard="${SHARD}/${SHARD_TOTAL}"
+
+  platform-tests:
+    needs: [plan]
+    if: needs.plan.outputs.run_platform == '1'
+    name: platform-tests (${{ matrix.shard.shard }}/${{ matrix.shard.total }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.platform_matrix || '[{"shard":1,"total":1,"count":0,"browser":0}]') }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Enable corepack
+        run: corepack enable && corepack prepare "$(node -p "require('./runtime/package.json').packageManager")" --activate
+
+      # Reclaim unused pre-installed toolchains when / starts tight so / (and
+      # /tmp) stay above the 15 GiB preflight threshold verified by
+      # deploy-self-host.test.ts after dependency installs and runtime build.
+      - name: Free runner disk space
+        run: |
+          set -euo pipefail
+          avail_gb="$(df -BG --output=avail / | tail -n 1 | tr -dc '0-9')"
+          if [ "${avail_gb:-0}" -ge 30 ]; then
+            echo "Runner root has ${avail_gb}G free; disk cleanup not needed."
+            exit 0
+          fi
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/.ghcup /usr/share/swift
+          if command -v docker >/dev/null 2>&1; then
+            sudo docker image prune --all --force || true
+          fi
+          df -h /
+
+      # Only add swap on low-RAM runners, and never starve / (and /tmp, where
+      # deploy-self-host.test.ts requires >= 15 GiB free after installs/builds)
+      # when /mnt shares /.
+      - name: Add swap on low-RAM runners
+        run: |
+          set -euo pipefail
+          mem_kb="$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)"
+          if [ "${mem_kb:-0}" -ge 12582912 ]; then
+            echo "Runner has >= 12 GiB RAM; swap not needed."
+            exit 0
+          fi
+          mnt_target="$(df --output=target /mnt | tail -n 1 | xargs)"
+          avail_gb="$(df -BG --output=avail /mnt | tail -n 1 | tr -dc '0-9')"
+          size=""
+          if [ "$mnt_target" != "/" ]; then
+            if [ "${avail_gb:-0}" -ge 10 ]; then
+              size="8G"
+            elif [ "${avail_gb:-0}" -ge 6 ]; then
+              size="4G"
+            fi
+          elif [ "${avail_gb:-0}" -ge 26 ]; then
+            size="4G"
+          elif [ "${avail_gb:-0}" -ge 24 ]; then
+            size="2G"
+          fi
+          if [ -z "$size" ]; then
+            echo "Skipping swap: /mnt (mount=${mnt_target}) has ${avail_gb:-0}G free."
+            exit 0
+          fi
+          sudo fallocate -l "$size" /mnt/ci.swap
+          sudo chmod 600 /mnt/ci.swap
+          sudo mkswap /mnt/ci.swap
+          sudo swapon /mnt/ci.swap
+          free -g
+
+      - name: Install platform-test dependencies
+        run: |
+          set -euo pipefail
+          pnpm --dir runtime install --frozen-lockfile
+          npm --prefix platform-tests ci
+          npm --prefix ui ci
+
+      - name: Install Chromium for browser lane
+        if: matrix.shard.browser == 1
+        run: pnpm --dir runtime exec playwright-core install --with-deps chromium chromium-headless-shell
+
+      - name: Build runtime dist and battery artefacts
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          set -euo pipefail
+          pnpm --dir runtime run build
+          bash scripts/ci/battery-artefacts.sh build
+
+      - name: Run platform whole-tree shard
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+          SHARD: ${{ matrix.shard.shard }}
+          SHARD_TOTAL: ${{ matrix.shard.total }}
+          PLAYER_ONE_TEST_TIMEOUT_SCALE: "3"
+          CHECK_LANDING_VITEST_BATCH_SIZE: "50"
+          CHECK_LANDING_NODE_MAX_OLD_SPACE_MB: "4096"
+        run: bash scripts/check-landing.sh --since "$BASE" --only=platform-whole --shard="${SHARD}/${SHARD_TOTAL}"
+
+  ui:
+    needs: [plan]
+    if: needs.plan.outputs.check_ui == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # Only add swap on low-RAM runners, and never starve / (and /tmp, where
+      # backup tests require >= 2 GiB free) when /mnt shares /.
+      - name: Add swap on low-RAM runners
+        run: |
+          set -euo pipefail
+          mem_kb="$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)"
+          if [ "${mem_kb:-0}" -ge 12582912 ]; then
+            echo "Runner has >= 12 GiB RAM; swap not needed."
+            exit 0
+          fi
+          mnt_target="$(df --output=target /mnt | tail -n 1 | xargs)"
+          avail_gb="$(df -BG --output=avail /mnt | tail -n 1 | tr -dc '0-9')"
+          size=""
+          if [ "$mnt_target" != "/" ]; then
+            if [ "${avail_gb:-0}" -ge 10 ]; then
+              size="8G"
+            elif [ "${avail_gb:-0}" -ge 6 ]; then
+              size="4G"
+            fi
+          elif [ "${avail_gb:-0}" -ge 18 ]; then
+            size="4G"
+          elif [ "${avail_gb:-0}" -ge 15 ]; then
+            size="2G"
+          fi
+          if [ -z "$size" ]; then
+            echo "Skipping swap: /mnt (mount=${mnt_target}) has ${avail_gb:-0}G free."
+            exit 0
+          fi
+          sudo fallocate -l "$size" /mnt/ci.swap
+          sudo chmod 600 /mnt/ci.swap
+          sudo mkswap /mnt/ci.swap
+          sudo swapon /mnt/ci.swap
+          free -g
+
+      - name: Run UI checks
+        run: |
+          set -euo pipefail
+          npm --prefix ui ci
           npm --prefix ui run typecheck
           npm --prefix ui run lint
           npm --prefix ui test
 
+  web-sdk:
+    needs: [plan]
+    if: needs.plan.outputs.check_web_sdk == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
       - name: Run web-sdk checks
-        if: env.CHECK_WEB_SDK == '1'
         run: |
           set -euo pipefail
           npm --prefix packages/web-sdk ci --no-audit --no-fund
           npm --prefix packages/web-sdk run typecheck
           npm --prefix packages/web-sdk test
 
-      - name: Run search-indexer checks
-        if: env.CHECK_SEARCH_INDEXER == '1'
+  search-indexer:
+    needs: [plan]
+    if: needs.plan.outputs.check_search_indexer == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Enable corepack
+        run: corepack enable && corepack prepare "$(node -p "require('./runtime/package.json').packageManager")" --activate
+
+      # Only add swap on low-RAM runners, and never starve / (and /tmp, where
+      # backup tests require >= 2 GiB free) when /mnt shares /.
+      - name: Add swap on low-RAM runners
         run: |
           set -euo pipefail
+          mem_kb="$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)"
+          if [ "${mem_kb:-0}" -ge 12582912 ]; then
+            echo "Runner has >= 12 GiB RAM; swap not needed."
+            exit 0
+          fi
+          mnt_target="$(df --output=target /mnt | tail -n 1 | xargs)"
+          avail_gb="$(df -BG --output=avail /mnt | tail -n 1 | tr -dc '0-9')"
+          size=""
+          if [ "$mnt_target" != "/" ]; then
+            if [ "${avail_gb:-0}" -ge 10 ]; then
+              size="8G"
+            elif [ "${avail_gb:-0}" -ge 6 ]; then
+              size="4G"
+            fi
+          elif [ "${avail_gb:-0}" -ge 18 ]; then
+            size="4G"
+          elif [ "${avail_gb:-0}" -ge 15 ]; then
+            size="2G"
+          fi
+          if [ -z "$size" ]; then
+            echo "Skipping swap: /mnt (mount=${mnt_target}) has ${avail_gb:-0}G free."
+            exit 0
+          fi
+          sudo fallocate -l "$size" /mnt/ci.swap
+          sudo chmod 600 /mnt/ci.swap
+          sudo mkswap /mnt/ci.swap
+          sudo swapon /mnt/ci.swap
+          free -g
+
+      - name: Run search-indexer checks
+        run: |
+          set -euo pipefail
+          # search-indexer's typecheck uses runtime's @typescript/native binary.
+          pnpm --dir runtime install --frozen-lockfile
           npm --prefix services/search-indexer ci
           npm --prefix services/search-indexer run typecheck
           npm --prefix services/search-indexer test
+
+  # Required status check (`Public CI / check-landing`): runs whenever the
+  # workflow is active (gate succeeded) and fails unless plan succeeded and
+  # every planned fan-out job succeeded or was skipped.
+  check-landing:
+    needs:
+      - gate
+      - plan
+      - core
+      - runtime-tests
+      - platform-tests
+      - ui
+      - web-sdk
+      - search-indexer
+    if: ${{ !cancelled() && needs.gate.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify all planned checks passed
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          CORE_RESULT: ${{ needs.core.result }}
+          RUNTIME_TESTS_RESULT: ${{ needs.runtime-tests.result }}
+          PLATFORM_TESTS_RESULT: ${{ needs.platform-tests.result }}
+          UI_RESULT: ${{ needs.ui.result }}
+          WEB_SDK_RESULT: ${{ needs.web-sdk.result }}
+          SEARCH_INDEXER_RESULT: ${{ needs.search-indexer.result }}
+        run: |
+          set -euo pipefail
+          failed=0
+          check_result() {
+            local name="$1" res="$2"
+            echo "${name}: ${res}"
+            case "$res" in
+              success | skipped) ;;
+              *) failed=1 ;;
+            esac
+          }
+          if [ "$PLAN_RESULT" != "success" ]; then
+            echo "::error::plan did not succeed (${PLAN_RESULT})"
+            failed=1
+          fi
+          check_result core "$CORE_RESULT"
+          check_result runtime-tests "$RUNTIME_TESTS_RESULT"
+          check_result platform-tests "$PLATFORM_TESTS_RESULT"
+          check_result ui "$UI_RESULT"
+          check_result web-sdk "$WEB_SDK_RESULT"
+          check_result search-indexer "$SEARCH_INDEXER_RESULT"
+          exit "$failed"

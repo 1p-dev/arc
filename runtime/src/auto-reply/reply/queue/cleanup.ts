@@ -30,7 +30,11 @@ export const __testing = {
   },
 };
 
-export function clearSessionQueues(keys: Array<string | undefined>): ClearSessionQueueResult {
+/** `forRestart`: a steer starts the session again, so a queued message whose turn waited goes back to the input queue. */
+export function clearSessionQueues(
+  keys: Array<string | undefined>,
+  opts?: { forRestart?: true },
+): ClearSessionQueueResult {
   const seen = new Set<string>();
   let followupCleared = 0;
   let laneCleared = 0;
@@ -45,7 +49,10 @@ export function clearSessionQueues(keys: Array<string | undefined>): ClearSessio
     clearedKeys.push(cleaned);
     followupCleared += clearFollowupQueue(cleaned);
     clearFollowupDrainCallback(cleaned);
-    laneCleared += queueCleanupDeps.clearCommandLane(queueCleanupDeps.resolveEmbeddedSessionLane(cleaned));
+    const lane = queueCleanupDeps.resolveEmbeddedSessionLane(cleaned);
+    laneCleared += opts?.forRestart
+      ? queueCleanupDeps.clearCommandLane(lane, { forRestart: true })
+      : queueCleanupDeps.clearCommandLane(lane);
   }
 
   return { followupCleared, laneCleared, keys: clearedKeys };

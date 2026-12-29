@@ -202,8 +202,8 @@ export type LiveCallSpeechSocket = { socket: SpeechSocket; capability?: string }
  * (`/v1/text-to-dialogue/multi-stream-input`), which only a voice-bot
  * announcing VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE speaks: an older one
  * keeps replacing a row served only there (`liveCallSpeechModel`). OpenAI has
- * none here: its live replies go to its HTTP speech endpoint, which takes
- * every speech row. The catalogue says which sockets each row is served on
+ * none here: the voice-bot speaks its live replies over the Realtime API with
+ * one model of its own (`OPENAI_REPLY_TTS`), whichever speech row is named. The catalogue says which sockets each row is served on
  * (`sockets`); this says which ones our voice-bot speaks, so it changes with
  * the voice-bot, and `voice-speech-models.test.ts` pins it to the voice-bot's
  * source.

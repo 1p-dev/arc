@@ -71,17 +71,19 @@ export function ChatMeaningModelSection({
                   ? `Starts on ${first.name} (${first.provider}), the first model on Memory search.`
                   : "No embedding model can serve right now."}
             </p>
-            <p className="text-sm text-muted-foreground">
-              {off
-                ? `${off.is}, so it isn't used now.`
-                : billed
-                  ? `It bills your ${billed.provider} account${status.account ? ` (${status.account})` : ""}, for embeddings only.`
-                  : "Connect a provider that embeds on the Accounts page, then switch this on."}
-            </p>
+            {off || !billed || billed.canBill ? (
+              <p className="text-sm text-muted-foreground">
+                {off
+                  ? `${off.is}, so it isn't used now.`
+                  : billed
+                    ? `It bills your ${billed.provider} account${status.account ? ` (${status.account})` : ""}, for embeddings only.`
+                    : "Connect a provider that embeds on Accounts & Pools, then switch this on."}
+              </p>
+            ) : null}
           </div>
           <Button asChild size="sm" variant="outline" className={ACTION_CLASS}>
             <Link to={billed ? "/admin/routing/other/embeddings" : "/admin/accounts"}>
-              {billed ? "Open Memory search" : "Open Accounts"}
+              {billed ? "Open Memory search" : "Open Accounts & Pools"}
             </Link>
           </Button>
         </div>

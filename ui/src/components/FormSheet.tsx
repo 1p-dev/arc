@@ -47,7 +47,8 @@ export function FormSheet({
     <Sheet open={open} onOpenChange={(next) => { if (next || !guard.current.saving) onOpenChange(next); }}>
       <SheetContent
         side="right"
-        className="w-full overflow-y-auto sm:max-w-md"
+        scrolls
+        className="w-full sm:max-w-md"
         data-assist-surface={surface}
         onInteractOutside={(event) => { if (guard.current.dirty || guard.current.saving) event.preventDefault(); }}
         onCloseAutoFocus={(event) => {

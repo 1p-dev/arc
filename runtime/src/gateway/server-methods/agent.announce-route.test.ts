@@ -28,6 +28,10 @@ const { sanitizeChatHistoryMessages } = await import("../chat-history-policy.js"
 const { agentHandlers } = await import("./agent.js");
 const { runSubagentAnnounceFlow } = await import("../../agents/subagent-announce.js");
 const { resetAnnounceQueuesForTests } = await import("../../agents/subagent-announce-queue.js");
+const { listSubagentRunsForRequester, registerSubagentRun, releaseSubagentRun, resetSubagentRegistryForTests } =
+  await import("../../agents/subagent-registry.js");
+const { reactivateCompletedSubagentSession } = await import("../session-subagent-reactivation.js");
+const { emitAgentEvent } = await import("../../infra/agent-events.js");
 
 const WEB_CHAT = "agent:main:aa:web-chat";
 const CHANNEL_CHAT = "agent:main:telegram:work:direct:chat-42";
@@ -267,18 +271,39 @@ describe("an answer for a web chat bound to a channel goes to the bound destinat
 describe("a helper's turn that ends with NO_REPLY", () => {
   const HELPER_CHAT = "agent:main:subagent:helper";
   const STARTED_AT = 2_000;
-  const reply = (text: string, timestamp: number) => ({
+  const reply = (text: string, timestamp: number, stopReason = "stop") => ({
     role: "assistant",
-    content: [{ type: "text", text }],
-    stopReason: "stop",
+    content: text ? [{ type: "text", text }] : [],
+    stopReason,
     timestamp,
+    playerOneTurnStart: "this-turn",
   });
 
+  const runOf = (runId: string) => listSubagentRunsForRequester(WEB_CHAT).find((run) => run.runId === runId);
+  const lifecycle = (runId: string, data: Record<string, unknown>) =>
+    emitAgentEvent({ runId, stream: "lifecycle", data });
+
+  function registerRun(childSessionKey: string, requesterSessionKey: string): string {
+    const runId = `run-${runs}-of-${childSessionKey}`;
+    registerSubagentRun({
+      runId,
+      childSessionKey,
+      requesterSessionKey,
+      requesterDisplayKey: requesterSessionKey,
+      task: "look something up",
+      cleanup: "keep",
+      expectsCompletionMessage: false,
+    });
+    return runId;
+  }
+
+  afterEach(() => resetSubagentRegistryForTests({ persist: false }));
+
   /** The helper reported in an earlier turn; `turn` is what it wrote in the one that has just ended. */
-  async function helperEndsWith(turn: ReturnType<typeof reply>[]) {
+  async function seedHelper(turn: ReturnType<typeof reply>[]) {
     configureChannels(["telegram"]);
     const messages = [
-      reply("the earlier report", 1_000),
+      { ...reply("the earlier report", 1_000), playerOneTurnStart: "earlier-turn" },
       { role: "user", content: "noted", timestamp: 1_500 },
       ...turn,
     ];
@@ -306,6 +331,10 @@ describe("a helper's turn that ends with NO_REPLY", () => {
       }
       return call.method === "agent" ? await callAgentMethod(call) : {};
     });
+  }
+
+  async function helperEndsWith(turn: ReturnType<typeof reply>[]) {
+    await seedHelper(turn);
     return await runSubagentAnnounceFlow({
       childSessionKey: HELPER_CHAT,
       childRunId: `helper-run-${runs}`,
@@ -330,6 +359,51 @@ describe("a helper's turn that ends with NO_REPLY", () => {
 
   it("still sends the report the same turn finished before it", async () => {
     expect(await helperEndsWith([reply(RESULT, 2_500), reply("NO_REPLY", 2_600)])).toBe(true);
+    await onlyRun();
+  });
+
+  it("still sends the report when a retry after it moved the run's start", async () => {
+    await seedHelper([reply(RESULT, 2_500), reply("", 2_600, "error"), reply("NO_REPLY", 2_800)]);
+    const runId = registerRun(HELPER_CHAT, WEB_CHAT);
+    lifecycle(runId, { phase: "start", startedAt: STARTED_AT });
+    lifecycle(runId, { phase: "attempt_error", error: "overloaded", endedAt: 2_600 });
+    lifecycle(runId, { phase: "start", startedAt: 2_700 });
+    lifecycle(runId, { phase: "end", endedAt: Date.now() });
+    await onlyRun();
+  });
+
+  /** The helper reports, then a message starts a new turn of it, which has nothing to add. */
+  async function reportsThenIsWoken(firstAnnounceIsOver: (runId: string) => Promise<void>) {
+    const report = reply(RESULT, 2_500);
+    await seedHelper([report]);
+    const runId = registerRun(HELPER_CHAT, WEB_CHAT);
+    lifecycle(runId, { phase: "start", startedAt: STARTED_AT });
+    lifecycle(runId, { phase: "end", endedAt: Date.now() });
+    await firstAnnounceIsOver(runId);
+
+    await seedHelper([report, { ...reply("NO_REPLY", 3_100), playerOneTurnStart: "next-turn" }]);
+    const nextRunId = `${runId}-next`;
+    expect(reactivateCompletedSubagentSession({ sessionKey: HELPER_CHAT, runId: nextRunId })).toBe(true);
+    lifecycle(nextRunId, { phase: "start", startedAt: 3_000 });
+    lifecycle(nextRunId, { phase: "end", endedAt: Date.now() });
+    await vi.waitFor(() => expect(runOf(nextRunId)?.cleanupCompletedAt).toBeTypeOf("number"), { timeout: 5_000 });
+  }
+
+  it("sends a report that waited for a helper below, once", async () => {
+    const below = registerRun(`${HELPER_CHAT}:subagent:below`, HELPER_CHAT);
+    await reportsThenIsWoken(async (runId) => {
+      await vi.waitFor(() => expect(runOf(runId)?.announceRetryCount).toBe(1), { timeout: 5_000 });
+      expect(agentCommand).not.toHaveBeenCalled();
+      releaseSubagentRun(below);
+    });
+    await onlyRun();
+  });
+
+  it("does not send a report again that has arrived", async () => {
+    await reportsThenIsWoken(async (runId) => {
+      await vi.waitFor(() => expect(runOf(runId)?.cleanupCompletedAt).toBeTypeOf("number"), { timeout: 5_000 });
+      await onlyRun();
+    });
     await onlyRun();
   });
 

@@ -19,6 +19,8 @@ export type ScrollerHold = {
   skipFollow(): void;
   /** Adds `px` of room under the last thing in the scroller, so its range can hold the anchor. */
   extendBottom(px: number): void;
+  /** Marks a scrollTop this hold wrote as the scroller's own, so its scroll event does not re-arm follow or replace the reader anchor. */
+  markOwnScroll?(top: number): void;
 };
 
 const holds = new WeakMap<Element, ScrollerHold>();
@@ -46,19 +48,34 @@ const MOVED_PX = 0.5;
 /**
  * Puts `anchor` back where it was on screen: `before` is its top in the viewport, read before the change. Call it
  * after the change, in a layout effect, so the correction is painted with it.
+ *
+ * Pass `{ extendBottom: false }` when the collapsing block is tall enough that adding a bottom spacer could push the
+ * reader's messages off the top and leave an empty viewport: the scroller then holds the anchor only within its real
+ * scroll range while still skipping follow and marking its own scroll.
  */
-export function keepInPlace(anchor: Element, before: number): void {
+export function keepInPlace(
+  anchor: Element,
+  before: number,
+  options: { extendBottom?: boolean } = {},
+): void {
+  const { extendBottom = true } = options;
   const scroller = scrollerOf(anchor);
   if (!scroller) return;
   const hold = holds.get(scroller);
   hold?.skipFollow();
   const moved = anchor.getBoundingClientRect().top - before;
-  if (Math.abs(moved) < MOVED_PX) return;
+  if (Math.abs(moved) < MOVED_PX) {
+    if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 2) {
+      hold?.markOwnScroll?.(scroller.scrollTop);
+    }
+    return;
+  }
   const from = scroller.scrollTop;
   scroller.scrollTop = from + moved;
   const missing = moved - (scroller.scrollTop - from);
-  if (missing > MOVED_PX && hold) {
+  if (extendBottom && missing > MOVED_PX && hold) {
     hold.extendBottom(missing);
     scroller.scrollTop = from + moved;
   }
+  hold?.markOwnScroll?.(scroller.scrollTop);
 }

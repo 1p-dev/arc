@@ -13,6 +13,7 @@
  * answer `{ ok: false, code, message }`.
  */
 
+import { listActiveSessionRuns } from "../gateway/active-session-runs.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import {
   type Checked,
@@ -20,12 +21,17 @@ import {
   readRequestParams,
   readSessionKeyParam,
 } from "../gateway/server-methods/request-params.js";
-import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
+import type { GatewayRequestHandlers, GatewayRequestOptions } from "../gateway/server-methods/types.js";
+import { type JournalBoardDeps, parseJournalBoardParams, readJournalBoard } from "./board-read.js";
 import { encodeJournalCursor } from "./cursor.js";
 import { hasJournalControlCharacter } from "./fields.js";
 import { appendJournalEntry, queryJournal, type JournalRefusal, type JournalServiceDeps } from "./service.js";
 
-export const JOURNAL_RPC_METHODS = { append: "journal.append", query: "journal.query" } as const;
+export const JOURNAL_RPC_METHODS = {
+  append: "journal.append",
+  query: "journal.query",
+  board: "journal.board",
+} as const;
 
 /** A gateway reader's default and ceiling for one page, in bytes of entries. */
 export const JOURNAL_RPC_DEFAULT_BYTES = 64_000;
@@ -71,8 +77,11 @@ const QUERY_PARAMS = new Set([
   "maxBytes",
 ]);
 
+const BOARD_PARAMS = new Set(["project", "days", "openLimit", "doneLimit", "openMaxAgeHours"]);
+
 type Handler = GatewayRequestHandlers[string];
 type Respond = Parameters<Handler>[0]["respond"];
+type RequestContext = GatewayRequestOptions["context"];
 
 const sessionKeyOf = (raw: unknown) =>
   readSessionKeyParam(raw, "sessionKey is required: the session the entry is from.");
@@ -85,10 +94,10 @@ function refusalAnswer(respond: Respond, refusal: JournalRefusal): void {
   respond(true, { ok: false, code: refusal.code, message: refusal.message });
 }
 
-function guarded(run: (raw: unknown, respond: Respond) => Promise<void> | void): Handler {
-  return async ({ params, respond }) => {
+function guarded(run: (raw: unknown, respond: Respond, context: RequestContext) => Promise<void> | void): Handler {
+  return async ({ params, respond, context }) => {
     try {
-      await run(params, respond);
+      await run(params, respond, context);
     } catch (error) {
       respond(
         false,
@@ -99,7 +108,10 @@ function guarded(run: (raw: unknown, respond: Respond) => Promise<void> | void):
   };
 }
 
-export function createJournalHandlers(deps?: () => JournalServiceDeps): GatewayRequestHandlers {
+export function createJournalHandlers(
+  deps?: () => JournalServiceDeps,
+  boardDeps?: () => JournalBoardDeps,
+): GatewayRequestHandlers {
   return {
     [JOURNAL_RPC_METHODS.append]: guarded(async (raw, respond) => {
       const params = readRequestParams(raw, APPEND_PARAMS, JOURNAL_RPC_METHODS.append);
@@ -190,6 +202,28 @@ export function createJournalHandlers(deps?: () => JournalServiceDeps): GatewayR
         scanned: result.page.scanned,
         ...(result.branchTruncated ? { branchTruncated: true } : {}),
       });
+    }),
+
+    [JOURNAL_RPC_METHODS.board]: guarded(async (raw, respond, context) => {
+      const params = readRequestParams(raw, BOARD_PARAMS, JOURNAL_RPC_METHODS.board);
+      if (!params.ok) {
+        return invalidRequest(respond, params.message);
+      }
+      const extra = boardDeps?.() ?? {};
+      const parsed = parseJournalBoardParams(params.value, extra.resolveProject);
+      if (!parsed.ok) {
+        return invalidRequest(respond, parsed.message);
+      }
+      const board = await readJournalBoard(parsed.value, {
+        ...extra,
+        activeSessionKeys:
+          extra.activeSessionKeys ??
+          (() =>
+            context?.chatAbortControllers
+              ? listActiveSessionRuns(context.chatAbortControllers).map((run) => run.sessionKey)
+              : []),
+      });
+      respond(true, { ok: true, ...board });
     }),
   };
 }

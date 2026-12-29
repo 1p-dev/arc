@@ -11,6 +11,7 @@ import { fuzzyMatch } from "@/lib/fuzzy-match";
 import { useOperatorInbox } from "@/gateway/jobsApi";
 import { useProject } from "@/contexts/ProjectContext";
 import { useProjectAwareNavigate } from "@/hooks/useProjectAwareNavigate";
+import { relativeTime } from "@/lib/relativeTime";
 
 const PAGE_SIZE = 20;
 
@@ -18,11 +19,11 @@ const AVATAR_COLOURS = [
   "bg-sky-100 text-[hsl(var(--status-running))] dark:bg-sky-900/40 dark:text-[hsl(var(--status-running))]",
   "bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300",
   "bg-purple-100 text-brand-icon dark:bg-purple-900/40 dark:text-brand-icon",
-  "bg-amber-100 text-[hsl(var(--status-warn))] dark:bg-amber-900/40 dark:text-[hsl(var(--status-warn))]",
+  "bg-amber-100 text-[hsl(var(--tone-warning-fg))] dark:bg-amber-900/40",
   "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300",
-  "bg-emerald-100 text-[hsl(var(--status-done))] dark:bg-emerald-900/40 dark:text-[hsl(var(--status-done))]",
+  "bg-emerald-100 text-[hsl(var(--tone-success-fg))] dark:bg-emerald-900/40",
   "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300",
-  "bg-orange-100 text-[hsl(var(--status-warn))] dark:bg-orange-900/40 dark:text-[hsl(var(--status-warn))]",
+  "bg-orange-100 text-[hsl(var(--tone-warning-fg))] dark:bg-orange-900/40",
 ];
 
 function hashStr(s: string): number {
@@ -39,18 +40,6 @@ function agentName(raw: string): string {
     return second.charAt(0).toUpperCase() + second.slice(1);
   }
   return last.charAt(0).toUpperCase() + last.slice(1);
-}
-
-function relativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const secs = Math.floor(diff / 1000);
-  if (secs < 60) return "just now";
-  const mins = Math.floor(secs / 60);
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
 }
 
 function dateLabel(iso: string): string {

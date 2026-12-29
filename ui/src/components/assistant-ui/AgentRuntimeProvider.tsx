@@ -7,6 +7,8 @@ import {
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
 import type { ThreadMessageLike as AuiThreadMessageLike } from "@assistant-ui/react";
+import { useAuiState } from "@assistant-ui/store";
+import { hasThreadBubble } from "@/hooks/useJoiningQueueRows";
 import { toast } from "sonner";
 import type { SessionMessage } from "@/contexts/SessionContext";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
@@ -327,7 +329,11 @@ export interface ChatComposerCtx {
   startEditingQueued: (id: string) => void;
   stopEditingQueued: () => void;
   pauseQueue: () => void;
-  resumeQueue: () => void;
+  resumeQueue: (id?: string) => void;
+  /** True on an Inbox entry surface; gates Inbox-only held-reply wording and buttons. */
+  inboxEntry?: boolean;
+  /** Opens the underlying chat session for a held Inbox reply (e.g. to compact or switch model). */
+  openHeldChat?: () => void;
   /** The person pressed Stop and has sent nothing in this chat since: their last message has no reply on its way. */
   stoppedSinceSend?: boolean;
   /** True when the chat cannot use start-time Run on (remote agent, hosted chat, or read-only). */
@@ -344,7 +350,7 @@ export interface ChatComposerCtx {
   ) => Promise<SendOutcome>;
 }
 
-const ChatComposerContext = createContext<ChatComposerCtx>({
+const DEFAULT_CHAT_COMPOSER_CTX: ChatComposerCtx = {
   sessionKey: "",
   draftId: "",
   agentName: "",
@@ -364,7 +370,13 @@ const ChatComposerContext = createContext<ChatComposerCtx>({
   resumeQueue: () => {},
   runOnBlocked: false,
   sendMessage: async () => {},
-});
+};
+
+const EMPTY_AWAITING_BUBBLES: readonly QueuedChatMessagePreview[] = [];
+
+const ChatComposerContext = createContext<ChatComposerCtx>(DEFAULT_CHAT_COMPOSER_CTX);
+const RawChatComposerContext = createContext<ChatComposerCtx>(DEFAULT_CHAT_COMPOSER_CTX);
+const AwaitingDrawnRowsContext = createContext<readonly QueuedChatMessagePreview[]>(EMPTY_AWAITING_BUBBLES);
 
 /** The place a first message was sent with, or null when none was picked. */
 function sentRunOn(overrides: Record<string, unknown> | undefined): string | null {
@@ -552,6 +564,36 @@ export function useComposerAttachmentUpload(
   );
 }
 
+function SyncedChatComposerProvider({ children }: { children: ReactNode }) {
+  const base = useContext(RawChatComposerContext);
+  const awaiting = useContext(AwaitingDrawnRowsContext);
+  // Keep a joining message's queue row until `@assistant-ui/store` (the exact store `ThreadMessageList` reads)
+  // publishes its bubble, so the row leaves in the same React commit the bubble mounts instead of guessing a fixed
+  // frame delay. Returns "" in O(1) whenever nothing is joining.
+  const pendingSignature = useAuiState((s) => {
+    if (awaiting.length === 0) return "";
+    const threadMessages = s.thread?.messages;
+    if (!Array.isArray(threadMessages)) return "";
+    let out = "";
+    for (const row of awaiting) {
+      if (!hasThreadBubble(threadMessages, row.id)) {
+        out = out ? `${out}\u0000${row.id}` : row.id;
+      }
+    }
+    return out;
+  });
+  const value = useMemo<ChatComposerCtx>(() => {
+    if (!pendingSignature) return base;
+    const pendingIds = new Set(pendingSignature.split("\u0000"));
+    const listed = new Set(base.queuedMessages.map((row) => row.id));
+    const kept = awaiting.filter((row) => pendingIds.has(row.id) && !listed.has(row.id));
+    if (kept.length === 0) return base;
+    const queuedMessages = [...kept, ...base.queuedMessages];
+    return { ...base, queuedMessages, queuedCount: queuedMessages.length };
+  }, [base, awaiting, pendingSignature]);
+  return <ChatComposerContext.Provider value={value}>{children}</ChatComposerContext.Provider>;
+}
+
 /**
  * Every context the real Thread and composer read, in one stack, so each runtime mode feeds the same components.
  */
@@ -562,6 +604,7 @@ export function ChatRuntimeContextStack({
   voiceSendRef,
   uploadProgress,
   chatComposerCtx,
+  awaitingDrawnRows = EMPTY_AWAITING_BUBBLES,
   messageWindowCtx,
   chatHistoryState,
   isCompacting,
@@ -585,6 +628,7 @@ export function ChatRuntimeContextStack({
   voiceSendRef: ComponentProps<typeof VoiceSendProvider>["value"];
   uploadProgress: ChatUploadProgressState;
   chatComposerCtx: ChatComposerCtx;
+  awaitingDrawnRows?: readonly QueuedChatMessagePreview[];
   messageWindowCtx: MessageWindowCtx;
   chatHistoryState: ChatHistoryState;
   isCompacting: boolean;
@@ -602,11 +646,18 @@ export function ChatRuntimeContextStack({
   telephonyCallsCtx: TelephonyCallsContextValue;
   children: ReactNode;
 }) {
+  // AssistantRuntimeProvider and AssistantProviderBase are React.memo'd; keep their children element
+  // referentially stable across streaming updates so runtime/store resources do not re-run on every chunk.
+  const runtimeChildren = useMemo(
+    () => <SyncedChatComposerProvider>{children}</SyncedChatComposerProvider>,
+    [children],
+  );
   return (
     <AudioRecordingProvider onSendAudio={onSendAudio} onSendAudioChunk={onSendAudioChunk}>
       <VoiceSendProvider value={voiceSendRef}>
       <ChatUploadProgressContext.Provider value={uploadProgress}>
-      <ChatComposerContext.Provider value={chatComposerCtx}>
+      <RawChatComposerContext.Provider value={chatComposerCtx}>
+      <AwaitingDrawnRowsContext.Provider value={awaitingDrawnRows}>
       <MessageWindowContext.Provider value={messageWindowCtx}>
       <ChatHistoryContext.Provider value={chatHistoryState}>
       <ChatCompactionContext.Provider value={isCompacting}>
@@ -622,7 +673,7 @@ export function ChatRuntimeContextStack({
       <ChatAudioPlaybackEventsContext.Provider value={audioPlaybackEvents}>
       <TelephonyCallsContext.Provider value={telephonyCallsCtx}>
         <AssistantRuntimeProvider runtime={runtime}>
-          {children}
+          {runtimeChildren}
         </AssistantRuntimeProvider>
       </TelephonyCallsContext.Provider>
       </ChatAudioPlaybackEventsContext.Provider>
@@ -638,7 +689,8 @@ export function ChatRuntimeContextStack({
       </ChatCompactionContext.Provider>
       </ChatHistoryContext.Provider>
       </MessageWindowContext.Provider>
-      </ChatComposerContext.Provider>
+      </AwaitingDrawnRowsContext.Provider>
+      </RawChatComposerContext.Provider>
       </ChatUploadProgressContext.Provider>
       </VoiceSendProvider>
     </AudioRecordingProvider>
@@ -1007,6 +1059,7 @@ function ChatSessionRuntime({
     messages,
     queuedMessages,
     queuedCount,
+    awaitingBubbleItems = EMPTY_AWAITING_BUBBLES,
     isRunning,
     isCompacting,
     liveCompaction,
@@ -1035,6 +1088,7 @@ function ChatSessionRuntime({
     sessionRepinNotice,
     notifyDirectSessionSettingsApplied,
     sessionAccountBilling,
+    sessionSettingsRead = false,
     hasMoreOlder,
     loadOlder,
     loadEntryWindow,
@@ -1056,6 +1110,7 @@ function ChatSessionRuntime({
   } = useChatSync(effectiveKey, {
     initialMessages: seedMessages,
     agentId: agentName || undefined,
+    uploadAgentId: uploadAgentId || undefined,
     remoteAgent,
     hostedChat,
     transformAssistantText,
@@ -1306,8 +1361,13 @@ function ChatSessionRuntime({
   // What chose the model, from the chat's own record, with the chat's key: the
   // chip reads it for a pin, and the route is asked with that key.
   useEffect(() => {
-    restoreChatChoice({ sessionKey: effectiveKey, pin: modelOverride, chosenBy: modelChosenBy });
-  }, [effectiveKey, modelOverride, modelChosenBy, restoreChatChoice]);
+    restoreChatChoice({
+      sessionKey: effectiveKey,
+      pin: modelOverride,
+      chosenBy: modelChosenBy,
+      settingsRead: sessionSettingsRead,
+    });
+  }, [effectiveKey, modelOverride, modelChosenBy, sessionSettingsRead, restoreChatChoice]);
 
   // Sync the session's effective effort/fast state from the server into the
   // picker (chat.activity now returns them). Server value is authoritative;
@@ -2138,6 +2198,12 @@ function ChatSessionRuntime({
     damagedChat,
   }), [damagedChat, effectiveKey, isLoadingHistory, messages.length, pagingToDrawnRow, seededFromRevisitCache, sessionKey, sessionNotFound, threadMessages.length]);
 
+  const awaitingDrawnRows = useMemo<readonly QueuedChatMessagePreview[]>(() => {
+    if (awaitingBubbleItems.length === 0) return EMPTY_AWAITING_BUBBLES;
+    const inSlice = awaitingBubbleItems.filter((row) => hasThreadBubble(threadMessages, row.id));
+    return inSlice.length === 0 ? EMPTY_AWAITING_BUBBLES : inSlice;
+  }, [awaitingBubbleItems, threadMessages]);
+
   return (
     <ChatRuntimeContextStack
       runtime={runtime}
@@ -2146,6 +2212,7 @@ function ChatSessionRuntime({
       voiceSendRef={voiceSendRef}
       uploadProgress={uploadProgress}
       chatComposerCtx={chatComposerCtx}
+      awaitingDrawnRows={awaitingDrawnRows}
       messageWindowCtx={messageWindowCtx}
       chatHistoryState={chatHistoryState}
       isCompacting={isCompacting}

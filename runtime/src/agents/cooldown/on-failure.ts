@@ -123,6 +123,20 @@ export async function noteGenuineProviderRateLimitAsync(input: GenuineProviderRa
   await task;
 }
 
+/**
+ * Rest an account whose router refused one model at a limit, when the account's own meter says that all of it is used
+ * up: its other models are then passed over without a call. A meter that shows room, one that can't be read and an
+ * account with none leave the rest to the refused model. Each caller's own copy of the account is marked; chats that
+ * ask at once share one read (`provider-usage.orchestrator.ts`).
+ */
+export async function restAccountIfFullAsync(input: GenuineProviderRateLimitInput): Promise<void> {
+  const { provider, profileId, store, cfg, agentDir } = input;
+  const usage = resolveAccountUsageProvider({ provider, profileId, store, cfg, agentDir });
+  if (usage) {
+    await applyProviderCooldownOnFailure({ ...input, meterOnly: true }, usage);
+  }
+}
+
 /** Test seam: drop the in-flight single-flight map between cases. */
 export function resetCooldownCoordinatorForTests(): void {
   inFlightByProfile.clear();

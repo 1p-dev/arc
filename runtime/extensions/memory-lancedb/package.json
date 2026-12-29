@@ -1,7 +1,7 @@
 {
   "name": "@1p-dev/memory-lancedb",
   "version": "2026.3.22",
-  "description": "Player One LanceDB-backed long-term memory plugin with auto-recall/capture",
+  "description": "LanceDB-backed long-term memory plugin for Arc with auto-recall/capture",
   "type": "module",
   "dependencies": {
     "@lancedb/lancedb": "^0.27.2",

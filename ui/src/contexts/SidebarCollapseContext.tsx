@@ -59,10 +59,10 @@ export interface SidebarCollapseContextValue {
 
 export const SIDEBAR_WIDTH_STORAGE_KEY = "aa:sidebarWidth";
 export const SIDEBAR_HIDDEN_STORAGE_KEY = "aa:sidebarHidden";
-/** The single column's width (private-repo/1p/plans/ui-shell/ ruling 12, the mock's .side.single); a stored width still wins. */
-export const SIDEBAR_DEFAULT_WIDTH = 272;
+/** The list's width until the person drags its edge: room for a chat's two lines. A stored width still wins. */
+export const SIDEBAR_DEFAULT_WIDTH = 320;
 export const SIDEBAR_MIN_WIDTH = 220;
-export const SIDEBAR_MAX_WIDTH = 340;
+export const SIDEBAR_MAX_WIDTH = 420;
 
 function readSidebarWidth(): number {
   if (typeof window === "undefined") return SIDEBAR_DEFAULT_WIDTH;
@@ -117,6 +117,20 @@ interface HiddenLayers {
   route: boolean | null;
 }
 
+/**
+ * The preview/side-chat hold layers: explicit holds come from mounted surfaces
+ * (`ChatArtifactWorkspace`, `PageWithTabs`, `SiteAssistSidebarFloat`), while
+ * `expected` is the speculative hold from `previewExpected` before a chat
+ * mounts. Keeping `expected` apart ensures leaving before the chat is drawn
+ * releases only what `previewExpected` took, leaving a drawn chat's hold, a
+ * page's own tabs and the side chat's hold on the sidebar intact.
+ */
+interface PreviewHold {
+  overrideHidden: boolean;
+  previewActive: boolean;
+  expected: boolean;
+}
+
 export function SidebarCollapseProvider({
   children,
   persistHidden = true,
@@ -142,25 +156,52 @@ export function SidebarCollapseProvider({
    */
   previewExpected?: boolean;
 }) {
-  const [overrideHidden, setOverrideHidden] = useState(previewExpected);
-  const [previewActive, setPreviewActive] = useState(previewExpected);
+  const [hold, setHold] = useState<PreviewHold>(() => ({
+    overrideHidden: false,
+    previewActive: false,
+    expected: previewExpected,
+  }));
   const [previewExpectedSeen, setPreviewExpectedSeen] = useState(previewExpected);
   if (previewExpectedSeen !== previewExpected) {
     setPreviewExpectedSeen(previewExpected);
-    if (previewExpected) {
-      setOverrideHidden(true);
-      setPreviewActive(true);
-    }
+    setHold((current) =>
+      current.expected === previewExpected
+        ? current
+        : { ...current, expected: previewExpected },
+    );
   }
+  const overrideHidden = hold.overrideHidden || hold.expected;
+  const previewActive = hold.previewActive || hold.expected;
   const [layers, setLayers] = useState<HiddenLayers>(() => ({
     user: persistHidden ? readSidebarHidden() : false,
     route: null,
   }));
   const [peeking, setPeeking] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth);
-  const requestHide = useCallback(() => setOverrideHidden(true), []);
-  const requestShow = useCallback(() => setOverrideHidden(false), []);
-  const toggleHidden = useCallback(() => setOverrideHidden((h) => !h), []);
+  const requestHide = useCallback(() => {
+    setHold((current) =>
+      current.overrideHidden ? current : { ...current, overrideHidden: true },
+    );
+  }, []);
+  const requestShow = useCallback(() => {
+    setHold((current) =>
+      current.overrideHidden ? { ...current, overrideHidden: false } : current,
+    );
+  }, []);
+  const setPreviewActive = useCallback((active: boolean) => {
+    setHold((current) =>
+      current.previewActive === active && !current.expected
+        ? current
+        : { ...current, previewActive: active, expected: false },
+    );
+  }, []);
+  const toggleHidden = useCallback(() => {
+    setHold((current) => ({
+      ...current,
+      overrideHidden: !(current.overrideHidden || current.expected),
+      expected: false,
+    }));
+  }, []);
 
   const hidden = layers.route ?? layers.user;
 
@@ -222,6 +263,7 @@ export function SidebarCollapseProvider({
       sidebarWidth,
       requestHide,
       requestShow,
+      setPreviewActive,
       toggleHidden,
     ],
   );

@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ExpandingBody } from "@/components/ui/ExpandingBody";
 import {
   useFoldApi,
   type FoldProject,
@@ -179,7 +180,7 @@ export default function FoldPanel({
       </button>
 
       {/* Expanded content */}
-      {expanded && (
+      <ExpandingBody open={expanded}>
         <div className="px-3 pb-3 space-y-3">
           {!isAttached ? (
             <FoldIndexPrompt workspaceId={workspaceId} workspaceName={workspaceName} onIndexed={onIndexed} />
@@ -312,7 +313,7 @@ export default function FoldPanel({
             </>
           )}
         </div>
-      )}
+      </ExpandingBody>
       <FullReindexDialog
         open={fullReindexOpen}
         onOpenChange={setFullReindexOpen}

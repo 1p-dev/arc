@@ -58,6 +58,7 @@ const WEB_INTERFACE_TOOLS = [
   "panels",
   "panel_command",
   "chat_folders",
+  "chat_picture",
   "team_chat_display",
   "avatar_browse",
   "avatar_set",

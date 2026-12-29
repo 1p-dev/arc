@@ -26,7 +26,7 @@ export const NON_OWNER_DEVICE_INPUT_PROVENANCE = Object.freeze({
  * connection metadata (such as `platformToken`) do not. Dedicated external caller
  * gates (`app`, `platformCaller`, `apiKeyCaller`) are filtered before this runs.
  */
-function hasRuntimeInternalCallerMark(internal: GatewayClient["internal"]): boolean {
+export function hasRuntimeInternalCallerMark(internal: GatewayClient["internal"]): boolean {
   if (!internal) {
     return false;
   }

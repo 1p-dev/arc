@@ -13,6 +13,8 @@
  */
 import { agentNameFrom } from "../../agents/agent-name.js";
 import { listAgentIds } from "../../agents/agent-scope.js";
+import { splitTrailingAuthProfile } from "../../agents/model-ref-profile.js";
+import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import {
   MICRO_COLUMNS,
   sessionIndexCount,
@@ -117,6 +119,57 @@ function rowMatchesVisibleSearchForNonOwner(row: SessionIndexRow, query: string)
   const visible = redactSessionIndexRowForNonOwner(row);
   const fields = [visible.title, visible.firstText, visible.lastText];
   return fields.some((field) => typeof field === "string" && field.toLowerCase().includes(needle));
+}
+
+function stripContextModelProfileSuffix(value: string): string {
+  const bare = splitTrailingAuthProfile(value).model.trim();
+  if (!bare.includes("@")) {
+    return bare;
+  }
+  let cursor = bare.startsWith("@") ? 1 : 0;
+  while (cursor < bare.length) {
+    const at = bare.indexOf("@", cursor);
+    if (at <= 0 || at >= bare.length - 1) {
+      break;
+    }
+    if (bare[at - 1] === "/") {
+      const nextSlash = bare.indexOf("/", at + 1);
+      if (nextSlash > at + 1 && !bare.slice(at + 1, nextSlash).includes(":")) {
+        cursor = nextSlash + 1;
+        continue;
+      }
+    }
+    if (/^\d{8}(?:@|$)/.test(bare.slice(at + 1))) {
+      cursor = at + 9;
+      continue;
+    }
+    const before = bare.slice(0, at).trim();
+    if (before && !before.endsWith("/")) {
+      return before;
+    }
+    break;
+  }
+  return bare;
+}
+
+function stripContextModelProfile(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || !trimmed.includes("@")) {
+    return trimmed;
+  }
+  const parsed = splitTrailingThinkingLevel(trimmed);
+  const bracket = parsed.ref !== trimmed ? trimmed.slice(parsed.ref.length).trim() : "";
+  if (
+    bracket.slice(1, -1).trim().length > 0 &&
+    parsed.invalidThinking === undefined &&
+    parsed.invalidHarness === undefined
+  ) {
+    const strippedBase = stripContextModelProfileSuffix(parsed.ref);
+    if (strippedBase !== parsed.ref) {
+      return `${strippedBase}${bracket}`;
+    }
+  }
+  return stripContextModelProfileSuffix(trimmed);
 }
 
 /**
@@ -1123,7 +1176,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   // (unsaved side chat, brand-new chat, or a race with deletion) answers
   // `ok: true` with an empty zeroed snapshot rather than failing `not_found`,
   // matching `session_index.get`.
-  "session_index.context_usage": async ({ params, respond }: any) => {
+  "session_index.context_usage": async ({ params, respond, client }) => {
     const sessionKey = readSessionKey(params);
     if (!sessionKey) {
       respond(false, { error: "sessionKey is required" });
@@ -1131,9 +1184,24 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
     try {
       const value = await getSessionContextUsage(sessionKey);
-      respond(true, value ?? emptySessionContextUsage(sessionKey));
-    } catch (err: any) {
-      respond(false, { message: err?.message ?? "Failed to read context usage" });
+      const payload = value ?? emptySessionContextUsage(sessionKey);
+      const visible =
+        client && !isOwnerVisibilityClient(client) && !isInternalGatewayRuntimeCaller(client)
+          ? {
+              ...payload,
+              authProfileId: null,
+              ...(typeof payload.model === "string" ? { model: stripContextModelProfile(payload.model) } : {}),
+              ...(typeof payload.modelOverride === "string"
+                ? { modelOverride: stripContextModelProfile(payload.modelOverride) }
+                : {}),
+              ...(typeof payload.usageModel === "string"
+                ? { usageModel: stripContextModelProfile(payload.usageModel) }
+                : {}),
+            }
+          : payload;
+      respond(true, visible);
+    } catch (err: unknown) {
+      respond(false, { message: err instanceof Error ? err.message : "Failed to read context usage" });
     }
   },
 

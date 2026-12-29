@@ -112,6 +112,73 @@ describe("cron session callbacks", () => {
     expect(data[2]?.scheduledJobMakers).toEqual({ "timer-1": { timer: true } });
   });
 
+  it("collapses only clean homogeneous same-maker timer chains and keeps mixed, unstamped, or overflowed parentJobs intact", async () => {
+    const deliver = vi.fn<DeliverSessionInput>().mockResolvedValue("accepted");
+    const state = createState(deliver);
+    const MAKER = "agent:main:aa:project-chat";
+    const SAME_STAMP = { makerSessionKey: MAKER, timer: true as const };
+
+    // 1. Clean homogeneous same-maker timer chain collapses parentJobs.
+    await executeJobCore(state, {
+      ...createJob(1),
+      id: "timer-only-same",
+      makerSessionKey: MAKER,
+      parentJobs: ["timer-prev-2", "timer-prev-1"],
+      parentJobMakers: { "timer-prev-2": SAME_STAMP, "timer-prev-1": SAME_STAMP },
+    });
+
+    // 2. Mixed-maker chain stays completely uncollapsed.
+    await executeJobCore(state, {
+      ...createJob(1),
+      id: "timer-mixed",
+      makerSessionKey: MAKER,
+      parentJobs: ["timer-2", "timer-1", "job-op"],
+      parentJobMakers: {
+        "timer-2": SAME_STAMP,
+        "timer-1": SAME_STAMP,
+        "job-op": { writtenBy: "operator" },
+      },
+    });
+
+    // 3. Overflowed 17-parent same-maker timer keeps all 17 parentJobs intact.
+    const overflow17 = Array.from({ length: 17 }, (_, i) => `over-${i + 1}`);
+    await executeJobCore(state, {
+      ...createJob(1),
+      id: "timer-overflow-same",
+      makerSessionKey: MAKER,
+      parentJobs: overflow17,
+      parentJobMakers: Object.fromEntries(overflow17.map((id) => [id, SAME_STAMP])),
+    });
+
+    // 4. Overflowed 17-parent timer with an unstamped 17th parent keeps all 17 parentJobs intact.
+    const overflow16PlusUnstamped = [...Array.from({ length: 16 }, (_, i) => `in-${i + 1}`), "unstamped-17"];
+    await executeJobCore(state, {
+      ...createJob(1),
+      id: "timer-overflow-unstamped",
+      makerSessionKey: MAKER,
+      parentJobs: overflow16PlusUnstamped,
+      parentJobMakers: Object.fromEntries(overflow16PlusUnstamped.slice(0, 16).map((id) => [id, SAME_STAMP])),
+    });
+
+    const data = deliver.mock.calls.map(([request]) => request.data);
+    expect(data[0]).not.toHaveProperty("parentJobs");
+    expect(data[0]?.scheduledJobMakers).toEqual({ "timer-only-same": SAME_STAMP });
+
+    expect(data[1]).toMatchObject({
+      timerId: "timer-mixed",
+      parentJobs: ["timer-2", "timer-1", "job-op"],
+      scheduledJobMakers: {
+        "timer-mixed": SAME_STAMP,
+        "timer-2": SAME_STAMP,
+        "timer-1": SAME_STAMP,
+        "job-op": { writtenBy: "operator" },
+      },
+    });
+
+    expect(data[2]?.parentJobs).toEqual(overflow17);
+    expect(data[3]?.parentJobs).toEqual(overflow16PlusUnstamped);
+  });
+
   it("uses a stable occurrence key until the durable run count advances", async () => {
     const deliver = vi.fn<DeliverSessionInput>().mockResolvedValue("accepted");
     const state = createState(deliver);

@@ -62,6 +62,7 @@ export function harnessCardLine(harness: Pick<AgentHarness, "displayName" | "mac
 }
 
 const harnessByAgent = new Map<string, string>();
+const rosterAgentIds = new Set<string>();
 
 /** The harness block as the roster sent it, or undefined for any other agent or a shape this build cannot read. */
 export function readAgentHarness(raw: unknown): AgentHarness | undefined {
@@ -97,17 +98,25 @@ export function readAgentHarness(raw: unknown): AgentHarness | undefined {
   };
 }
 
-/** What the agents monitor loaded: every harness agent and the harness it runs on. */
+/** What the agents monitor loaded: every agent in the roster, and for harness agents, the harness it runs on. */
 export function rememberHarnessAgents(agents: ReadonlyArray<{ id: string; harness?: AgentHarness }>): void {
   harnessByAgent.clear();
+  rosterAgentIds.clear();
   for (const agent of agents) {
-    if (agent.harness) harnessByAgent.set(agent.id.toLowerCase(), agent.harness.id);
+    const id = agent.id.toLowerCase();
+    rosterAgentIds.add(id);
+    if (agent.harness) harnessByAgent.set(id, agent.harness.id);
   }
 }
 
 /** The harness an agent runs on, when the roster says it is a harness agent. */
 export function harnessOfAgent(agentId: string | null | undefined): string | undefined {
   return agentId ? harnessByAgent.get(agentId.toLowerCase()) : undefined;
+}
+
+/** Whether the roster holds an agent with this id, ordinary or harness. */
+export function isRosterAgent(agentId: string | null | undefined): boolean {
+  return agentId ? rosterAgentIds.has(agentId.toLowerCase()) : false;
 }
 
 /**

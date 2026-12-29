@@ -796,6 +796,7 @@ function view(): CatalogueView {
   const disabled: CuratedModel[] = [];
   const disabledExact = new Set<string>();
   const disabledIds = new Set<string>();
+  const currentIds = new Set(snapshot.providers.flatMap((provider) => provider.models.map((row) => row.id)));
   for (const provider of snapshot.providers) {
     groups[GROUP_KEY_BY_PROVIDER[provider.id] ?? provider.id] = provider.models;
     if (!providersById.has(provider.id)) {
@@ -805,7 +806,9 @@ function view(): CatalogueView {
     for (const row of provider.disabled) {
       disabled.push(row);
       disabledExact.add(`${row.provider}/${row.id}`);
-      disabledIds.add(row.id);
+      if (!currentIds.has(row.id)) {
+        disabledIds.add(row.id);
+      }
     }
   }
   // A group the typed API names stays addressable (empty) even when a
@@ -2751,6 +2754,13 @@ export function curatedModelApi(provider: string, id: string): string | undefine
  */
 export function curatedCanonicalRef(provider: string, id: string): string | undefined {
   return findCuratedRowFuzzy(provider, id)?.inheritsFrom;
+}
+
+/** The disabled row `<provider>/<id>` names when a current curated row still inherits from it. */
+export function curatedInheritedDisabledRow(ref: string): CuratedModel | undefined {
+  const key = ref.trim().toLowerCase();
+  const hasChild = view().rowGroups.some((rows) => rows.some((row) => row.inheritsFrom?.toLowerCase() === key));
+  return hasChild ? view().disabled.find((row) => `${row.provider}/${row.id}`.toLowerCase() === key) : undefined;
 }
 
 /**

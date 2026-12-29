@@ -856,7 +856,7 @@ export default function Trash() {
                             <span className={`flex h-4 w-4 items-center justify-center rounded-[4px] border transition-colors ${
                               selected
                                 ? "border-primary bg-primary text-primary-foreground"
-                                : "border-input bg-background"
+                                : "border-[hsl(var(--switch-off))] bg-background"
                             }`}>
                               {selected ? <Check className="h-3.5 w-3.5" /> : null}
                             </span>

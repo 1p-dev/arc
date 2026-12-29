@@ -6,6 +6,7 @@
 import { readStoredAccounts } from "../../agents/auth-profiles/accounts.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { usageAccountLabel } from "../../agents/auth-profiles/usage.js";
+import { withholdsMemoryNotes, withholdsOperatorFacts } from "../../agents/prompt/operator-section.js";
 import { sessionSandboxedOrUnknown } from "../../agents/sandbox/runtime-status.js";
 import { sandboxedAccountRef } from "../../agents/tools/sandboxed-profile-ids.js";
 import { providerAccountSubject, providerConsumerLabel } from "../../canon/provider-account-subject.js";
@@ -33,7 +34,7 @@ export function keepUntoldMove(key: string, account: string): void {
   pruneMapToMaxSize(untold, 512);
 }
 
-const TURN_ON = "To use it here, turn Chat on for that account on Admin, Accounts.";
+const TURN_ON = "To use it here, turn Chat on for that account on Admin, Accounts & Pools.";
 
 /**
  * Why the chat stops: its list holds no other account (`none`) or none that can serve now (`resting`), or no turn runs
@@ -75,7 +76,10 @@ export function announceYesElsewhere(params: {
   const name = usageAccountLabel(store, from, accounts);
   const servedName = usageAccountLabel(store, served, accounts);
   const text = `${name} can bill and is allowed for another coding app only; this chat now runs on ${servedName}. ${TURN_ON}`;
-  const sandboxed = sessionSandboxedOrUnknown({ cfg: params.cfg, sessionKey: params.sessionKey });
+  const sandboxed =
+    sessionSandboxedOrUnknown({ cfg: params.cfg, sessionKey: params.sessionKey }) ||
+    withholdsOperatorFacts({ sessionKey: params.sessionKey }) ||
+    withholdsMemoryNotes({ sessionKey: params.sessionKey });
   const fromRef = sandboxedAccountRef(from);
   const servedRef = sandboxedAccountRef(served);
   const provider = providerConsumerLabel(store.profiles[from]?.provider);

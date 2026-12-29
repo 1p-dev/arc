@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,7 +16,9 @@ beforeAll(() => {
 const P1 = "5c1f2a8e-3b4d-4e6f-8a9b-0c1d2e3f4a5b";
 
 const state = vi.hoisted(() => ({
+  features: { methods: ["apps.rail.get", "apps.rail.update"], events: [] } as { methods: string[]; events: string[] } | null,
   pages: [] as AppPage[],
+  rail: [] as Array<{ kind: string; ref: string; hidden?: boolean }>,
   apps: [] as unknown[],
   toastError: vi.fn(),
 }));
@@ -43,6 +45,7 @@ const gateway = vi.hoisted(() => ({
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => gateway,
   useGatewayStatus: () => ({ status: "connected", error: null }),
+  useFeatures: () => state.features,
 }));
 
 vi.mock("@/site-assist/SiteAssistContext", () => ({
@@ -51,6 +54,7 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({
   useAssistDefinitions: vi.fn(),
 }));
 
+import { showSidebarLayout } from "@/lib/sidebar-layout";
 import Apps from "@/pages/Apps";
 
 function LocationEcho() {
@@ -75,9 +79,18 @@ function mountAt(path: string) {
 }
 
 beforeEach(() => {
+  window.localStorage.clear();
+  showSidebarLayout("ribbon");
   resetAppPagesSnapshotForTests();
+  state.features = { methods: ["apps.rail.get", "apps.rail.update"], events: [] };
   state.pages = [
     buildDefaultDashboardPage(true),
+    {
+      id: "arc-live",
+      title: "Live arc",
+      onMenu: true,
+      items: [{ id: "arc-live", title: "Live arc", scope: "project", what: { kind: "app", ref: { source: "arc", name: "arc-live" } } }],
+    },
     {
       id: "reading",
       title: "Reading",
@@ -85,6 +98,7 @@ beforeEach(() => {
       items: [],
     },
   ];
+  state.rail = [];
   state.apps = [
     {
       ref: { source: "project", projectId: P1, name: "spend-by-project" },
@@ -106,6 +120,28 @@ beforeEach(() => {
     }
     if (method === "apps.list") {
       return { type: "res", id: "2", ok: true, payload: { apps: state.apps } };
+    }
+    if (method === "apps.rail.get") {
+      return { type: "res", id: "6", ok: true, payload: { entries: state.rail } };
+    }
+    if (method === "apps.rail.update") {
+      const op = params.op as "add" | "remove";
+      const kind = params.kind as string;
+      const ref = params.ref as string;
+      if (op === "add") {
+        if (!state.rail.some((entry) => entry.kind === kind && entry.ref === ref && !entry.hidden)) {
+          state.rail = [...state.rail.filter((entry) => !(entry.kind === kind && entry.ref === ref)), { kind, ref }];
+        }
+        if (kind === "page") {
+          state.pages = state.pages.map((p) => (p.id === ref ? { ...p, onMenu: true } : p));
+        }
+      } else if (op === "remove") {
+        state.rail = state.rail.filter((entry) => !(entry.kind === kind && entry.ref === ref));
+        if (kind === "page") {
+          state.pages = state.pages.map((p) => (p.id === ref ? { ...p, onMenu: false } : p));
+        }
+      }
+      return { type: "res", id: "7", ok: true, payload: { ok: true, entries: state.rail } };
     }
     if (method === "apps.pages.update") {
       state.pages = state.pages.map((p) => (p.id === params.id ? { ...p, ...params } as AppPage : p));
@@ -129,27 +165,57 @@ beforeEach(() => {
   });
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  showSidebarLayout("ribbon");
+  window.localStorage.clear();
+});
 
 describe("Manage > Apps > Pages tab and New page dialog", () => {
-  it("lists pages with their tabs and On the sidebar switch, and creates a new page with a chosen first tab", async () => {
+  it("lists pages with their tabs, aligns On the sidebar with the ribbon, and creates a new page with a chosen first tab", async () => {
     mountAt("/apps/pages");
 
-    await screen.findByText("Pages (2)");
-    expect(screen.getByText("Dashboard, Activity, Organization, Tasks, Decisions")).toBeInTheDocument();
+    await screen.findByText("Pages (3)");
+    expect(screen.getByText("Board, Running, Activity, Organization, Tasks, Decisions")).toBeInTheDocument();
     expect(screen.getByText("No tabs yet")).toBeInTheDocument();
 
-    // Dashboard switch is disabled & checked; Reading switch toggles apps.pages.update
+    // Dashboard switch is disabled & checked.
     const dashSwitch = screen.getByRole("switch", { name: "Dashboard: on the sidebar" });
     expect(dashSwitch).toBeDisabled();
     expect(dashSwitch).toHaveAttribute("aria-checked", "true");
 
+    // On a never-arranged ribbon (apps.rail.get is empty), Live arc reads OFF even though page.onMenu is true.
+    const liveSwitch = screen.getByRole("switch", { name: "Live arc: on the sidebar" });
+    expect(liveSwitch).toHaveAttribute("aria-checked", "false");
+
+    // Turning Reading on calls apps.rail.update (not a no-op pages.update) and leaves Live arc off.
     const readingSwitch = screen.getByRole("switch", { name: "Reading: on the sidebar" });
     expect(readingSwitch).toHaveAttribute("aria-checked", "false");
     fireEvent.click(readingSwitch);
     await waitFor(() =>
-      expect(gateway.request).toHaveBeenCalledWith("apps.pages.update", { id: "reading", onMenu: true }),
+      expect(gateway.request).toHaveBeenCalledWith("apps.rail.update", { op: "add", kind: "page", ref: "reading" }),
     );
+    await waitFor(() => expect(readingSwitch).toHaveAttribute("aria-checked", "true"));
+    expect(liveSwitch).toHaveAttribute("aria-checked", "false");
+
+    // Turning Live arc on adds it to the ribbon without disturbing Reading.
+    fireEvent.click(liveSwitch);
+    await waitFor(() =>
+      expect(gateway.request).toHaveBeenCalledWith("apps.rail.update", { op: "add", kind: "page", ref: "arc-live" }),
+    );
+    await waitFor(() => expect(liveSwitch).toHaveAttribute("aria-checked", "true"));
+    expect(state.rail).toEqual([
+      { kind: "page", ref: "reading" },
+      { kind: "page", ref: "arc-live" },
+    ]);
+
+    // Turning Live arc off removes it from the ribbon and leaves Reading untouched.
+    fireEvent.click(liveSwitch);
+    await waitFor(() =>
+      expect(gateway.request).toHaveBeenCalledWith("apps.rail.update", { op: "remove", kind: "page", ref: "arc-live" }),
+    );
+    await waitFor(() => expect(liveSwitch).toHaveAttribute("aria-checked", "false"));
+    expect(state.rail).toEqual([{ kind: "page", ref: "reading" }]);
 
     // Open New page dialog
     fireEvent.click(screen.getByRole("button", { name: /New page/i }));
@@ -184,10 +250,96 @@ describe("Manage > Apps > Pages tab and New page dialog", () => {
     expect(screen.getByTestId("current-path")).toHaveTextContent("/pages/spend");
   });
 
+  it("reads on for an arranged ribbon holding Live arc and falls back to apps.pages.update on older runtimes", async () => {
+    state.rail = [
+      { kind: "builtin", ref: "chats" },
+      { kind: "page", ref: "arc-live" },
+    ];
+    mountAt("/apps/pages");
+    await screen.findByText("Pages (3)");
+    expect(screen.getByRole("switch", { name: "Live arc: on the sidebar" })).toHaveAttribute("aria-checked", "true");
+    cleanup();
+    gateway.request.mockClear();
+
+    // Older runtime without apps.rail falls back to page.onMenu and apps.pages.update.
+    state.features = { methods: [], events: [] };
+    state.rail = [];
+    mountAt("/apps/pages");
+    await screen.findByText("Pages (3)");
+    expect(screen.getByRole("switch", { name: "Live arc: on the sidebar" })).toHaveAttribute("aria-checked", "true");
+    const readingSwitch = screen.getByRole("switch", { name: "Reading: on the sidebar" });
+    fireEvent.click(readingSwitch);
+    await waitFor(() =>
+      expect(gateway.request).toHaveBeenCalledWith("apps.pages.update", { id: "reading", onMenu: true }),
+    );
+    expect(gateway.request).not.toHaveBeenCalledWith("apps.rail.get", expect.anything());
+  });
+
+  it("reads page.onMenu and writes apps.pages.update in Compact Sidebar layout without touching apps.rail", async () => {
+    showSidebarLayout("compact");
+    state.rail = [];
+    mountAt("/apps/pages");
+
+    await screen.findByText("Pages (3)");
+    const liveSwitch = screen.getByRole("switch", { name: "Live arc: on the sidebar" });
+    const readingSwitch = screen.getByRole("switch", { name: "Reading: on the sidebar" });
+    expect(liveSwitch).toHaveAttribute("aria-checked", "true");
+    expect(readingSwitch).toHaveAttribute("aria-checked", "false");
+    expect(gateway.request).not.toHaveBeenCalledWith("apps.rail.get", expect.anything());
+
+    fireEvent.click(readingSwitch);
+    await waitFor(() =>
+      expect(gateway.request).toHaveBeenCalledWith("apps.pages.update", { id: "reading", onMenu: true }),
+    );
+    await waitFor(() => expect(readingSwitch).toHaveAttribute("aria-checked", "true"));
+    expect(liveSwitch).toHaveAttribute("aria-checked", "true");
+    expect(gateway.request).not.toHaveBeenCalledWith("apps.rail.update", expect.anything());
+    expect(gateway.request).not.toHaveBeenCalledWith("apps.rail.get", expect.anything());
+
+    fireEvent.click(liveSwitch);
+    await waitFor(() =>
+      expect(gateway.request).toHaveBeenCalledWith("apps.pages.update", { id: "arc-live", onMenu: false }),
+    );
+    await waitFor(() => expect(liveSwitch).toHaveAttribute("aria-checked", "false"));
+    expect(gateway.request).not.toHaveBeenCalledWith("apps.rail.update", expect.anything());
+  });
+
+  it("updates On the sidebar switches and write path when switching layouts while Apps > Pages is open", async () => {
+    state.rail = [];
+    mountAt("/apps/pages");
+
+    await screen.findByText("Pages (3)");
+    expect(screen.getByRole("switch", { name: "Live arc: on the sidebar" })).toHaveAttribute("aria-checked", "false");
+
+    // Switching to Compact Sidebar flips Live arc on (from page.onMenu) and uses apps.pages.update.
+    act(() => showSidebarLayout("compact"));
+    await waitFor(() =>
+      expect(screen.getByRole("switch", { name: "Live arc: on the sidebar" })).toHaveAttribute("aria-checked", "true"),
+    );
+    fireEvent.click(screen.getByRole("switch", { name: "Reading: on the sidebar" }));
+    await waitFor(() =>
+      expect(gateway.request).toHaveBeenCalledWith("apps.pages.update", { id: "reading", onMenu: true }),
+    );
+    expect(gateway.request).not.toHaveBeenCalledWith("apps.rail.update", expect.anything());
+
+    // Switching back to the ribbon flips Live arc back off and uses apps.rail.update.
+    act(() => showSidebarLayout("ribbon"));
+    await waitFor(() =>
+      expect(screen.getByRole("switch", { name: "Live arc: on the sidebar" })).toHaveAttribute("aria-checked", "false"),
+    );
+    fireEvent.click(screen.getByRole("switch", { name: "Live arc: on the sidebar" }));
+    await waitFor(() =>
+      expect(gateway.request).toHaveBeenCalledWith("apps.rail.update", { op: "add", kind: "page", ref: "arc-live" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("switch", { name: "Live arc: on the sidebar" })).toHaveAttribute("aria-checked", "true"),
+    );
+  });
+
   it("confirms Delete page on the Pages tab, returns focus on Cancel, and deletes on confirm", async () => {
     mountAt("/apps/pages");
 
-    await screen.findByText("Pages (2)");
+    await screen.findByText("Pages (3)");
     // Dashboard cannot be deleted
     expect(screen.queryByRole("button", { name: "Delete Dashboard" })).toBeNull();
 
@@ -213,6 +365,6 @@ describe("Manage > Apps > Pages tab and New page dialog", () => {
     await waitFor(() =>
       expect(gateway.request).toHaveBeenCalledWith("apps.pages.delete", { id: "reading" }),
     );
-    await screen.findByText("Pages (1)");
+    await screen.findByText("Pages (2)");
   });
 });

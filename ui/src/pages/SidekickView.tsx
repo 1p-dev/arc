@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo } from "react";
 import { useLocation } from "react-router-dom";
 import { ArrowUpRight, Download, Loader2 } from "lucide-react";
 
+import { QuietScroller } from "@/components/QuietScroller";
 import FileViewer from "@/components/workspace/FileViewer";
 import { dirnameOf } from "@/components/workspace/resolveMarkdownLink";
 import { useGateway } from "@/gateway/hooks";
@@ -135,7 +136,7 @@ export default function SidekickView() {
         )}
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+      <QuietScroller axis="both" frameClassName="flex-1" className="flex flex-col overflow-auto">
         {!item ? (
           <div className="flex flex-1 items-center justify-center px-6 text-center">
             <p className="text-sm text-muted-foreground">This window has no file to show.</p>
@@ -160,7 +161,7 @@ export default function SidekickView() {
             mdLinkResolver={mdLinkResolver}
           />
         )}
-      </div>
+      </QuietScroller>
     </div>
   );
 }

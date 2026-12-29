@@ -213,4 +213,55 @@ describe("the account window on its own", () => {
     render(<ProviderStatusDetails status={status} />);
     expect(badge()).toBe("Pro");
   });
+
+  it.each<[string, string]>([
+    ["ChatGPT Pro ($4.20)", "ChatGPT Pro ($4.20)"],
+    ["pro ($4.20)", "ChatGPT Pro ($4.20)"],
+    ["pro ($4.20)", "pro ($4.20)"],
+  ])(
+    "opens the account window from the status panel with stored plan %s and label %s as Pro and still shows Credits",
+    (plan, planLabel) => {
+      const status = {
+        detailsChip: {
+          key: "chip",
+          family: "ChatGPT",
+          account: { ...account(planLabel), plan, profileId: undefined },
+          provider: null,
+        },
+        detailsChipKey: "chip",
+        setDetailsChipKey: () => {},
+        usesFor: () => undefined,
+        cooldowns: {},
+        healthIssues: {},
+        nowTick: READ_AT,
+        refreshLocalProviderStatus: () => {},
+      } as unknown as Parameters<typeof ProviderStatusDetails>[0]["status"];
+      render(<ProviderStatusDetails status={status} />);
+      expect(badge()).toBe("Pro");
+      expect(fact("Plan")).toBe("ChatGPT Pro");
+      expect(fact("Credits")).toBe("$4.20");
+    },
+  );
+
+  it("falls back to the usage reading when the status panel account holds only a credit balance in both fields", () => {
+    const status = {
+      detailsChip: {
+        key: "chip",
+        family: "ChatGPT",
+        account: { ...account("$4.20"), plan: "$4.20", profileId: undefined },
+        provider: reading("pro ($4.20)"),
+      },
+      detailsChipKey: "chip",
+      setDetailsChipKey: () => {},
+      usesFor: () => undefined,
+      cooldowns: {},
+      healthIssues: {},
+      nowTick: READ_AT,
+      refreshLocalProviderStatus: () => {},
+    } as unknown as Parameters<typeof ProviderStatusDetails>[0]["status"];
+    render(<ProviderStatusDetails status={status} />);
+    expect(badge()).toBe("Pro");
+    expect(fact("Plan")).toBeUndefined();
+    expect(fact("Credits")).toBe("$4.20");
+  });
 });

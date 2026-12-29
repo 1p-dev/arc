@@ -97,4 +97,13 @@ describe("unit vitest config", () => {
   ])("opts out of isolation for %o", (env) => {
     expect(createUnitVitestConfig(env).test?.isolate).toBe(false);
   });
+
+  it("keeps the billing-guard test inside the unit config while still excluding other src/agents suites", () => {
+    const exclude = createUnitVitestConfig({}).test?.exclude ?? [];
+    const excluded = (file: string) => exclude.some((pattern) => path.matchesGlob(file, pattern));
+    expect(excluded("src/agents/providers/model-declined-by-accounts.test.ts")).toBe(false);
+    expect(excluded("src/agents/providers/outbound-transport.test.ts")).toBe(true);
+    expect(excluded("src/agents/whole-flow/whole-flow.test.ts")).toBe(true);
+    expect(excluded("src/agents/pi-embedded-runner.test.ts")).toBe(true);
+  });
 });

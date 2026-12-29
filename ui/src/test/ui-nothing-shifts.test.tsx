@@ -6,12 +6,15 @@
  * and a card tab's body and a file tab's viewer take no room for their scroll bars. jsdom has no layout, so these pin
  * the classes that do it; the shift itself is seen in a real browser (`dev-cards/gallery-no-shift.shoot.mjs`).
  */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { ActivityDetail } from "@/components/assistant-ui/thread/ActivityDetail";
 import { AnimatedCollapse } from "@/components/assistant-ui/thread/disclosure";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { ExpandingBody } from "@/components/ui/ExpandingBody";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Wrench } from "lucide-react";
 import CodeViewer from "@/components/workspace/CodeViewer";
@@ -63,14 +66,48 @@ describe("nothing shifts", () => {
     const body = screen.getByTestId("body");
     // The animated box clips, and has no padding of its own to show at zero height.
     expect(body.className).toMatch(/\boverflow-hidden\b/);
-    expect(body.className).toMatch(/data-\[state=open\]:animate-collapsible-down/);
-    expect(body.className).toMatch(/data-\[state=closed\]:animate-collapsible-up/);
-    expect(body.className).toMatch(/motion-reduce:animate-none/);
+    // Only where motion is wanted: `motion-reduce:animate-none` beside the moves would lose to their `data-[state]`.
+    expect(body.className).toMatch(/motion-safe:data-\[state=open\]:animate-collapsible-down/);
+    expect(body.className).toMatch(/motion-safe:data-\[state=closed\]:animate-collapsible-up/);
+    expect(body.className).not.toMatch(/(?<!motion-safe:)data-\[state=(open|closed)\]:animate-/);
     expect(body.className).not.toMatch(/\bpt-2\b/);
     const inner = body.firstElementChild as HTMLElement;
     expect(inner.className).toMatch(/\bflow-root\b/);
     expect(inner.className).toMatch(/\bpt-2\b/);
     expect(inner).toHaveTextContent("Body");
+  });
+
+  it("opens the body under a row with its own button, clipped only while it moves, and takes it away when closed", () => {
+    const { rerender } = render(
+      <ExpandingBody open={false} className="pt-3">
+        <p>Body</p>
+      </ExpandingBody>,
+    );
+    expect(screen.queryByText("Body")).toBeNull();
+    rerender(
+      <ExpandingBody open className="pt-3">
+        <p>Body</p>
+      </ExpandingBody>,
+    );
+    const inner = screen.getByText("Body").parentElement as HTMLElement;
+    const moving = inner.parentElement as HTMLElement;
+    expect(inner.className).toMatch(/\bpt-3\b/);
+    expect(moving.className).toMatch(/animate-collapsible-down/);
+    expect(moving.className).toMatch(/\bflow-root\b/);
+    expect(moving.className).not.toMatch(/overflow-/);
+    // The clip it needs while it moves comes with the move.
+    const config = readFileSync(resolve(process.cwd(), "tailwind.config.ts"), "utf8");
+    for (const move of ["collapsible-down", "collapsible-up"]) {
+      const steps = config.match(new RegExp(`"${move}": \\{\\s*from: (\\{[^}]*\\}),\\s*to: (\\{[^}]*\\})`))?.slice(1);
+      expect(steps).toHaveLength(2);
+      for (const step of steps ?? []) expect(step).toContain('overflow: "hidden"');
+    }
+    rerender(
+      <ExpandingBody open={false} className="pt-3">
+        <p>Body</p>
+      </ExpandingBody>,
+    );
+    expect(screen.queryByText("Body")).toBeNull();
   });
 
   it("leaves a collapsible's body that manages its own showing as it is", () => {

@@ -35,7 +35,15 @@ export const DASHBOARD_PAGE_ID: ArcPageId = "dashboard";
 
 export const LIVE_ARC_APP_REF: AppRef = { source: "arc", name: "arc-live" };
 
-export type AppPagesState = { v: 1; pages: AppPage[] };
+export type AppPagesState = { v: 1; boardMigrated?: true; pages: AppPage[] };
+
+export function storedAppPages(pages: AppPage[]): AppPagesState {
+  return { v: 1, boardMigrated: true, pages };
+}
+
+export function isStoredAppPagesBoardMigrated(value: unknown): boolean {
+  return isPlainObject(value) && value.boardMigrated === true;
+}
 
 export const EMPTY_APP_PAGES: AppPagesState = { v: 1, pages: [] };
 
@@ -44,8 +52,8 @@ export function isBuiltInPageId(id: string): boolean {
 }
 
 /**
- * The built-in Dashboard page's default set: the real Dashboard page first, then Live arc's four views, all scoped to
- * the selected project. Returns a fresh copy so callers cannot mutate a shared template.
+ * The built-in Dashboard page's default set: the Kanban board first, then the live Running page, then Live arc's four
+ * views, all scoped to the selected project. Returns a fresh copy so callers cannot mutate a shared template.
  */
 export function defaultDashboardPage(): AppPage {
   return {
@@ -54,8 +62,14 @@ export function defaultDashboardPage(): AppPage {
     onMenu: true,
     items: [
       {
-        id: "dashboard",
-        title: "Dashboard",
+        id: "board",
+        title: "Board",
+        scope: "project",
+        what: { kind: "arc", page: "board" },
+      },
+      {
+        id: "running",
+        title: "Running",
         scope: "project",
         what: { kind: "arc", page: "dashboard" },
       },
@@ -85,6 +99,49 @@ export function defaultDashboardPage(): AppPage {
       },
     ],
   };
+}
+
+/**
+ * Non-destructive one-time upgrade for an already-customized Dashboard page: prepends the Board tab (picking a free id
+ * if `"board"` is taken), renames an untouched `"Dashboard"` tab pointing to `arc/dashboard` to `"Running"`, and keeps
+ * every custom tab intact. Leaves the page untouched if Board is already present or the page is already at max items.
+ */
+export function applyDashboardBoardUpgrade(pages: readonly AppPage[]): { pages: AppPage[]; changed: boolean } {
+  const index = pages.findIndex((page) => page.id === DASHBOARD_PAGE_ID);
+  if (index < 0) {
+    return { pages: [...pages], changed: false };
+  }
+  const dash = pages[index];
+  if (dash.items.some((item) => item.what.kind === "arc" && item.what.page === "board")) {
+    return { pages: [...pages], changed: false };
+  }
+  if (dash.items.length >= APP_PAGE_ITEMS_MAX) {
+    return { pages: [...pages], changed: false };
+  }
+  const taken = new Set(dash.items.map((item) => item.id));
+  let boardId = "board";
+  if (taken.has(boardId)) {
+    boardId = "kanban-board";
+    for (let n = 2; taken.has(boardId); n += 1) {
+      boardId = `board-${n}`;
+    }
+  }
+  const boardItem: PageItem = {
+    id: boardId,
+    title: "Board",
+    scope: "project",
+    what: { kind: "arc", page: "board" },
+  };
+  const updatedItems: PageItem[] = [
+    boardItem,
+    ...dash.items.map((item) =>
+      item.what.kind === "arc" && item.what.page === "dashboard" && item.title === "Dashboard"
+        ? { ...item, title: "Running" }
+        : item,
+    ),
+  ];
+  const nextPages = pages.map((page, i) => (i === index ? { ...page, items: updatedItems } : page));
+  return { pages: nextPages, changed: true };
 }
 
 /**
@@ -304,6 +361,17 @@ export function readAppPage(value: unknown): AppPage | null {
     onMenu: value.onMenu,
     items,
   };
+}
+
+/** Whether a stored `apps.pages` value (when present) parses cleanly as `{ v: 1, pages: AppPage[] }`. */
+export function isStoredAppPagesReadable(value: unknown): boolean {
+  if (value === undefined) {
+    return true;
+  }
+  if (!isPlainObject(value) || value.v !== 1 || !Array.isArray(value.pages)) {
+    return false;
+  }
+  return (value.pages as unknown[]).every((entry) => readAppPage(entry) !== null);
 }
 
 /** Parses stored `apps.pages` (`{ v: 1, pages: AppPage[] }`), forgiving: bad lines and repeats are dropped, caps hold. */

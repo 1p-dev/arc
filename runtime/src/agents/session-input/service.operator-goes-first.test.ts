@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { emitAgentEvent } from "../../infra/agent-events.js";
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
+import { TURN_GIVEN_BACK } from "../../infra/run-error-code.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
-import { enqueueCommandInLane } from "../../process/command-queue.js";
+import { clearCommandLane, enqueueCommandInLane, isLaneClearedForRestart } from "../../process/command-queue.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
+import { fencedSessions, liftHaltFence, onHaltFenceLifted } from "../halt-fence.js";
 import { resolveSessionLane } from "../pi-embedded-runner/lanes.js";
 import { signalEmbeddedRunSteerabilityChange } from "../pi-embedded-runner/run-steerability-signal.js";
 import {
@@ -12,9 +15,11 @@ import {
   type EmbeddedPiQueueHandle,
   setActiveEmbeddedRun,
 } from "../pi-embedded-runner/runs.js";
+import { holdQueueForSteerRestart } from "../steer-restart-hold.js";
 import { ARMED_STEER_MAX_WAIT_MS, __testingArmedSteers, cancelArmedSteer } from "../steering-armed.js";
 import { __testingPendingSteers, notifyMidTurnSteerDrained } from "../steering-pending.js";
 import { steerIntoActiveRun } from "../steering.js";
+import { SessionInputTurnFailedError } from "./outage-retry.js";
 import { createSessionInputDeliveryService } from "./service.js";
 import { createSessionInputQueueStore } from "./store.js";
 import { type QueuedSessionInput, SessionInputRefusedError } from "./types.js";
@@ -35,18 +40,20 @@ function textOf(message: { content?: unknown }): string {
   return typeof message.content === "string" ? message.content : JSON.stringify(message.content);
 }
 
-function createChat(options: { failTurnOf?: string } = {}) {
+/** `picture`: the message that has one, which no running turn can take. */
+function createChat(options: { failTurnOf?: string; picture?: string } = {}) {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
   migratePlayerOneDb(db);
   const store = createSessionInputQueueStore(db);
   const turns: Turn[] = [];
   const written: string[] = [];
+  const handedOver: string[] = [];
   let turnsTake = true;
   let failTurnOf = options.failTurnOf;
 
   /** Hold the session's lane with a run until its `end`. */
-  const run = async (key: string): Promise<void> => {
-    await enqueueCommandInLane(resolveSessionLane(SESSION_KEY), async () => {
+  const run = async (key: string, operator = false): Promise<void> => {
+    const work = async () => {
       const turn: Turn = { key, takes: turnsTake, read: [], end: () => {} };
       const take = <T extends { content?: unknown }>(message: T): T => {
         const text = textOf(message);
@@ -66,18 +73,22 @@ function createChat(options: { failTurnOf?: string } = {}) {
       await new Promise<void>((resolve) => {
         turn.end = resolve;
         turns.push(turn);
+        // A run can take messages a moment before its start is told (`pi-embedded-subscribe.handlers.ts`).
+        setTimeout(() => emitAgentEvent({ runId: key, stream: "lifecycle", data: { phase: "start" } }), 20);
       });
       clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
-    });
+    };
+    await enqueueCommandInLane(resolveSessionLane(SESSION_KEY), work, { operator });
   };
 
   const newService = () =>
     createSessionInputDeliveryService({
       store,
       hasPersisted: () => false,
+      preHalt: { heldSessions: () => fencedSessions(), shouldDrop: () => false },
       trySteer: (item, callbacks) => {
         const input = item.payload.input;
-        if (input.kind !== "user") {
+        if (input.kind !== "user" || item.idempotencyKey === options.picture) {
           return false;
         }
         const provenance = input.inputProvenance ?? item.payload.steerProvenance;
@@ -111,7 +122,13 @@ function createChat(options: { failTurnOf?: string } = {}) {
           if (item.idempotencyKey === failTurnOf) {
             throw new SessionInputRefusedError("the file is too large");
           }
-          await run(item.idempotencyKey);
+          handedOver.push(item.idempotencyKey);
+          await run(item.idempotencyKey, item.composerItem === true);
+        } catch (error) {
+          // As the agent command and the gateway report it (`given-back-turn.ts`).
+          throw isLaneClearedForRestart(error)
+            ? new SessionInputTurnFailedError(String(error), undefined, undefined, TURN_GIVEN_BACK)
+            : error;
         } finally {
           release();
         }
@@ -127,6 +144,10 @@ function createChat(options: { failTurnOf?: string } = {}) {
     db,
     store,
     turns,
+    /** What the queue has started a turn on, also one that waits in the lane. */
+    handedOver,
+    /** A turn the queue did not start. */
+    startsElsewhere: (key: string) => void run(key),
     /** Whether turns that start from now on can take a message. */
     setTurnsTake: (takes: boolean) => {
       turnsTake = takes;
@@ -154,7 +175,7 @@ function createChat(options: { failTurnOf?: string } = {}) {
         composerAuthor: { ownerAuthority: true },
       });
     },
-    agentWrites: (key: string) => {
+    agentWrites: (key: string, steerMode: "interrupt" | "defer" = "defer") => {
       written.push(key);
       return service.deliver({
         sessionKey: SESSION_KEY,
@@ -164,7 +185,7 @@ function createChat(options: { failTurnOf?: string } = {}) {
           text: key,
           inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:lead:main", origin: "operator" },
         },
-        steerMode: "defer",
+        steerMode,
       });
     },
     /** What a Stop does to the queue (`settleComposerQueueOnStop`). */
@@ -178,6 +199,13 @@ function createChat(options: { failTurnOf?: string } = {}) {
       service.resumeComposerQueue({ sessionKey: SESSION_KEY, keepFailed: true });
       turns.at(-1)?.end();
     },
+    /** A `subagents` steer that restarts the session, in the steps of `steerControlledSubagentRun`. */
+    steerRestarts: () => {
+      holdQueueForSteerRestart(SESSION_KEY, "steer");
+      clearCommandLane(resolveSessionLane(SESSION_KEY), { forRestart: true });
+      void run("steer");
+      turns.at(-1)?.end();
+    },
     snapshot: () => service.getComposerQueueSnapshot(SESSION_KEY),
   };
 }
@@ -185,17 +213,22 @@ function createChat(options: { failTurnOf?: string } = {}) {
 let chat: ReturnType<typeof createChat>;
 const settle = (ms = 2_500) => vi.advanceTimersByTimeAsync(ms);
 
-function open(options: { failTurnOf?: string } = {}) {
+function open(options: Parameters<typeof createChat>[0] = {}) {
   chat = createChat(options);
   chat.service.start();
   return chat;
 }
 
+let stopListening = () => {};
+
 beforeEach(() => {
   vi.useFakeTimers();
+  stopListening = onHaltFenceLifted(() => void chat.service.drainNow());
 });
 
 afterEach(async () => {
+  stopListening();
+  liftHaltFence(SESSION_KEY);
   chat.service.stop();
   for (const turn of chat.turns) {
     turn.end();
@@ -272,6 +305,35 @@ describe("a Stop with messages waiting", () => {
     chat.turns[1]?.end();
     await settle();
     expect(chat.turns.map((turn) => turn.key)).toEqual(["turn-one", "written-first", "from-an-agent"]);
+  });
+});
+
+describe("a steer that restarts the session with messages waiting", () => {
+  it.each(["the operator", "a teammate"])("reads what %s wrote in its order, after the steer", async (writer) => {
+    open({ picture: "with-a-picture" });
+    const writes = (key: string) =>
+      writer === "the operator" ? chat.operatorWrites(key) : chat.agentWrites(key, "interrupt");
+    chat.setTurnsTake(false);
+    chat.startsElsewhere("turn-one");
+    await settle();
+    writes("with-a-picture");
+    await settle();
+    writes("written-second");
+    await settle();
+    expect(chat.turns.map((turn) => turn.key)).toEqual(["turn-one"]);
+    expect(chat.handedOver).toEqual(["with-a-picture"]);
+
+    chat.setTurnsTake(true);
+    chat.steerRestarts();
+    await settle();
+    for (let ended = 0; ended < 4; ended += 1) {
+      chat.turns.at(-1)?.end();
+      await settle();
+    }
+
+    const readInOrder = chat.turns.flatMap((turn) => [turn.key, ...turn.read]);
+    expect(readInOrder).toEqual(["turn-one", "steer", "with-a-picture", "written-second"]);
+    expect(chat.store.countQueued()).toBe(0);
   });
 });
 

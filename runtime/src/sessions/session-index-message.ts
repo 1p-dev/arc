@@ -31,6 +31,7 @@
 import { sessionIndexOnMessage } from "../chat-catalog/session-index.js";
 import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { recordLastReply } from "../sidebar/last-reply-store.js";
 import { setAuthoritativeSessionTitle } from "./session-title-authority.js";
 import { evaluateTranscriptMessageVisibility } from "./unread-visible-text-runtime.js";
 
@@ -75,6 +76,8 @@ export function indexTranscriptMessage(params: {
       unread: visibility.unread,
       ...(unreadWithoutPreview ? { unreadWithoutPreview: true } : {}),
     });
+    // Before the event, so whoever reads the row again on it finds the new line.
+    recordLastReply({ sessionKey, agentId, message: params.message, visibility });
     // Lineage on the event, as on session_start: it is what lets the team
     // view ignore every unrelated chat's messages and still catch a helper
     // spawned for the open chat before its first answer.

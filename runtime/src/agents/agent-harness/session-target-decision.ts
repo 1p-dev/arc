@@ -500,10 +500,9 @@ function checkModelCompatibleWithHarness(
   if (harness === "arc" || isEndpointRoutedHarness(harness)) {
     const providerAsHarness = isHarnessId(modelRef.provider) ? HARNESSES[modelRef.provider] : undefined;
     if (providerAsHarness?.models.own) {
-      const targetLabel = harness === "arc" ? "Arc" : HARNESSES[harness].displayName;
       return no(
         "harness_model_incompatible",
-        `${targetLabel} cannot run ${providerAsHarness.displayName}'s fixed-login model ${modelRef.shown}. Nothing was started.`,
+        `${modelRef.shown} runs only in ${providerAsHarness.displayName}. Nothing was started.`,
       );
     }
     return undefined;

@@ -6,6 +6,7 @@ import {
   EditorToolbar,
 } from "@/components/MarkdownEditor";
 import { ActionButtons, AutoGrowTextarea, ModeToggle } from "@/components/md-editor-controls";
+import { QuietScroller } from "@/components/QuietScroller";
 import { FILE_PAGE_MARGIN } from "@/components/workspace/file-page-margin";
 import { cn } from "@/lib/utils";
 import "@/components/markdown/file-editor.css";
@@ -76,7 +77,7 @@ export function FullscreenMdEditor({
           </div>
 
           {/* Editor area */}
-          <div className="flex-1 overflow-y-auto">
+          <QuietScroller frameClassName="flex-1" className="overflow-y-auto">
             <div className={cn("py-8", FILE_PAGE_MARGIN)}>
               <div className="bg-card border border-border rounded-xl shadow-sm">
                 <div className="p-8">
@@ -87,7 +88,7 @@ export function FullscreenMdEditor({
                 </div>
               </div>
             </div>
-          </div>
+          </QuietScroller>
         </MarkdownEditorRoot>
       ) : (
         <>
@@ -105,7 +106,7 @@ export function FullscreenMdEditor({
           </div>
 
           {/* Raw textarea */}
-          <div className="flex-1 overflow-y-auto">
+          <QuietScroller frameClassName="flex-1" className="overflow-y-auto">
             <div className={cn("py-8", FILE_PAGE_MARGIN)}>
               <div className="bg-card border border-border rounded-xl shadow-sm">
                 <div className="p-8">
@@ -119,7 +120,7 @@ export function FullscreenMdEditor({
                 </div>
               </div>
             </div>
-          </div>
+          </QuietScroller>
         </>
       )}
     </div>,

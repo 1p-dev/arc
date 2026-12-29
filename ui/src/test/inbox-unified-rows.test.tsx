@@ -11,6 +11,9 @@ const mocks = vi.hoisted(() => ({
   navigateInProject: vi.fn(),
   runAction: vi.fn(async () => undefined),
   markRead: vi.fn(async () => true),
+  gatewayRequest: vi.fn(async (method: string, params?: { sessionKey?: string }) =>
+    method === "session_index.get" ? { ok: true, payload: { session: mocks.catalogue.get(params?.sessionKey ?? "") ?? null } } : { ok: true },
+  ),
   getJob: vi.fn(async () => null as unknown),
   play: vi.fn(async (_tone?: string) => undefined),
   messages: [] as Array<Record<string, unknown>>,
@@ -21,9 +24,7 @@ vi.mock("@/gateway/hooks", () => ({
   useGateway: () => ({
     id: "gateway",
     status: "connected",
-    request: vi.fn(async (method: string, params?: { sessionKey?: string }) =>
-      method === "session_index.get" ? { ok: true, payload: { session: mocks.catalogue.get(params?.sessionKey ?? "") ?? null } } : { ok: true },
-    ),
+    request: mocks.gatewayRequest,
     on: (event: string, handler: (payload: unknown) => void) => {
       let set = mocks.listeners.get(event);
       if (!set) {
@@ -155,6 +156,7 @@ beforeEach(() => {
   mocks.navigateInProject.mockClear();
   mocks.runAction.mockClear();
   mocks.markRead.mockReset().mockResolvedValue(true);
+  mocks.gatewayRequest.mockClear();
   mocks.getJob.mockReset().mockResolvedValue(null);
   mocks.play.mockClear();
   mocks.messages = [];
@@ -298,6 +300,7 @@ describe("Action prompts run through the action runner", () => {
       openRow("entry:request-1");
       await waitFor(() => expect(mocks.runAction).toHaveBeenCalledTimes(1));
       expect(mocks.runAction).toHaveBeenCalledWith(expect.objectContaining({ id: "request-1", action }));
+      expect(mocks.gatewayRequest).toHaveBeenCalledWith("operator.markNoticesRead", { requestIds: ["request-1"] });
       // It never falls through to the entry's own view.
       expect(location()).toBe("/");
     });

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { INBOX_BADGE_FILL } from "@/components/inbox-unified/inbox-badge";
+import { COUNT_CIRCLE_FILL } from "@/lib/count-circle-tone";
 
 /**
  * Operator report, 2026-09-18: text across the UI looked blurry in Brave on
@@ -170,14 +171,13 @@ describe("ClearType guards", () => {
     const badge = nav.match(/<span\s+className=\{cn\(\s*"[^"]*min-w-\[18px\][^"]*",[^}]*\)\}\s*>\s*\{badge\.text\}/);
     expect(badge, "the run-count badge").not.toBeNull();
     expect(badge![0]).toContain("badge.fill");
-    expect(nav).toContain('fill: "bg-primary text-primary-foreground"');
-    expect(Object.values(INBOX_BADGE_FILL)).toEqual(["bg-destructive text-destructive-foreground", "bg-primary text-primary-foreground"]);
+    expect(nav).toContain("fill: COUNT_CIRCLE_FILL");
+    expect(nav).not.toContain('fill: "bg-primary text-primary-foreground"');
+    expect(Object.values(INBOX_BADGE_FILL)).toEqual(["bg-destructive text-destructive-foreground", COUNT_CIRCLE_FILL]);
+    expect(COUNT_CIRCLE_FILL).not.toMatch(/transparent|opacity|\/\d|\/0?\.\d/);
     expect(badge![0]).not.toMatch(/bg-\[[^\]]*\/0?\.\d+\)\]|bg-[a-z-]+\/\d+/);
-    // The New chat row's scoped-agent suffix (" – Mai") dimmed by alpha on
-    // the active row; it takes the opaque muted tone in every state.
-    const sidebar = readFileSync("src/components/sidebar/Sidebar.tsx", "utf8");
-    expect(sidebar).not.toContain("text-sidebar-primary-foreground/70");
-    // Both places that name the agent (the nav node, the pinned row) keep the tone; the pinned row's name is null under All projects.
-    expect(sidebar.match(/<span className="text-muted-foreground"> – \{(?:scopedAgentName|newChatAgentName)\}<\/span>/g)).toHaveLength(2);
+    const cornerSegments = readFileSync("src/components/shell/corner-segments.tsx", "utf8");
+    expect(cornerSegments).toContain("COUNT_CIRCLE_FILL");
+    expect(cornerSegments).not.toContain('bg-primary px-1 text-[10px]');
   });
 });

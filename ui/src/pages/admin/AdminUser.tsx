@@ -18,24 +18,25 @@ import { UserThemeSection } from "./user/UserThemeSection";
  * chats › Display with the other settings for every chat.
  *
  * Two sections: You (the operator as their contact card shows them, with the
- * way to that card) and Theme (Light, Dark or System).
+ * way to that card) and Appearance (Theme: Light, Dark or System; and Compact Sidebar).
  */
 const USER_ASSIST_DEF = defineAssist({
   id: "admin-user",
   title: "User",
   coverage: {
     level: "partial",
-    notes: "The operator's name, line and picture are on their contact card; the theme is a browser-local switch. The working animation's switch moved to Chat settings › All chats › Display.",
+    notes: "The operator's name, line and picture are on their contact card; Theme is a browser-local switch and Compact Sidebar is synced across browsers. The working animation's switch moved to Chat settings › All chats › Display.",
   },
   summary:
     "Admin > User: under You, the operator as Arc shows them (their picture, name and the line under it, " +
     "read from their own contact card in Contacts) with an Open your contact card button, since the card is where " +
     "they are edited (shown in the sidebar user card, beside their chat messages and to their connections); under " +
-    "Theme, the browser-local Light, Dark or System choice. Whether the working animation (the cubes behind the chat " +
+    "Appearance, the browser-local Light, Dark or System theme choice and the Compact Sidebar toggle (single-column " +
+    "sidebar without the left icon bar, kept across browsers). Whether the working animation (the cubes behind the chat " +
     "input while an agent works) plays is in a chat's Chat settings, under All chats › Display. The installation's own " +
     "name, logo and app icon are on Admin > Branding.",
   skills: ["ui-site"],
-  panel: { autoOpen: true, title: "User", placeholder: "Ask about your name or theme…" },
+  panel: { autoOpen: true, title: "User", placeholder: "Ask about your name, theme or sidebar layout…" },
 });
 
 export default function AdminUser() {
@@ -53,7 +54,7 @@ export default function AdminUser() {
               title="Help with your user settings"
             />
           )}
-          description="Your name and picture as others see them, and the theme for this browser."
+          description="Your name and picture as others see them, your theme and your sidebar layout."
         />
       )}
     >

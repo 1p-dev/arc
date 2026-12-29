@@ -7,12 +7,14 @@ import { escapeRegExp } from "../utils.js";
 import {
   MOVE_CODE_PREFIXES,
   type ExportPhase,
+  type FullRestoreLeftOut,
   type ImportPhase,
   type ImportStatusErrorCode,
   type ImportStatusV7,
   type MoveRefusal,
   type PreviewBlocker,
   type PreviewBlockerCode,
+  type PreviewItemProblemCode,
   type PullState,
 } from "./full-contracts.js";
 import { SECRET_SENTINEL } from "./redact.js";
@@ -25,6 +27,111 @@ const FILE_TOKEN_RE = /\/__files__\/[^\s"'<>]+/g;
 /** Replaces a move code or a tokened download path inside free text. */
 export function scrubBackupStatusText(text: string): string {
   return text.replace(MOVE_CODE_RE, SECRET_SENTINEL).replace(FILE_TOKEN_RE, `/__files__/${SECRET_SENTINEL}`);
+}
+
+/** Longest archive-supplied name shown inline before it is cut with an ellipsis. */
+export const BACKUP_NAME_LIMIT = 40;
+
+function codePointsOf(text: string): string[] {
+  const points: string[] = [];
+  for (const point of text) {
+    points.push(point);
+  }
+  return points;
+}
+
+/**
+ * Cleans a name someone else chose (a backup's item name, chat title or
+ * fallback id) so it cannot read as markdown, a link, a quote boundary or a
+ * leaked credential: NFKC, move/file tokens scrubbed, control/format/bidi and
+ * line separators replaced with spaces, markdown/link syntax and quote
+ * characters removed, URLs removed, whitespace collapsed and length capped.
+ */
+export function cleanBackupName(name: string): string {
+  // Preserve a single trailing ellipsis across NFKC (which otherwise expands
+  // `\u2026` to `...` and turns an already-capped 40-char name into `.…`).
+  const trimmed = name.trimEnd();
+  const trailingEllipsis = trimmed.endsWith("\u2026");
+  const source = trailingEllipsis ? trimmed.slice(0, -1) : name;
+  const plain = scrubBackupStatusText(source.normalize("NFKC"))
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/[*_`[\]()<>#|~\\!"'\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u00AB\u00BB\u2039\u203A]/gu, "")
+    // After markdown is gone, so "ht*tp://" cannot become a link once "*" is dropped.
+    .replace(/https?:\/\/\S*|www\.\S*/giu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  const points = codePointsOf(plain);
+  if (points.length > BACKUP_NAME_LIMIT) {
+    return `${points
+      .slice(0, BACKUP_NAME_LIMIT - 1)
+      .join("")
+      .trimEnd()}\u2026`;
+  }
+  if (trailingEllipsis && points.length > 0) {
+    const stem =
+      points.length >= BACKUP_NAME_LIMIT
+        ? points
+            .slice(0, BACKUP_NAME_LIMIT - 1)
+            .join("")
+            .trimEnd()
+        : plain;
+    return `${stem}\u2026`;
+  }
+  return plain;
+}
+
+/** Wraps a cleaned archive-supplied name in curly quotation marks (“ ”). */
+export function quoteBackupName(name: string): string {
+  return `\u201C${cleanBackupName(name) || "unnamed"}\u201D`;
+}
+
+const GO_LIVE_QUOTED_ITEM =
+  /^(scheduled task|flow|webhook|plugin|hook|A2A pairing|channel)\s+\u201C([^\u201D]*)\u201D:\s*(.*)$/;
+const GO_LIVE_ITEM_PREFIX = /^(scheduled task|flow|webhook|plugin|hook|A2A pairing|channel)\s+/;
+const GO_LIVE_OWN_GROUP_PREFIX = /^(channels|phone lines|hooks|hosted apps|tidying up|restart):\s*(.*)$/;
+
+function cleanGoLiveReason(reason: string): string {
+  return scrubBackupStatusText(reason.normalize("NFKC"))
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/[*_`[\]()<>#|~\\]/gu, "")
+    .replace(/https?:\/\/\S*|www\.\S*/giu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
+/**
+ * Ensures any Go live failure string keeps archive-supplied item names (and
+ * fallback ids) cleaned and wrapped in “ ”, both on the page and in notices.
+ */
+export function formatGoLiveFailure(entry: string): string {
+  const normalized = entry.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").trim();
+  const alreadyQuoted = GO_LIVE_QUOTED_ITEM.exec(normalized);
+  if (alreadyQuoted) {
+    const [, kind, rawName, rawReason] = alreadyQuoted;
+    const reason = cleanGoLiveReason(rawReason);
+    return reason ? `${kind} ${quoteBackupName(rawName)}: ${reason}` : `${kind} ${quoteBackupName(rawName)}`;
+  }
+  const ownGroup = GO_LIVE_OWN_GROUP_PREFIX.exec(normalized);
+  if (ownGroup) {
+    const [, label, rawReason] = ownGroup;
+    const reason = cleanGoLiveReason(rawReason);
+    return reason ? `${label}: ${reason}` : label;
+  }
+  const itemPrefix = GO_LIVE_ITEM_PREFIX.exec(normalized);
+  if (itemPrefix) {
+    const kind = itemPrefix[1];
+    const rest = normalized.slice(itemPrefix[0].length);
+    const sep = rest.indexOf(": ");
+    const colon = sep >= 0 ? sep : rest.indexOf(":");
+    if (colon >= 0) {
+      const rawName = rest.slice(0, colon);
+      const rawReason = rest.slice(colon + 1);
+      const reason = cleanGoLiveReason(rawReason);
+      return reason ? `${kind} ${quoteBackupName(rawName)}: ${reason}` : `${kind} ${quoteBackupName(rawName)}`;
+    }
+    return `${kind} ${quoteBackupName(rest)}`;
+  }
+  return quoteBackupName(normalized);
 }
 
 /** Decimal byte sizes matching the Backups page (`ui/src/lib/bytes.ts`). */
@@ -83,6 +190,14 @@ export const MOVE_REFUSAL_WORDS: Record<MoveRefusal, string> = {
     "The old instance has no public address, so it can't send a move. Download the backup there instead.",
   part_too_large: "Part of this backup is too large to move. Download the backup instead.",
   too_new: "This backup is from a newer version of Arc. Update this instance first.",
+};
+
+/** Plain words for each preview item problem, matching `ui/src/gateway/backupWords.ts`. */
+export const PREVIEW_ITEM_PROBLEM_WORDS: Record<PreviewItemProblemCode, string> = {
+  missing_file: "its file isn't in the backup",
+  checksum_mismatch: "its file was changed after the backup was made",
+  too_large: "its file is larger than a restore can read",
+  unsafe_path: "it points outside the backup",
 };
 
 const INSTANCE_UNRESTORABLE_WORDS =
@@ -245,4 +360,18 @@ export function formatImportProgressLine(input: ImportProgressInput): string {
     return `${phaseLabel} — ${parts}, ${bytes}; blocked: ${scrubBackupStatusText(blocker)}`;
   }
   return `${phaseLabel} — ${parts}, ${bytes}`;
+}
+
+/** Exact number of non-instance items a full restore did not restore across every group. */
+export function countFullRestoreLeftOut(leftOut: FullRestoreLeftOut | null | undefined): number {
+  if (!leftOut) {
+    return 0;
+  }
+  return (
+    leftOut.engram.total +
+    (leftOut.collidingChats?.total ?? 0) +
+    leftOut.alreadyHere.total +
+    leftOut.missingDep.total +
+    leftOut.other.total
+  );
 }

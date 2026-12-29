@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { HarnessPoolListEntry, HarnessPoolSession, HarnessPoolView, HarnessReadyAccount } from "@/gateway/harnessPool";
+import { HARNESS_STATUS_OFF_CLASS } from "@/lib/harness-pill-classes";
+import {
+  joinProviderNames,
+  providerSwitchedOffLead,
+  switchedOffProviderNames,
+} from "@/pages/admin/harnesses/harness-ready-words";
+import { block, contrast, rgb, token } from "@/test/helpers/token-contrast";
 import {
   CODERS_TAB_PATH,
   coolingChip,
@@ -162,6 +169,125 @@ describe("standing and session names", () => {
     const withReady = view({ readyAccounts: [ready("a", { state: "only-when-picked" }), ready("b")] });
     expect(poolStandingSummary(withReady, NOW)).toEqual({ text: "1 ready", tone: "ok" });
     expect(countHarnessWarnings({ claude: withReady }, NOW)).toBe(0);
+  });
+
+  it("reports provider-switched-off when nothing is ready, and stays green with one ready of two", () => {
+    const providerOff = view({
+      harness: "codex",
+      readyAccounts: [
+        ready("openai-codex:work", {
+          provider: "openai-codex",
+          state: "provider-switched-off",
+        }),
+      ],
+    });
+    expect(standingOf(providerOff.readyAccounts![0], NOW)).toBe("provider-switched-off");
+    expect(poolStandingSummary(providerOff, NOW)).toEqual({ text: "Provider switched off", tone: "provider-off" });
+    expect(countHarnessWarnings({ codex: providerOff }, NOW)).toBe(1);
+
+    const mixedOff = view({
+      harness: "codex",
+      readyAccounts: [
+        ready("openai-codex:work", { provider: "openai-codex", state: "ready" }),
+        ready("gemini:work", {
+          provider: "gemini",
+          state: "provider-switched-off",
+        }),
+      ],
+    });
+    expect(poolStandingSummary(mixedOff, NOW)).toEqual({ text: "1 ready", tone: "ok" });
+    expect(countHarnessWarnings({ codex: mixedOff }, NOW)).toBe(0);
+
+    // Mixed pool where the harness's own provider is switched off beside another provider's ready sign-in:
+    // judge on the harness's own rows only, never report "1 ready".
+    const codexOwnOffOtherReady = view({
+      harness: "codex",
+      poolHasOwnAccounts: true,
+      readyAccounts: [
+        ready("openai-codex:work", { provider: "openai-codex", state: "provider-switched-off", served: true }),
+        ready("anthropic:work", { provider: "anthropic", state: "ready", served: false }),
+      ],
+    });
+    expect(poolStandingSummary(codexOwnOffOtherReady, NOW)).toEqual({
+      text: "Provider switched off",
+      tone: "provider-off",
+    });
+    expect(countHarnessWarnings({ codex: codexOwnOffOtherReady }, NOW)).toBe(1);
+
+    // Own accounts all resting (cooling): reads as cooling, never falls back to another provider (ready or off).
+    const codexOwnRestingOtherReady = view({
+      harness: "codex",
+      poolHasOwnAccounts: true,
+      readyAccounts: [
+        ready("openai-codex:work", {
+          provider: "openai-codex",
+          state: "cooling",
+          restingUntil: NOW + 60 * MIN,
+          served: true,
+        }),
+        ready("anthropic:work", { provider: "anthropic", state: "ready", served: false }),
+      ],
+    });
+    expect(poolStandingSummary(codexOwnRestingOtherReady, NOW)).toEqual({ text: "1 cooling", tone: "cooling" });
+    expect(countHarnessWarnings({ codex: codexOwnRestingOtherReady }, NOW)).toBe(1);
+
+    const codexOwnRestingOtherOff = view({
+      harness: "codex",
+      poolHasOwnAccounts: true,
+      readyAccounts: [
+        ready("openai-codex:work", {
+          provider: "openai-codex",
+          state: "cooling",
+          restingUntil: NOW + 60 * MIN,
+          served: true,
+        }),
+        ready("anthropic:work", { provider: "anthropic", state: "provider-switched-off", served: false }),
+      ],
+    });
+    expect(poolStandingSummary(codexOwnRestingOtherOff, NOW)).toEqual({ text: "1 cooling", tone: "cooling" });
+    expect(countHarnessWarnings({ codex: codexOwnRestingOtherOff }, NOW)).toBe(1);
+
+    // Harness with no own account in the pool (or OpenCode without a rule): counts every row as today.
+    const opencodeNoOwn = view({
+      harness: "opencode",
+      readyAccounts: [ready("anthropic:work", { provider: "anthropic", state: "ready", served: false })],
+    });
+    expect(poolStandingSummary(opencodeNoOwn, NOW)).toEqual({ text: "1 ready", tone: "ok" });
+    expect(countHarnessWarnings({ opencode: opencodeNoOwn }, NOW)).toBe(0);
+  });
+
+  it("formats provider-switched-off words and keeps pill contrast at 4.5:1 or better", () => {
+    expect(joinProviderNames(["ChatGPT"])).toBe("ChatGPT");
+    expect(joinProviderNames(["ChatGPT", "Claude"])).toBe("ChatGPT and Claude");
+    expect(joinProviderNames(["ChatGPT", "Claude", "OpenAI"])).toBe("ChatGPT, Claude and OpenAI");
+
+    expect(
+      switchedOffProviderNames(
+        [
+          ready("openai-codex:a", { provider: "openai-codex", state: "provider-switched-off" }),
+          ready("anthropic:via:cliproxy:a1", {
+            provider: "anthropic",
+            state: "provider-switched-off",
+            switchedOffProvider: "cliproxy",
+          }),
+        ],
+        NOW,
+      ),
+    ).toEqual(["ChatGPT", "CLIProxyAPI"]);
+    expect(providerSwitchedOffLead(["ChatGPT"])).toBe(
+      "ChatGPT is switched off, so requests to it are refused. Switch it on in",
+    );
+    expect(providerSwitchedOffLead(["ChatGPT", "Claude"])).toBe(
+      "ChatGPT and Claude are switched off, so requests to them are refused. Switch them on in",
+    );
+
+    expect(HARNESS_STATUS_OFF_CLASS).toContain("--all-projects");
+    const light = block(":root");
+    const dark = block(".dark");
+    for (const body of [light, dark]) {
+      const offBg = rgb(token(body, "all-projects"));
+      expect(contrast(offBg, [255, 255, 255])).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it("names a session's account from readyAccounts or list, falling back to provider display name", () => {

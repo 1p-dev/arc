@@ -20,6 +20,7 @@ import type { WorkspaceBootstrapFile } from "./workspace.js";
 const OWNER_TURN = { origin: { origin: "operator" as const, passedOn: false } };
 
 let runCliAgent: typeof import("./cli-runner.js").runCliAgent;
+let enqueueCliRun: typeof import("./cli-runner/helpers.js").enqueueCliRun;
 let resolveCliNoOutputTimeoutMs: typeof import("./cli-runner/helpers.js").resolveCliNoOutputTimeoutMs;
 
 const hoisted = vi.hoisted(() => {
@@ -38,6 +39,9 @@ const hoisted = vi.hoisted(() => {
       bootstrapFiles: [],
       contextFiles: [],
     })),
+    bundleMcpCleanupObserver: undefined as
+      | { mcpConfigDir?: string; cleanupCalls: number; onPrepared?: () => void }
+      | undefined,
   };
 });
 const { supervisorSpawnMock, deliverSystemSessionInputMock } = hoisted;
@@ -66,6 +70,34 @@ vi.mock("./bootstrap-files.js", () => ({
   makeBootstrapWarn: () => () => {},
   resolveBootstrapContextForRun: hoisted.resolveBootstrapContextForRunMock,
 }));
+
+vi.mock("./cli-runner/bundle-mcp.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./cli-runner/bundle-mcp.js")>();
+  return {
+    ...actual,
+    prepareCliBundleMcpConfig: async (
+      params: Parameters<typeof actual.prepareCliBundleMcpConfig>[0],
+    ): ReturnType<typeof actual.prepareCliBundleMcpConfig> => {
+      const prepared = await actual.prepareCliBundleMcpConfig(params);
+      const observer = hoisted.bundleMcpCleanupObserver;
+      if (observer) {
+        observer.mcpConfigDir = prepared.mcpConfigDir;
+        observer.onPrepared?.();
+        if (prepared.cleanup) {
+          const originalCleanup = prepared.cleanup;
+          return {
+            ...prepared,
+            cleanup: async () => {
+              observer.cleanupCalls += 1;
+              await originalCleanup();
+            },
+          };
+        }
+      }
+      return prepared;
+    },
+  };
+});
 
 type MockRunExit = {
   reason: "manual-cancel" | "overall-timeout" | "no-output-timeout" | "spawn-error" | "signal" | "exit";
@@ -106,8 +138,9 @@ describe("runCliAgent with process supervisor", () => {
       bootstrapFiles: [],
       contextFiles: [],
     });
+    hoisted.bundleMcpCleanupObserver = undefined;
     ({ runCliAgent } = await import("./cli-runner.js"));
-    ({ resolveCliNoOutputTimeoutMs } = await import("./cli-runner/helpers.js"));
+    ({ enqueueCliRun, resolveCliNoOutputTimeoutMs } = await import("./cli-runner/helpers.js"));
   });
 
   it("runs CLI through supervisor and returns payload", async () => {
@@ -738,6 +771,178 @@ describe("runCliAgent with process supervisor", () => {
     const input = supervisorSpawnMock.mock.calls[0]?.[0] as { cwd?: string };
     expect(input.cwd).toBe(path.resolve(fallbackWorkspace));
   });
+
+  it("withdraws a queued CLI run before it starts without calling onRunStarted or spawning", async () => {
+    const firstEntered = createDeferred<void>();
+    const releaseFirst = createDeferred<void>();
+    const firstRun = enqueueCliRun("codex-cli", async () => {
+      firstEntered.resolve();
+      await releaseFirst.promise;
+      return "first-done";
+    });
+    await firstEntered.promise;
+
+    const withdraw = new AbortController();
+    const onRunStarted = vi.fn();
+    const secondRun = runCliAgent({
+      turn: OWNER_TURN,
+      sessionId: "s-cli-withdraw",
+      sessionKey: "agent:main:main",
+      sessionFile: "/tmp/session.jsonl",
+      workspaceDir: "/tmp",
+      prompt: "queued behind first",
+      provider: "codex-cli",
+      model: "gpt-5.2-codex",
+      timeoutMs: 5_000,
+      runId: "run-cli-withdraw",
+      withdrawSignal: withdraw.signal,
+      onRunStarted,
+    });
+
+    // Allow runCliAgent to reach enqueueCliRun and park behind firstRun.
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(onRunStarted).not.toHaveBeenCalled();
+    expect(supervisorSpawnMock).not.toHaveBeenCalled();
+
+    withdraw.abort(new Error("operator takes precedence"));
+    await expect(secondRun).rejects.toMatchObject({
+      name: "CommandLaneWithdrawnError",
+      commandLaneCancelled: true,
+    });
+    expect(onRunStarted).not.toHaveBeenCalled();
+    expect(supervisorSpawnMock).not.toHaveBeenCalled();
+
+    releaseFirst.resolve();
+    await expect(firstRun).resolves.toBe("first-done");
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(onRunStarted).not.toHaveBeenCalled();
+    expect(supervisorSpawnMock).not.toHaveBeenCalled();
+  });
+
+  it("does not withdraw a CLI run once it has entered the queue slot and called onRunStarted", async () => {
+    const spawned = createDeferred<void>();
+    const finishExit = createDeferred<MockRunExit>();
+    supervisorSpawnMock.mockImplementationOnce(async () => {
+      spawned.resolve();
+      return {
+        runId: "run-supervisor-started",
+        pid: 4321,
+        startedAtMs: Date.now(),
+        stdin: undefined,
+        wait: () => finishExit.promise,
+        cancel: vi.fn(),
+      };
+    });
+
+    const withdraw = new AbortController();
+    const onRunStarted = vi.fn();
+    const runPromise = runCliAgent({
+      turn: OWNER_TURN,
+      sessionId: "s-cli-started",
+      sessionKey: "agent:main:main",
+      sessionFile: "/tmp/session.jsonl",
+      workspaceDir: "/tmp",
+      prompt: "already running",
+      provider: "codex-cli",
+      model: "gpt-5.2-codex",
+      timeoutMs: 5_000,
+      runId: "run-cli-started",
+      withdrawSignal: withdraw.signal,
+      onRunStarted,
+    });
+
+    await spawned.promise;
+    expect(onRunStarted).toHaveBeenCalledTimes(1);
+
+    withdraw.abort(new Error("operator takes precedence"));
+    finishExit.resolve({
+      reason: "exit",
+      exitCode: 0,
+      exitSignal: null,
+      durationMs: 10,
+      stdout: "finished",
+      stderr: "",
+      timedOut: false,
+      noOutputTimedOut: false,
+    });
+
+    const result = await runPromise;
+    expect(result.payloads?.[0]?.text).toBe("finished");
+  });
+
+  it.each(["after prepareCliBundleMcpConfig", "after resolveBootstrapContextForRun"] as const)(
+    "cleans up preparedBackend temp dir when withdrawn %s",
+    async (withdrawPoint) => {
+      const tempWorkspace = await fs.mkdtemp(path.join(os.tmpdir(), "cli-runner-mcp-withdraw-"));
+      const mcpConfigPath = path.join(tempWorkspace, "existing-mcp.json");
+      await fs.writeFile(
+        mcpConfigPath,
+        `${JSON.stringify({ mcpServers: { demo: { command: "echo" } } }, null, 2)}\n`,
+        "utf-8",
+      );
+      const withdraw = new AbortController();
+      const observer: { mcpConfigDir?: string; cleanupCalls: number; onPrepared?: () => void } = {
+        cleanupCalls: 0,
+        ...(withdrawPoint === "after prepareCliBundleMcpConfig"
+          ? {
+              onPrepared: () => {
+                withdraw.abort(new Error("operator takes precedence"));
+              },
+            }
+          : {}),
+      };
+      hoisted.bundleMcpCleanupObserver = observer;
+      if (withdrawPoint === "after resolveBootstrapContextForRun") {
+        hoisted.resolveBootstrapContextForRunMock.mockImplementationOnce(async () => {
+          withdraw.abort(new Error("operator takes precedence"));
+          return { bootstrapFiles: [], contextFiles: [] };
+        });
+      }
+      const cfg: PlayerOneConfig = {
+        agents: {
+          defaults: {
+            cliBackends: {
+              "claude-cli": {
+                command: "claude",
+                args: ["--mcp-config", mcpConfigPath, "-p"],
+              },
+            },
+          },
+        },
+      };
+
+      try {
+        await expect(
+          runCliAgent({
+            turn: OWNER_TURN,
+            sessionId: "s-cli-mcp-cleanup",
+            sessionKey: "agent:main:main",
+            sessionFile: "/tmp/session.jsonl",
+            workspaceDir: tempWorkspace,
+            config: cfg,
+            prompt: "withdrawn before cli exec",
+            provider: "claude-cli",
+            model: "opus",
+            timeoutMs: 5_000,
+            runId: "run-cli-mcp-cleanup",
+            withdrawSignal: withdraw.signal,
+          }),
+        ).rejects.toMatchObject({
+          name: "CommandLaneWithdrawnError",
+          commandLaneCancelled: true,
+        });
+        expect(observer.cleanupCalls).toBe(1);
+        expect(observer.mcpConfigDir).toBeTruthy();
+        if (observer.mcpConfigDir) {
+          await expect(fs.stat(observer.mcpConfigDir)).rejects.toThrow();
+        }
+        expect(supervisorSpawnMock).not.toHaveBeenCalled();
+      } finally {
+        hoisted.bundleMcpCleanupObserver = undefined;
+        await fs.rm(tempWorkspace, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("resolveCliNoOutputTimeoutMs", () => {

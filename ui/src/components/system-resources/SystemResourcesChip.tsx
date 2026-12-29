@@ -112,7 +112,7 @@ export function SystemResourcesChip({
     : resourceAlert
       ? "text-destructive-foreground"
       : tone === "warn"
-        ? "text-[hsl(var(--status-warn))]"
+        ? "text-[hsl(var(--tone-warning-fg))]"
         : neutralMemClass;
   const percentClass = memNearMax || cpuNearMax
     ? `${resourceAlert ? "text-destructive-foreground" : "text-destructive"} ${pulseClass}`

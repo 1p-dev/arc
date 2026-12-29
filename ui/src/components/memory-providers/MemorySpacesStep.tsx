@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
+import { QuietScroller } from "@/components/QuietScroller";
 import { FRAME_SCROLLER } from "@/components/add-account/frame";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { Button } from "@/components/ui/button";
@@ -132,7 +133,7 @@ export function MemorySpacesStep({
         </DialogHeader>
         {close}
       </div>
-      <div className={`min-h-0 flex-1 px-[var(--add-account-gutter,1.5rem)] py-5 ${FRAME_SCROLLER}`}>
+      <QuietScroller frameClassName="flex-1" className={`px-[var(--add-account-gutter,1.5rem)] py-5 ${FRAME_SCROLLER}`}>
         {notice ? <div className="mb-4">{notice}</div> : null}
         <div className={SECTION_LIST_CLASS}>
         {spaces.map((space) => {
@@ -219,7 +220,7 @@ export function MemorySpacesStep({
           );
         })}
         </div>
-      </div>
+      </QuietScroller>
       {incomplete.length > 0 ? (
         <p className="shrink-0 px-[var(--add-account-gutter,1.5rem)] pb-2 text-xs text-muted-foreground" data-space-incomplete>
           Choose the projects for {incomplete.map((space) => space.title).join(", ")}.

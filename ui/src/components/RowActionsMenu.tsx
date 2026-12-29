@@ -266,6 +266,7 @@ export function RowActionsDropdown({
   onOpenChange,
   align = "end",
   side,
+  sideOffset,
   triggerClassName,
   ariaLabel = "Row actions",
   trigger,
@@ -273,6 +274,7 @@ export function RowActionsDropdown({
   arrow,
   arrowPadding,
   contentClassName,
+  rowClassName,
   sheetTitle,
 }: {
   items: RowAction[];
@@ -280,6 +282,8 @@ export function RowActionsDropdown({
   onOpenChange?: (open: boolean) => void;
   align?: "start" | "center" | "end";
   side?: "top" | "right" | "bottom" | "left";
+  /** Distance from the trigger edge (DropdownMenuContent's default when unset). */
+  sideOffset?: number;
   triggerClassName?: string;
   ariaLabel?: string;
   /** Custom trigger element (rendered asChild) in place of the default ⋮ button. */
@@ -292,6 +296,8 @@ export function RowActionsDropdown({
   arrowPadding?: number;
   /** Replaces the default `w-44` content width class. */
   contentClassName?: string;
+  /** Additional classes applied to each menu row (for example `DRAWER_ROW` in the phone drawer). */
+  rowClassName?: string;
   /**
    * On a phone and in the side panel, open the whole menu as a bottom sheet
    * with this title (thumb-sized rows) instead of a dropdown. For a page's
@@ -367,8 +373,9 @@ export function RowActionsDropdown({
                   aria-checked={action.checked}
                   disabled={action.disabled}
                   className={cn(
-                    "flex min-h-11 w-full items-center px-4 text-left text-sm transition-colors hover:bg-accent disabled:opacity-50",
+                    "flex min-h-11 w-full items-center px-4 text-left text-sm transition-colors hover:bg-accent disabled:text-muted-foreground",
                     itemClassName(action),
+                    rowClassName,
                   )}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -397,8 +404,9 @@ export function RowActionsDropdown({
       <DropdownMenuContent
         align={align}
         side={side}
-        arrow={arrow}
         // Only when given: an explicit undefined would replace the content's own default.
+        {...(sideOffset === undefined ? {} : { sideOffset })}
+        arrow={arrow}
         {...(arrowPadding === undefined ? {} : { arrowPadding })}
         className={contentClassName ?? "w-44"}
         // See RowActionsContextMenu: an inline editor the action opened keeps
@@ -412,14 +420,14 @@ export function RowActionsDropdown({
             {action.submenu && sheets ? (
               <DropdownMenuItem
                 disabled={action.disabled}
-                className={itemClassName(action)}
+                className={cn(itemClassName(action), rowClassName)}
                 onClick={(e) => { e.stopPropagation(); setSheetKey(action.key); }}
               >
                 {itemBody(action)}
                 </DropdownMenuItem>
             ) : action.submenu ? (
               <DropdownMenuSub>
-                <DropdownMenuSubTrigger disabled={action.disabled} className={itemClassName(action)}>
+                <DropdownMenuSubTrigger disabled={action.disabled} className={cn(itemClassName(action), rowClassName)}>
                   {itemBody(action)}
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent
@@ -433,7 +441,7 @@ export function RowActionsDropdown({
               <DropdownMenuCheckboxItem
                 checked={action.checked}
                 disabled={action.disabled}
-                className={itemClassName(action)}
+                className={cn(itemClassName(action), rowClassName)}
                 onClick={(e) => { e.stopPropagation(); action.onSelect?.(); }}
               >
                 {itemBody(action)}
@@ -441,7 +449,7 @@ export function RowActionsDropdown({
             ) : (
               <DropdownMenuItem
                 disabled={action.disabled}
-                className={itemClassName(action)}
+                className={cn(itemClassName(action), rowClassName)}
                 onClick={(e) => { e.stopPropagation(); action.onSelect?.(); }}
               >
                 {itemBody(action)}

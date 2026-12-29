@@ -8,6 +8,7 @@ import { useAppOpenInThisWindow } from "@/components/apps/useAppOpenInThisWindow
 import { appOwnProject, useAppProject } from "@/components/apps/useAppProject";
 import { ARC_LIVE_APP_NAME, useArcTarget, type ArcTargetState } from "@/components/apps/useArcTarget";
 import { DashboardHome } from "@/components/dashboard/DashboardHome";
+import { KanbanBoardHome } from "@/components/dashboard/board/KanbanBoardHome";
 import EmptyState from "@/components/EmptyState";
 import { QuietScroller } from "@/components/QuietScroller";
 import { useCornerPageSlot } from "@/components/shell/corner-page-slot";
@@ -713,7 +714,7 @@ export function PageView({
           style={backdropStyle}
         >
           <div className={cn(hasTabRow || !hasShellCorner ? "pt-6 pb-10" : "pt-10 pb-10 md:pt-14")}>
-            <DashboardHome />
+            {item.what.page === "board" ? <KanbanBoardHome isActive={isActive} scope={item.scope} /> : <DashboardHome />}
           </div>
         </QuietScroller>
       );

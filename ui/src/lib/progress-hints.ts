@@ -23,15 +23,15 @@ export const PROGRESS_HINT_SEPARATOR = " · ";
  */
 export const PROGRESS_HINT_LINE_CLASS: Record<ProgressHintKind, string> = {
   skill: "text-violet-600 dark:text-violet-400",
-  tool: "text-orange-600 dark:text-orange-400",
-  file: "text-emerald-600 dark:text-emerald-400",
+  tool: "text-[hsl(var(--tone-warning-fg))]",
+  file: "text-[hsl(var(--tone-success-fg))]",
   command: "text-slate-600 dark:text-slate-400",
   query: "text-fuchsia-600 dark:text-fuchsia-400",
   url: "text-cyan-600 dark:text-cyan-400",
   name: "text-foreground",
   // What a node or the vault was asked to do (the tool's action and its
   // subject): the tools' colour, at the operator's word.
-  action: "text-orange-600 dark:text-orange-400",
+  action: "text-[hsl(var(--tone-warning-fg))]",
 };
 
 /**

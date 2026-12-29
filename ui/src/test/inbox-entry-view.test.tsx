@@ -8,6 +8,8 @@
  * stubbed to what they receive; their own sends are covered by inbox-entry-sends-only-replies.test.tsx.
  */
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   calls: [] as Array<{ method: string; params: Record<string, unknown> }>,
   thread: null as null | Record<string, unknown>,
-  inboxEntry: undefined as undefined | { requestId: string; working?: string | null; onDraft?: (text: string) => void; messages?: Array<{ role: string; content: Array<{ type: string; text?: string }> }> },
+  inboxEntry: undefined as undefined | { requestId: string; heldRequestId?: string; heldReplies?: readonly unknown[]; working?: string | null; onDraft?: (text: string) => void; messages?: Array<{ role: string; content: Array<{ type: string; text?: string }> }> },
   threadProps: null as null | Record<string, unknown>,
   hiddenCardActions: null as null | Record<string, readonly string[]>,
   runAction: vi.fn(async () => undefined),
@@ -71,7 +73,14 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), succe
 
 import { toast } from "sonner";
 import { InboxEntryView } from "@/components/inbox-unified/InboxEntryView";
+import { InboxSourcesContext, type InboxSourcesValue } from "@/components/inbox-unified/inbox-sources-context";
 import { getAgentAvatarFallback } from "@/lib/agentAvatar";
+import { entryTimeLabel } from "@/lib/inbox/inbox-entry-thread";
+import type { InboxRequest } from "@/lib/inbox/inbox-model";
+
+const VAULT_FIXTURES = JSON.parse(
+  readFileSync(path.resolve(__dirname, "../../../runtime/test/fixtures/operator-inbox-vault-requests.json"), "utf8"),
+) as Record<"accessApprovedHistory" | "capabilityDeniedHistory", Record<string, unknown>>;
 
 const REPLY_TARGET = { agentId: "planner", agentName: "Lumi", live: true };
 
@@ -370,6 +379,32 @@ describe("the Inbox entry view", () => {
     expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
   });
 
+  it("keeps heldReplies and heldRequestId on a settled entry while keeping requestId blank", async () => {
+    const held = [
+      {
+        deliveryId: "del-ans-1",
+        idempotencyKey: "inbox-answer:req-1:1",
+        sessionKey: "agent:planner:main",
+        kind: "answer",
+        state: "held",
+        words: "Merge",
+        fileNames: [],
+        deliveryIssue: "The provider does not offer this model on the connected account.",
+        createdAt: "2026-12-16T12:20:00.000Z",
+        updatedAt: "2026-12-16T12:21:00.000Z",
+      },
+    ];
+    state.thread = threadOf(
+      { ...OPEN, status: "answered", answer: "Merge", answeredAt: "2026-12-16T12:20:00.000Z", conversationState: "not_delivered" },
+      { conversationState: "not_delivered", heldReplies: held },
+    );
+    mount("waiting");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(state.inboxEntry?.requestId).toBe("");
+    expect(state.inboxEntry?.heldRequestId).toBe("req-1");
+    expect(state.inboxEntry?.heldReplies).toEqual(held);
+  });
+
   it("folds a settled entry's conversation behind its count, and opens it on a press", async () => {
     state.thread = threadOf(
       { ...OPEN, status: "answered", answer: "Merge", answeredAt: "2026-12-16T12:20:00.000Z" },
@@ -408,6 +443,54 @@ describe("the Inbox entry view", () => {
     });
     expect(state.runAction).toHaveBeenCalledWith(expect.objectContaining({ id: "req-1", action: { kind: "open_path", path: "/settings", label: "Open settings" } }));
     await waitFor(() => expect(props.onChanged).toHaveBeenCalled());
+  });
+
+  it("marks a Vault entry opened directly read, honours Mark unread, and marks read on its action button", async () => {
+    const markEntryRead = vi.fn(async () => undefined);
+    const vaultReq = {
+      ...OPEN,
+      id: "vault-direct-1",
+      expectReply: false,
+      unread: false,
+      options: [],
+      vaultRequest: { kind: "access", id: "vreq-direct-1" },
+      action: { kind: "open_path", path: "/manage/vault?request=vreq-direct-1", label: "Review in Vault" },
+    };
+    state.thread = threadOf(vaultReq, { id: "vault-direct-1", unread: false });
+    const onChanged = vi.fn();
+    render(
+      <InboxSourcesContext.Provider value={{ markEntryRead } as unknown as InboxSourcesValue}>
+        <InboxEntryView
+          entryId="vault-direct-1"
+          allProjects={false}
+          from="waiting"
+          row={null}
+          form="panel"
+          onBack={vi.fn()}
+          onChanged={onChanged}
+          onTitle={vi.fn()}
+        />
+      </InboxSourcesContext.Provider>,
+    );
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(sent("operator.markNoticesRead")).toEqual([{ method: "operator.markNoticesRead", params: { requestIds: ["vault-direct-1"] } }]);
+
+    // Mark unread asks the server and refreshes the list.
+    const more = await screen.findByRole("button", { name: "More for this entry" });
+    fireEvent.keyDown(more, { key: "Enter" });
+    const markUnreadItem = await screen.findByRole("menuitem", { name: "Mark unread" });
+    await act(async () => {
+      fireEvent.click(markUnreadItem);
+    });
+    expect(sent("operator.markNoticesRead")).toContainEqual({
+      method: "operator.markNoticesRead",
+      params: { requestIds: ["vault-direct-1"], unread: true },
+    });
+
+    // Pressing its action button marks it read again.
+    fireEvent.click(await screen.findByRole("button", { name: "Review in Vault" }));
+    expect(markEntryRead).toHaveBeenCalledWith(expect.objectContaining({ id: "vault-direct-1" }));
   });
 
   it("hides in the body's cards only the actions the entry lifted into its choices", async () => {
@@ -1006,5 +1089,218 @@ describe("answered entries with an outcome sentence and answer refusals", () => 
     });
     await waitFor(() => expect(sent("operator.respondToRequest")).toHaveLength(2));
     expect(sent("operator.respondToRequest")[1].params).toEqual({ requestId: "req-1", answer: "Keep Opus 5.5", revision: 3 });
+  });
+});
+
+describe("settled entry outcome marks", () => {
+  const SETTLED_AT = "2026-12-22T08:42:00.000Z";
+
+  async function renderSettledOutcome(request: Record<string, unknown>, replyTarget: typeof REPLY_TARGET | undefined = REPLY_TARGET) {
+    state.thread = threadOf(request, { body: null, messages: [], replyTarget });
+    mount("history");
+    const outcome = await screen.findByTestId("inbox-entry-outcome");
+    const svg = outcome.querySelector("svg");
+    return { outcome, svg };
+  }
+
+  it("uses the muted cross mark (not a green tick) for denied Vault access and capability requests", async () => {
+    for (const denied of [
+      { ...VAULT_FIXTURES.accessApprovedHistory, cancelReason: "access_request_deny" },
+      VAULT_FIXTURES.capabilityDeniedHistory,
+    ]) {
+      const { outcome, svg } = await renderSettledOutcome(denied, undefined);
+      expect(outcome.textContent).toContain("Denied");
+      expect(outcome.getAttribute("data-outcome-kind")).toBe("denied");
+      expect(outcome.getAttribute("data-outcome-mark")).toBe("x");
+      expect(svg?.classList.contains("lucide-x")).toBe(true);
+      expect(svg?.classList.contains("lucide-check")).toBe(false);
+      expect(svg?.getAttribute("class") ?? "").toContain("text-muted-foreground");
+      expect(svg?.getAttribute("class") ?? "").not.toContain("--status-done");
+      cleanup();
+    }
+  });
+
+  it("keeps the green tick for approved, answered, settled-in-conversation and opened entries", async () => {
+    const cases: Array<{ kind: string; word: string; request: Record<string, unknown> }> = [
+      { kind: "approved", word: "Approved", request: VAULT_FIXTURES.accessApprovedHistory },
+      {
+        kind: "approved",
+        word: "Approved",
+        request: { ...VAULT_FIXTURES.capabilityDeniedHistory, cancelReason: "capability_request_approve" },
+      },
+      {
+        kind: "answered",
+        word: "Answered",
+        request: { ...OPEN, status: "answered", answer: "Merge", answeredAt: SETTLED_AT },
+      },
+      {
+        kind: "settled_in_conversation",
+        word: "Settled",
+        request: { ...OPEN, status: "closed", outcome: "Merged after review.", closedAt: SETTLED_AT },
+      },
+      {
+        kind: "opened",
+        word: "Opened",
+        request: { ...OPEN, status: "cancelled", cancelReason: "action_opened", cancelledAt: SETTLED_AT },
+      },
+    ];
+    for (const item of cases) {
+      const { outcome, svg } = await renderSettledOutcome(item.request);
+      expect(outcome.textContent).toContain(item.word);
+      expect(outcome.getAttribute("data-outcome-kind")).toBe(item.kind);
+      expect(outcome.getAttribute("data-outcome-mark")).toBe("check");
+      expect(svg?.classList.contains("lucide-check")).toBe(true);
+      expect(svg?.getAttribute("class") ?? "").toContain("text-[hsl(var(--status-done))]");
+      cleanup();
+    }
+  });
+
+  it("uses quiet non-tick marks for dismissed, withdrawn, expired, information and test entries", async () => {
+    const cases: Array<{ kind: string; mark: string; iconClass: string; word: string; request: Record<string, unknown> }> = [
+      {
+        kind: "dismissed",
+        mark: "x",
+        iconClass: "lucide-x",
+        word: "Dismissed",
+        request: { ...OPEN, status: "dismissed", dismissedAt: SETTLED_AT },
+      },
+      {
+        kind: "withdrawn",
+        mark: "minus",
+        iconClass: "lucide-minus",
+        word: "Withdrawn",
+        request: { ...OPEN, status: "cancelled", cancelReason: "No longer needed", cancelledAt: SETTLED_AT },
+      },
+      {
+        kind: "expired",
+        mark: "clock",
+        iconClass: "lucide-clock",
+        word: "Expired",
+        request: { ...OPEN, status: "timed_out", updatedAt: SETTLED_AT },
+      },
+      {
+        kind: "expired",
+        mark: "clock",
+        iconClass: "lucide-clock",
+        word: "Expired",
+        request: { ...VAULT_FIXTURES.accessApprovedHistory, cancelReason: "access_request_expired" },
+      },
+      {
+        kind: "info",
+        mark: "info",
+        iconClass: "lucide-info",
+        word: "Information",
+        request: {
+          ...OPEN,
+          status: "cancelled",
+          cancelReason: "info_only",
+          cancelledAt: SETTLED_AT,
+          expectReply: false,
+          inboxKind: undefined,
+          tags: ["source:agent", "kind:notice", "recipient:operator"],
+        },
+      },
+      {
+        kind: "test",
+        mark: "info",
+        iconClass: "lucide-info",
+        word: "Test",
+        request: {
+          ...OPEN,
+          status: "cancelled",
+          cancelReason: "test_send",
+          cancelledAt: SETTLED_AT,
+          expectReply: false,
+          inboxKind: undefined,
+          tags: ["source:agent", "kind:test", "recipient:operator"],
+        },
+      },
+    ];
+    for (const item of cases) {
+      const { outcome, svg } = await renderSettledOutcome(item.request, undefined);
+      expect(outcome.textContent).toContain(item.word);
+      expect(outcome.getAttribute("data-outcome-kind")).toBe(item.kind);
+      expect(outcome.getAttribute("data-outcome-mark")).toBe(item.mark);
+      expect(svg?.classList.contains(item.iconClass)).toBe(true);
+      expect(svg?.classList.contains("lucide-check")).toBe(false);
+      expect(svg?.getAttribute("class") ?? "").toContain("text-muted-foreground");
+      expect(svg?.getAttribute("class") ?? "").not.toContain("--status-done");
+      cleanup();
+    }
+  });
+});
+
+describe("notices sent by Arc itself", () => {
+  it("says Sent, explains there is nothing to reply to, and drops the will-be-told line on Dismiss while keeping agent words", async () => {
+    const sentMs = Date.now() - 60_000;
+    const sentAt = new Date(sentMs).toISOString();
+    const time = entryTimeLabel(sentMs, Date.now());
+    const arcNotice: InboxRequest = {
+      id: "req-1",
+      status: "pending",
+      question: "Arc was updated to 4.1.0: please check two pages",
+      context: "Two things only you can check.",
+      source: { kind: "system", id: "arc-update", label: "Arc", installationWide: true },
+      expectReply: false,
+      inboxKind: "notice",
+      tags: ["source:system", "kind:notice", "recipient:operator", "scope:installation"],
+      unread: true,
+      createdAt: sentAt,
+    };
+
+    state.thread = threadOf(arcNotice, { body: null, messages: [], replyTarget: undefined, unread: true });
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+    expect(card().textContent).toContain(`Sent ${time}`);
+    expect(card().textContent).not.toContain("Asked ");
+    expect(state.threadProps?.readOnly).toBe(true);
+    expect(state.threadProps?.readOnlyNotice).toBe("This is a notice from Arc, so there's nothing to reply to.");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    });
+    await waitFor(() => expect(vi.mocked(toast)).toHaveBeenCalledWith("Dismissed", expect.any(Object)));
+    expect(String(vi.mocked(toast).mock.calls[0]?.[0] ?? "")).not.toContain("will be told");
+
+    // An Arc-sent offer with choices keeps Asked and the choice line, while Dismiss still tells nobody.
+    cleanup();
+    vi.mocked(toast).mockClear();
+    const arcOffer: InboxRequest = {
+      id: "req-1",
+      status: "pending",
+      question: "Switch your default model?",
+      options: ["Switch", "Keep"],
+      source: { kind: "system", id: "default-model-move", label: "Arc" },
+      createdAt: sentAt,
+    };
+    state.thread = threadOf(arcOffer, { body: null, messages: [], replyTarget: undefined });
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-choices")).toBeTruthy());
+    expect(card().textContent).toContain(`Asked ${time}`);
+    expect(state.threadProps?.readOnlyNotice).toBe("This entry takes a choice, not a reply.");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    });
+    await waitFor(() => expect(vi.mocked(toast)).toHaveBeenCalledWith("Dismissed", expect.any(Object)));
+
+    // Agent entries keep Asked, the choice line when read-only, and "<agent> will be told in 10s" on Dismiss.
+    cleanup();
+    vi.mocked(toast).mockClear();
+    state.thread = threadOf({ ...OPEN, createdAt: sentAt }, { replyTarget: undefined });
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-choices")).toBeTruthy());
+    expect(card().textContent).toContain(`Asked ${time}`);
+    expect(card().textContent).not.toContain("Sent ");
+    expect(state.threadProps?.readOnlyNotice).toBe("This entry takes a choice, not a reply.");
+
+    cleanup();
+    vi.mocked(toast).mockClear();
+    state.thread = threadOf({ ...OPEN, createdAt: sentAt });
+    mount();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy());
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    });
+    await waitFor(() => expect(vi.mocked(toast)).toHaveBeenCalledWith("Dismissed · Lumi will be told in 10s", expect.any(Object)));
   });
 });

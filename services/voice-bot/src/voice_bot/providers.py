@@ -6,6 +6,7 @@ import logging
 import time
 from collections import deque
 from typing import Any, AsyncGenerator
+from urllib.parse import urlsplit
 
 from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
 from pipecat.frames.frames import (
@@ -13,6 +14,9 @@ from pipecat.frames.frames import (
     Frame,
     FunctionCallResultFrame,
     InterimTranscriptionFrame,
+    InterruptionFrame,
+    LLMFullResponseEndFrame,
+    LLMFullResponseStartFrame,
     TTSAudioRawFrame,
     TTSStoppedFrame,
 )
@@ -30,12 +34,13 @@ from pipecat.services.elevenlabs.tts_base import (
     _word_timestamps_include_inter_frame_spaces,
 )
 from pipecat.services.openai.stt import OpenAIRealtimeSTTService
-from pipecat.services.openai.tts import OpenAITTSService
+from pipecat.services.openai.tts import OpenAIRealtimeTTSService, OpenAITTSService
 from pipecat.services.openai.realtime.llm import (
     OpenAIRealtimeLLMService,
     OpenAIRealtimeLLMSettings,
 )
 from pipecat.services.openai.realtime import events as realtime_events
+from pipecat.services.settings import TTSSettings
 from pipecat.services.xai.realtime import events as grok_events
 from pipecat.services.xai.realtime.llm import GrokRealtimeLLMService
 from pipecat.services.xai.stt import XAISTTService
@@ -49,8 +54,10 @@ from voice_bot.failures import validate_voice_session_configuration
 from voice_bot.models import RealtimeContext, SessionDescriptor
 from voice_bot.realtime_language import REALTIME_LANGUAGE_LABELS, call_language, realtime_transcription_language
 from voice_bot.speech_models import (
+    OPENAI_REPLY_TTS,
     openai_realtime_input_transcription_model,
     openai_realtime_model,
+    openai_reply_voice,
     openai_stt_model,
 )
 from voice_bot.turn_end import openai_semantic_eagerness
@@ -104,6 +111,9 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
         # Pipecat 1.x writes a TTS off for the rest of the call after three
         # reply contexts in a row end with no audio; 0.0.105 did not.
         kwargs.setdefault("max_consecutive_zero_audio_contexts", _ZERO_AUDIO_CONTEXTS_NEVER_WRITE_OFF)
+        # One reply at a time: Pipecat 1.17 stopped holding the next one until
+        # this one has played, which would open more contexts at once.
+        kwargs.setdefault("pause_frame_processing", True)
         super().__init__(**kwargs)
         self._recent_closes: deque[float] = deque()
         self._pending_close_ctx: str | None = None
@@ -195,7 +205,7 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
     async def _handle_server_message(self, msg: dict[str, Any]) -> None:
         """One server message, as ElevenLabsTTSService._receive_messages reads it.
 
-        The body of that loop in pipecat-ai 1.16.0 (services/elevenlabs/tts.py,
+        The body of that loop in pipecat-ai 1.18.0 (services/elevenlabs/tts.py,
         ``_receive_messages``); keep it in step on a Pipecat upgrade. Its
         ``isFinal`` ends the context: ElevenLabs sends it once the context is
         closed and its last audio sent, and nothing else stops it.
@@ -405,6 +415,67 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
             self._live_ctxs.add(context_id)
 
 
+class OpenAIReplyTTSService(OpenAIRealtimeTTSService):
+    """OpenAI's Realtime API reading a call's text aloud, with one end of speech for each reply.
+
+    Pipecat speaks every sentence in an audio context of its own, and each
+    context's end tells the call that the bot stopped speaking. A reply's first
+    sentence would then count as all of it: a [hangup] would end the call there,
+    with the rest of the goodbye unsaid, and a stray word from the caller would
+    be let in to cut off the rest. So a sentence's stop is held back until the
+    reply's end, which Pipecat sends on after the reply's last audio. Text
+    spoken outside a reply (the connection cues, a notice) stops as it ends.
+    """
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._in_reply = False
+        self._held_stop: TTSStoppedFrame | None = None
+        self._speed_due = self._reply_begins = False
+
+    async def on_turn_context_created(self, context_id: str):
+        self._reply_begins = True
+        await super().on_turn_context_created(context_id)
+
+    async def _update_settings(self, delta: TTSSettings) -> dict[str, Any]:
+        # Past Pipecat's own, which sends a new speed at once: OpenAI's reference
+        # takes one only between responses, so it waits for a reply to begin.
+        changed = await super(OpenAIRealtimeTTSService, self)._update_settings(delta)
+        self._speed_due = self._speed_due or "speed" in changed
+        return changed
+
+    async def _send_response_create(self, text: str, context_id: str):
+        begins, self._reply_begins = self._reply_begins, False
+        if self._speed_due and begins and not self._response_contexts:
+            self._speed_due = False
+            await self._send_session_update()
+        # Counted from here, not from OpenAI's confirmation, until its response is done.
+        self._response_contexts[context_id] = ""
+        await super()._send_response_create(text, context_id)
+
+    async def _handle_response_done(self, evt: dict):
+        self._response_contexts.pop((evt.get("response", {}).get("metadata") or {}).get("context_id"), None)
+        await super()._handle_response_done(evt)
+
+    async def push_frame(self, frame: Frame, direction: FrameDirection = FrameDirection.DOWNSTREAM):
+        if isinstance(frame, LLMFullResponseStartFrame):
+            self._in_reply = True
+        elif isinstance(frame, InterruptionFrame):
+            self._in_reply = False
+            self._held_stop = None
+        elif isinstance(frame, TTSStoppedFrame) and self._in_reply:
+            # What Pipecat does as it pushes a stop, for a sentence whose stop is not pushed.
+            await self._finish_tts_context(frame)
+            self._held_stop = frame
+            return
+        elif isinstance(frame, LLMFullResponseEndFrame):
+            self._in_reply = False
+            stop, self._held_stop = self._held_stop, None
+            if stop is not None:
+                await super().push_frame(stop)
+        await super().push_frame(frame, direction)
+
+
 def _resolve_language(code: str) -> Language:
     normalised = (code or "en").strip().upper().replace("-", "_")
     return getattr(Language, normalised, Language.EN)
@@ -522,9 +593,25 @@ def build_tts_service(session: SessionDescriptor, config: AppConfig):
         )
 
     if provider == "openai":
+        return _build_openai_tts_service(session, config)
+
+    if provider == "xai":
+        return _build_xai_tts_service(session, config)
+
+    raise ValueError(f"Unsupported TTS provider '{provider}'")
+
+
+def _build_openai_tts_service(session: SessionDescriptor, config: AppConfig):
+    """OpenAI's voice on the call's own OpenAI key: its Realtime API.
+
+    An endpoint of the operator's own (VOICE_TTS_BASE_URL) keeps the speech API.
+    """
+    api_key = _resolve_tts_api_key(session, config)  # secret-scan-ok: the call's key passed on, no literal
+    base_url = session.tts_base_url or config.providers.tts_base_url
+    if base_url and urlsplit(base_url).hostname != "api.openai.com":
         return OpenAITTSService(
-            api_key=_resolve_tts_api_key(session, config),
-            base_url=session.tts_base_url or config.providers.tts_base_url,
+            api_key=api_key,
+            base_url=base_url,
             settings=OpenAITTSService.Settings(
                 model=session.tts_model,
                 voice=session.tts_voice_id or "alloy",
@@ -532,11 +619,17 @@ def build_tts_service(session: SessionDescriptor, config: AppConfig):
             ),
             max_consecutive_zero_audio_contexts=_ZERO_AUDIO_CONTEXTS_NEVER_WRITE_OFF,
         )
-
-    if provider == "xai":
-        return _build_xai_tts_service(session, config)
-
-    raise ValueError(f"Unsupported TTS provider '{provider}'")
+    return OpenAIReplyTTSService(
+        api_key=api_key,
+        settings=OpenAIReplyTTSService.Settings(
+            model=OPENAI_REPLY_TTS,
+            voice=openai_reply_voice(session.tts_voice_id),
+            instructions=session.tts_instructions,
+        ),
+        # How long a sentence may take to start: Pipecat drops it, unheard, after 3 s.
+        stop_frame_timeout_s=10,
+        max_consecutive_zero_audio_contexts=_ZERO_AUDIO_CONTEXTS_NEVER_WRITE_OFF,
+    )
 
 
 # The speed xAI's speech socket takes (Pipecat's XAIWebsocketTTSSettings).

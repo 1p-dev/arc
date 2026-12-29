@@ -190,6 +190,8 @@ export interface GatewaySnapshot {
   onboarding?: {
     hasCredentials: boolean;
     onboarded: boolean;
+    canRestoreBeforeAccount?: boolean;
+    pendingRestoreImportId?: string;
   };
   sessionDefaults?: {
     defaultAgentId: string;

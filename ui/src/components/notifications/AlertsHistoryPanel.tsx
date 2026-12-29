@@ -229,9 +229,9 @@ export function AlertsHistoryPanel({ refreshKey = 0 }: AlertsHistoryPanelProps) 
                         <span
                           className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                             r.status === "answered"
-                              ? "bg-[hsl(var(--status-done))/0.12] text-[hsl(var(--status-done))]"
+                              ? "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--tone-success-fg))]"
                               : r.status === "timed_out"
-                                ? "bg-[hsl(var(--status-warn))/0.12] text-[hsl(var(--status-warn))]"
+                                ? "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--tone-warning-fg))]"
                                 : "bg-muted text-muted-foreground"
                           }`}
                         >

@@ -168,17 +168,24 @@
   /** The line over a page whose filed records the gateway cannot give yet (#191 not live): the journal's, for now. */
   var FEED_LATER = "From the journal for now: full records once the records feed is live.";
 
+  /** Error codes that mean the gateway/host does not expose the records feed (not a transient failure to retry). */
+  var NO_FEED = { INVALID_REQUEST: 1, invalid_request: 1, not_allowed: 1 };
+
+  /** Whether a read failure can be retried by the person (a timeout, disconnect or gateway error, not an older gateway lacking the method). */
+  function canRetry(state) {
+    return !!state && state.phase === "unavailable" && !NO_FEED[state.code];
+  }
+
   /** The one calm line over a page's records: reading, why they are not shown, or that some are not. "" for none. */
   function noteOf(state, kind) {
     var words = "";
-    if (state.phase === "reading") words = "Reading the filed {n}…";
+    if (state.phase === "reading") words = state.slow ? "Still reading the {n}. This can take a minute or two." : "Reading the filed {n}…";
     // Only for files the walk left out (its caps, a file it could not read): a page that holds the first of many says
     // how many more in its own "more", and this line above Settled read as an error (the Arc lead, 25 Nov 2026).
     else if (state.phase === "ok") words = state.leftOut ? "Some filed {n} are not shown here." : "";
     else if (state.phase === "refused") words = REFUSED[state.code] || "The filed {n} could not be read.";
-    // An error answer that is not the gateway being down is a gateway with no records feed yet (an unknown method, or
-    // one not open to apps): what shows is the journal's, for now.
-    else if (state.phase === "unavailable") words = state.code === "UNAVAILABLE" ? "The filed {n} could not be read just now." : FEED_LATER;
+    // Only unknown-method / not-allowed codes mean the gateway lacks the feed; timeouts and disconnects are retryable.
+    else if (state.phase === "unavailable") words = NO_FEED[state.code] ? FEED_LATER : "The {n} couldn't be read just now.";
     return words.replace("{n}", NOUN[kind]);
   }
 
@@ -653,6 +660,7 @@
     STATUS_WORDS: STATUS_WORDS,
     recordOf: recordOf,
     answerOf: answerOf,
+    canRetry: canRetry,
     noteOf: noteOf,
     FEED_LATER: FEED_LATER,
     isDecisionNote: isDecisionNote,

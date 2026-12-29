@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Active Agents (web UI)
 
-The Active Agents page is the operator's live view of conversations that are running now. It is the last page in the Dashboard section of the sidebar, after Scheduled; the Dashboard's **Agents** and **Commands** figures open it. The page follows the project selected in the sidebar's project row; choosing **All projects** there groups each conversation under the project that owns the chat. **Refresh** re-reads the list, and the agent and sort selectors narrow it. This is different from the recent-chats list in the sidebar, which is history and includes conversations that are no longer running. The page's description says so under the title, and an **Explain more** button beside it opens this panel.
+The Active Agents page is the operator's live view of conversations that are running now. It is the last page in Dashboard's ribbon menu, after Scheduled; the Dashboard's **Agents** and **Commands** figures open it. The page follows the project selected in the sidebar's project row; choosing **All projects** there groups each conversation under the project that owns the chat. **Refresh** re-reads the list, and the agent and sort selectors narrow it. This is different from the recent-chats list in the sidebar, which is history and includes conversations that are no longer running. The page's description says so under the title, and an **Explain more** button beside it opens this panel.
 
 ## Linking to the right view
 

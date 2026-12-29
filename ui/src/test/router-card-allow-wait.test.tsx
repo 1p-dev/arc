@@ -122,6 +122,18 @@ describe("RoutersConnectionBlock: Allow wait visibility and post-Allow status", 
     expect(onFinishSetup).toHaveBeenCalledWith("cliproxy:default");
   });
 
+  it("draws a router as a card, and as a row between lines on a surface of a card's colour (`flat`)", () => {
+    state.request.mockResolvedValue({ ok: false });
+    const routers = [{ id: "cliproxy:default", provider: "cliproxy", name: "CLIProxyAPI", syncedCount: 0 }];
+    const card = () => document.querySelector('[data-router-connection-card="cliproxy:default"]');
+
+    const { rerender } = render(<RoutersConnectionBlock routers={routers} onSync={vi.fn()} onOpenSettings={vi.fn()} />);
+    expect(card()).toHaveClass("bg-card", "shadow-surface");
+    rerender(<RoutersConnectionBlock routers={routers} onSync={vi.fn()} onOpenSettings={vi.fn()} flat />);
+    expect(card()).not.toHaveClass("shadow-surface");
+    expect(card()?.parentElement).toHaveClass("border-y");
+  });
+
   it("clears the Allow wait and shows Chat on once allowed", () => {
     state.request.mockResolvedValue({ ok: false });
 

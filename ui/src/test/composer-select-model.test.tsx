@@ -61,6 +61,7 @@ vi.mock("@assistant-ui/react", () => ({
     Root: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
     Remove: ({ children }: { children?: ReactNode }) => <>{children}</>,
   },
+  useComposerRuntime: () => null,
 }));
 
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
@@ -219,8 +220,8 @@ afterEach(() => {
 
 const DRAFT = "Summarise the open pull requests";
 
-function typeADraft(): HTMLTextAreaElement {
-  render(<Composer started keyboardOpen={false} />);
+function typeADraft(props: { hideModelControls?: boolean } = {}): HTMLTextAreaElement {
+  render(<Composer started keyboardOpen={false} {...props} />);
   const input = document.querySelector<HTMLTextAreaElement>("form textarea");
   expect(input).not.toBeNull();
   input!.focus();
@@ -251,5 +252,16 @@ describe("a chat with no model to run on", () => {
     const input = typeADraft();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("still sends when model controls are hidden (e.g. an Inbox entry)", () => {
+    state.needsSelection = true;
+    const asked = vi.fn();
+    window.addEventListener(SELECT_MODEL_EVENT, asked);
+    const input = typeADraft({ hideModelControls: true });
+    fireEvent.submit(input.closest("form")!);
+    window.removeEventListener(SELECT_MODEL_EVENT, asked);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(asked).not.toHaveBeenCalled();
   });
 });

@@ -151,7 +151,7 @@ describe("PageTabBody", () => {
     expect(screen.getByTestId("page-app-frame")).toHaveAttribute("data-view", "tasks");
     expect(appMounts).toBe(1);
 
-    fireEvent.click(screen.getByRole("button", { name: "Dashboard" }));
+    fireEvent.click(screen.getByRole("button", { name: "Board" }));
     expect(screen.getByTestId("page-app-frame").closest("[data-page-slot]")).toHaveClass("hidden");
     expect(screen.getByTestId("real-dashboard").closest("[data-page-slot]")).not.toHaveClass("hidden");
     expect(appMounts).toBe(1);
@@ -173,7 +173,7 @@ describe("PageTabBody", () => {
     );
 
     // Switching back to the first tab opens /pages/window/dashboard without a trailing item segment.
-    fireEvent.click(screen.getByRole("button", { name: "Dashboard" }));
+    fireEvent.click(screen.getByRole("button", { name: "Board" }));
     fireEvent.keyDown(screen.getByRole("button", { name: "Dashboard: page menu" }), { key: "Enter" });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Open in a window" }));
 

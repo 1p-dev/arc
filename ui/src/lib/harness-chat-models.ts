@@ -54,6 +54,10 @@ export interface HarnessChatModels {
   catalogue?: Record<string, string>;
   /** How every model bills, where the harness says it for all: its own sign-in's plan. */
   billing?: BillingPhrase;
+  /** The routing entry's leading named account (`model@account`) per `provider/model`, when any entry names one. */
+  entryAccounts?: Record<string, string>;
+  /** True when the chat follows routing and the runtime couldn't read the endpoint/route, so route effort and entry accounts are unknown. */
+  routeUnreadable?: true;
   /** Set by the page, not the runtime (`hooks/useStartedHarnessChat.ts`): the chat's stored pick isn't what it runs. */
   pickSetAside?: true;
   /** Set by the page for a started chat: called with the model picked in it, null for the agent's default. */
@@ -88,6 +92,7 @@ export function readHarnessChatModels(payload: unknown): HarnessChatModels | nul
   const catalogue = readNames(raw.catalogue);
   const defaultEfforts = readNames(raw.defaultEfforts);
   const notes = readNames(raw.notes);
+  const entryAccounts = readNames(raw.entryAccounts);
   const billing = billingPhraseFromWire(raw.billing);
   const source = ["agent", "arc", "harness", "none", "unreadable"].includes(String(raw.source))
     ? (raw.source as HarnessChatModels["source"])
@@ -110,6 +115,8 @@ export function readHarnessChatModels(payload: unknown): HarnessChatModels | nul
     ...(catalogue ? { catalogue } : {}),
     ...(notes ? { notes } : {}),
     ...(billing ? { billing } : {}),
+    ...(entryAccounts ? { entryAccounts } : {}),
+    ...(raw.routeUnreadable === true ? { routeUnreadable: true as const } : {}),
   };
 }
 

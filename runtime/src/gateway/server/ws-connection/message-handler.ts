@@ -1534,8 +1534,21 @@ export function attachGatewayWsMessageHandler(params: {
         const helloOnboarding = await resolveHelloOnboardingSnapshot({
           role,
           scopes,
+          deviceId: device?.id,
           isAppSession: Boolean(appSession),
           isLocalRuntimeCapability: Boolean(localRuntimeCapability),
+          isPlatformToken: Boolean(platformSignIn),
+          isPlatformCaller: Boolean(softwareConnect),
+          isLocalHostOperator:
+            isRuntimeSelfConnection &&
+            !hasBrowserOriginHeader &&
+            isGatewayCliClient(connectParams.client) &&
+            role === "operator" &&
+            scopes.includes(ADMIN_SCOPE) &&
+            !appSession &&
+            !platformSignIn &&
+            !softwareConnect &&
+            !localRuntimeCapability,
         });
         if (helloOnboarding) {
           snapshot.onboarding = helloOnboarding;

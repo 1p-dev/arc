@@ -567,15 +567,15 @@ export interface PendingRestoreJournal {
 /** One item a restore disabled until Go live. */
 export type HeldItem =
   | { kind: "channelAccount"; channel: string; accountId: string }
-  | { kind: "scheduledTask"; id: string }
+  | { kind: "scheduledTask"; id: string; name?: string }
   /** The flow and exactly the trigger subscriptions the hold disabled, since triggers are held per subscription. */
-  | { kind: "flowTrigger"; flowId: string; subscriptionIds: string[] }
-  | { kind: "webhook"; id: string }
-  | { kind: "phoneLine"; id: string }
+  | { kind: "flowTrigger"; flowId: string; name?: string; subscriptionIds: string[] }
+  | { kind: "webhook"; id: string; name?: string }
+  | { kind: "phoneLine"; id: string; name?: string }
   /** Config switches the hold turned off: `hooks.enabled` (the /hooks ingress and the Gmail watcher) and `hooks.internal.enabled`. */
   | { kind: "hooks"; flags: Array<"enabled" | "internal.enabled"> }
   /** A permanent hosted app that does not autostart until Go live. */
-  | { kind: "hostedApp"; id: string }
+  | { kind: "hostedApp"; id: string; name?: string }
   /** An installed plugin (`cfg/extensions/<name>`), a plugin in a Workspace's own plugin folder (`<workspace>/.1p/extensions/<name>`, its Workspace named by `workspaceId`), or a hook (`cfg/hooks/<name>`), kept aside and put in place at Go live. */
   | { kind: "installedCode"; store: "plugins" | "hooks"; name: string; workspaceId?: string }
   /** A secret provider that runs a program (`secrets.providers.<name>`, source `exec`): not run until Go live, which restarts Player One so its references resolve. */
@@ -593,6 +593,8 @@ export interface RestoreHold {
   items: HeldItem[];
   /** ISO timestamp of Go live, null until then. */
   releasedAt: string | null;
+  /** Items Go live could not switch on, recorded only by Go live when it had failures. */
+  failed?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -1216,6 +1218,49 @@ export interface ImportExistingProject {
   defaultWorkspaceName?: string;
 }
 
+/** One bounded list of display names for items not restored, with the exact total. */
+export interface RestoreItemNameGroup {
+  /** Display names, capped for storage and polling. */
+  names: string[];
+  /** Exact number of items in this group (always >= `names.length`). */
+  total: number;
+}
+
+/** One item not restored for another reason, with the preview's problem code when it gave one. */
+export interface RestoreUnrestoredItem {
+  /** Display name (never a raw id). */
+  name: string;
+  /** Preview problem code, only when the preview recorded one. */
+  problem?: PreviewItemProblemCode;
+}
+
+/** Bounded list of items not restored for other reasons, with the exact total. */
+export interface RestoreUnrestoredGroup {
+  /** Items with optional preview problem codes, capped for storage and polling. */
+  items: RestoreUnrestoredItem[];
+  /** Exact number of items in this group (always >= `items.length`). */
+  total: number;
+}
+
+/**
+ * Every non-instance item a full restore did not restore, split by why, so
+ * restored plus the group totals equals the non-instance count in the backup.
+ * Present on full restores (even when every group is empty, marking that
+ * counts exclude `instance`); absent on merges and older records.
+ */
+export interface FullRestoreLeftOut {
+  /** Engram and/or its workspace kept because every Arc keeps its own. */
+  engram: RestoreItemNameGroup;
+  /** Backup chats not restored because this Arc already had a chat in their place (`keep` on `chat:*`). */
+  collidingChats?: RestoreItemNameGroup;
+  /** Other non-Engram items kept as they are here (`keep`), not replaced by the backup's. */
+  alreadyHere: RestoreItemNameGroup;
+  /** Items skipped because something they need was missing (`missing_dep`). */
+  missingDep: RestoreItemNameGroup;
+  /** Everything else not restored (preview problems, planner skips, or unwritten appliers). */
+  other: RestoreUnrestoredGroup;
+}
+
 /**
  * What a full restore that stopped left on an instance that can't take a full restore any more: `items` when nothing
  * but the items came across, `most` when only some of the steps after the restart failed, `unknown` when it was cut
@@ -1257,6 +1302,11 @@ export interface ImportStatusResponse {
   stoppedRestoreLeft?: StoppedRestoreLeft;
   /** Set when an agent started this full restore, it stopped, and `stoppedRestoreLeft` is absent: that chat can try again, while the page's stricter fresh check counts the chat itself. */
   tryAgainInChat?: true;
+  /**
+   * Every non-instance item a full restore did not restore, grouped by why
+   * (empty groups when every item came in; absent on merges and older records).
+   */
+  notRestored?: FullRestoreLeftOut;
 }
 
 /** What an import waits for from the operator, as `backup.import.status` reports it. */
@@ -1949,6 +1999,11 @@ export interface BackupStatusToolOutput {
     errorCode: ImportStatusErrorCode | null;
     /** What a stopped full restore left here, while this instance refuses another one (`ImportStatusResponse.stoppedRestoreLeft`); null otherwise. */
     stoppedRestoreLeft: StoppedRestoreLeft | null;
+    /**
+     * Non-instance items a full restore did not restore, scrubbed and grouped
+     * by why; absent when every item came in, on merges or on older records.
+     */
+    notRestored?: FullRestoreLeftOut;
     /** Items the backup lists that the restore leaves out, each with why: one page (pass `unrestorableCursor` with the `importId` for the next) and how many in all. */
     unrestorable: Page<PreviewItemProblem>;
     /** Chats in this previewed backup counted by kind (`cron`, `helper`, `user`), or null before preview. */

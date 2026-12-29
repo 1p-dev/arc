@@ -154,7 +154,7 @@ describe("what the buttons send", () => {
 });
 
 describe("beside the free trial", () => {
-  const ENDS = "Allowing this ends your Player One free trial.";
+  const ENDS = "Allowing this ends your free Player One AI.";
 
   it("says that allowing it ends the trial, only while Chat would go on", () => {
     card({ change: { ...change({ offKinds: ["pdf-reading"] }), endsTrial: true } });

@@ -64,6 +64,7 @@ import { mergeSessionEntry, updateSessionStoreKeys } from "../../config/sessions
 import { shownChatFastMode } from "../../config/sessions/chat-fast-mode.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { attachChatUiConnToSessionRuns, registerAgentRunContext } from "../../infra/agent-events.js";
+import { notePersonActivity } from "../../infra/person-activity.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { getStuckTurnNotice } from "../../logging/diagnostic.js";
 import { RECORDING_TRANSCRIPTION_FAILED } from "../../media-understanding/recording-transcription-messages.js";
@@ -219,7 +220,11 @@ import {
 } from "./client-message-idempotency.js";
 import { firstModelCheck } from "./first-model-refusal.js";
 import { resolvePickedPoolId } from "./new-chat-pool.js";
-import { isNonOwnerDeviceConnection, nonOwnerDeviceTurnProvenance } from "./non-owner-device.js";
+import {
+  hasRuntimeInternalCallerMark,
+  isNonOwnerDeviceConnection,
+  nonOwnerDeviceTurnProvenance,
+} from "./non-owner-device.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
 import { announceStartPicks, type StartPicksAnswer, startPicksAnswer, storeStartPicks } from "./start-picks-store.js";
 import { openingPicks, picksChangeRow, readChatSendPicks, requestNamesPicks, startPickRights } from "./start-picks.js";
@@ -713,6 +718,7 @@ function abortChatRunsForSessionKeyWithPartials(params: {
   abortOrigin: AbortOrigin;
   stopReason?: string;
   requester: ChatAbortRequester;
+  operatorStop?: boolean;
 }) {
   const { matchedSessionRuns, authorizedRunIds } = resolveAuthorizedRunIdsForSession({
     chatAbortControllers: params.context.chatAbortControllers,
@@ -727,6 +733,7 @@ function abortChatRunsForSessionKeyWithPartials(params: {
       unauthorized: matchedSessionRuns > 0,
     };
   }
+  withdrawWaitingTurnForOperatorOnAbort(params.queueKey, params.operatorStop === true);
   const pausedRunIds = cancelAuthorizedPendingChatFollowups({
     context: params.context,
     queueKey: params.queueKey,
@@ -1078,7 +1085,7 @@ export async function resolveChatActivitySnapshot(
       : undefined;
     return {
       until: new Date(untilMs).toISOString(),
-      ...(account ? { account } : {}),
+      ...(entryUntil === null && queueWait?.outage ? { outage: true as const } : account ? { account } : {}),
       queuedCount,
     };
   })();
@@ -1175,6 +1182,7 @@ export async function resolveChatActivitySnapshot(
  */
 function settleComposerQueueOnStop(
   canonicalKey: string,
+  opts?: { withdrawWaitingTurn?: boolean },
 ): ReturnType<typeof readComposerQueueSnapshotForSession> | undefined {
   const service = getGatewayComposerQueueService();
   if (!service) {
@@ -1188,15 +1196,36 @@ function settleComposerQueueOnStop(
     revertUnread: true,
     ...(before.paused ? {} : { unannounced: true }),
   });
-  return before.paused ? queue : service.resumeComposerQueue({ sessionKey: canonicalKey, keepFailed: true }).queue;
+  return before.paused
+    ? queue
+    : service.resumeComposerQueue({
+        sessionKey: canonicalKey,
+        keepFailed: true,
+        ...(opts?.withdrawWaitingTurn ? { withdrawWaitingTurn: true } : {}),
+      }).queue;
 }
 
-function settleComposerQueueOnAbort(canonicalKey: string, isSoftware: boolean | undefined): void {
+function withdrawWaitingTurnForOperatorOnAbort(canonicalKey: string, operatorStop: boolean): void {
+  if (!operatorStop) {
+    return;
+  }
+  try {
+    getGatewayComposerQueueService()?.withdrawWaitingTurnForOperator?.(canonicalKey);
+  } catch {
+    // Best-effort withdrawal via the central helper so abort never fails.
+  }
+}
+
+function settleComposerQueueOnAbort(
+  canonicalKey: string,
+  isSoftware: boolean | undefined,
+  operatorStop?: boolean,
+): void {
   if (isSoftware) {
     return;
   }
   try {
-    settleComposerQueueOnStop(canonicalKey);
+    settleComposerQueueOnStop(canonicalKey, { withdrawWaitingTurn: operatorStop === true });
   } catch {
     // Settling the composer queue on Stop is best-effort so abort never fails.
   }
@@ -1217,11 +1246,8 @@ export function abortSessionRunsForComposerStop(params: {
     } {
   const { context, client, sessionKey: rawSessionKey, canonicalKey } = params;
   const requester = resolveChatAbortRequester(client);
-  const harnessRefusal = acpSessionStopAdminRefusal(
-    loadConfig(),
-    rawSessionKey,
-    connectionStopsAsOperator(client, requester),
-  );
+  const operatorStop = connectionStopsAsOperator(client, requester);
+  const harnessRefusal = acpSessionStopAdminRefusal(loadConfig(), rawSessionKey, operatorStop);
   if (harnessRefusal) {
     return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, harnessRefusal) };
   }
@@ -1239,10 +1265,12 @@ export function abortSessionRunsForComposerStop(params: {
     abortOrigin: "stop-command",
     stopReason: "stop",
     requester,
+    operatorStop,
   });
   if (res.unauthorized) {
     return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, "unauthorized") };
   }
+  withdrawWaitingTurnForOperatorOnAbort(canonicalKey, operatorStop);
   void import("../session-cooldown-wake.runtime.js")
     .then(({ clearSessionCooldownWait }) => clearSessionCooldownWait(canonicalKey))
     .catch(() => undefined);
@@ -1258,7 +1286,11 @@ export function abortSessionRunsForComposerStop(params: {
     canonicalKey,
     alreadyStopped: res.runIds,
   });
-  const queue = settleComposerQueueOnStop(canonicalKey) ?? readComposerQueueSnapshotForSession(canonicalKey);
+  const queue =
+    (requester.isSoftware
+      ? undefined
+      : settleComposerQueueOnStop(canonicalKey, { withdrawWaitingTurn: operatorStop })) ??
+    readComposerQueueSnapshotForSession(canonicalKey);
   const runIds = stoppedRunId ? [...res.runIds, stoppedRunId] : res.runIds;
   deferAbortedRunCleanup(
     requester.isSoftware
@@ -1536,6 +1568,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       });
     }
 
+    const operatorStop = connectionStopsAsOperator(client, requester);
     if (!runId) {
       const res = abortChatRunsForSessionKeyWithPartials({
         context,
@@ -1545,28 +1578,23 @@ export const chatHandlers: GatewayRequestHandlers = {
         abortOrigin: "rpc",
         stopReason: "rpc",
         requester,
+        operatorStop,
       });
       if (res.unauthorized) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unauthorized"));
         return;
       }
+      withdrawWaitingTurnForOperatorOnAbort(abortQueueKey, operatorStop);
       // A session waiting for an account reset has no run to stop: Stop clears
       // the waiting state (without marking the session killed), drops only
       // regenerable advisory nudges, unparks surviving non-composer deliveries,
       // lets the person's own composer items go on, and broadcasts the change so
       // the UI leaves waiting immediately.
+      // Run abort, cooldown-queue unpark, and composer settlement synchronously before any await so a lane release
+      // cannot race between aborting the active run and settling/withdrawing the queue.
       const clearedQueue = !requester.isSoftware
         ? clearCooldownWaitOnStopForSession(abortQueueKey)
-        : {
-            droppedCount: 0,
-            unparkedNonComposerCount: 0,
-            unparkedComposerCount: 0,
-            cleared: false,
-          };
-      const endedWait = await import("../session-cooldown-wake.runtime.js")
-        .then(({ clearSessionCooldownWait }) => clearSessionCooldownWait(abortQueueKey))
-        .catch(() => false);
-      const clearedCooldownWait = Boolean(endedWait || clearedQueue.cleared);
+        : { droppedCount: 0, unparkedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
       const stoppedRunId = stopChatRunNoClientStarted({
         context,
         ops,
@@ -1576,7 +1604,11 @@ export const chatHandlers: GatewayRequestHandlers = {
         canonicalKey: abortQueueKey,
         alreadyStopped: res.runIds,
       });
-      settleComposerQueueOnAbort(abortQueueKey, requester.isSoftware);
+      settleComposerQueueOnAbort(abortQueueKey, requester.isSoftware, operatorStop);
+      const endedWait = await import("../session-cooldown-wake.runtime.js")
+        .then(({ clearSessionCooldownWait }) => clearSessionCooldownWait(abortQueueKey))
+        .catch(() => false);
+      const clearedCooldownWait = Boolean(endedWait || clearedQueue.cleared);
       if (clearedCooldownWait) {
         const connIds = context.getSessionEventSubscriberConnIds?.();
         if (connIds && connIds.size > 0) {
@@ -1617,20 +1649,12 @@ export const chatHandlers: GatewayRequestHandlers = {
 
     const active = context.chatAbortControllers.get(runId);
     if (!active) {
+      withdrawWaitingTurnForOperatorOnAbort(abortQueueKey, operatorStop);
       // The page names the run it shows going, which may be one no client started,
       // or the session may be parked in a cooldown wait with no active run.
       const clearedQueue = !requester.isSoftware
         ? clearCooldownWaitOnStopForSession(abortQueueKey)
-        : {
-            droppedCount: 0,
-            unparkedNonComposerCount: 0,
-            unparkedComposerCount: 0,
-            cleared: false,
-          };
-      const endedWait = await import("../session-cooldown-wake.runtime.js")
-        .then(({ clearSessionCooldownWait }) => clearSessionCooldownWait(abortQueueKey))
-        .catch(() => false);
-      const clearedCooldownWait = Boolean(endedWait || clearedQueue.cleared);
+        : { droppedCount: 0, unparkedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
       const stoppedRunId = stopChatRunNoClientStarted({
         context,
         ops,
@@ -1640,7 +1664,11 @@ export const chatHandlers: GatewayRequestHandlers = {
         canonicalKey: abortQueueKey,
         runId,
       });
-      settleComposerQueueOnAbort(abortQueueKey, requester.isSoftware);
+      settleComposerQueueOnAbort(abortQueueKey, requester.isSoftware, operatorStop);
+      const endedWait = await import("../session-cooldown-wake.runtime.js")
+        .then(({ clearSessionCooldownWait }) => clearSessionCooldownWait(abortQueueKey))
+        .catch(() => false);
+      const clearedCooldownWait = Boolean(endedWait || clearedQueue.cleared);
       if (clearedCooldownWait) {
         const connIds = context.getSessionEventSubscriberConnIds?.();
         if (connIds && connIds.size > 0) {
@@ -1715,7 +1743,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     if (!res.aborted) {
       discardPendingChatAbortPersistence(runId);
     }
-    settleComposerQueueOnAbort(abortQueueKey, requester.isSoftware);
+    settleComposerQueueOnAbort(abortQueueKey, requester.isSoftware, operatorStop);
     respond(true, {
       ok: true,
       aborted: res.aborted,
@@ -2215,12 +2243,9 @@ export const chatHandlers: GatewayRequestHandlers = {
     }
     const handleStopCommand = () => {
       const stopRequester = resolveChatAbortRequester(client);
+      const operatorStop = connectionStopsAsOperator(client, stopRequester);
       // The same check as `chat.abort` above, for a stop typed into a harness's chat.
-      const harnessRefusal = acpSessionStopAdminRefusal(
-        cfg,
-        rawSessionKey,
-        connectionStopsAsOperator(client, stopRequester),
-      );
+      const harnessRefusal = acpSessionStopAdminRefusal(cfg, rawSessionKey, operatorStop);
       if (harnessRefusal) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessRefusal));
         return;
@@ -2241,12 +2266,14 @@ export const chatHandlers: GatewayRequestHandlers = {
         abortOrigin: "stop-command",
         stopReason: "stop",
         requester: stopRequester,
+        operatorStop,
       });
       if (res.unauthorized) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unauthorized"));
         return;
       }
-      settleComposerQueueOnAbort(sessionKey, stopRequester.isSoftware);
+      withdrawWaitingTurnForOperatorOnAbort(sessionKey, operatorStop);
+      settleComposerQueueOnAbort(sessionKey, stopRequester.isSoftware, operatorStop);
       respond(true, { ok: true, aborted: res.aborted, runIds: res.runIds });
       deferAbortedRunCleanup({
         context,
@@ -2406,6 +2433,16 @@ export const chatHandlers: GatewayRequestHandlers = {
         kind: "external_user" as const,
         sourceChannel: "webchat",
       } satisfies InputProvenance);
+    // A person pressing send in the web chat or the Sidekick app (a card press too): a chat client, with the provenance
+    // defaulted above, on a connection that is no Arc app, software caller, other person's device or the runtime's own.
+    // Any other operator.write client may be a script. Noted once the send is known not to be a repeat (below).
+    const personSend =
+      chatUiClient &&
+      declaredInputProvenance === undefined &&
+      platformSender.turnProvenance === undefined &&
+      appSenderFields(client).turnProvenance === undefined &&
+      !nonOwnerDevice &&
+      !hasRuntimeInternalCallerMark(client?.internal);
     const systemProvenanceReceipt = systemReceiptResult.receipt;
     // A person speaking into this chat breaks any A2A causal chain it carries.
     // The chain's durable home is the conversation row, so nothing resets it on
@@ -2593,6 +2630,10 @@ export const chatHandlers: GatewayRequestHandlers = {
         runId: clientRunId,
       });
       return;
+    }
+
+    if (personSend) {
+      notePersonActivity();
     }
 
     if (isSoftwareCaller) {

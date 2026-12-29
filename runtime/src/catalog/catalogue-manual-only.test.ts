@@ -267,9 +267,9 @@ describe("manualOnly rows: manual selection and unchanged automatic routing", ()
     }
   });
 
-  it("retires Claude Opus 4.6 on all seven providers to that provider's Opus 5.5, and Claude 3.5 Haiku to Haiku 5.5", () => {
+  it("retires Claude Opus 4.6 on all seven providers to current Opus, and Claude 3.5 Haiku to Haiku 5.5", () => {
     for (const { provider, id } of RETIRED_OPUS_4_6_IDS) {
-      const successor = familyRow(provider, "claude-opus-5.5");
+      const successor = familyRow(provider, provider === "anthropic" ? "claude-opus-5.6" : "claude-opus-5.5");
       expect(isCuratedModel(provider, id), `${provider}/${id}`).toBe(false);
       expect(isCuratedManualOnly(provider, id), `${provider}/${id}`).toBe(false);
       expect(curatedSuccessor(provider, id), `${provider}/${id}`).toBe(successor.id);
@@ -283,10 +283,17 @@ describe("manualOnly rows: manual selection and unchanged automatic routing", ()
     expect(curatedSuccessor("anthropic-vertex", "claude-3-5-haiku@20241022")).toBe(
       familyRow("anthropic-vertex", "claude-haiku-5.5").id,
     );
-    // Older Opus ids keep moving to Opus 5.5; retired Copilot Opus 4.6 stays superseded too.
-    const opus55 = familyRow("anthropic", "claude-opus-5.5");
-    for (const oldId of ["claude-opus-4-5", "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "opus-4.5"]) {
-      expect(curatedSuccessor("anthropic", oldId), oldId).toBe(opus55.id);
+    // Older Opus ids move to Opus 5.6 on Anthropic; retired Copilot Opus 4.6 stays superseded to Opus 5.5.
+    const opus56 = familyRow("anthropic", "claude-opus-5.6");
+    for (const oldId of [
+      "claude-opus-4-5",
+      "claude-opus-4-7",
+      "claude-opus-4-8",
+      "claude-opus-5",
+      "claude-opus-5-5",
+      "opus-4.5",
+    ]) {
+      expect(curatedSuccessor("anthropic", oldId), oldId).toBe(opus56.id);
     }
     expect(isCuratedModel("github-copilot", "claude-opus-4.6")).toBe(false);
     expect(curatedSuccessor("github-copilot", "claude-opus-4.6")).toBe(

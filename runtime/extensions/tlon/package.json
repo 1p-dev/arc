@@ -1,7 +1,7 @@
 {
   "name": "@1p-dev/tlon",
   "version": "2026.3.22",
-  "description": "Player One Tlon/Urbit channel plugin",
+  "description": "Tlon/Urbit channel for Arc",
   "type": "module",
   "dependencies": {
     "@aws-sdk/client-s3": "3.1014.0",

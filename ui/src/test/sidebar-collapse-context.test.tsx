@@ -6,10 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SIDEBAR_DEFAULT_WIDTH,
   SIDEBAR_HIDDEN_STORAGE_KEY,
+  SIDEBAR_MAX_WIDTH,
   SIDEBAR_WIDTH_STORAGE_KEY,
   SidebarCollapseProvider,
   useSidebarCollapse,
 } from "@/contexts/SidebarCollapseContext";
+import { ADMIN_SIDEBAR_MAX_WIDTH } from "@/contexts/AdminSidebarContext";
 
 function WidthProbe() {
   const { sidebarWidth, setSidebarWidth } = useSidebarCollapse();
@@ -23,17 +25,17 @@ function WidthProbe() {
 describe("SidebarCollapseProvider geometry", () => {
   beforeEach(() => localStorage.clear());
 
-  it("defaults to the single column's 272px (private-repo/1p/plans/ui-shell/ ruling 12, the mock's .side.single)", () => {
-    expect(SIDEBAR_DEFAULT_WIDTH).toBe(272);
+  it("defaults to 320px, the width the chat list's two-line rows are drawn for", () => {
+    expect(SIDEBAR_DEFAULT_WIDTH).toBe(320);
     render(
       <SidebarCollapseProvider>
         <WidthProbe />
       </SidebarCollapseProvider>,
     );
-    expect(screen.getByRole("button", { name: "Width 272" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Width 320" })).toBeTruthy();
   });
 
-  it("lets a stored width win over the default, and falls back to 272 for one out of range", () => {
+  it("lets a stored width win over the default, and falls back to 320 for one out of range", () => {
     localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, "240");
     const { unmount } = render(
       <SidebarCollapseProvider>
@@ -49,7 +51,21 @@ describe("SidebarCollapseProvider geometry", () => {
         <WidthProbe />
       </SidebarCollapseProvider>,
     );
-    expect(screen.getByRole("button", { name: "Width 272" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Width 320" })).toBeTruthy();
+  });
+
+  it("keeps a width up to 420px, and leaves Admin's own menu at 340", () => {
+    expect([SIDEBAR_MAX_WIDTH, ADMIN_SIDEBAR_MAX_WIDTH]).toEqual([420, 340]);
+    for (const [stored, shown] of [["420", 420], ["421", 320]] as const) {
+      localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, stored);
+      const { unmount } = render(
+        <SidebarCollapseProvider>
+          <WidthProbe />
+        </SidebarCollapseProvider>,
+      );
+      expect(screen.getByRole("button", { name: `Width ${shown}` })).toBeTruthy();
+      unmount();
+    }
   });
 
   it("exposes the default sidebar width as a shared CSS variable", () => {

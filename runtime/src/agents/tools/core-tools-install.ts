@@ -24,6 +24,7 @@ import { createAppsTool } from "../../agents/tools/apps-tool.js";
 import { createAvatarBrowseTool } from "../../agents/tools/avatar-browse-tool.js";
 import { createAvatarSetTool } from "../../agents/tools/avatar-set-tool.js";
 import { createChatInfoTool } from "../../agents/tools/chat-info.js";
+import { createChatPictureTool } from "../../agents/tools/chat-picture-tool.js";
 import { createCliMirrorTool } from "../../agents/tools/cli-mirror.js";
 import { createCompactionTool } from "../../agents/tools/compaction-tool.js";
 import { createDebugJobTraceTool } from "../../agents/tools/debug-job-trace.js";
@@ -340,6 +341,7 @@ export function installCoreAgentTools(): void {
     createLockTool({
       sessionKey: ctx.sessionKey,
       sandboxed: ctx.sandboxed,
+      runId: ctx.runId,
       senderIsOwner: ctx.senderIsOwner,
     }),
   );
@@ -879,6 +881,18 @@ export function installCoreAgentTools(): void {
   // Identity of the CURRENT chat (session key + id, channel) -- the session id
   // is not visible to the agent any other way. Passes ctx.sessionKey like whoami.
   api.registerTool((ctx: any) => createChatInfoTool({ sessionKey: ctx?.sessionKey }));
+  api.registerTool((ctx: any) =>
+    createChatPictureTool({
+      agentSessionKey: ctx?.sessionKey,
+      agentId: ctx?.agentId,
+      sessionId: ctx?.sessionId,
+      sandboxed: ctx?.sandboxed,
+      runId: ctx?.runId,
+      config: ctx?.config,
+      modelProvider: ctx?.modelProvider,
+      modelId: ctx?.modelId,
+    }),
+  );
   // The back-off from the tool-result mask: a masked result in full, for this
   // chat only, logged and noted in the chat (agents/tool-result-mask/).
   api.registerTool((ctx: { sessionKey?: unknown }) =>

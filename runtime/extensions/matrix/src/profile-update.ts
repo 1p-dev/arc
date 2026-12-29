@@ -50,7 +50,9 @@ export async function applyMatrixProfileUpdate(params: {
     name: displayName ?? undefined,
     avatarUrl: persistedAvatarUrl ?? undefined,
   });
-  await runtime.config.writeConfigFile(updated as never);
+  await runtime.config.writeConfigFile(updated as never, {
+    writerLabel: "extension/matrix.profile-update",
+  });
 
   return {
     accountId,

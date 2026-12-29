@@ -65,6 +65,8 @@ const ALLOWLIST: Record<string, string> = {
     "helper-chat lineage sweep: a resumable cursor plus a done marker for a projection refill that a reindex re-arms. Rebuildable, not a one-time migration.",
   "runtime/src/sidebar/operator-participation-backfill.ts":
     "sidebar My chats participation sweep (T-1212): a resumable cursor plus a done marker for a rebuildable projection refill of session_operator_last, same shape as session-lineage-backfill.ts, not a one-time migration.",
+  "runtime/src/sidebar/last-reply-fill.ts":
+    "chat list last-reply fill: a resumable cursor plus a done marker for a projection of the transcripts that can be rebuilt, same shape as operator-participation-backfill.ts, not a one-time migration.",
   "runtime/src/sidebar/operator-participation.ts":
     "live primary-owner identity binding (session_operator_last_primary_owner_id) recorded once when the seed user or sole admin claims __owner__ fallback rows; runtime identity state, not a one-time migration marker.",
   "runtime/src/player-one-db/schema.ts":

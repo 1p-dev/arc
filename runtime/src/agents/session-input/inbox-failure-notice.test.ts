@@ -51,6 +51,8 @@ import { buildSystemEntryMessage, systemEntryMemoryPolicy } from "../../sessions
 import { buildReadonlyItems } from "../../sharing/readonly/snapshot-build.js";
 import { prepareSystemMessagesForModel } from "../system-message-context.js";
 import { historyForSandboxedReader } from "../tools/sessions-history-format.js";
+import { HELD_INBOX_ROLLBACK_ATTEMPTS } from "./inbox-held.js";
+import { createSessionInputDeliveryService } from "./service.js";
 import { createSessionInputQueueStore } from "./store.js";
 
 const mocks = vi.hoisted(() => ({
@@ -276,6 +278,15 @@ describe("Inbox reply and answer failure notices in session-input", () => {
 
     await exhaustRetries(service);
 
+    // Holdable file reply (carries inboxThread.requestId) is held instead of dropped immediately;
+    // settling the entry preserves its clean words and file names in the owner-only failure notice.
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:work", idempotencyKey: "inbox-reply-file-1" }),
+    ).toMatchObject({ status: "queued" });
+    expect(mocks.appendSystemEntryInSessionLane).toHaveBeenCalledTimes(0);
+
+    expect(await service.settleHeldInboxItemsForEntry({ requestId: "req_101" })).toBe(1);
+
     expect(mocks.appendSystemEntryInSessionLane).toHaveBeenCalledTimes(1);
     const notice = mocks.appendSystemEntryInSessionLane.mock.calls[0]?.[0];
     expect(notice).toMatchObject({
@@ -328,6 +339,7 @@ describe("Inbox reply and answer failure notices in session-input", () => {
     });
 
     await exhaustRetries(service);
+    expect(await service.settleHeldInboxItemsForEntry({ requestId: "req_101" })).toBe(1);
 
     const notice = mocks.appendSystemEntryInSessionLane.mock.calls[0]?.[0];
     expect(notice).toMatchObject({
@@ -403,6 +415,8 @@ describe("Inbox reply and answer failure notices in session-input", () => {
     expect(handed.handled).toBe(true);
 
     await exhaustRetries(service);
+    expect(mocks.appendSystemEntryInSessionLane).toHaveBeenCalledTimes(0);
+    expect(await service.settleHeldInboxItemsForEntry({ requestId: "req_202" })).toBe(1);
 
     expect(mocks.appendSystemEntryInSessionLane).toHaveBeenCalledTimes(1);
     const notice = mocks.appendSystemEntryInSessionLane.mock.calls[0]?.[0];
@@ -448,6 +462,7 @@ describe("Inbox reply and answer failure notices in session-input", () => {
     expect(handed.handled).toBe(true);
 
     await exhaustRetries(service);
+    expect(await service.settleHeldInboxItemsForEntry({ requestId: "req_203" })).toBe(1);
 
     const notice = mocks.appendSystemEntryInSessionLane.mock.calls[0]?.[0];
     expect(notice).toMatchObject({
@@ -481,6 +496,7 @@ describe("Inbox reply and answer failure notices in session-input", () => {
     });
 
     await exhaustRetries(service);
+    expect(await service.settleHeldInboxItemsForEntry({ requestId: "req_legacy" })).toBe(1);
 
     const notice = mocks.appendSystemEntryInSessionLane.mock.calls[0]?.[0];
     expect(notice).toMatchObject({
@@ -600,5 +616,109 @@ describe("Inbox reply and answer failure notices in session-input", () => {
     // Omitted from model context (never enters Anthropic system role) and search memory.
     expect(prepareSystemMessagesForModel([transcriptRow])).toEqual([]);
     expect(systemEntryMemoryPolicy("session-input-failed")).toBe("omit");
+  });
+
+  it("keeps the held row intact when the settlement notice fails to write (ok:false or throw) and drops it once writing succeeds", async () => {
+    const { service } = createFailingService();
+    await service.deliver({
+      sessionKey: "agent:main:work",
+      idempotencyKey: "inbox-settle-notice-fail-1",
+      steerMode: "defer",
+      input: {
+        kind: "user",
+        text: "Keep these words until the notice actually writes.",
+        inboxThread: { requestId: "req_notice_fail", start: 0, end: 0 },
+      },
+    });
+    await exhaustRetries(service);
+
+    // 1. appendSystemEntryInSessionLane returns { ok: false } -> row stays held.
+    mocks.appendSystemEntryInSessionLane.mockResolvedValueOnce({ ok: false, error: "lane_busy" } as never);
+    expect(await service.settleHeldInboxItemsForEntry({ requestId: "req_notice_fail" })).toBe(0);
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:work", idempotencyKey: "inbox-settle-notice-fail-1" }),
+    ).toMatchObject({ status: "queued" });
+
+    // 2. appendSystemEntryInSessionLane throws -> row STILL stays held.
+    mocks.appendSystemEntryInSessionLane.mockRejectedValueOnce(new Error("disk_full"));
+    expect(await service.settleHeldInboxItemsForEntry({ requestId: "req_notice_fail" })).toBe(0);
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:work", idempotencyKey: "inbox-settle-notice-fail-1" }),
+    ).toMatchObject({ status: "queued" });
+
+    // 3. Once appendSystemEntryInSessionLane succeeds -> notice written and row dropped.
+    expect(await service.settleHeldInboxItemsForEntry({ requestId: "req_notice_fail" })).toBe(1);
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:work", idempotencyKey: "inbox-settle-notice-fail-1" }),
+    ).toMatchObject({ status: "dropped" });
+  });
+
+  it("never lets an older Arc after a step-back dispatch a held Inbox reply by itself (attempts >= claimAttemptLimit)", async () => {
+    const { service, store } = createFailingService();
+    await service.deliver({
+      sessionKey: "agent:main:work",
+      idempotencyKey: "inbox-rollback-safe-1",
+      steerMode: "defer",
+      input: {
+        kind: "user",
+        text: "Do not auto-send this on downgrade.",
+        inboxThread: { requestId: "req_rollback", start: 0, end: 0 },
+      },
+    });
+    await exhaustRetries(service);
+    service.stop();
+
+    const db = getPlayerOneDb();
+    const stored = db
+      .prepare("SELECT composer_item, attempts, delivery_issue FROM session_input_queue WHERE idempotency_key = ?")
+      .get("inbox-rollback-safe-1") as { composer_item: number; attempts: number; delivery_issue: string | null };
+    expect(stored.composer_item).toBe(0);
+    expect(stored.delivery_issue).toBeTruthy();
+    expect(stored.attempts).toBeGreaterThanOrEqual(HELD_INBOX_ROLLBACK_ATTEMPTS);
+
+    // Simulate an older Arc drainer whose claimReadyHeads does NOT exclude held Inbox rows
+    // (only composer_item = 1 held-alone rows), with #2834's 6000-attempt cap (or the 12 before it).
+    const olderArcStore: typeof store = {
+      ...store,
+      claimReadyHeads: ({ owner, now: claimNow, leaseMs }) => {
+        const heldRows = store.listHeldInboxItems({ heldOnly: true });
+        if (heldRows.length === 0) {
+          return [];
+        }
+        const row = heldRows[0];
+        db.prepare(
+          `UPDATE session_input_queue SET lease_owner = ?, lease_expires_at = ?, updated_at = ? WHERE delivery_id = ?`,
+        ).run(owner, claimNow + leaseMs, claimNow, row.deliveryId);
+        return [{ ...row, leaseOwner: owner, leaseExpiresAt: claimNow + leaseMs }];
+      },
+    };
+    const runTurn = vi.fn(async () => undefined);
+    const appendFailureNotice = vi.fn(async () => undefined);
+    // Simulate older Arc's dead-letter on attempts >= claimAttemptLimit (without new Arc's holdInboxItem):
+    const olderArcService = createSessionInputDeliveryService({
+      store: {
+        ...olderArcStore,
+        holdInboxItem: () => false,
+      },
+      now: () => now,
+      maxAttempts: 3,
+      outageRetry: { maxAttempts: 6_000 },
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+      hasPersisted: async () => false,
+      trySteer: () => false,
+      runTurn,
+      appendFailureNotice,
+    });
+    olderArcService.start();
+    await olderArcService.drainNow();
+    await olderArcService.waitForIdle();
+    olderArcService.stop();
+
+    // Older Arc MUST NEVER dispatch the held reply; it hits attempts >= claimAttemptLimit and dead-letters cleanly.
+    expect(runTurn).not.toHaveBeenCalled();
+    expect(appendFailureNotice).toHaveBeenCalledTimes(1);
+    expect(
+      store.deliveryStatus({ sessionKey: "agent:main:work", idempotencyKey: "inbox-rollback-safe-1" }),
+    ).toMatchObject({ status: "dropped" });
   });
 });

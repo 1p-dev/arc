@@ -150,7 +150,7 @@ function seedEnv(params: {
   writeRoutingTable({
     default: {
       ...(params.routingAuto ? { auto: true } : {}),
-      models: params.routingModels ?? ["anthropic/claude-opus-5-5", "openai/gpt-5.5"],
+      models: params.routingModels ?? ["anthropic/claude-opus-5-6", "openai/gpt-5.5"],
     },
   });
   flushRouterCaches();
@@ -175,7 +175,7 @@ function seedBothStops(home: string) {
     poolId: "inherited-pool",
     poolAssignedBy: "inherited",
     providerOverride: "anthropic",
-    modelOverride: "claude-opus-5-5",
+    modelOverride: "claude-opus-5-6",
     authProfileOverride: BOTH_STOPS_REMOVED,
     authProfileOverrideSource: "user",
   };
@@ -220,7 +220,7 @@ function seedBothStops(home: string) {
 function expectBothStopsChoiceKept(storePath: string) {
   expect(loadSessionStore(storePath, "test")[BOTH_STOPS_KEY]).toMatchObject({
     providerOverride: "anthropic",
-    modelOverride: "claude-opus-5-5",
+    modelOverride: "claude-opus-5-6",
     authProfileOverride: BOTH_STOPS_REMOVED,
     authProfileOverrideSource: "user",
   });
@@ -276,7 +276,7 @@ describe("removed account pins through the real reply pipeline", () => {
           sessionId: "s-a1",
           updatedAt: Date.now(),
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-5-5",
+          modelOverride: "claude-opus-5-6",
           authProfileOverride: removedProfile,
           authProfileOverrideSource: "user",
         },
@@ -318,7 +318,7 @@ describe("removed account pins through the real reply pipeline", () => {
       const persisted = loadSessionStore(storePath, "test");
       expect(persisted[sessionKey]?.authProfileOverride).toBe(removedProfile);
       expect(persisted[sessionKey]?.authProfileOverrideSource).toBe("user");
-      expect(persisted[sessionKey]?.modelOverride).toBe("claude-opus-5-5");
+      expect(persisted[sessionKey]?.modelOverride).toBe("claude-opus-5-6");
     });
   });
 
@@ -335,7 +335,7 @@ describe("removed account pins through the real reply pipeline", () => {
           sessionId: "s-a2",
           updatedAt: Date.now(),
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-5-5",
+          modelOverride: "claude-opus-5-6",
           authProfileOverride: removedProfile,
           authProfileOverrideSource: "user",
         },
@@ -372,7 +372,7 @@ describe("removed account pins through the real reply pipeline", () => {
 
       const persisted = loadSessionStore(storePath, "test");
       expect(persisted[sessionKey]?.authProfileOverride).toBe(removedProfile);
-      expect(persisted[sessionKey]?.modelOverride).toBe("claude-opus-5-5");
+      expect(persisted[sessionKey]?.modelOverride).toBe("claude-opus-5-6");
     });
   });
 
@@ -389,7 +389,7 @@ describe("removed account pins through the real reply pipeline", () => {
           updatedAt: Date.now(),
           thinkingLevel: "low",
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-5-5",
+          modelOverride: "claude-opus-5-6",
           authProfileOverride: picked,
           authProfileOverrideSource: "user",
         },
@@ -428,7 +428,7 @@ describe("removed account pins through the real reply pipeline", () => {
       const pickKept = () =>
         expect(loadSessionStore(storePath, "test")[sessionKey]).toMatchObject({
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-5-5",
+          modelOverride: "claude-opus-5-6",
           authProfileOverride: picked,
           authProfileOverrideSource: "user",
         });
@@ -468,7 +468,7 @@ describe("removed account pins through the real reply pipeline", () => {
         const pick: SessionEntry = {
           sessionId: "s-pick",
           updatedAt: Date.now(),
-          ...(parentKey ? { providerOverride: "anthropic", modelOverride: "claude-opus-5-5" } : {}),
+          ...(parentKey ? { providerOverride: "anthropic", modelOverride: "claude-opus-5-6" } : {}),
           authProfileOverride: picked,
           authProfileOverrideSource: "user",
         };
@@ -486,7 +486,7 @@ describe("removed account pins through the real reply pipeline", () => {
           entry: pick,
           authStore: authStore([other]),
           poolAccounts: [other],
-          routingModels: ["anthropic/claude-opus-5-5"],
+          routingModels: ["anthropic/claude-opus-5-6"],
         });
         reconcilePendingRouterDrops({
           connectionProfileId: "cliproxy:default",
@@ -496,7 +496,7 @@ describe("removed account pins through the real reply pipeline", () => {
         });
         piEmbeddedMock.runEmbeddedPiAgent.mockResolvedValue({
           payloads: [{ text: "answered" }],
-          meta: { durationMs: 5, agentMeta: { sessionId: "s-pick", provider: "anthropic", model: "claude-opus-5-5" } },
+          meta: { durationMs: 5, agentMeta: { sessionId: "s-pick", provider: "anthropic", model: "claude-opus-5-6" } },
         });
         /** One message, with its whole reply delivered. */
         const say = async (sid: string) => {
@@ -545,7 +545,7 @@ describe("removed account pins through the real reply pipeline", () => {
           sessionId: "s-slash",
           updatedAt: Date.now(),
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-5-5",
+          modelOverride: "claude-opus-5-6",
           authProfileOverride: removedProfile,
           authProfileOverrideSource: "user",
         },
@@ -599,7 +599,7 @@ describe("removed account pins through the real reply pipeline", () => {
           sessionId: "s-b1",
           updatedAt: Date.now(),
           providerOverride: "anthropic",
-          modelOverride: `claude-opus-5-5@${removedProfile}`,
+          modelOverride: `claude-opus-5-6@${removedProfile}`,
         },
         authStore: {
           version: 1,
@@ -634,7 +634,7 @@ describe("removed account pins through the real reply pipeline", () => {
       expect(piEmbeddedMock.runEmbeddedPiAgent).not.toHaveBeenCalled();
 
       const persisted = loadSessionStore(storePath, "test");
-      expect(persisted[sessionKey]?.modelOverride).toBe(`claude-opus-5-5@${removedProfile}`);
+      expect(persisted[sessionKey]?.modelOverride).toBe(`claude-opus-5-6@${removedProfile}`);
       expect(persisted[sessionKey]?.providerOverride).toBe("anthropic");
       expect(persisted[sessionKey]?.authProfileOverride).toBeUndefined();
     });
@@ -653,7 +653,7 @@ describe("removed account pins through the real reply pipeline", () => {
           sessionId: "s-b2",
           updatedAt: Date.now(),
           providerOverride: "anthropic",
-          modelOverride: `claude-opus-5-5@${removedProfile}`,
+          modelOverride: `claude-opus-5-6@${removedProfile}`,
         },
         authStore: {
           version: 1,
@@ -687,7 +687,7 @@ describe("removed account pins through the real reply pipeline", () => {
       expect(piEmbeddedMock.runEmbeddedPiAgent).not.toHaveBeenCalled();
 
       const persisted = loadSessionStore(storePath, "test");
-      expect(persisted[sessionKey]?.modelOverride).toBe(`claude-opus-5-5@${removedProfile}`);
+      expect(persisted[sessionKey]?.modelOverride).toBe(`claude-opus-5-6@${removedProfile}`);
     });
   });
 
@@ -704,7 +704,7 @@ describe("removed account pins through the real reply pipeline", () => {
           sessionId: "s-cool",
           updatedAt: Date.now(),
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-5-5",
+          modelOverride: "claude-opus-5-6",
           authProfileOverride: cooledProfile,
           authProfileOverrideSource: "user",
         },
@@ -756,7 +756,7 @@ describe("removed account pins through the real reply pipeline", () => {
           sessionId: "s-via",
           updatedAt: Date.now(),
           providerOverride: "anthropic",
-          modelOverride: `claude-opus-5-5@${viaProfile}`,
+          modelOverride: `claude-opus-5-6@${viaProfile}`,
         },
         authStore: {
           version: 1,
@@ -797,7 +797,7 @@ describe("removed account pins through the real reply pipeline", () => {
       expect(texts[0]).not.toContain(viaProfile);
 
       const persisted = loadSessionStore(storePath, "test", { skipCache: true });
-      expect(persisted[sessionKey]?.modelOverride).toBe(`claude-opus-5-5@${viaProfile}`);
+      expect(persisted[sessionKey]?.modelOverride).toBe(`claude-opus-5-6@${viaProfile}`);
       expect(persisted[sessionKey]?.providerOverride).toBe("anthropic");
     });
   });
@@ -816,7 +816,7 @@ describe("removed account pins through the real reply pipeline", () => {
           sessionId: "s-via-unrecorded",
           updatedAt: Date.now(),
           providerOverride: "anthropic",
-          modelOverride: `claude-opus-5-5@${viaProfile}`,
+          modelOverride: `claude-opus-5-6@${viaProfile}`,
         },
         authStore: {
           version: 1,
@@ -868,13 +868,13 @@ describe("removed account pins through the real reply pipeline", () => {
           accountPlace: { [other]: "routable" },
         },
         poolAccounts: [other],
-        routingModels: ["anthropic/claude-opus-5-5"],
+        routingModels: ["anthropic/claude-opus-5-6"],
       });
       piEmbeddedMock.runEmbeddedPiAgent.mockResolvedValue({
         payloads: [{ text: "answered" }],
         meta: {
           durationMs: 5,
-          agentMeta: { sessionId: "s-account-cleared", provider: "anthropic", model: "claude-opus-5-5" },
+          agentMeta: { sessionId: "s-account-cleared", provider: "anthropic", model: "claude-opus-5-6" },
         },
       });
       const say = async (sid: string) => {
@@ -964,7 +964,7 @@ describe("removed account pins through the real reply pipeline", () => {
         sessionFile: transcriptPath,
         updatedAt: Date.now(),
         providerOverride: "anthropic",
-        modelOverride: `claude-opus-5-5@${viaProfile}`,
+        modelOverride: `claude-opus-5-6@${viaProfile}`,
         modelInitiatedBy: "auto",
       };
       const { cfg, storePath } = seedEnv({
@@ -999,7 +999,7 @@ describe("removed account pins through the real reply pipeline", () => {
       expect(piEmbeddedMock.runEmbeddedPiAgent).not.toHaveBeenCalled();
       expect(replyTexts(autoRes)[0]).toContain("Claude · via CLIProxyAPI");
       expect(loadSessionStore(storePath, "test", { skipCache: true })[sessionKey]?.modelOverride).toBe(
-        `claude-opus-5-5@${viaProfile}`,
+        `claude-opus-5-6@${viaProfile}`,
       );
 
       let btwErr: unknown;
@@ -1008,7 +1008,7 @@ describe("removed account pins through the real reply pipeline", () => {
           cfg,
           agentDir: resolveAgentDir(cfg, "main"),
           provider: "anthropic",
-          model: "claude-opus-5-5",
+          model: "claude-opus-5-6",
           question: "quick question",
           sessionEntry: autoEntry,
           sessionStore: { [sessionKey]: autoEntry },
@@ -1053,7 +1053,7 @@ describe("removed account pins through the real reply pipeline", () => {
           lastChannel: "telegram",
           lastTo: "+2000",
           providerOverride: "anthropic",
-          modelOverride: `claude-opus-5-5@${viaProfile}`,
+          modelOverride: `claude-opus-5-6@${viaProfile}`,
         },
         authStore: {
           version: 1,
@@ -1123,7 +1123,7 @@ describe("removed account pins through the real reply pipeline", () => {
             sessionId: "s-via-return",
             updatedAt: Date.now(),
             providerOverride: "anthropic",
-            modelOverride: `claude-opus-5-5@${viaProfile}`,
+            modelOverride: `claude-opus-5-6@${viaProfile}`,
           },
           authStore: {
             version: 1,
@@ -1134,7 +1134,7 @@ describe("removed account pins through the real reply pipeline", () => {
                 provider: "anthropic",
                 key: "sk-via-restored", // secret-scan-ok
                 accountKind: "subscription",
-                servedModels: ["claude-opus-5-5"],
+                servedModels: ["claude-opus-5-6"],
                 servedKinds: ["chat"],
                 via: {
                   adapter: "cliproxy",
@@ -1154,7 +1154,7 @@ describe("removed account pins through the real reply pipeline", () => {
           },
           poolAccounts: [viaProfile, fallbackProfile],
           removedProfiles: [viaProfile],
-          routingModels: ["anthropic/claude-opus-5-5", "openai/gpt-5.5"],
+          routingModels: ["anthropic/claude-opus-5-6", "openai/gpt-5.5"],
         });
         if (!getProvider("cliproxy")) {
           upsertProvider({ id: "cliproxy", type: "cliproxy", enabled: true, discovery: false }, "operator");
@@ -1164,7 +1164,7 @@ describe("removed account pins through the real reply pipeline", () => {
           payloads: [{ text: "via-resumed" }],
           meta: {
             durationMs: 5,
-            agentMeta: { sessionId: "s-via-return", provider: "anthropic", model: "claude-opus-5-5" },
+            agentMeta: { sessionId: "s-via-return", provider: "anthropic", model: "claude-opus-5-6" },
           },
         });
 
@@ -1222,7 +1222,7 @@ describe("removed account pins through the real reply pipeline", () => {
           lastChannel: "telegram",
           lastTo: "+2000",
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-5-5",
+          modelOverride: "claude-opus-5-6",
           authProfileOverride: removedProfile,
           authProfileOverrideSource: "user",
         },
@@ -1291,7 +1291,7 @@ describe("removed account pins through the real reply pipeline", () => {
 
       const afterFirst = loadSessionStore(storePath, "test");
       expect(afterFirst[sessionKey]?.authProfileOverride).toBe(removedProfile);
-      expect(afterFirst[sessionKey]?.modelOverride).toBe("claude-opus-5-5");
+      expect(afterFirst[sessionKey]?.modelOverride).toBe("claude-opus-5-6");
 
       // Second beat 5 minutes later (within 24h) is suppressed by duplicate check, pin still intact.
       await runSentryOnce({
@@ -1303,7 +1303,7 @@ describe("removed account pins through the real reply pipeline", () => {
       expect(piEmbeddedMock.runEmbeddedPiAgent).not.toHaveBeenCalled();
       const afterSecond = loadSessionStore(storePath, "test");
       expect(afterSecond[sessionKey]?.authProfileOverride).toBe(removedProfile);
-      expect(afterSecond[sessionKey]?.modelOverride).toBe("claude-opus-5-5");
+      expect(afterSecond[sessionKey]?.modelOverride).toBe("claude-opus-5-6");
     });
   });
 
@@ -1336,7 +1336,7 @@ describe("removed account pins through the real reply pipeline", () => {
           lastChannel: "telegram",
           lastTo: "+2000",
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-5-5",
+          modelOverride: "claude-opus-5-6",
           authProfileOverride: removedProfile,
           authProfileOverrideSource: "user",
         },
@@ -1395,7 +1395,7 @@ describe("removed account pins through the real reply pipeline", () => {
       const persisted = loadSessionStore(storePath, "test");
       expect(persisted[sessionKey]?.authProfileOverride).toBe(removedProfile);
       expect(persisted[sessionKey]?.authProfileOverrideSource).toBe("user");
-      expect(persisted[sessionKey]?.modelOverride).toBe("claude-opus-5-5");
+      expect(persisted[sessionKey]?.modelOverride).toBe("claude-opus-5-6");
     });
   });
 
@@ -1468,7 +1468,7 @@ describe("removed account pins through the real reply pipeline", () => {
                   sessionId: `s-allow-${mode}`,
                   updatedAt: Date.now(),
                   providerOverride: "anthropic",
-                  modelOverride: "claude-opus-5-5",
+                  modelOverride: "claude-opus-5-6",
                   authProfileOverride: removedProfile,
                   authProfileOverrideSource: "user",
                 }
@@ -1476,7 +1476,7 @@ describe("removed account pins through the real reply pipeline", () => {
                   sessionId: `s-allow-${mode}`,
                   updatedAt: Date.now(),
                   providerOverride: "anthropic",
-                  modelOverride: `claude-opus-5-5@${removedProfile}`,
+                  modelOverride: `claude-opus-5-6@${removedProfile}`,
                 },
           authStore: {
             version: 1,
@@ -1523,9 +1523,9 @@ describe("removed account pins through the real reply pipeline", () => {
         const persisted = loadSessionStore(storePath, "test");
         if (mode === "authProfileOverride") {
           expect(persisted[sessionKey]?.authProfileOverride).toBe(removedProfile);
-          expect(persisted[sessionKey]?.modelOverride).toBe("claude-opus-5-5");
+          expect(persisted[sessionKey]?.modelOverride).toBe("claude-opus-5-6");
         } else {
-          expect(persisted[sessionKey]?.modelOverride).toBe(`claude-opus-5-5@${removedProfile}`);
+          expect(persisted[sessionKey]?.modelOverride).toBe(`claude-opus-5-6@${removedProfile}`);
         }
       });
     }
@@ -1552,7 +1552,7 @@ describe("removed account pins through the real reply pipeline", () => {
                 sessionFile: transcriptPath,
                 updatedAt: Date.now(),
                 providerOverride: "anthropic",
-                modelOverride: "claude-opus-5-5",
+                modelOverride: "claude-opus-5-6",
                 authProfileOverride: removedProfile,
                 authProfileOverrideSource: "user",
               }
@@ -1561,7 +1561,7 @@ describe("removed account pins through the real reply pipeline", () => {
                 sessionFile: transcriptPath,
                 updatedAt: Date.now(),
                 providerOverride: "anthropic",
-                modelOverride: `claude-opus-5-5@${removedProfile}`,
+                modelOverride: `claude-opus-5-6@${removedProfile}`,
               };
 
         const { cfg, storePath } = seedEnv({
@@ -1584,7 +1584,7 @@ describe("removed account pins through the real reply pipeline", () => {
             cfg,
             agentDir: resolveAgentDir(cfg, "main"),
             provider: "anthropic",
-            model: "claude-opus-5-5",
+            model: "claude-opus-5-6",
             question: "quick question",
             sessionEntry: entry,
             sessionStore: { [sessionKey]: entry },
@@ -1609,7 +1609,7 @@ describe("removed account pins through the real reply pipeline", () => {
         if (mode === "authProfileOverride") {
           expect(persisted[sessionKey]?.authProfileOverride).toBe(removedProfile);
         } else {
-          expect(persisted[sessionKey]?.modelOverride).toBe(`claude-opus-5-5@${removedProfile}`);
+          expect(persisted[sessionKey]?.modelOverride).toBe(`claude-opus-5-6@${removedProfile}`);
         }
       });
     }
@@ -1644,7 +1644,7 @@ describe("removed account pins through the real reply pipeline", () => {
           lastChannel: "telegram",
           lastTo: "+2000",
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-5-5",
+          modelOverride: "claude-opus-5-6",
           authProfileOverride: removedProfile,
           authProfileOverrideSource: "user",
         },
@@ -1703,7 +1703,7 @@ describe("removed account pins through the real reply pipeline", () => {
       expect(piEmbeddedMock.runEmbeddedPiAgent.mock.calls[0]?.[0]?.provider).toBe("openai");
       const persisted = loadSessionStore(storePath, "test");
       expect(persisted[sessionKey]?.providerOverride).toBe("anthropic");
-      expect(persisted[sessionKey]?.modelOverride).toBe("claude-opus-5-5");
+      expect(persisted[sessionKey]?.modelOverride).toBe("claude-opus-5-6");
       expect(persisted[sessionKey]?.authProfileOverride).toBe(removedProfile);
       expect(persisted[sessionKey]?.authProfileOverrideSource).toBe("user");
     });
@@ -1722,7 +1722,7 @@ describe("removed account pins through the real reply pipeline", () => {
           sessionId: "s-bare-model",
           updatedAt: Date.now(),
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-5-5",
+          modelOverride: "claude-opus-5-6",
           authProfileOverride: removedProfile,
           authProfileOverrideSource: "user",
         },
@@ -1766,7 +1766,7 @@ describe("removed account pins through the real reply pipeline", () => {
       expect(piEmbeddedMock.runEmbeddedPiAgent).not.toHaveBeenCalled();
       const persisted = loadSessionStore(storePath, "test");
       expect(persisted[sessionKey]?.providerOverride).toBe("anthropic");
-      expect(persisted[sessionKey]?.modelOverride).toBe("claude-opus-5-5");
+      expect(persisted[sessionKey]?.modelOverride).toBe("claude-opus-5-6");
       expect(persisted[sessionKey]?.authProfileOverride).toBe(removedProfile);
       expect(persisted[sessionKey]?.authProfileOverrideSource).toBe("user");
     });
@@ -1801,7 +1801,7 @@ describe("removed account pins through the real reply pipeline", () => {
           lastChannel: "telegram",
           lastTo: "+2000",
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-5-5",
+          modelOverride: "claude-opus-5-6",
           authProfileOverride: removedProfile,
           authProfileOverrideSource: "user",
         },
@@ -1874,7 +1874,7 @@ describe("removed account pins through the real reply pipeline", () => {
       expect(piEmbeddedMock.runEmbeddedPiAgent).toHaveBeenCalledTimes(2);
       const persisted = loadSessionStore(storePath, "test");
       expect(persisted[sessionKey]?.providerOverride).toBe("anthropic");
-      expect(persisted[sessionKey]?.modelOverride).toBe("claude-opus-5-5");
+      expect(persisted[sessionKey]?.modelOverride).toBe("claude-opus-5-6");
       expect(persisted[sessionKey]?.authProfileOverride).toBe(removedProfile);
       expect(persisted[sessionKey]?.authProfileOverrideSource).toBe("user");
     });
@@ -1920,7 +1920,7 @@ describe("removed account pins through the real reply pipeline", () => {
             sessionId: "s-pick-alone",
             updatedAt: Date.now(),
             providerOverride: "anthropic",
-            modelOverride: "claude-opus-5-5",
+            modelOverride: "claude-opus-5-6",
             authProfileOverride: picked,
             authProfileOverrideSource: "user",
           },
@@ -1930,7 +1930,7 @@ describe("removed account pins through the real reply pipeline", () => {
             accountPlace: { [other]: "not_routable" },
           },
           poolAccounts: [other],
-          routingModels: ["anthropic/claude-opus-5-5"],
+          routingModels: ["anthropic/claude-opus-5-6"],
         });
         reconcilePendingRouterDrops({
           connectionProfileId: "cliproxy:default",
@@ -2009,7 +2009,7 @@ describe("removed account pins through the real reply pipeline", () => {
             accountPlace: { [other]: "not_routable" },
           },
           poolAccounts: [other],
-          routingModels: ["anthropic/claude-opus-5-5"],
+          routingModels: ["anthropic/claude-opus-5-6"],
         });
         reconcilePendingRouterDrops({
           connectionProfileId: "cliproxy:default",
@@ -2183,7 +2183,7 @@ describe("removed account pins through the real reply pipeline", () => {
           sessionId: "s-legacy-auto",
           updatedAt: Date.now(),
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-5-5",
+          modelOverride: "claude-opus-5-6",
           authProfileOverride: removedProfile,
           authProfileOverrideCompactionCount: 1,
         },
@@ -2196,14 +2196,14 @@ describe("removed account pins through the real reply pipeline", () => {
         },
         poolAccounts: [liveSibling],
         removedProfiles: [removedProfile],
-        routingModels: ["anthropic/claude-opus-5-5"],
+        routingModels: ["anthropic/claude-opus-5-6"],
       });
 
       piEmbeddedMock.runEmbeddedPiAgent.mockResolvedValueOnce({
         payloads: [{ text: "legacy-auto-ok" }],
         meta: {
           durationMs: 5,
-          agentMeta: { sessionId: "s-legacy-auto", provider: "anthropic", model: "claude-opus-5-5" },
+          agentMeta: { sessionId: "s-legacy-auto", provider: "anthropic", model: "claude-opus-5-6" },
         },
       });
 
@@ -2267,7 +2267,7 @@ describe("removed account pins through the real reply pipeline", () => {
           sessionId: "s-contact",
           updatedAt: Date.now(),
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-5-5",
+          modelOverride: "claude-opus-5-6",
           authProfileOverride: removedProfile,
           authProfileOverrideSource: "user",
         },
@@ -2322,7 +2322,7 @@ describe("removed account pins through the real reply pipeline", () => {
           accountPlace: { [namedProfile]: "routable" },
         },
         poolAccounts: [namedProfile],
-        routingModels: [`anthropic/claude-opus-5-5@${namedProfile}`],
+        routingModels: [`anthropic/claude-opus-5-6@${namedProfile}`],
       });
       const send = (sid: string) =>
         getReplyFromConfig(
@@ -2392,7 +2392,7 @@ describe("removed account pins through the real reply pipeline", () => {
             ownerAuthoritySource: "connection",
             config: cfg,
             provider: "anthropic",
-            model: "claude-opus-5-5",
+            model: "claude-opus-5-6",
             pickedModel: true,
             authProfileId: BOTH_STOPS_REMOVED,
             authProfileIdSource: "user",
@@ -2427,7 +2427,7 @@ describe("removed account pins through the real reply pipeline", () => {
         const namedProfile = "anthropic:named";
         const liveProfile = "anthropic:live-sibling";
         const otherProfile = "openai:live-key";
-        const models = [`anthropic/claude-opus-5-5@${namedProfile}`, "openai/gpt-5.5"];
+        const models = [`anthropic/claude-opus-5-6@${namedProfile}`, "openai/gpt-5.5"];
         const { cfg } = seedEnv({
           home,
           sessionKey,
@@ -2475,8 +2475,8 @@ describe("removed account pins through the real reply pipeline", () => {
 
           const changedTo = {
             "taken out of it and removed": "openai/gpt-5.5",
-            "no longer named and removed": "anthropic/claude-opus-5-5",
-            "replaced by another and removed": `anthropic/claude-opus-5-5@${liveProfile}`,
+            "no longer named and removed": "anthropic/claude-opus-5-6",
+            "replaced by another and removed": `anthropic/claude-opus-5-6@${liveProfile}`,
           }[fate];
           if (changedTo) {
             writeRoutingTable({ default: { models: [changedTo] } });

@@ -53,7 +53,8 @@ test("Trash's selection actions, at the header's end, stay clear of the corner t
 
 test("Trash's Delete everything stands under the title, at the left", async ({ page }) => {
   await open(page, "/trash?scope=all", 1280);
-  const title = page.getByText("Trash", { exact: true }).first();
+  // The title in the page's own header row: the app rail has a "Trash" too.
+  const title = page.locator("[data-page-shell-sticky-header]").getByText("Trash", { exact: true });
   const button = page.getByRole("button", { name: "Delete everything" });
   const [titleBox, buttonBox, iconBox] = [await title.boundingBox(), await button.boundingBox(), await button.locator("svg").boundingBox()];
   expect(titleBox).not.toBeNull();

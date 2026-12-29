@@ -18,7 +18,14 @@
 
 import { chatKindOf } from "../../sessions/session-key-utils.js";
 import type { CardRecord } from "../../ui-cards/types.js";
-import type { ImportAccountPools, ImportChatKind } from "../full-contracts.js";
+import type {
+  FullRestoreLeftOut,
+  ImportAccountPools,
+  ImportChatKind,
+  RestoreItemNameGroup,
+  RestoreUnrestoredGroup,
+} from "../full-contracts.js";
+import { BACKUP_NAME_LIMIT, cleanBackupName, PREVIEW_ITEM_PROBLEM_WORDS } from "../progress.js";
 import { CHAT_CHOICE_RESTORE, importPoolLines } from "./import-pool-lines.js";
 
 export const IMPORT_CONFIRM_ACTION = "import";
@@ -64,6 +71,11 @@ export type ImportConfirmFacts = {
   kinds: KindCounts;
   /** Items the plan leaves as they are (already here, or not selected). */
   untouched: number;
+  /**
+   * On a full restore: every non-instance item that won't be restored, grouped
+   * by why, in place of the generic untouched count.
+   */
+  notRestored?: FullRestoreLeftOut;
   /** The plan's warnings; the card words the ones on what an import changes beyond the items it names. */
   warnings?: readonly PlanWarningFacts[];
   /** Chats left out by `exceptKinds` (including their child chats), counted by chat kind. */
@@ -100,8 +112,6 @@ export type ImportConfirmFacts = {
 
 /** The most entries a card names in one list; the rest are counted. */
 export const CARD_LIST_LIMIT = 5;
-/** The longest name a card shows, in characters, before it is cut with an ellipsis. */
-const CARD_NAME_LIMIT = 40;
 
 /**
  * A name someone else chose (the backup's, another chat's, the agent's), made
@@ -111,21 +121,7 @@ const CARD_NAME_LIMIT = 40;
  * printable is left.
  */
 export function quoted(name: string): string {
-  const plain = name
-    .normalize("NFKC")
-    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
-    .replace(/[*_`[\]()<>#|~\\!"'\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u00AB\u00BB\u2039\u203A]/gu, "")
-    // After the markdown is gone, so "ht*tp://" cannot become a link once its "*" is dropped.
-    .replace(/https?:\/\/\S*|www\.\S*/giu, " ")
-    .replace(/\s+/gu, " ")
-    .trim();
-  const points = codePointsOf(plain);
-  return points.length > CARD_NAME_LIMIT
-    ? `${points
-        .slice(0, CARD_NAME_LIMIT - 1)
-        .join("")
-        .trimEnd()}…`
-    : plain;
+  return cleanBackupName(name);
 }
 
 /** A text's code points, so a cut never splits a character in two. */
@@ -418,7 +414,7 @@ function quotedPullHost(host: string): string {
     .replace(/[^A-Za-z0-9._:-]/gu, "")
     .trim();
   const points = codePointsOf(plain);
-  return points.length > CARD_NAME_LIMIT ? `${points.slice(0, CARD_NAME_LIMIT - 1).join("")}…` : plain;
+  return points.length > BACKUP_NAME_LIMIT ? `${points.slice(0, BACKUP_NAME_LIMIT - 1).join("")}…` : plain;
 }
 
 function fullRestoreOpeningLines(facts: ImportConfirmFacts): string[] {
@@ -537,6 +533,119 @@ export function planWarningLines(warnings: readonly PlanWarningFacts[]): string[
   });
 }
 
+/** Arc's own static item labels, shown without quotation marks. */
+const OWN_ITEM_LABELS: ReadonlySet<string> = new Set([
+  "Engram",
+  "its workspace",
+  "Engram's workspace",
+  "an agent",
+  "a workspace",
+  "a Memory Space",
+  "a contact list",
+  "a job",
+  "a flow",
+  "a flow provider",
+  "a scheduled task",
+  "a shared skill",
+  "a project skill",
+  "a skill note",
+  "a chat",
+  "an untitled chat",
+  "an item",
+]);
+
+function cardItemLabel(name: string): string {
+  if (OWN_ITEM_LABELS.has(name)) {
+    return name;
+  }
+  return q(name);
+}
+
+function cardCappedNames(names: readonly string[], total: number): string {
+  if (total > CARD_LIST_LIMIT) {
+    const shown = names.slice(0, CARD_LIST_LIMIT);
+    return `${shown.join(", ")} and ${total - shown.length} more`;
+  }
+  return joinAnd(names);
+}
+
+function formatNameGroupLine(
+  group: RestoreItemNameGroup | undefined,
+  singularLead: string,
+  pluralLead: string,
+  singularTail = "",
+  pluralTail = singularTail,
+): string | null {
+  if (!group) {
+    return null;
+  }
+  const total = Math.max(group.total, group.names.length);
+  if (total === 0 || group.names.length === 0) {
+    return null;
+  }
+  const labels = group.names.map(cardItemLabel);
+  const lead = total === 1 ? singularLead : pluralLead;
+  const tail = total === 1 ? singularTail : pluralTail;
+  return `${lead} ${cardCappedNames(labels, total)}.${tail}`;
+}
+
+function formatOtherGroupLine(group: RestoreUnrestoredGroup): string | null {
+  const total = Math.max(group.total, group.items.length);
+  if (total === 0 || group.items.length === 0) {
+    return null;
+  }
+  const labels = group.items.map((item) => {
+    const label = cardItemLabel(item.name);
+    const reason = item.problem ? PREVIEW_ITEM_PROBLEM_WORDS[item.problem] : undefined;
+    return reason ? `${label} (${reason})` : label;
+  });
+  return `Won't be restored: ${cardCappedNames(labels, total)}.`;
+}
+
+function formatCardNotRestoredLines(notRestored: FullRestoreLeftOut): string[] {
+  const lines: string[] = [];
+  const engram = formatNameGroupLine(
+    notRestored.engram,
+    "Left as it is here:",
+    "Left as they are here:",
+    " Every Arc keeps its own.",
+  );
+  if (engram) {
+    lines.push(engram);
+  }
+  const alreadyHere = formatNameGroupLine(
+    notRestored.alreadyHere,
+    "Kept as it is here, not replaced by the backup's:",
+    "Kept as they are here, not replaced by the backup's:",
+  );
+  if (alreadyHere) {
+    lines.push(alreadyHere);
+  }
+  const collidingChats = formatNameGroupLine(
+    notRestored.collidingChats,
+    "Won't be restored, because this Arc already has a chat in its place:",
+    "Won't be restored, because this Arc already has chats in their place:",
+    " It is still in the backup.",
+    " They are still in the backup.",
+  );
+  if (collidingChats) {
+    lines.push(collidingChats);
+  }
+  const missingDep = formatNameGroupLine(
+    notRestored.missingDep,
+    "Won't be restored, because something it needs is missing:",
+    "Won't be restored, because something they need is missing:",
+  );
+  if (missingDep) {
+    lines.push(missingDep);
+  }
+  const other = formatOtherGroupLine(notRestored.other);
+  if (other) {
+    lines.push(other);
+  }
+  return lines;
+}
+
 export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard {
   const isFullRestore =
     facts.fullRestore === true || (facts.kinds.instance?.create ?? 0) + (facts.kinds.instance?.overwrite ?? 0) > 0;
@@ -547,12 +656,18 @@ export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard 
   const orphanLine = formatOrphanAgentItemsLine(facts.orphanAgentByKind);
   const switchedOffLine = switchedOffMergeLine(facts);
   const missingDeliveryLine = missingDeliveryChannelMergeLine(facts);
+  const notRestoredLines =
+    isFullRestore && facts.notRestored
+      ? formatCardNotRestoredLines(facts.notRestored)
+      : facts.untouched > 0
+        ? [`Leaves ${facts.untouched} item${facts.untouched === 1 ? "" : "s"} as they are.`]
+        : [];
   const lines = [
     ...(isFullRestore ? fullRestoreOpeningLines(facts) : []),
     ...(isMergeOfFullBackup ? ["Merge: this Arc keeps its own settings."] : []),
     added ? `Adds **${added}**.` : "Adds nothing.",
     ...(replaced ? [`Replaces **${replaced}** already here.`] : []),
-    ...(facts.untouched > 0 ? [`Leaves ${facts.untouched} item${facts.untouched === 1 ? "" : "s"} as they are.`] : []),
+    ...notRestoredLines,
     ...(leftOut ? [`Leaves out ${leftOut}.`] : []),
     ...(orphanLine ? [orphanLine] : []),
     ...(!isFullRestore && facts.organisation ? organisationLines(facts.organisation, facts.leftOutByKind) : []),

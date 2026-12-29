@@ -644,20 +644,19 @@
 .fd-flow-info-trigger-list {
   margin-top: 10px;
   padding-top: 8px;
-  border-top: 1px solid hsl(var(--border));
+  border-top: 1px solid hsl(var(--divider));
   display: flex;
   flex-direction: column;
-  gap: 6px;
 }
+/* A row of the info panel, a line between two of them: the panel is the box. */
 .fd-flow-info-trigger-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 8px;
-  border-radius: 5px;
-  background: hsl(var(--muted) / 0.35);
+  padding: 6px 0;
   transition: opacity 0.15s;
 }
+.fd-flow-info-trigger-row + .fd-flow-info-trigger-row { border-top: 1px solid hsl(var(--divider)); }
 .fd-flow-info-trigger-row[data-state="disabled"] { opacity: 0.65; }
 .fd-flow-info-trigger-dot {
   flex: none;

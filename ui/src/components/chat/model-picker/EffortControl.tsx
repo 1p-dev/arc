@@ -30,6 +30,7 @@ export function EffortControl({
   spec,
   level,
   routeLevel,
+  harnessName,
   fast,
   fastCost,
   pendingApply,
@@ -43,6 +44,8 @@ export function EffortControl({
   /** The level this chat's route sets for the model (a chain entry's own
    *  level, never an effort default), when it sets one. */
   routeLevel: string | null;
+  /** Display name of the coding harness when this chat runs on one: shown when no stop is set (Automatic). */
+  harnessName?: string;
   fast: boolean;
   /** What Fast costs here (lib/fastModeCost.ts). Turning Fast on tells the server its cost was shown, so without this
    *  line there is no switch: where Fast does nothing, or Auto will pick the model. */
@@ -71,7 +74,7 @@ export function EffortControl({
   const head = (value: string, label: "Effort" | "Thinking") => (
     <div className="flex min-h-[22px] flex-wrap items-center gap-x-2 gap-y-1 text-sm tracking-normal">
       <span>{label}</span>
-      <b className="font-semibold">{value}</b>
+      {value ? <b className="font-semibold">{value}</b> : null}
       {tag && <span className={cn(CHIP_BASE, CHIP_NEUTRAL)}>{tag}</span>}
       <span className="min-w-0 truncate text-muted-foreground">for {modelName}</span>
       <span className="flex-1" />
@@ -160,7 +163,7 @@ export function EffortControl({
   } else if (spec) {
     body = (
       <>
-        {head(level ? effortName(level) : "", "Effort")}
+        {head(level ? effortName(level) : harnessName ? "Automatic" : "", "Effort")}
         <EffortBar
           modelName={modelName}
           levels={spec.levels}
@@ -172,7 +175,7 @@ export function EffortControl({
         />
         {/* The line is for the level the bar is on, so it changes as the bar moves. */}
         <p data-effort-note className="mx-0.5 mt-1.5 text-[11px] text-muted-foreground">
-          {effortLevelNote(level)}
+          {!level && harnessName ? `Automatic leaves it to ${harnessName}.` : effortLevelNote(level)}
           {modelNote ? ` ${modelNote}` : ""}
         </p>
       </>

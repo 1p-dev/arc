@@ -219,6 +219,11 @@ export type CronStoreFileMeta = {
   ino: number;
 };
 
+export type ActiveTimerRun = {
+  jobId: string;
+  usesConcurrencySlot: boolean;
+};
+
 export type CronServiceState = {
   deps: CronServiceDepsInternal;
   store: CronStoreFile | null;
@@ -231,6 +236,7 @@ export type CronServiceState = {
    */
   reaperUnregister: (() => void) | null;
   stopped: boolean;
+  /** True only while a timer tick is scanning the store and claiming due jobs. */
   running: boolean;
   op: Promise<unknown>;
   warnedDisabled: boolean;
@@ -244,7 +250,32 @@ export type CronServiceState = {
    * (#195). Owned by ./active-runs.ts.
    */
   activeRuns: Map<string, AbortController>;
+  /**
+   * Live timer-launched runs keyed by a unique per-run token (from claim until
+   * post-run persistence finishes). Prevents the same job from overlapping
+   * while running past `STUCK_RUN_MS` or while a cancelled run unwinds, and
+   * counts `cron.maxConcurrentRuns` slots per run rather than per job id.
+   * Owned by ./timer.ts.
+   */
+  activeTimerRuns?: Map<symbol, ActiveTimerRun>;
 };
+
+export function hasActiveTimerRun(state: CronServiceState, jobId: string): boolean {
+  const runs = state.activeTimerRuns;
+  if (!runs || runs.size === 0) {
+    return false;
+  }
+  for (const run of runs.values()) {
+    if (run.jobId === jobId) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function hasLiveRunForJob(state: CronServiceState, jobId: string): boolean {
+  return Boolean(state.activeRuns?.has(jobId)) || hasActiveTimerRun(state, jobId);
+}
 
 export function createCronServiceState(deps: CronServiceDeps): CronServiceState {
   return {
@@ -260,6 +291,7 @@ export function createCronServiceState(deps: CronServiceDeps): CronServiceState 
     storeFileMtimeMs: null,
     storeFileMeta: null,
     activeRuns: new Map(),
+    activeTimerRuns: new Map(),
   };
 }
 

@@ -26,6 +26,7 @@ import {
   type ExportPhase,
   type ExportStatusResponse,
   type FinishChecklistItem,
+  type FullRestoreLeftOut,
   type ImportChatKind,
   type ImportStatusResponse,
   type MoveStatusResponse,
@@ -34,6 +35,9 @@ import {
   type PreviewBlocker,
   type PreviewItemProblem,
   type PullStatusResponse,
+  type RestoreItemNameGroup,
+  type RestoreUnrestoredGroup,
+  type RestoreUnrestoredItem,
 } from "./full-contracts.js";
 import type { EntityDiff } from "./import-types.js";
 import { readImportApplyCounts } from "./job-notice.js";
@@ -169,6 +173,7 @@ export interface BackupStatusImportSource {
     | "error"
     | "errorCode"
     | "stoppedRestoreLeft"
+    | "notRestored"
   > & {
     progress?: ImportStatusResponse["progress"];
     parts?: ImportStatusResponse["parts"];
@@ -856,6 +861,41 @@ function scrubBringsNames(names: readonly unknown[] | undefined): string[] {
   return out;
 }
 
+function scrubNameGroup(group: RestoreItemNameGroup | undefined): RestoreItemNameGroup {
+  const names = scrubBringsNames(group?.names);
+  const rawTotal = typeof group?.total === "number" && Number.isFinite(group.total) ? Math.trunc(group.total) : 0;
+  return { names, total: Math.max(rawTotal, names.length) };
+}
+
+function scrubUnrestoredGroup(group: RestoreUnrestoredGroup | undefined): RestoreUnrestoredGroup {
+  const items: RestoreUnrestoredItem[] = [];
+  for (const item of group?.items ?? []) {
+    const clean = scrubBringsName(item?.name);
+    if (clean !== null) {
+      items.push(item.problem ? { name: clean, problem: item.problem } : { name: clean });
+    }
+  }
+  const rawTotal = typeof group?.total === "number" && Number.isFinite(group.total) ? Math.trunc(group.total) : 0;
+  return { items, total: Math.max(rawTotal, items.length) };
+}
+
+function notRestoredOut(leftOut: FullRestoreLeftOut | undefined): FullRestoreLeftOut | null {
+  if (!leftOut || typeof leftOut !== "object") {
+    return null;
+  }
+  const collidingChats = scrubNameGroup(leftOut.collidingChats);
+  const out: FullRestoreLeftOut = {
+    engram: scrubNameGroup(leftOut.engram),
+    collidingChats,
+    alreadyHere: scrubNameGroup(leftOut.alreadyHere),
+    missingDep: scrubNameGroup(leftOut.missingDep),
+    other: scrubUnrestoredGroup(leftOut.other),
+  };
+  const total =
+    out.engram.total + collidingChats.total + out.alreadyHere.total + out.missingDep.total + out.other.total;
+  return total > 0 ? out : null;
+}
+
 function chatKindCountsOut(
   counts: Partial<Record<ImportChatKind, number>> | null | undefined,
 ): Record<ImportChatKind, number> | null {
@@ -1073,6 +1113,7 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
           null;
         const error = scrubNullableText(status.error);
         const errorCode = error && error.trim().length > 0 ? null : (status.errorCode ?? null);
+        const notRestored = notRestoredOut(status.notRestored);
         return {
           importId: status.importId,
           createdAt,
@@ -1106,6 +1147,7 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
           error,
           errorCode,
           stoppedRestoreLeft: status.stoppedRestoreLeft ?? null,
+          ...(notRestored ? { notRestored } : {}),
           // Names and ids come from the archive: scrubbed like any other free text.
           unrestorable: {
             items: unrestorable.items.map((item) => ({

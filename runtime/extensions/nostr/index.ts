@@ -29,16 +29,19 @@ export default defineChannelPluginEntry({
         const channels = (cfg.channels ?? {}) as Record<string, unknown>;
         const nostrConfig = (channels.nostr ?? {}) as Record<string, unknown>;
 
-        await runtime.config.writeConfigFile({
-          ...cfg,
-          channels: {
-            ...channels,
-            nostr: {
-              ...nostrConfig,
-              profile,
+        await runtime.config.writeConfigFile(
+          {
+            ...cfg,
+            channels: {
+              ...channels,
+              nostr: {
+                ...nostrConfig,
+                profile,
+              },
             },
           },
-        });
+          { writerLabel: "extension/nostr.profile-update" },
+        );
       },
       getAccountInfo: (accountId: string) => {
         const runtime = getNostrRuntime();

@@ -99,7 +99,7 @@ describe("the PowerPoint preview service across plugin loader module graphs", ()
 
   it("runs one conversion for a deck requested from both graphs at once, and serves the cached PDF to either", async () => {
     const deckDir = realpathSync(mkdtempSync(join(tmpdir(), "pptx-two-graph-deck-")));
-    const deck = join(deckDir, "board-pack.pptx");
+    const deck = join(deckDir, "large-file.pptx");
     // The cache is keyed by the deck's bytes, so they are this run's own: a PDF a crashed run left behind is no hit.
     writeFileSync(deck, `two graphs, one deck, ${fixture.root}`);
     chmodSync(deck, 0o600);

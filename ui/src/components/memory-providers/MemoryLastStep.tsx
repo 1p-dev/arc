@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { QuietScroller } from "@/components/QuietScroller";
 import { FRAME_SCROLLER } from "@/components/add-account/frame";
 import { UsedForList, UsedForRowLine } from "@/components/settings/used-for/UsedForRows";
 import { billingUsesLine, LAST_STEP_AUTOMATIC } from "@/components/settings/used-for/usedForWords";
@@ -77,7 +78,7 @@ export function MemoryLastStep({
         </DialogHeader>
         {close}
       </div>
-      <div className={`min-h-0 flex-1 space-y-4 px-[var(--add-account-gutter,1.5rem)] py-5 ${FRAME_SCROLLER}`}>
+      <QuietScroller frameClassName="flex-1" className={`space-y-4 px-[var(--add-account-gutter,1.5rem)] py-5 ${FRAME_SCROLLER}`}>
         {notice}
         <UsedForList label={`What ${account.name} will be used for`}>
           <UsedForRowLine
@@ -96,7 +97,7 @@ export function MemoryLastStep({
             {error}
           </p>
         ) : null}
-      </div>
+      </QuietScroller>
       {canBill ? (
         <p aria-live="polite" className="shrink-0 px-[var(--add-account-gutter,1.5rem)] pb-3 text-sm text-muted-foreground">
           {billingUsesLine(1, false)}

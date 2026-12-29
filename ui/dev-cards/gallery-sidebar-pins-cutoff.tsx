@@ -286,8 +286,9 @@ class MockGateway {
         }
         const agentId = typeof reqParams.agentId === "string" ? reqParams.agentId : null;
         const includePinned = reqParams.includePinned === true;
+        const pinnedOnly = reqParams.pinnedOnly === true;
         const sessions = CHAT_ROWS.filter(
-          (row) => (includePinned || !row.isPinned) && (agentId === null || row.agentId === agentId),
+          (row) => (pinnedOnly ? row.isPinned : includePinned || !row.isPinned) && (agentId === null || row.agentId === agentId),
         );
         payload = { sessions, nextCursor: null, folderStats: [], folderPages: [] };
         break;
@@ -429,7 +430,7 @@ function PageColumn({ children }: { children: ReactNode }) {
               : "absolute right-3 top-0 translate-y-2.5 md:translate-y-[var(--shell-bell-top)]"
           }
         >
-          <ShellCorner activeJobs={0} scheduledTasks={0} />
+          <ShellCorner activeJobs={0} scheduledTasks={0} {...(shellSearch.showPill && shellSearch.pillFits ? {} : { onSearch: shellSearch.openSearch })} />
         </div>
       </div>
       <main data-sidebar-page-surface className="flex-1 min-h-0 min-w-0 overflow-hidden relative z-10 outline-none">

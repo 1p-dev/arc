@@ -5,6 +5,11 @@
 #   scripts/check-landing.sh [path ...]          check the paths you changed
 #   scripts/check-landing.sh --since <rev>       or everything changed since <rev>
 #   scripts/check-landing.sh --list [...]        say what would run, run nothing
+#   scripts/check-landing.sh --only <steps>      run only named steps (comma-separated:
+#                                                lint,boundaries,plugin-sdk-dts,
+#                                                runtime-whole,platform-whole,ci-tests,core)
+#   scripts/check-landing.sh --shard <i>/<n>     run the i-th of n round-robin slices of
+#                                                runtime-whole / platform-whole (1 <= i <= n)
 #
 # With no path and no --since it reads everything that differs from origin/main,
 # uncommitted and untracked files included. This tree is shared, so that can
@@ -167,6 +172,8 @@ CI_PATHS_EOF
 
 SINCE=""
 LIST=0
+ONLY=""
+SHARD=""
 PATHS=()
 ARGS=("$@")
 while [ $# -gt 0 ]; do
@@ -174,6 +181,29 @@ while [ $# -gt 0 ]; do
     --since)
       SINCE="${2:?--since needs a revision}"
       shift 2
+      ;;
+    --since=*)
+      SINCE="${1#*=}"
+      [ -n "$SINCE" ] || { echo "check-landing: --since needs a revision" >&2; exit 2; }
+      shift
+      ;;
+    --only)
+      ONLY="${2:?--only needs a comma-separated step list}"
+      shift 2
+      ;;
+    --only=*)
+      ONLY="${1#*=}"
+      [ -n "$ONLY" ] || { echo "check-landing: --only needs a comma-separated step list" >&2; exit 2; }
+      shift
+      ;;
+    --shard)
+      SHARD="${2:?--shard needs <i>/<n>}"
+      shift 2
+      ;;
+    --shard=*)
+      SHARD="${1#*=}"
+      [ -n "$SHARD" ] || { echo "check-landing: --shard needs <i>/<n>" >&2; exit 2; }
+      shift
       ;;
     --list)
       LIST=1
@@ -196,6 +226,50 @@ done
 if [ -n "$SINCE" ] && [ "${#PATHS[@]}" -gt 0 ]; then
   echo "check-landing: name paths or --since, not both." >&2
   exit 2
+fi
+
+declare -A ONLY_SET=()
+if [ -n "$ONLY" ]; then
+  IFS=',' read -r -a _only_items <<< "$ONLY"
+  for _item in "${_only_items[@]}"; do
+    case "$_item" in
+      lint | boundaries | plugin-sdk-dts | runtime-whole | platform-whole | ci-tests)
+        ONLY_SET["$_item"]=1
+        ;;
+      core)
+        ONLY_SET["lint"]=1
+        ONLY_SET["boundaries"]=1
+        ONLY_SET["plugin-sdk-dts"]=1
+        ONLY_SET["ci-tests"]=1
+        ;;
+      *)
+        echo "check-landing: unknown --only step: '$_item' (expected lint, boundaries, plugin-sdk-dts, runtime-whole, platform-whole, ci-tests, or core)." >&2
+        exit 2
+        ;;
+    esac
+  done
+fi
+step_enabled() {
+  [ -z "$ONLY" ] || [ -n "${ONLY_SET[$1]:-}" ]
+}
+
+SHARD_INDEX=1
+SHARD_TOTAL=1
+if [ -n "$SHARD" ]; then
+  if ! [[ "$SHARD" =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]]; then
+    echo "check-landing: --shard wants <i>/<n> with 1 <= i <= n, not '$SHARD'." >&2
+    exit 2
+  fi
+  SHARD_INDEX="${SHARD%/*}"
+  SHARD_TOTAL="${SHARD#*/}"
+  if [ "$SHARD_INDEX" -gt "$SHARD_TOTAL" ]; then
+    echo "check-landing: --shard wants <i>/<n> with 1 <= i <= n, not '$SHARD'." >&2
+    exit 2
+  fi
+  if [ "$LIST" = 0 ] && ! step_enabled runtime-whole && ! step_enabled platform-whole; then
+    echo "check-landing: --shard applies only to runtime-whole or platform-whole." >&2
+    exit 2
+  fi
 fi
 
 # Opt-in lock wrapper for shared machines (CHECK_LANDING_LOCK or TEST_ALL_LOCK).
@@ -232,7 +306,7 @@ fi
 # Prose is nobody's landing check. lane-scope's own list of what is prose, because
 # its reference rule reads a name like AGENTS.md as a reason to run every test that
 # mentions the workspace file of that name.
-python3 - "$SCOPE" "$CHANGED" <<'EOF'
+if ! python3 - "$SCOPE" "$CHANGED" <<'EOF'
 import importlib.util, sys
 
 scope_path, changed_path = sys.argv[1:]
@@ -245,72 +319,23 @@ def prose(path):
 kept = [l for l in lines if not prose(l[len("#deleted: "):] if l.startswith("#deleted: ") else l)]
 open(changed_path, "w", encoding="utf-8").write("".join(l + "\n" for l in kept))
 EOF
-[ $? -eq 0 ] || exit 2
+then
+  exit 2
+fi
 
 # The two packages' reach, read from test-all.sh: the lanes' own, not a copy.
+# --strip-full computes each lane's first full trigger (for scopes.tsv) and, in
+# the same pass, peels every full-triggering path for that lane so hits.json
+# keeps everything the rules select for the other paths without spawning one
+# subprocess per full-triggering path (which took 16-21 min on a release push).
 eval "$(grep -E '^(RUNTIME_REACH|TESTS_REACH)=' "$TEST_ALL")"
 printf 'runtime-unit\truntime\tpnpm vitest run --config vitest.config.ts\tgraph:%s\ntests-unit\tplatform-tests\tnpm run test:unit\tgraph:%s\n' \
   "$RUNTIME_REACH" "$TESTS_REACH" > "$WORK/lanes.tsv"
-python3 "$SCOPE" scope --root "$ROOT" --changed "$CHANGED" --hits-out "$WORK/hits.json" \
+python3 "$SCOPE" scope --root "$ROOT" --changed "$CHANGED" --hits-out "$WORK/hits.json" --strip-full \
   < "$WORK/lanes.tsv" > "$WORK/scopes.tsv" || exit 2
 
-# A lane the rules cannot narrow reports no hits at all. So, lane by lane, the
-# path that made the lane whole is set aside and the rules are asked again about
-# the rest, until the lane is narrowed or nothing more can be set aside: the
-# named tests are then added to what the rules select for the other paths, never
-# run in place of it. Per lane, because a path is whole for one lane and
-# narrowable for another (a Dockerfile, a script). On 2026-11-11 an asset named
-# among source paths ran 29 tests where the source paths alone select 82, and the
-# guard that walks every file under runtime/src was not among the 29: it went
-# red on main.
-python3 - "$SCOPE" "$ROOT" "$CHANGED" "$WORK" <<'EOF'
-import json, re, subprocess, sys
-
-scope, root, changed_path, work = sys.argv[1:]
-lane_lines = {line.split("\t", 1)[0]: line for line in open(f"{work}/lanes.tsv", encoding="utf-8") if line.strip()}
-changed = open(changed_path, encoding="utf-8").read().splitlines()
-first = dict(line.split("\t", 1) for line in open(f"{work}/scopes.tsv", encoding="utf-8").read().splitlines())
-merged = json.load(open(f"{work}/hits.json", encoding="utf-8"))
-WHOLE = re.compile(r"full:[a-z-]+=(\S+)$")
-
-def token_of(line):
-    # As lane-scope writes a path into a scope reason: one whitespace-free token.
-    path = line[len("#deleted: "):] if line.startswith("#deleted: ") else line
-    return re.sub(r"\s+", "_", path.strip())
-
-for lane, verdict in first.items():
-    lines = changed
-    # One path is named per round, so at most one round per path.
-    for _ in range(len(changed)):
-        named = WHOLE.match(verdict)
-        kept = [line for line in lines if named and token_of(line) != named.group(1)]
-        if not kept or len(kept) == len(lines):
-            break
-        lines = kept
-        narrowable = f"{work}/narrowable-{lane}.txt"
-        with open(narrowable, "w", encoding="utf-8") as fh:
-            fh.writelines(line + "\n" for line in lines)
-        hits_out = f"{work}/hits-{lane}.json"
-        try:
-            out = subprocess.run(
-                ["python3", scope, "scope", "--root", root, "--changed", narrowable, "--hits-out", hits_out],
-                input=lane_lines[lane], capture_output=True, text=True, check=True,
-            )
-        except subprocess.CalledProcessError as error:
-            sys.stderr.write(error.stderr or "")
-            raise SystemExit(2)
-        verdict = out.stdout.strip().split("\t", 1)[1]
-        into = merged.setdefault(lane, {})
-        for key, files in (json.load(open(hits_out, encoding="utf-8")).get(lane) or {}).items():
-            if isinstance(files, list) and isinstance(into.get(key, []), list):
-                into[key] = sorted(set(into.get(key, [])) | set(files))
-with open(f"{work}/hits.json", "w", encoding="utf-8") as fh:
-    json.dump(merged, fh, indent=1, sort_keys=True)
-EOF
-[ $? -eq 0 ] || exit 2
-
 # One list per line of what to run, from the changed files and the rules' hits.
-python3 - "$SCOPE" "$ROOT" "$CHANGED" "$WORK" "$BOOT_PATHS" "$CI_TEST_PATHS_JSON" "${#CI_TESTS[@]}" "${CI_TESTS[@]}" "${#PINS[@]}" "${PINS[@]}" "${#RUNTIME_PINS[@]}" "${RUNTIME_PINS[@]}" "${#BOOT_CANARIES[@]}" "${BOOT_CANARIES[@]}" "${FALLBACK_TESTS[@]}" <<'EOF'
+if ! python3 - "$SCOPE" "$ROOT" "$CHANGED" "$WORK" "$BOOT_PATHS" "$CI_TEST_PATHS_JSON" "${#CI_TESTS[@]}" "${CI_TESTS[@]}" "${#PINS[@]}" "${PINS[@]}" "${#RUNTIME_PINS[@]}" "${RUNTIME_PINS[@]}" "${#BOOT_CANARIES[@]}" "${BOOT_CANARIES[@]}" "${FALLBACK_TESTS[@]}" <<'EOF'
 import importlib.util, json, os, re, subprocess, sys
 
 scope_path, root, changed_path, work, boot_paths, ci_test_paths_json, *rest = sys.argv[1:]
@@ -351,7 +376,7 @@ TEST = re.compile(r"\.test\.tsx?$")
 ci_test_paths = json.loads(ci_test_paths_json)
 
 def is_runnable(path):
-    return TEST.search(path) and ".e2e.test." not in path
+    return TEST.search(path) and ".e2e.test." not in path and ".live.test." not in path
 
 def from_rules(lane, prefix):
     detail = hits.get(lane) or {}
@@ -417,7 +442,9 @@ with open(f"{work}/flags", "w", encoding="utf-8") as fh:
 with open(f"{work}/full.txt", "w", encoding="utf-8") as fh:
     fh.writelines(f"{lane}: {scope[len('full:'):]}\n" for lane, scope in full.items())
 EOF
-[ $? -eq 0 ] || exit 2
+then
+  exit 2
+fi
 # shellcheck disable=SC1091
 . "$WORK/flags"
 
@@ -425,6 +452,32 @@ mapfile -t LINT < "$WORK/lint.list"
 mapfile -t RUNTIME_WHOLE < "$WORK/runtime-whole.list"
 mapfile -t PLATFORM_WHOLE < "$WORK/platform-whole.list"
 mapfile -t CI_SELECTED < "$WORK/ci-tests.list"
+
+slice_array() {
+  local -n _arr="$1"
+  local idx="$2" total="$3" k
+  local -a out=()
+  for ((k = 0; k < ${#_arr[@]}; k++)); do
+    if (( k % total == idx - 1 )); then
+      out+=("${_arr[k]}")
+    fi
+  done
+  _arr=(${out[@]+"${out[@]}"})
+}
+
+if [ -n "$ONLY" ]; then
+  step_enabled lint || LINT=()
+  step_enabled boundaries || BOUNDARIES=0
+  step_enabled plugin-sdk-dts || DTS=0
+  step_enabled runtime-whole || RUNTIME_WHOLE=()
+  step_enabled platform-whole || PLATFORM_WHOLE=()
+  step_enabled ci-tests || CI_SELECTED=()
+fi
+
+if [ "$SHARD_TOTAL" -gt 1 ]; then
+  slice_array RUNTIME_WHOLE "$SHARD_INDEX" "$SHARD_TOTAL"
+  slice_array PLATFORM_WHOLE "$SHARD_INDEX" "$SHARD_TOTAL"
+fi
 
 # Chromium tests fail on the default runner image (no libglib-2.0.so.0); mirror the pool driver's rule
 # (any *.chromium.test.ts in the plan needs the -browser runner image).
@@ -438,7 +491,7 @@ for _test in ${RUNTIME_WHOLE[@]+"${RUNTIME_WHOLE[@]}"} ${PLATFORM_WHOLE[@]+"${PL
   esac
 done
 
-echo "check-landing: $(grep -cv '^#' "$CHANGED") changed file(s)$([ "$LIST" = 1 ] || echo ", log in ${WORK#"$ROOT"/}")"
+echo "check-landing: $(grep -cv '^#' "$CHANGED") changed file(s)$([ "$LIST" = 1 ] || echo ", log in ${WORK#"$ROOT"/}")$([ -z "$SHARD" ] || echo ", shard ${SHARD}")"
 if [ "$NOTHING" = 1 ]; then
   echo "check-landing: nothing here reaches the runtime or the platform tests. Nothing to check."
   exit 0
@@ -457,9 +510,15 @@ if [ "$LIST" = 1 ]; then
   }
   [ "$BOUNDARIES" = 1 ] && echo "boundaries: pnpm --dir runtime check:boundaries"
   [ "$DTS" = 1 ] && echo "plugin-sdk-dts: pnpm --dir runtime build:plugin-sdk:dts (TypeScript 5.9)"
-  plan "lint (${#LINT[@]}):" ${LINT[@]+"${LINT[@]}"}
-  plan "runtime whole-tree tests (${#RUNTIME_WHOLE[@]}):" ${RUNTIME_WHOLE[@]+"${RUNTIME_WHOLE[@]}"}
-  plan "platform whole-tree tests (${#PLATFORM_WHOLE[@]}):" ${PLATFORM_WHOLE[@]+"${PLATFORM_WHOLE[@]}"}
+  if step_enabled lint; then
+    plan "lint (${#LINT[@]}):" ${LINT[@]+"${LINT[@]}"}
+  fi
+  if step_enabled runtime-whole; then
+    plan "runtime whole-tree tests (${#RUNTIME_WHOLE[@]}):" ${RUNTIME_WHOLE[@]+"${RUNTIME_WHOLE[@]}"}
+  fi
+  if step_enabled platform-whole; then
+    plan "platform whole-tree tests (${#PLATFORM_WHOLE[@]}):" ${PLATFORM_WHOLE[@]+"${PLATFORM_WHOLE[@]}"}
+  fi
   [ "${#CI_SELECTED[@]}" -eq 0 ] || plan "CI tests:" "${CI_SELECTED[@]}"
   echo "step limits: ${STEP_LIMIT}, the whole-tree steps ${WHOLE_TREE_LIMIT}"
   echo "runner image: ${RUNNER_IMAGE}"
@@ -467,6 +526,20 @@ if [ "$LIST" = 1 ]; then
 fi
 
 FAILED=()
+print_step_failure() {
+  local log="$1"
+  sed 's/\x1b\[[0-9;]*m//g' "$log" \
+    | grep -aE '^ FAIL |^AssertionError|^Error: |^check:boundaries: FAILED|reproduce with|^[^ ]+:[0-9]+:[0-9]+: error|: error TS[0-9]+:|^MISSING from the page|^STALE on the page|^the page says|^PROBLEM |^regenerate it' \
+    | sort -u | head -20 | sed 's/^/      /'
+  # On a runner the log is inside the container and goes with it, so what the step printed last comes out here, in the
+  # run's own log: for a step stopped at its limit, the files it had finished.
+  echo "      --- the last ${FAIL_TAIL} lines of ${log#"$ROOT"/}:"
+  # Node's warnings repeat once per fork (SQLite is experimental, and how to trace a warning) and fill a tail on their own.
+  sed 's/\x1b\[[0-9;]*m//g' "$log" \
+    | grep -avE '^[[:space:]]*$|ExperimentalWarning|^\(Use `node --trace-warnings' \
+    | tail -n "$FAIL_TAIL" | sed 's/^/      | /'
+}
+
 # step <name> <dir> <command...>: the output goes to a log, the verdict to the screen. LIMIT_FOR_STEP=<duration> before it
 # replaces STEP_LIMIT for that step.
 step() {
@@ -482,16 +555,118 @@ step() {
     return 0
   fi
   printf 'FAIL  %-18s %4ds  %s\n' "$name" "$((SECONDS - started))" "${log#"$ROOT"/}"
-  sed 's/\x1b\[[0-9;]*m//g' "$log" \
-    | grep -aE '^ FAIL |^AssertionError|^Error: |^check:boundaries: FAILED|reproduce with|^[^ ]+:[0-9]+:[0-9]+: error|: error TS[0-9]+:|^MISSING from the page|^STALE on the page|^the page says|^PROBLEM |^regenerate it' \
-    | sort -u | head -20 | sed 's/^/      /'
-  # On a runner the log is inside the container and goes with it, so what the step printed last comes out here, in the
-  # run's own log: for a step stopped at its limit, the files it had finished.
-  echo "      --- the last ${FAIL_TAIL} lines of ${log#"$ROOT"/}:"
-  # Node's warnings repeat once per fork (SQLite is experimental, and how to trace a warning) and fill a tail on their own.
-  sed 's/\x1b\[[0-9;]*m//g' "$log" \
-    | grep -avE '^[[:space:]]*$|ExperimentalWarning|^\(Use `node --trace-warnings' \
-    | tail -n "$FAIL_TAIL" | sed 's/^/      | /'
+  print_step_failure "$log"
+  FAILED+=("$name")
+}
+
+duration_to_seconds() {
+  local raw="$1"
+  if [[ "$raw" =~ ^([0-9]+)s?$ ]]; then
+    echo "${BASH_REMATCH[1]}"
+  elif [[ "$raw" =~ ^([0-9]+)m$ ]]; then
+    echo $(( BASH_REMATCH[1] * 60 ))
+  elif [[ "$raw" =~ ^([0-9]+)h$ ]]; then
+    echo $(( BASH_REMATCH[1] * 3600 ))
+  else
+    echo ""
+  fi
+}
+
+# Run a vitest whole-tree step with optional worker/heap caps and batching.
+# Passing hundreds or thousands of CLI file filters to one vitest invocation
+# stalls Vitest's O(files * filters) filterFiles() loop and accumulates Vite
+# module graphs and teardown forks across the run. Batching recycles the vitest
+# process between chunks while keeping warm on-disk compile/module caches and
+# streaming batch progress into the job log.
+step_vitest() {
+  local name="$1" dir="$2" limit="${LIMIT_FOR_STEP:-$STEP_LIMIT}"
+  shift 2
+  local -a cmd=()
+  while [ $# -gt 0 ] && [ "$1" != "--" ]; do
+    cmd+=("$1")
+    shift
+  done
+  [ "${1:-}" = "--" ] && shift
+  local -a files=("$@")
+  local total="${#files[@]}"
+  [ "$total" -gt 0 ] || return 0
+
+  local max_workers="${CHECK_LANDING_VITEST_MAX_WORKERS:-}"
+  if [ -n "$max_workers" ]; then
+    if ! [[ "$max_workers" =~ ^[1-9][0-9]*$ ]]; then
+      echo "check-landing: CHECK_LANDING_VITEST_MAX_WORKERS must be a positive integer, not '$max_workers'." >&2
+      exit 2
+    fi
+    cmd+=("--maxWorkers=$max_workers")
+  fi
+
+  local heap_mb="${CHECK_LANDING_NODE_MAX_OLD_SPACE_MB:-}"
+  local -a env_prefix=()
+  if [ -n "$heap_mb" ]; then
+    if ! [[ "$heap_mb" =~ ^[1-9][0-9]*$ ]]; then
+      echo "check-landing: CHECK_LANDING_NODE_MAX_OLD_SPACE_MB must be a positive integer, not '$heap_mb'." >&2
+      exit 2
+    fi
+    case " ${NODE_OPTIONS:-} " in
+      *" --max-old-space-size="*) ;;
+      *) env_prefix=(env "NODE_OPTIONS=${NODE_OPTIONS:+${NODE_OPTIONS} }--max-old-space-size=${heap_mb}") ;;
+    esac
+  fi
+
+  local batch_size="${CHECK_LANDING_VITEST_BATCH_SIZE:-50}"
+  if ! [[ "$batch_size" =~ ^[0-9]+$ ]]; then
+    echo "check-landing: CHECK_LANDING_VITEST_BATCH_SIZE must be a non-negative integer, not '$batch_size'." >&2
+    exit 2
+  fi
+
+  if [ "$batch_size" -eq 0 ] || [ "$total" -le "$batch_size" ]; then
+    LIMIT_FOR_STEP="$limit" step "$name" "$dir" ${env_prefix[@]+"${env_prefix[@]}"} "${cmd[@]}" "${files[@]}"
+    return $?
+  fi
+
+  local limit_secs started batches b offset rem batch_limit batch_started batch_elapsed batch_log rc step_failed=0
+  limit_secs="$(duration_to_seconds "$limit")"
+  started=$SECONDS
+  batches=$(( (total + batch_size - 1) / batch_size ))
+  for ((b = 1; b <= batches; b++)); do
+    offset=$(( (b - 1) * batch_size ))
+    local -a batch=("${files[@]:offset:batch_size}")
+    if [ -n "$limit_secs" ]; then
+      rem=$(( limit_secs - (SECONDS - started) ))
+      if [ "$rem" -le 0 ]; then
+        printf 'FAIL  %-18s %4ds  stopped at the %s limit before batch %d/%d\n' \
+          "$name" "$((SECONDS - started))" "$limit" "$b" "$batches"
+        step_failed=1
+        break
+      fi
+      batch_limit="${rem}s"
+    else
+      batch_limit="$limit"
+    fi
+    batch_log="$WORK/${name}-batch-${b}of${batches}.log"
+    batch_started=$SECONDS
+    (cd "$ROOT/$dir" && timeout --kill-after=30s "$batch_limit" ${env_prefix[@]+"${env_prefix[@]}"} "${cmd[@]}" "${batch[@]}") > "$batch_log" 2>&1
+    rc=$?
+    batch_elapsed=$((SECONDS - batch_started))
+    if [ "$rc" = 0 ]; then
+      printf '  %-18s batch %d/%d (%d files) PASS %4ds\n' "$name" "$b" "$batches" "${#batch[@]}" "$batch_elapsed"
+    else
+      [ "$rc" -lt 124 ] || [ "$rc" -gt 137 ] || echo "check-landing: ${name} batch ${b}/${batches} stopped at the ${limit} limit" >> "$batch_log"
+      printf '  %-18s batch %d/%d (%d files) FAIL %4ds  %s\n' \
+        "$name" "$b" "$batches" "${#batch[@]}" "$batch_elapsed" "${batch_log#"$ROOT"/}"
+      print_step_failure "$batch_log"
+      step_failed=1
+      if [ "$rc" -ge 124 ] && [ "$rc" -le 137 ]; then
+        break
+      fi
+    fi
+  done
+
+  if [ "$step_failed" = 0 ]; then
+    printf 'PASS  %-18s %4ds (%d files in %d batches)\n' "$name" "$((SECONDS - started))" "$total" "$batches"
+    return 0
+  fi
+  printf 'FAIL  %-18s %4ds (%d files in %d batches)\n' "$name" "$((SECONDS - started))" "$total" "$batches"
   FAILED+=("$name")
 }
 
@@ -518,9 +693,9 @@ if [ "$DTS" = 1 ]; then
   fi
 fi
 [ "${#RUNTIME_WHOLE[@]}" -eq 0 ] \
-  || LIMIT_FOR_STEP=$WHOLE_TREE_LIMIT step runtime-whole-tree runtime pnpm vitest run --config vitest.config.ts --passWithNoTests "${RUNTIME_WHOLE[@]}"
+  || LIMIT_FOR_STEP=$WHOLE_TREE_LIMIT step_vitest runtime-whole-tree runtime pnpm vitest run --config vitest.config.ts --passWithNoTests -- "${RUNTIME_WHOLE[@]}"
 [ "${#PLATFORM_WHOLE[@]}" -eq 0 ] \
-  || LIMIT_FOR_STEP=$WHOLE_TREE_LIMIT step platform-whole-tree platform-tests npx vitest run --passWithNoTests "${PLATFORM_WHOLE[@]}"
+  || LIMIT_FOR_STEP=$WHOLE_TREE_LIMIT step_vitest platform-whole-tree platform-tests npx vitest run --passWithNoTests -- "${PLATFORM_WHOLE[@]}"
 [ "${#CI_SELECTED[@]}" -eq 0 ] || step ci-tests platform-tests npx vitest run "${CI_SELECTED[@]}"
 
 if [ "${#FAILED[@]}" -gt 0 ]; then

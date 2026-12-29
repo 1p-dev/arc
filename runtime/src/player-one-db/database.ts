@@ -3,18 +3,17 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { resolveStateDir } from "../config/paths.js";
 import { requireNodeSqlite } from "../infra/node-sqlite.js";
-import {
-  copyDatabaseBeforeMigration,
-  PRE_MIGRATION_COPY_DIRNAME,
-  PreMigrationCopyError,
-} from "./pre-migration-copy.js";
+import { copyDatabaseBeforeMigration, PRE_MIGRATION_COPY_DIRNAME } from "./pre-migration-copy.js";
 import { migratePlayerOneDb, PLAYER_ONE_DB_SCHEMA_VERSION, readStoredPlayerOneDbSchemaVersion } from "./schema.js";
 import { runSqliteWrite } from "./write-slot.js";
 
 let database: DatabaseSync | null = null;
 let databasePathOverride: string | null = null;
-/** Why this process may not open 1p.db: the copy before a migration failed. Cleared when the store is closed. */
-let preMigrationCopyFailure: PreMigrationCopyError | null = null;
+/**
+ * Why this process may not open 1p.db: the pre-migration copy, pragma setup, or
+ * schema migration failed on the first open. Cleared when the store is closed.
+ */
+let openFailure: { error: unknown } | null = null;
 
 export const PLAYER_ONE_DB_FILENAME = "1p.db";
 
@@ -65,65 +64,67 @@ export function resolvePlayerOneDbPath(): string {
 /**
  * 1p.db about to be migrated is copied first, here, because the first open is
  * where the migration runs and the first open is synchronous (see
- * `pre-migration-copy.ts`). A copy that cannot be made leaves the database
- * closed and unchanged for the rest of the process: every later open throws
- * the same error without trying again, so one cause is reported once and a
- * caller that swallows it cannot get a half-open store on the next call.
+ * `pre-migration-copy.ts`). A copy, pragma, or migration that fails leaves the
+ * database closed for the rest of the process: every later open throws the same
+ * error without trying again, so one cause is reported once, a caller that
+ * swallows it cannot leave a half-migrated connection for the next caller, and
+ * a failed migration does not trigger a second pre-migration copy in the same
+ * boot.
  */
 function copyBeforeMigration(file: string, db: DatabaseSync): void {
-  try {
-    copyDatabaseBeforeMigration({
-      databasePath: file,
-      backupsDir: path.join(resolveStateDir(), PRE_MIGRATION_COPY_DIRNAME),
-      storedVersion: readStoredPlayerOneDbSchemaVersion(db),
-      codeVersion: PLAYER_ONE_DB_SCHEMA_VERSION,
-    });
-  } catch (error) {
-    if (error instanceof PreMigrationCopyError) {
-      preMigrationCopyFailure = error;
-    }
-    throw error;
-  }
+  copyDatabaseBeforeMigration({
+    databasePath: file,
+    backupsDir: path.join(resolveStateDir(), PRE_MIGRATION_COPY_DIRNAME),
+    storedVersion: readStoredPlayerOneDbSchemaVersion(db),
+    codeVersion: PLAYER_ONE_DB_SCHEMA_VERSION,
+  });
 }
 
 export function getPlayerOneDb(): DatabaseSync {
   if (database) {
     return database;
   }
-  if (preMigrationCopyFailure) {
-    throw preMigrationCopyFailure;
+  if (openFailure) {
+    throw openFailure.error;
   }
-  const file = resolvePlayerOneDbPath();
-  if (file !== ":memory:") {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    adoptLegacyDbFile(file);
-  }
-  const sqlite = requireNodeSqlite();
-  const opened = new sqlite.DatabaseSync(file);
-  if (file !== ":memory:") {
-    // Before the pragmas as well as before the schema: setting `journal_mode`
-    // writes to a file that is not in WAL yet, and a refusal that says "not
-    // changed" has to be true of the file.
-    try {
-      copyBeforeMigration(file, opened);
-    } catch (error) {
-      opened.close();
-      throw error;
+  let opened: DatabaseSync | null = null;
+  try {
+    const file = resolvePlayerOneDbPath();
+    if (file !== ":memory:") {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      adoptLegacyDbFile(file);
     }
+    const sqlite = requireNodeSqlite();
+    const conn = new sqlite.DatabaseSync(file);
+    opened = conn;
+    if (file !== ":memory:") {
+      // Before the pragmas as well as before the schema: setting `journal_mode`
+      // writes to a file that is not in WAL yet, and a refusal that says "not
+      // changed" has to be true of the file.
+      copyBeforeMigration(file, conn);
+    }
+    conn.exec("PRAGMA journal_mode = WAL;");
+    // As journal.db, sessions.db and orchestration.db: in WAL mode NORMAL cannot
+    // corrupt the file, and a commit no longer waits on an fsync on the event
+    // loop. With FULL, every commit (the history index's catch-up runs one a
+    // second) stopped the gateway for as long as a busy disk took to sync: a
+    // busy install's event loop was caught in the ext4 journal's commit wait for
+    // seconds at 1% CPU. A power cut may lose the last few commits.
+    conn.exec("PRAGMA synchronous = NORMAL;");
+    conn.exec("PRAGMA foreign_keys = ON;");
+    conn.exec(`PRAGMA busy_timeout = ${PLAYER_ONE_DB_BUSY_TIMEOUT_MS};`);
+    migratePlayerOneDb(conn);
+    database = conn;
+    return conn;
+  } catch (error) {
+    try {
+      opened?.close();
+    } catch {
+      // The open, copy, or migration failure is the thing to report.
+    }
+    openFailure = { error };
+    throw error;
   }
-  database = opened;
-  database.exec("PRAGMA journal_mode = WAL;");
-  // As journal.db, sessions.db and orchestration.db: in WAL mode NORMAL cannot
-  // corrupt the file, and a commit no longer waits on an fsync on the event
-  // loop. With FULL, every commit (the history index's catch-up runs one a
-  // second) stopped the gateway for as long as a busy disk took to sync: mai's
-  // event loop was caught in the ext4 journal's commit wait while blocked for
-  // seconds at 1% CPU (2026-11-20). A power cut may lose the last few commits.
-  database.exec("PRAGMA synchronous = NORMAL;");
-  database.exec("PRAGMA foreign_keys = ON;");
-  database.exec(`PRAGMA busy_timeout = ${PLAYER_ONE_DB_BUSY_TIMEOUT_MS};`);
-  migratePlayerOneDb(database);
-  return database;
 }
 
 /**
@@ -160,7 +161,7 @@ export function closePlayerOneDb(): void {
     // Already closed.
   }
   database = null;
-  preMigrationCopyFailure = null;
+  openFailure = null;
 }
 
 /** Test-only path override. Passing null restores the normal state-dir path. */

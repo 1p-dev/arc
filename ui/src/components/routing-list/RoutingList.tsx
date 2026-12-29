@@ -11,7 +11,7 @@ import type { RoutingListProps, RoutingMove, RoutingPlace, RoutingRow } from "./
 /** No overflow clip: a lifted row crosses from one list to the other, and the rows round their own ends. */
 const LIST_SURFACE = "relative rounded-2xl bg-card shadow-surface";
 /** On a surface that already holds it, the rows stand between two hairlines. */
-const LIST_FLUSH = "relative border-y border-border";
+const LIST_FLUSH = "relative border-y border-[hsl(var(--divider))]";
 
 /**
  * Partition rows into visual card segments at linked-group and `cardKey`
@@ -79,6 +79,7 @@ export function RoutingList(props: RoutingListProps) {
     compact = false,
     ordered = true,
     flush = false,
+    flat = false,
     onOpen,
     onRemove,
     removeLabel = "Remove from order",
@@ -207,15 +208,20 @@ export function RoutingList(props: RoutingListProps) {
         ) : null}
         <div
           {...reorder.zoneProps(place)}
-          className={cn(!flush && "rounded-2xl", "transition-shadow", target && "ring-2 ring-primary/40")}
+          className={cn(!flush && !flat && "rounded-2xl", "transition-shadow", target && "ring-2 ring-primary/40")}
         >
           {items.length === 0 ? (
             <div
               data-empty-list={place}
               className={cn(
-                "flex items-center justify-center rounded-2xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground transition-colors",
-                flush ? "mx-5" : "min-h-28",
-                target ? "border-primary/60 bg-[color-mix(in_srgb,hsl(var(--primary))_7%,hsl(var(--card)))] text-foreground" : "border-muted-foreground/40",
+                "flex items-center justify-center px-4 py-6 text-center text-sm text-muted-foreground transition-colors",
+                // On a surface that already holds it, the words stand between the list's two lines.
+                flush ? "border-y" : flat ? "min-h-28 border-y" : "min-h-28 rounded-2xl border border-dashed",
+                target
+                  ? "border-primary/60 bg-[color-mix(in_srgb,hsl(var(--primary))_7%,hsl(var(--card)))] text-foreground"
+                  : flush || flat
+                    ? "border-[hsl(var(--divider))]"
+                    : "border-muted-foreground/40",
               )}
             >
               {target ? (place === "notRoutable" ? ROUTING_COPY.dropHere : ROUTING_COPY.dropHereAutomatic) : empty}
@@ -241,6 +247,7 @@ export function RoutingList(props: RoutingListProps) {
                     compact={compact}
                     bare={plain || !ordered}
                     flush={flush}
+                    flat={flat}
                     dragging={dragging}
                     dragOffsetY={reorder.dragOffsetY}
                     dropLine={dropLine}
@@ -289,7 +296,7 @@ export function RoutingList(props: RoutingListProps) {
               }
 
               return (
-                <div role="list" aria-labelledby={heading ? id : undefined} aria-label={heading ? undefined : props.label} className={flush ? LIST_FLUSH : LIST_SURFACE}>
+                <div role="list" aria-labelledby={heading ? id : undefined} aria-label={heading ? undefined : props.label} className={flush || flat ? LIST_FLUSH : LIST_SURFACE}>
                   {items.map((row, index) => renderRow(row, index))}
                 </div>
               );
@@ -315,7 +322,7 @@ export function RoutingList(props: RoutingListProps) {
   }
 
   return (
-    <div className="space-y-6" aria-label={props.label}>
+    <div className={cn("space-y-6", props.className)} aria-label={props.label}>
       {section(
         "routable",
         upper,

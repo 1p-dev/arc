@@ -71,7 +71,7 @@ beforeEach(async () => {
     updatedAt: 1,
     ownerAuthority: true,
     providerOverride: "anthropic",
-    modelOverride: "claude-opus-5-5",
+    modelOverride: "claude-opus-5-6",
   };
   fs.writeFileSync(path.join(dir, "sessions.json"), JSON.stringify({ [KEY]: row }), "utf8");
   clearConfigCache();
@@ -105,13 +105,13 @@ describe("an agent's compaction settings write keeps the operator's model pin", 
 
     expect(answer.entry.compaction).toEqual({ idle: { enabled: true, percent: 40 } });
     expect(answer.entry.providerOverride).toBe("anthropic");
-    expect(answer.entry.modelOverride).toBe("claude-opus-5-5");
+    expect(answer.entry.modelOverride).toBe("claude-opus-5-6");
     expect(answer.entry.modelInitiatedBy).toBeUndefined();
-    expect(answer.resolved).toMatchObject({ modelProvider: "anthropic", model: "claude-opus-5-5" });
+    expect(answer.resolved).toMatchObject({ modelProvider: "anthropic", model: "claude-opus-5-6" });
 
     const stored = loadSessionEntry(KEY).entry;
     expect(stored?.providerOverride).toBe("anthropic");
-    expect(stored?.modelOverride).toBe("claude-opus-5-5");
+    expect(stored?.modelOverride).toBe("claude-opus-5-6");
     expect(stored?.modelInitiatedBy).toBeUndefined();
 
     // The page learns of the write from this broadcast and re-reads the pin.
@@ -124,7 +124,7 @@ describe("an agent's compaction settings write keeps the operator's model pin", 
 
     const activity = await resolveChatActivitySnapshot(KEY, ctx);
     expect(activity.providerOverride).toBe("anthropic");
-    expect(activity.modelOverride).toBe("claude-opus-5-5");
+    expect(activity.modelOverride).toBe("claude-opus-5-6");
     expect(activity.modelInitiatedBy).toBeNull();
     expect(activity.modelChosenBy).toEqual({ by: "you" });
   });

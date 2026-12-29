@@ -1,5 +1,6 @@
 import { GLIDE_BODY, GLIDE_ROOM } from "./glide-units";
 import { getCardEntryLocators } from "./message-helpers";
+import { continuesWords, STOPPED_BODY } from "./stopped-words";
 
 export interface ThreadNavigationMetrics {
   scrollTop: number;
@@ -46,6 +47,8 @@ export interface ThreadReaderAnchor extends ThreadReaderAnchorPoint {
   /** Later messages provide a stable fallback when a boundary group changes
    * identity as older transcript records are merged into it. */
   fallbacks?: readonly ThreadReaderAnchorPoint[];
+  /** The bodies of stopped replies that were there already: the words of a block that leaves later are in none of them. */
+  stopped?: readonly HTMLElement[];
 }
 
 export interface ThreadNewMessageCounter {
@@ -491,9 +494,13 @@ function rectHeight(rect: DOMRect): number {
  * Indexed against the raw child collection, never a filtered copy of it: the path is re-walked as `children[index]`,
  * and one <svg> in a message row would otherwise slide every later index by one.
  */
+function isHiddenOrInert(element: Element): boolean {
+  return element.hasAttribute("inert") || element.getAttribute("aria-hidden") === "true" || element.closest("[inert], [aria-hidden='true']") !== null;
+}
+
 function blockAtTopEdge(parent: Element, viewportTop: number): { block: HTMLElement; path: number[] } | null {
   for (const [index, child] of Array.from(parent.children).entries()) {
-    if (!(child instanceof HTMLElement) || child.hasAttribute(GLIDE_ROOM)) continue;
+    if (!(child instanceof HTMLElement) || child.hasAttribute(GLIDE_ROOM) || isHiddenOrInert(child)) continue;
     const rect = child.getBoundingClientRect();
     if (rectHeight(rect) > 0) {
       if (rect.bottom <= viewportTop + 1) continue;
@@ -598,14 +605,65 @@ function resolveAnchorBlock(
   return rectHeight(node.getBoundingClientRect()) > 0 ? node : null;
 }
 
+/**
+ * The block of a stopped reply that has the words of a block that left. While a reply runs, its words stand in one card
+ * with the steps before them. Once it is stopped and written down they have a card of their own, under that one, and are
+ * drawn afresh there.
+ *
+ * A block counts by its tag and its words, and only when no other in the two cards has them too. The words may have been
+ * a few short on screen, so the written block has to start with them.
+ */
+function findStoppedWords(
+  viewport: HTMLElement,
+  message: HTMLElement | null,
+  gone: readonly ThreadReaderAnchorNext[],
+  known: readonly HTMLElement[],
+): ThreadReaderAnchorNext | null {
+  const isStopped = (card: HTMLElement) => card.querySelector(`[${STOPPED_BODY}]`) !== null;
+  const rows = Array.from(viewport.querySelectorAll<HTMLElement>("[data-message-id]"));
+  // Its card has left too, its steps folded into the reply above: the words must then stand once in the whole thread.
+  let cards = rows;
+  if (message) {
+    cards = [message];
+    if (!isStopped(message)) {
+      const under = rows.slice(rows.indexOf(message) + 1).find((row) => !message.contains(row));
+      if (!under || !isStopped(under)) return null;
+      cards.push(under);
+    }
+  }
+  for (const { element, viewportOffset } of gone) {
+    // A set, since a row can hold another.
+    const same = new Set(
+      cards
+        .flatMap((card) => Array.from(card.querySelectorAll<HTMLElement>(element.tagName)))
+        .filter((candidate) => continuesWords(candidate, element)),
+    );
+    const [only] = same;
+    const body = same.size === 1 ? only.closest<HTMLElement>(`[${STOPPED_BODY}]`) : null;
+    if (!body || known.includes(body)) continue;
+    if (rectHeight(only.getBoundingClientRect()) > 0) return { element: only, viewportOffset };
+  }
+  return null;
+}
+
 /** What holds the captured place now, and where it belongs: the block itself, the nearest one under it that is still
- *  there once it has left, or, when all of them were drawn afresh, what its path leads to. */
-function findAnchorBlock(message: HTMLElement, block: ThreadReaderAnchorBlock): ThreadReaderAnchorNext | null {
+ *  there once it has left, the same words in the card of a stopped reply, or, when all of them were drawn afresh, what
+ *  its path leads to. */
+function findAnchorBlock(
+  viewport: HTMLElement,
+  message: HTMLElement,
+  block: ThreadReaderAnchorBlock,
+  known: readonly HTMLElement[],
+): ThreadReaderAnchorNext | null {
   const held = block.element ? [{ element: block.element, viewportOffset: block.viewportOffset }, ...(block.next ?? [])] : [];
-  const there = held.find(({ element }) => message.contains(element) && rectHeight(element.getBoundingClientRect()) > 0);
+  const there = held.find(({ element }) => message.contains(element) && !isHiddenOrInert(element) && rectHeight(element.getBoundingClientRect()) > 0);
   if (there) return there;
+  if (block.element && !viewport.contains(block.element)) {
+    const written = findStoppedWords(viewport, message, held, known);
+    if (written) return written;
+  }
   const element = resolveAnchorBlock(message, block.path);
-  return element && { element, viewportOffset: block.viewportOffset };
+  return element && !isHiddenOrInert(element) ? { element, viewportOffset: block.viewportOffset } : null;
 }
 
 /** The child indexes from `message` down to `element`. */
@@ -626,14 +684,39 @@ function messageOf(viewport: HTMLElement, { messageId, block }: ThreadReaderAnch
   return there?.closest<HTMLElement>("[data-message-id]") ?? null;
 }
 
+/** The message a point is in and what holds its place there. Null when neither it nor its words are in the thread. */
+function holdOf(
+  viewport: HTMLElement,
+  point: ThreadReaderAnchorPoint,
+  known: readonly HTMLElement[] = [],
+): { message: HTMLElement; held: ThreadReaderAnchorNext | null } | null {
+  const { block } = point;
+  const message = messageOf(viewport, point);
+  if (message) return { message, held: block ? findAnchorBlock(viewport, message, block, known) : null };
+  if (!block?.element) return null;
+  const gone = [{ element: block.element, viewportOffset: block.viewportOffset }, ...(block.next ?? [])];
+  const held = findStoppedWords(viewport, null, gone, known);
+  const card = held?.element.closest<HTMLElement>("[data-message-id]");
+  return held && card ? { message: card, held } : null;
+}
+
 /** The anchor after the rows changed shape under it, the reader's place being the same: what holds the place now, and
  *  what stands under it now. A block that grew has moved those, and one that left has handed the place to them. */
 export function renewThreadReaderAnchor(viewport: HTMLElement, anchor: ThreadReaderAnchor): ThreadReaderAnchor {
-  const message = anchor.block && messageOf(viewport, anchor);
-  const held = message && anchor.block ? findAnchorBlock(message, anchor.block) : null;
+  const { message, held } = holdOf(viewport, anchor, anchor.stopped) ?? {};
   if (!message || !held) return anchor;
-  const messageId = message.dataset.messageId ?? anchor.messageId;
-  return { ...anchor, messageId, block: anchorBlockOf(message, held.element, pathTo(message, held.element), held.viewportOffset) };
+  // The words of a stopped reply can be in the card under it by now.
+  const card = message.contains(held.element) ? message : held.element.closest<HTMLElement>("[data-message-id]") ?? message;
+  const messageId = card.dataset.messageId ?? anchor.messageId;
+  return {
+    ...anchor,
+    messageId,
+    // Where the card itself belongs, for when no block of it can be found.
+    ...(card === messageOf(viewport, anchor)
+      ? {}
+      : { viewportOffset: held.viewportOffset + card.getBoundingClientRect().top - held.element.getBoundingClientRect().top }),
+    block: anchorBlockOf(card, held.element, pathTo(card, held.element), held.viewportOffset),
+  };
 }
 
 /** Captures the first message crossing the viewport's top edge, plus a few
@@ -662,7 +745,12 @@ export function captureThreadReaderAnchor(
   }
   const [primary, ...fallbacks] = candidates;
   if (!primary) return null;
-  return fallbacks.length > 0 ? { ...primary, fallbacks } : primary;
+  const stopped = Array.from(viewport.querySelectorAll<HTMLElement>(`[${STOPPED_BODY}]`));
+  return {
+    ...primary,
+    ...(fallbacks.length > 0 ? { fallbacks } : {}),
+    ...(stopped.length > 0 ? { stopped } : {}),
+  };
 }
 
 /** The anchor as it reads once the view has scrolled `by` px further down and
@@ -716,9 +804,9 @@ export function getThreadReaderAnchorAdjustment(
 ): number | null {
   const viewportTop = viewport.getBoundingClientRect().top;
   for (const candidate of [anchor, ...(anchor.fallbacks ?? [])]) {
-    const message = messageOf(viewport, candidate);
-    if (!message) continue;
-    const held = candidate.block ? findAnchorBlock(message, candidate.block) : null;
+    const found = holdOf(viewport, candidate, anchor.stopped);
+    if (!found) continue;
+    const { message, held } = found;
     if (held) return held.element.getBoundingClientRect().top - viewportTop - held.viewportOffset;
     const currentOffset = message.getBoundingClientRect().top - viewportTop;
     return currentOffset - candidate.viewportOffset;
@@ -762,14 +850,16 @@ export function getThreadMessageScrollTop({
   currentScrollTop,
   viewportTop,
   messageTop,
+  topGapPx = START_OF_REPLY_TOP_GAP_PX,
 }: {
   currentScrollTop: number;
   viewportTop: number;
   messageTop: number;
+  topGapPx?: number;
 }): number {
   return Math.max(
     0,
-    currentScrollTop + messageTop - viewportTop - START_OF_REPLY_TOP_GAP_PX,
+    Math.round(currentScrollTop + messageTop - viewportTop - topGapPx),
   );
 }
 

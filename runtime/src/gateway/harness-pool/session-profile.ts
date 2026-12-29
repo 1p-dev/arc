@@ -14,7 +14,7 @@ import { normalizeProviderId } from "../../agents/provider-id.js";
 import { accountNamingRef } from "../../agents/routing/agent-named-entries.js";
 import { readRoutingProfile, sessionRoutingProfileId } from "../../agents/routing/profiles.js";
 import { isChainEntryThinkingLevel, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
-import { curatedRowsForProvider, type EffortLevel } from "../../catalog/curated-models.js";
+import { curatedRowsForProvider, curatedSuccessor, type EffortLevel } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { chainEntryRefReader, readHarnessPoolProviders } from "./providers.js";
 
@@ -161,18 +161,25 @@ export function isForAnotherHarness(entry: string, harness: string): boolean {
   return written !== undefined && written !== harness.trim().toLowerCase();
 }
 
+function withCurrentModel(candidate: HarnessModelCandidate): HarnessModelCandidate {
+  const successor = curatedSuccessor(candidate.provider, candidate.id);
+  return successor ? { ...candidate, id: successor } : candidate;
+}
+
 /**
  * A bare pin (`opus`, `claude-sonnet-5-5`) is read in the harness's pool's first provider: a row's id there, or its name
  * in a harness's vocabulary.
  */
 function barePin(pin: string, providers: readonly string[]): HarnessModelCandidate | undefined {
   const provider = providers[0];
-  const row = provider
-    ? curatedRowsForProvider(provider).find(
-        (candidate) => candidate.id === pin || Object.values(candidate.harnessNames ?? {}).includes(pin),
-      )
-    : undefined;
-  return provider && row ? { provider, id: row.id } : undefined;
+  if (!provider) {
+    return undefined;
+  }
+  const target = curatedSuccessor(provider, pin) ?? pin;
+  const row = curatedRowsForProvider(provider).find(
+    (candidate) => candidate.id === target || Object.values(candidate.harnessNames ?? {}).includes(target),
+  );
+  return row ? { provider, id: row.id } : undefined;
 }
 
 function uniqueProviders(models: readonly HarnessModelCandidate[]): string[] {
@@ -241,9 +248,10 @@ export function readHarnessSessionCandidates(
       ? chainEntryCandidate(pin)
       : barePin(pin, models.length > 0 ? uniqueProviders(models) : fallbackProviders());
     if (read) {
+      const current = withCurrentModel(read);
       const pinned: HarnessModelCandidate =
-        read.profileId && params.pinnedNotByPerson ? { ...read, notByPerson: true } : read;
-      const byName = !pin.includes("/") && pinned.id !== pin;
+        current.profileId && params.pinnedNotByPerson ? { ...current, notByPerson: true } : current;
+      const byName = !pin.includes("/") && pinned.id !== pin && curatedSuccessor(read.provider, pin) === undefined;
       return {
         ...(profile ? { profile } : {}),
         ...builtIn,

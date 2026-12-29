@@ -154,6 +154,7 @@ export {
   NOTIFICATION_STRATEGIES,
   parseModeChannelRef,
   resolveModeChannelRefs,
+  STOCK_AWAY_ROUTING,
   STOCK_SLEEP_ROUTING,
   validateModeLevelRule,
   validateModeRoutingTable,

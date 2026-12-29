@@ -63,7 +63,7 @@ describe("PageView", () => {
     const { rerender } = render(
       <PageView
         page={page}
-        activeItemId="dashboard"
+        activeItemId="board"
         onSelectItem={onSelectItem}
         onAppCount={onAppCount}
         underCorner
@@ -72,8 +72,8 @@ describe("PageView", () => {
       />,
     );
 
-    // Tab strip renders all 5 tabs and no dead + / ⋯ action buttons yet.
-    for (const label of ["Dashboard", "Activity", "Organization", "Tasks", "Decisions"]) {
+    // Tab strip renders all 6 tabs and no dead + / ⋯ action buttons yet.
+    for (const label of ["Board", "Running", "Activity", "Organization", "Tasks", "Decisions"]) {
       expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
     }
     expect(screen.queryByRole("button", { name: "Add a tab" })).toBeNull();
@@ -145,11 +145,11 @@ describe("PageView", () => {
     });
     expect(screen.getByRole("button", { name: "Tasks" }).textContent).toBe("Tasks");
 
-    // Switching back to Dashboard hides the shared frame without unmounting it.
+    // Switching back to Board hides the shared frame without unmounting it.
     rerender(
       <PageView
         page={page}
-        activeItemId="dashboard"
+        activeItemId="board"
         onSelectItem={onSelectItem}
         onAppCount={onAppCount}
         underCorner
@@ -200,7 +200,7 @@ describe("PageView", () => {
     rerender(
       <PageView
         page={multiPage}
-        activeItemId="dashboard"
+        activeItemId="board"
         onSelectItem={vi.fn()}
         onAddTab={onAddTab}
         onEditPage={onEditPage}
@@ -232,7 +232,7 @@ describe("PageView", () => {
     const { rerender } = render(
       <PageView
         page={page}
-        activeItemId="dashboard"
+        activeItemId="board"
         onSelectItem={vi.fn()}
         eagerSlotKeys={["app:arc/arc-live:project"]}
         underCorner
@@ -341,11 +341,11 @@ describe("PageView", () => {
     });
     expect(onSelectItem).not.toHaveBeenCalled();
 
-    // While the shared frame is hidden behind the Dashboard home tab, onView never steals focus away from Dashboard.
+    // While the shared frame is hidden behind the Board tab, onView never steals focus away from Board.
     rerender(
       <PageView
         page={page}
-        activeItemId="dashboard"
+        activeItemId="board"
         onSelectItem={onSelectItem}
         underCorner
         renderArcPage={() => <div data-testid="real-dashboard" />}

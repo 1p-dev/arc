@@ -30,10 +30,15 @@ describe("models list rows render the availability verdict (#488)", () => {
   // becomes a row at all. This was google/gemini-3-pro, which has never been
   // curated in any revision, and the row's silent ABSENCE is what broke the tag
   // assertions below. Derive the google id so a catalogue move cannot repeat it.
-  const googleId = recommendedModelForProvider("google")!;
+  const anthropicId = recommendedModelForProvider("anthropic");
+  const googleId = recommendedModelForProvider("google");
+  if (!anthropicId || !googleId) {
+    throw new Error("expected recommended models for anthropic and google");
+  }
+  const anthropicKey = `anthropic/${anthropicId}`;
   const googleKey = `google/${googleId}`;
   const models = [
-    { provider: "anthropic", id: "claude-opus-5-5", name: "Opus", input: ["text"], contextWindow: 1_000_000 },
+    { provider: "anthropic", id: anthropicId, name: "Opus", input: ["text"], contextWindow: 1_000_000 },
     { provider: "google", id: googleId, name: "Gemini", input: ["text"], contextWindow: 1_000_000 },
   ] as never[];
 
@@ -64,7 +69,7 @@ describe("models list rows render the availability verdict (#488)", () => {
         filter: {},
       },
     });
-    expect(requireRow(rows, "anthropic/claude-opus-5-5").tags).toContain("off:provider");
+    expect(requireRow(rows, anthropicKey).tags).toContain("off:provider");
     expect(requireRow(rows, googleKey).tags).not.toContain("off:provider");
   });
 
@@ -86,7 +91,7 @@ describe("models list rows render the availability verdict (#488)", () => {
         filter: {},
       },
     });
-    expect(requireRow(rows, "anthropic/claude-opus-5-5").tags).toContain("cooled");
+    expect(requireRow(rows, anthropicKey).tags).toContain("cooled");
     expect(requireRow(rows, googleKey).tags).toContain("off:account");
   });
 

@@ -679,6 +679,10 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // `lock`: the session already holds or waits for the resource as the other
   // kind (exclusive or shared); the sentence says to release it first.
   "kind_mismatch",
+  // `lock` release with `claim_id`: caller is not above the holder, or the
+  // holder is not stopped with no run going; each sentence says what to do.
+  "lock_not_above_holder",
+  "lock_holder_active",
   // `machines` add: a machine of that name is already in the list; the sentence says to update it.
   "machine_exists",
   // `machines` add: the list holds the most servers it takes; the sentence says to remove one.

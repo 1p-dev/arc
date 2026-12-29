@@ -54,6 +54,8 @@ export interface UsedForSectionProps {
   /** "Change" was pressed: the saved answer is open to be corrected, until `onPlanClosed`. */
   changingPlan?: boolean;
   onPlanClosed?: () => void;
+  /** Search chats by meaning still uses and bills this provider's model below the line on Memory search. */
+  meaningIndexUsesEmbedding?: boolean;
 }
 
 /**
@@ -81,6 +83,7 @@ export function UsedForSection({
   onConfirmPlan,
   changingPlan,
   onPlanClosed,
+  meaningIndexUsesEmbedding,
 }: UsedForSectionProps) {
   const gw = useGateway();
   const { desiredByKind, allowingPaidExtra, freshOverride, busy } = useUsedForSaveQueue(answer.profileId);
@@ -264,6 +267,7 @@ export function UsedForSection({
               disabled={disabled || busy}
               onConfirm={onConfirmPlan}
               onClose={onPlanClosed}
+              meaningIndexUsesEmbedding={meaningIndexUsesEmbedding}
             />
           </div>
         </DetailSection>
@@ -347,6 +351,7 @@ export function UsedForSection({
                       (id) => (id === answer.profileId ? undefined : nameOf(id)),
                       false,
                       routerName,
+                      meaningIndexUsesEmbedding,
                     )}
                     more={
                       row.kind === "chat" && row.canBill && currentAnswer.planAnswer?.onPlan === false

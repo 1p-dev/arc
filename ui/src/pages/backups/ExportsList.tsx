@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { formatDecimalBytes } from "@/lib/bytes";
+import { ExpandingBody } from "@/components/ui/ExpandingBody";
 import { cn } from "@/lib/utils";
 import {
   EXPORT_FAILURE_WORDS,
@@ -192,8 +193,8 @@ function linksExpire(iso: string | null): string | null {
 
 /** The status chip's colours, with the status-tone tokens the site's lists use. */
 const STATUS_CHIP: Record<ExportStatus, string> = {
-  ready: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]",
-  building: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]",
+  ready: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--tone-success-fg))]",
+  building: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--tone-warning-fg))]",
   failed: "bg-destructive/10 text-destructive",
   expired: "bg-muted text-muted-foreground",
 };
@@ -437,7 +438,9 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
                     </>
                   ) : null}
                 </p>
-                {detailsOpen && error ? <p className="mt-1 break-words text-muted-foreground">{error}</p> : null}
+                <ExpandingBody open={detailsOpen && Boolean(error)}>
+                  <p className="mt-1 break-words text-muted-foreground">{error}</p>
+                </ExpandingBody>
               </div>
             ) : null}
             {detail && !failed && (detail.skippedCount > 0 || detail.warningCount > 0) ? (
@@ -472,8 +475,8 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
             <RowActionsDropdown items={rowActions} ariaLabel="Export actions" contentClassName="w-56" triggerClassName="shrink-0" />
           </div>
         </div>
-        {expanded && (
-          detail === null ? (
+        <ExpandingBody open={expanded}>
+          {detail === null ? (
             <div className="mt-2 pl-8 text-xs text-muted-foreground"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" aria-hidden="true" />Loading parts…</div>
           ) : (
             <ul className="mt-2 space-y-1 pl-8" aria-label="Parts">
@@ -511,8 +514,8 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
                 </li>
               ))}
             </ul>
-          )
-        )}
+          )}
+        </ExpandingBody>
       </div>
     </RowActionsContextMenu>
   );

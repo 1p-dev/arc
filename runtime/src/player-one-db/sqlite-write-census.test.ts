@@ -445,6 +445,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     note: "last-known pool-fence marker (`player_one_meta` key `routing.poolFenceSeen`, T-1207/T-1204): writes one row only when the install's fenced state or reason changes, called from pools-store, reconcile, project-store writers, and gateway startup (never on the hot turn path).",
   },
   "agents/session-input/store.ts": { store: "1p.db", route: "sync" },
+  "apps/rail-store.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "pins or unpins a project together with its `apps.rail` entry (`setProjectPinnedWithRail`): one `BEGIN IMMEDIATE` transaction wrapping `writeProjectPinnedInTx` (`projects/store.ts`) and `updateUiPrefs` (`ui-prefs/store.ts`) on `1p.db` (gateway-only); operator- and agent-paced, never on a hot turn path.",
+  },
   "chat-catalog/store.ts": { store: "1p.db", route: "slot" },
   "chat-catalog/title-cache.ts": { store: "1p.db", route: "sync" },
   "connections/store.ts": { store: "1p.db", route: "sync" },
@@ -694,6 +699,31 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     store: "1p.db",
     route: "sync",
     note: "CREATE TABLE IF NOT EXISTS session_operator_last, indexes and triggers, from the one migration owner at boot (T-1212).",
+  },
+  "player-one-db/session-last-reply-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "two nullable columns on session_index and the trigger that clears them, from the one migration owner at boot.",
+  },
+  "player-one-db/session-picture-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "two nullable columns on session_index and a partial index of the chats with an image, from the one migration owner at boot.",
+  },
+  "sidebar/chat-picture.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "a chosen picture goes through runPlayerOneDbWrite; a replaced chat's picture is dropped by one synchronous statement by primary key, right before the import that writes the same row.",
+  },
+  "sidebar/last-reply-store.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "the re-read after an edit goes through runPlayerOneDbWrite; the live write is one synchronous statement by primary key, beside the session_index write of the same message, so the line is stored before the event goes out.",
+  },
+  "sidebar/last-reply-fill.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "one-time resumable background fill: batches of 25 rows through runPlayerOneDbWrite, with a pause after each.",
   },
   "sidebar/operator-participation.ts": {
     store: "1p.db",

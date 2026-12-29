@@ -1,0 +1,11 @@
+{
+  "subpath": "person-activity",
+  "modules": 4,
+  "note": [
+    "The seam, `infra/person-activity.ts` (core's record and the one listener), `plugins/operator-callers.ts` (the",
+    "operator-extension `api` check) and `shared/global-singleton.ts`: the state lives on globalThis so the operator",
+    "extension and the gateway meet in one registry. Leaf modules only; no config, store, channel or gateway import.",
+    "The seam exports only the registration; core alone notes an action. Its consumer is a hosting operator's",
+    "extension that reports when a person last used the install; it goes when that extension reads the time another way."
+  ]
+}

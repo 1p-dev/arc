@@ -174,7 +174,7 @@ export function AddPinnedItem({
                 data-pinned-hint
                 className={cn(
                   "text-xs leading-[18px]",
-                  full || tooLong ? "text-[hsl(var(--status-warn))]" : "text-muted-foreground",
+                  full || tooLong ? "text-[hsl(var(--tone-warning-fg))]" : "text-muted-foreground",
                 )}
               >
                 {hint}

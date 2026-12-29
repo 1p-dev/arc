@@ -51,6 +51,7 @@ import { PLAYER_ONE_PLAN_MARKER_PROVIDER_ID, PLAYER_ONE_PLAN_META_KEY } from "..
 import { instanceSpaceNames, MEMORY_SPACES_TABLE, restorableConnectedRows } from "../memory-space-registry/restore.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
+import { remapRestoredOperatorParticipationRows } from "../sidebar/operator-participation.js";
 import { VERSION } from "../version.js";
 import type { ApplyContext, EntityApplier } from "./apply-types.js";
 import { withRestoredContactAvatars } from "./contact-list-pictures.js";
@@ -72,6 +73,7 @@ import { importVaultItems, readVaultItemsJsonl, type VaultImportSummary } from "
 import { HELD_CODE_STORES, bundleCensusProblems, isPrototypeKey, resolveRestorableFile } from "./restore-census.js";
 import {
   heldCodeStagingDir,
+  heldItemName,
   heldSecretProviders,
   holdA2aGrantRows,
   holdApiKeyRows,
@@ -282,11 +284,12 @@ export function prepareRestoredSiteMounts(
   mounts: unknown,
   sourceRoots: InstanceBundle["sourceRoots"],
   roots: RestoreRootDirs,
-): { mounts: Record<string, unknown>; heldApps: string[]; addresses: string[] } {
+): { mounts: Record<string, unknown>; heldApps: string[]; heldAppNames: Record<string, string>; addresses: string[] } {
   if (!mounts || typeof mounts !== "object" || Array.isArray(mounts)) {
     throw new Error("instance part: the hosted-site registry is not a registry");
   }
   const heldApps: string[] = [];
+  const heldAppNames: Record<string, string> = {};
   const addresses: string[] = [];
   const out: Record<string, unknown> = {};
   for (const [id, raw] of Object.entries(rewriteSourceRootPaths(mounts, sourceRoots, roots) as object)) {
@@ -311,10 +314,14 @@ export function prepareRestoredSiteMounts(
     }
     if (shouldAutostart(mount as AutostartCandidate)) {
       heldApps.push(id);
+      const name = heldItemName(mount.name, id);
+      if (name) {
+        heldAppNames[id] = name;
+      }
     }
     out[id] = mount;
   }
-  return { mounts: out, heldApps, addresses };
+  return { mounts: out, heldApps, heldAppNames, addresses };
 }
 
 /**
@@ -463,7 +470,12 @@ export const instanceApplier: EntityApplier = {
           roots,
         );
         writeStagedFile(dir, staged, `${JSON.stringify(prepared.mounts, null, 2)}\n`);
-        held.push(...prepared.heldApps.map((id): HeldItem => ({ kind: "hostedApp", id })));
+        held.push(
+          ...prepared.heldApps.map((id): HeldItem => {
+            const name = prepared.heldAppNames[id];
+            return { kind: "hostedApp", id, ...(name ? { name } : {}) };
+          }),
+        );
         hostedAppAddresses = prepared.addresses;
       }
       if (file.root === "home" && file.path === AUTH_PROFILES_PATH) {
@@ -503,9 +515,10 @@ export const instanceApplier: EntityApplier = {
         );
       }
       if (root === "state" && database.path === PHONE_LINES_DB_PATH && bundle.includesSecrets) {
-        const { holdPhoneLinesInStagedStore } = await import("../voice/telephony/line-store.js");
-        for (const lineId of holdPhoneLinesInStagedStore(staged, heldAt)) {
-          held.push({ kind: "phoneLine", id: lineId });
+        const { holdPhoneLinesWithNamesInStagedStore } = await import("../voice/telephony/line-store.js");
+        for (const line of holdPhoneLinesWithNamesInStagedStore(staged, heldAt)) {
+          const name = heldItemName(line.name, line.id);
+          held.push({ kind: "phoneLine", id: line.id, ...(name ? { name } : {}) });
         }
       }
       steps.push({ kind: "replaceDatabase", root, from, to: database.path });
@@ -579,6 +592,11 @@ export const instanceApplier: EntityApplier = {
         );
         connectedMemoryIds = rows.map((row) => String(row.id));
         writeRows(staged, rows);
+      } else if (dump.database === "1p.db" && dump.table === "session_operator_last") {
+        // Single-person backups restored onto another Arc carry the source's user
+        // id (`devices/auth-users.json` stays target-owned); remap that sole id to
+        // this Arc's primary owner while keeping multi-person dumps per-person.
+        writeRows(staged, remapRestoredOperatorParticipationRows(await readRows(), getPlayerOneDb()));
       } else if (dump.database === "orchestration.db" && dump.table === "contacts") {
         // Contacts in no list: no picture travels with them, so a row keeps
         // only a picture it may show here (contact-list-pictures.ts).

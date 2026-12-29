@@ -1,50 +1,51 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { flushSync } from "react-dom";
-import { Search } from "lucide-react";
-import { SidebarScopeRow } from "@/components/sidebar/recent-chats/SidebarScopeRow";
-import { cn } from "@/lib/utils";
-import { SIDEBAR_CHAT_SEARCH_LABEL, SidebarChatSearchField } from "./SidebarChatSearchField";
+import { SidebarQuickFilters, type SidebarQuickFiltersProps } from "@/components/sidebar/recent-chats/SidebarQuickFilters";
+import { SidebarChatSearchField } from "./SidebarChatSearchField";
 import { SIDEBAR_SEARCH_STEP_ITEMS, SidebarChatSearchResults, type SidebarChatSearchResultsProps } from "./SidebarChatSearchResults";
 
 export interface SidebarChatSearchProps extends Omit<SidebarChatSearchResultsProps, "query" | "sectionRef" | "onLeaveTop"> {
   /** False where the list has no field (the Sidekick panel): the children are drawn as they are. */
   enabled: boolean;
-  /** The field greys while the list is in selection mode, as the agent switcher does. */
+  /** The field greys while the agents load and while the list is in selection mode. */
   disabled?: boolean;
   /**
-   * The agent switcher's list is open in the chat list's place: it covers the results as well (Frank, 2026-11-16:
-   * "when i select all agents it should cover the search as well"), in the render that opens it. They wait, hidden,
-   * and come back as it closes, so a pick there scopes the search the field already holds.
+   * The list of agents is open in the chat list's place: it covers the results as well,
+   * in the render that opens it. They wait, hidden, and come
+   * back as it closes, so a pick there scopes the search the field already holds.
    */
   pickingAgent: boolean;
-  /** The sidebar's menu is above the row, so the row starts with its hairline (SidebarScopeRow). */
-  afterMenu: boolean;
-  /** The agent switcher, at the row's left, under the field while the field is open. */
-  rowPicker: ReactNode;
-  /** The row's end, the filter's sliders, which the field never covers. */
-  rowEnd: ReactNode;
+  /** The filter's sliders, at the box's right end. */
+  filterMenu: ReactNode;
+  quickFilters: SidebarQuickFiltersProps;
   /**
    * Told in the same event that the field gains its first character or loses its last, so the sidebar hides the
    * person's card in the same render as the rows below (Frank, 2026-11-15: "the user sticky bar at the bottom also
    * goes during search").
    */
   onOpenChange?: (open: boolean) => void;
+  /** Told the list's scroll position once clearing the search puts it back. */
+  onScrollRestored?: (scrollTop: number) => void;
   /**
    * The sidebar's one scroller. Hiding the list shortens it and the browser clamps its scroll, so the list's place
    * is kept as the search opens and put back as it empties.
    */
   scrollRef?: RefObject<HTMLElement>;
+  /** Wraps the scrollable body (results and list) below the fixed search box and quick filters. */
+  wrapBody?: (body: ReactNode) => ReactNode;
+  /**
+   * Optional content above the search box and filters that scrolls away before they pin at the scroller's top
+   * (Compact Sidebar's page menu and divider). When omitted (the ribbon), the search box and filters stay fixed
+   * outside `wrapBody`.
+   */
+  aboveTop?: ReactNode;
   /** The chat list below the field: Folders, Pinned and the day groups. */
   children: ReactNode;
 }
 
 /**
- * The sidebar's chat search (Frank, 2026-11-15): the agent scope row, which this draws (Frank, 2026-11-16: the
- * agent switcher, then a search icon and the filter at the right), the field the icon opens over the row, and
- * while the field holds any text the results
- * in place of everything below it, as the agent switcher's list takes the chat list's place. The row's other
- * controls arrive as `rowPicker` and `rowEnd`, elements from the list, so a key does not render them again either. Emptied by
- * its ×, by Escape or by deleting, it gives the list back.
+ * The top of the chat list: the search box, always there, with the filter in it, and the quick
+ * filters under it. While the box holds any text the results take the place of everything below. Emptied by its ×, by
+ * Escape or by deleting, it gives the list back.
  *
  * The field's text is this component's own state, so a key re-renders the field and the results and nothing else:
  * the list is the same `children` element from one key to the next, which React does not render again. The list
@@ -57,40 +58,41 @@ export function SidebarChatSearch({
   disabled = false,
   pickingAgent,
   onOpenChange,
+  onScrollRestored,
   scrollRef,
-  afterMenu,
-  rowPicker,
-  rowEnd,
+  wrapBody,
+  aboveTop,
+  filterMenu,
+  quickFilters,
   children,
   ...results
 }: SidebarChatSearchProps) {
   const [value, setValue] = useState("");
-  const [expanded, setExpanded] = useState(false);
   // Spaces alone search for nothing, so they leave the list where it is.
   const open = enabled && value.trim() !== "";
-  // The search icon opens the field over the row, up to the filter (Frank, 2026-11-16). It stays open while it holds
-  // text; Escape or letting go while it is empty closes it back to the icon.
-  const wide = expanded || value !== "";
   const inputRef = useRef<HTMLInputElement>(null);
-  const toggleRef = useRef<HTMLButtonElement>(null);
   const resultsRef = useRef<HTMLElement>(null);
-  const expand = useCallback(() => {
-    // The field must be drawn before it can take the caret.
-    flushSync(() => setExpanded(true));
-    inputRef.current?.focus();
-  }, []);
-  const collapse = useCallback((returnFocus: boolean) => {
-    flushSync(() => setExpanded(false));
-    if (returnFocus) toggleRef.current?.focus();
-  }, []);
-
-  // The parent's callback is read through a ref, so `change` stays one function (as ProjectSelector reads its own).
+  const aboveTopRef = useRef<HTMLDivElement>(null);
+  // The parent's callbacks and `aboveTop` presence are read through refs so effects depend only on search open/close.
+  const hasAboveTop = Boolean(aboveTop);
   const openChange = useRef(onOpenChange);
+  const scrollRestored = useRef(onScrollRestored);
+  const hasAboveTopRef = useRef(hasAboveTop);
   useLayoutEffect(() => {
     openChange.current = onOpenChange;
+    scrollRestored.current = onScrollRestored;
+    hasAboveTopRef.current = hasAboveTop;
   });
   const openRef = useRef(false);
   const listScrollTop = useRef<number | null>(null);
+  // If the picked agent changes while search is open, the restored list belongs to the new agent and starts at 0.
+  const prevScopeAgent = useRef(results.scope.agentId);
+  if (prevScopeAgent.current !== results.scope.agentId) {
+    prevScopeAgent.current = results.scope.agentId;
+    if (openRef.current && listScrollTop.current !== null) {
+      listScrollTop.current = 0;
+    }
+  }
   const change = useCallback((next: string) => {
     setValue(next);
     const nextOpen = next.trim() !== "";
@@ -102,8 +104,20 @@ export function SidebarChatSearch({
     }
   }, [scrollRef]);
   useLayoutEffect(() => {
-    if (open || listScrollTop.current === null) return;
-    if (scrollRef?.current) scrollRef.current.scrollTop = listScrollTop.current;
+    if (open) {
+      if (scrollRef?.current) {
+        // When `aboveTop` sits above a sticky list top, keep the search box pinned if already scrolled past the menu
+        // instead of jumping it down under the pointer; at scrollTop 0 keep the menu in view.
+        scrollRef.current.scrollTop = hasAboveTopRef.current
+          ? Math.min(listScrollTop.current ?? scrollRef.current.scrollTop, aboveTopRef.current?.offsetHeight ?? 0)
+          : 0;
+      }
+      return;
+    }
+    if (listScrollTop.current === null) return;
+    const restore = listScrollTop.current;
+    if (scrollRef?.current) scrollRef.current.scrollTop = restore;
+    scrollRestored.current?.(restore);
     listScrollTop.current = null;
   }, [open, scrollRef]);
   const clear = useCallback(() => change(""), [change]);
@@ -116,68 +130,9 @@ export function SidebarChatSearch({
     };
   }, []);
 
-  if (!enabled) return <>{children}</>;
-  return (
+  if (!enabled) return <>{wrapBody ? wrapBody(children) : children}</>;
+  const body = (
     <>
-      {/* One row (Frank, 2026-11-16): the agent switcher at the left, then the search icon and the filter's sliders
-          at the right, focus running the same way. The icon opens the field leftwards over the row, up to the
-          sliders, which stay in reach: its border 4px outside the sidebar's left column, so its glyph and text land
-          on the columns the headings and the rows' words use. While it is open the switcher and the icon underneath
-          are inert and hidden from assistive technology. The field's width eases over 200 ms, anchored at its right
-          where the icon is, and the switcher fades in 150 ms (none under reduced motion); collapsed, the field
-          is invisible, its last frame the icon's own box. */}
-      <SidebarScopeRow afterMenu={afterMenu}>
-        <div data-sidebar-scope-row-main className="relative flex h-[30px] min-w-0 flex-1 items-center gap-1">
-          <div
-            data-sidebar-agent-switcher-slot
-            aria-hidden={wide || undefined}
-            {...({ inert: wide ? "" : undefined } as Record<string, unknown>)}
-            className={cn(
-              "flex h-full min-w-0 flex-1 items-center transition-opacity duration-150 ease-out motion-reduce:transition-none",
-              wide ? "opacity-0" : "opacity-100",
-            )}
-          >
-            {rowPicker}
-          </div>
-          <button
-            ref={toggleRef}
-            type="button"
-            data-sidebar-chat-search-toggle
-            data-sidebar-touch-target
-            aria-label={SIDEBAR_CHAT_SEARCH_LABEL}
-            aria-expanded={wide}
-            disabled={disabled}
-            onClick={expand}
-            {...({ inert: wide ? "" : undefined } as Record<string, unknown>)}
-            // The filter's own trigger, beside it: 30px, 8px corners, the muted glyph that hover lifts.
-            className={cn(
-              "relative flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring disabled:cursor-default",
-              wide && "invisible",
-            )}
-          >
-            <Search className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-          </button>
-          <SidebarChatSearchField
-            inputRef={inputRef}
-            value={value}
-            onChange={change}
-            onClear={clear}
-            disabled={disabled}
-            onFocusChange={(focused) => {
-              if (!focused && value === "") setExpanded(false);
-            }}
-            onCollapse={() => collapse(true)}
-            // ArrowDown steps into the results, as the arrows step through them.
-            onArrowDown={() => resultsRef.current?.querySelector<HTMLElement>(SIDEBAR_SEARCH_STEP_ITEMS)?.focus()}
-            // Collapsed it is the icon's box less 3px at the left, so its glyph sits where the icon's does.
-            className={cn(
-              "absolute right-0 top-0 z-10 bg-sidebar duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-              wide ? "visible w-[calc(100%-5px)] transition-[width]" : "invisible w-[27px] transition-[width,visibility]",
-            )}
-          />
-        </div>
-        {rowEnd}
-      </SidebarScopeRow>
       {open ? (
         <div data-sidebar-chat-search-panel className={pickingAgent ? "hidden" : "contents"}>
           <SidebarChatSearchResults query={value} {...results} sectionRef={resultsRef} onLeaveTop={() => inputRef.current?.focus()} />
@@ -186,6 +141,46 @@ export function SidebarChatSearch({
       <div data-sidebar-chat-search-below className={open && !pickingAgent ? "hidden" : "contents"}>
         {children}
       </div>
+    </>
+  );
+  const listTop = (
+    <div
+      data-sidebar-list-top
+      className={aboveTop ? "sticky top-0 z-20 bg-sidebar pt-1.5 pb-0.5" : "relative z-10 shrink-0 bg-sidebar"}
+    >
+      <div className="px-2">
+        <SidebarChatSearchField
+          inputRef={inputRef}
+          value={value}
+          onChange={change}
+          onClear={clear}
+          disabled={disabled}
+          // ArrowDown steps into the results, as the arrows step through them.
+          onArrowDown={() => resultsRef.current?.querySelector<HTMLElement>(SIDEBAR_SEARCH_STEP_ITEMS)?.focus()}
+          end={filterMenu}
+        />
+      </div>
+      <SidebarQuickFilters {...quickFilters} searching={open} />
+    </div>
+  );
+  if (aboveTop) {
+    const content = (
+      <>
+        <div ref={aboveTopRef} data-sidebar-above-list-top>
+          {aboveTop}
+        </div>
+        {listTop}
+        {body}
+      </>
+    );
+    return <>{wrapBody ? wrapBody(content) : content}</>;
+  }
+  return (
+    <>
+      {/* Fixed above the scroller on its own opaque fill (`bg-sidebar`), painted after the scroller (`relative z-10`)
+          so the focused search field's caret layer never turns the list beneath it grey on Windows. */}
+      {listTop}
+      {wrapBody ? wrapBody(body) : body}
     </>
   );
 }

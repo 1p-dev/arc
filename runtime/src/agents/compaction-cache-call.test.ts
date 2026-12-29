@@ -11,6 +11,7 @@ import {
 import { mergeConsecutiveUserMessages } from "./pi-embedded-helpers/turns.js";
 import type { PromptCacheLifetime } from "./pi-embedded-runner/prompt-cache-lifetime.js";
 import { carriesEphemeralModelContent, getEphemeralModelContent } from "./pi-embedded-runner/trailing-model-context.js";
+import { rememberInternalServedAccount } from "./providers/served-model-capture.js";
 import { setSystemUsageSink, type SystemUsageReport } from "./usage-sink.js";
 
 const MODEL = { provider: "anthropic", id: "fixture-flagship" };
@@ -432,6 +433,70 @@ describe("how far back the call may cut on the route's cache", () => {
 
       expect(reports).toHaveLength(1);
       expect(reports[0]).not.toHaveProperty("sessionKey");
+      expect(reports[0]).not.toHaveProperty("accountProfileId");
+      expect(reports[0]).not.toHaveProperty("routerTrace");
+    } finally {
+      setSystemUsageSink(null);
+    }
+  });
+
+  it("carries the served account and router trace onto the system usage report", async () => {
+    const reports: SystemUsageReport[] = [];
+    setSystemUsageSink((report) => reports.push(report));
+    try {
+      const trace = { authIndex: "8640a1b2c3d4e5f6", requestId: "019c2a7e-4b1d-7f3a-9e2c-5d8b6a4f1e0c" };
+      const servedMessage = answer({ routerTrace: trace } as Partial<AssistantMessage>);
+      rememberInternalServedAccount(servedMessage, "anthropic:via:cliproxy:a5");
+      const { agent } = makeAgent([servedMessage]);
+
+      await runCompactionCacheCall({
+        agent,
+        contextWindowTokens: 100_000,
+        instruction: INSTRUCTION,
+        estimatedInstructionTokens: 1_000,
+        replyRoomTokens: 20_000,
+        cacheLifetime: "unknown",
+        signal: new AbortController().signal,
+        now: () => NOW,
+        sessionKey: "agent:main:aa:chat",
+        authProfileId: "anthropic:fallback",
+      });
+
+      // The transport seam's served account takes precedence over the fallback parameter.
+      expect(reports).toMatchObject([
+        {
+          purpose: "compaction",
+          sessionKey: "agent:main:aa:chat",
+          accountProfileId: "anthropic:via:cliproxy:a5",
+          routerTrace: trace,
+          routerProvider: "cliproxy",
+        },
+      ]);
+    } finally {
+      setSystemUsageSink(null);
+    }
+  });
+
+  it("falls back to authProfileId when the stream message carries no internal served account", async () => {
+    const reports: SystemUsageReport[] = [];
+    setSystemUsageSink((report) => reports.push(report));
+    try {
+      const { agent } = makeAgent([answer()]);
+
+      await runCompactionCacheCall({
+        agent,
+        contextWindowTokens: 100_000,
+        instruction: INSTRUCTION,
+        estimatedInstructionTokens: 1_000,
+        replyRoomTokens: 20_000,
+        cacheLifetime: "unknown",
+        signal: new AbortController().signal,
+        now: () => NOW,
+        authProfileId: "anthropic:work",
+      });
+
+      expect(reports).toMatchObject([{ purpose: "compaction", accountProfileId: "anthropic:work" }]);
+      expect(reports[0]).not.toHaveProperty("routerTrace");
     } finally {
       setSystemUsageSink(null);
     }

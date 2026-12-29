@@ -370,14 +370,15 @@ function withoutAmbientTrustedRunAuthority(client: GatewayRequestOptions["client
     !client?.internal?.operatorQueuedMessage &&
     !client?.internal?.inboundReadGrants &&
     !client?.internal?.harnessReplyNote &&
-    !client?.internal?.queuedCardPress
+    !client?.internal?.queuedCardPress &&
+    !client?.internal?.withdrawSignal
   ) {
     return client;
   }
   // The owner's one turn is as un-inheritable as a trusted run: a nested
   // dispatch from inside it runs as the runtime, never as that turn.
   // So are a queued row's pool stamp, its operator's origin, its turn-scoped file read grants, its runtime-authored
-  // Inbox note and its card's answer: each applies to that row's own `agent` call alone.
+  // Inbox note, its card's answer and its withdrawal signal: each applies to that row's own `agent` call alone.
   const {
     trustedRunAuthority: _trustedRunAuthority,
     ownerTurnAuthority: _ownerTurnAuthority,
@@ -386,6 +387,7 @@ function withoutAmbientTrustedRunAuthority(client: GatewayRequestOptions["client
     inboundReadGrants: _inboundReadGrants,
     harnessReplyNote: _harnessReplyNote,
     queuedCardPress: _queuedCardPress,
+    withdrawSignal: _withdrawSignal,
     ...internal
   } = client.internal;
   return {
@@ -433,6 +435,10 @@ async function dispatchGatewayMethod<T>(
     harnessReplyNote?: string;
     /** Only for a durable row's own dispatch of an answer the card's door accepted when it was queued. */
     queuedCardPress?: { uiId: string; pressKey: string };
+    /** Only for durable `session-input` queue dispatches so failed attempts can retry cleanly. */
+    sessionInputDispatch?: true;
+    /** Only for a durable non-composer row's own dispatch: withdraws the turn while queued before it begins. */
+    withdrawSignal?: AbortSignal;
     syntheticScopes?: string[];
     forceSyntheticClient?: boolean;
   },
@@ -472,7 +478,9 @@ async function dispatchGatewayMethod<T>(
     options?.operatorQueuedMessage === true ||
     Boolean(options?.inboundReadGrants?.length) ||
     Boolean(options?.harnessReplyNote) ||
-    options?.queuedCardPress !== undefined;
+    options?.queuedCardPress !== undefined ||
+    options?.sessionInputDispatch === true ||
+    options?.withdrawSignal !== undefined;
   const requestClient =
     addInternalPermission && baseClient
       ? {
@@ -491,6 +499,8 @@ async function dispatchGatewayMethod<T>(
             ...(options?.inboundReadGrants?.length ? { inboundReadGrants: options.inboundReadGrants } : {}),
             ...(options?.harnessReplyNote ? { harnessReplyNote: options.harnessReplyNote } : {}),
             ...(options?.queuedCardPress ? { queuedCardPress: options.queuedCardPress } : {}),
+            ...(options?.sessionInputDispatch ? { sessionInputDispatch: true as const } : {}),
+            ...(options?.withdrawSignal ? { withdrawSignal: options.withdrawSignal } : {}),
           },
         }
       : baseClient;
@@ -698,6 +708,8 @@ function createGatewaySubagentRuntime(options?: {
     harnessReplyNote?: string;
     /** The card's door accepted that press when it was queued (`cardPressAccepted`), under this key. */
     queuedCardPress?: { uiId: string; pressKey: string };
+    /** Withdraws a queued non-composer turn before it begins so the operator's waiting messages run first. */
+    withdrawSignal?: AbortSignal;
   };
 }): PluginRuntime["subagent"] {
   const getSessionMessages: PluginRuntime["subagent"]["getSessionMessages"] = async (params) => {
@@ -965,6 +977,10 @@ function createGatewaySubagentRuntime(options?: {
           ...(options?.sessionInputRow?.queuedCardPress
             ? { queuedCardPress: options.sessionInputRow.queuedCardPress }
             : {}),
+          ...(durableSessionInput ? { sessionInputDispatch: true as const } : {}),
+          ...(options?.sessionInputRow?.withdrawSignal
+            ? { withdrawSignal: options.sessionInputRow.withdrawSignal }
+            : {}),
           // Only a validated durable row may carry a remote author, because
           // only a row the ingress wrote has an authenticated peer behind the
           // name. Ambient request scope grants nothing here.
@@ -1030,6 +1046,7 @@ export async function runGatewaySubagentFromSessionInput(
   inboundReadGrants?: readonly VerifiedInboundFileReadGrant[],
   harnessReplyNote?: string,
   queuedCardPress?: { uiId: string; pressKey: string },
+  withdrawSignal?: AbortSignal,
 ): Promise<SubagentRunResult> {
   const sessionInputRow = {
     ...(runAuthority ? { runAuthority } : {}),
@@ -1042,6 +1059,7 @@ export async function runGatewaySubagentFromSessionInput(
     ...(inboundReadGrants?.length ? { inboundReadGrants } : {}),
     ...(harnessReplyNote ? { harnessReplyNote } : {}),
     ...(queuedCardPress ? { queuedCardPress } : {}),
+    ...(withdrawSignal ? { withdrawSignal } : {}),
   };
   return await createGatewaySubagentRuntime({ sessionInputRow }).run(params);
 }

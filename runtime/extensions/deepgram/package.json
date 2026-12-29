@@ -2,7 +2,7 @@
   "name": "@1p-dev/deepgram-provider",
   "version": "2026.3.14",
   "private": true,
-  "description": "Player One Deepgram media-understanding provider",
+  "description": "Deepgram media-understanding provider for Arc",
   "type": "module",
   "player-one": {
     "extensions": [

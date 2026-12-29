@@ -180,7 +180,9 @@ export default definePluginEntry({
               ...(providerId === "elevenlabs" ? { voiceId: chosen.id } : {}),
             },
           };
-          await api.runtime.config.writeConfigFile(nextConfig);
+          await api.runtime.config.writeConfigFile(nextConfig, {
+            writerLabel: "extension/talk-voice.set",
+          });
 
           const name = (chosen.name ?? "").trim() || "(unnamed)";
           return { text: `✅ ${providerLabel} Talk voice set to ${name}\n${chosen.id}` };

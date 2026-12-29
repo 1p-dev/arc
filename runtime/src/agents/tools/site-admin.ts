@@ -545,6 +545,7 @@ async function writeConfig(
       await writeConfigFile(config, {
         ...baseline.writeOptions,
         configWriteLease: release.lease,
+        writerLabel: "tool/site-admin",
       });
       writeCompleted = true;
     } catch (error) {

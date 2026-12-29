@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   isNewChatPath as sidebarIsNewChatPath,
-  sidebarMenuStateForPath,
   sidebarNavItemsForPresentation,
 } from "@/components/sidebar/nav-items";
 import { isNewChatPath } from "@/lib/chat-routes";
@@ -107,28 +106,5 @@ describe("sidebar presentation navigation", () => {
     for (const child of manage?.children ?? []) {
       expect(child.children).toBeUndefined();
     }
-  });
-});
-
-describe("sidebar route-derived menu state", () => {
-  it("starts collapsed away from a nested sidebar section", () => {
-    expect(sidebarMenuStateForPath("/chat/main")).toEqual({ openMenu: null });
-    expect(sidebarMenuStateForPath("/trash")).toEqual({ openMenu: null });
-  });
-
-  it("opens the Dashboard section on its own page and on its children's pages", () => {
-    expect(sidebarMenuStateForPath("/dashboard")).toEqual({ openMenu: "dashboard" });
-    expect(sidebarMenuStateForPath("/jobs/job-1")).toEqual({ openMenu: "dashboard" });
-    expect(sidebarMenuStateForPath("/manage/active-agents/by-project/p1")).toEqual({ openMenu: "dashboard" });
-  });
-
-  it("opens Manage for a Manage page", () => {
-    expect(sidebarMenuStateForPath("/manage/memories")).toEqual({ openMenu: "manage" });
-    expect(sidebarMenuStateForPath("/agents")).toEqual({ openMenu: "manage" });
-  });
-
-  it("leaves both sections closed for a page that moved to Admin", () => {
-    expect(sidebarMenuStateForPath("/admin/fold")).toEqual({ openMenu: null });
-    expect(sidebarMenuStateForPath("/admin/branding")).toEqual({ openMenu: null });
   });
 });

@@ -80,7 +80,7 @@ This is a look, not an audit. You are asking whether anything is obviously broke
 
 | Ask them to open | Then check |
 |---|---|
-| The dashboard and the sidebar, collapsed and expanded | navigation aligns, and the agent-scope picker behaves |
+| A chat (list column hidden and shown) and the ribbon | navigation aligns, and the filter menu's Agent picker behaves |
 | A chat with a long history | it scrolls, and messages off-screen do not stall the page |
 | Resources | the storage bar's parts sum to the whole disk, and the section headers match the rest of the site |
 | Providers | signed-out accounts are visibly crossed out, and Test fails honestly on them |

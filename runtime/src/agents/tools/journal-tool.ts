@@ -105,7 +105,7 @@ export const JournalInput = Type.Object(
         {
           kind: stringEnum(JOURNAL_WAIT_KINDS, {
             description:
-              "session, task (another session's taskId), run (the id run_notice gave you), question (your operator question's id), lock (one you hold or wait for), time (ISO 8601 with its zone, at most 7 days ahead) or report (steady-block).",
+              "session, review (the session checking your work), task (another session's taskId), run (the id run_notice gave you), question (your operator question's id), lock (one you hold or wait for), time (ISO 8601 with its zone, at most 7 days ahead) or report (steady-block).",
           }),
           ref: Type.String({ maxLength: JOURNAL_LIMITS.waitRefChars, description: "What the kind names." }),
         },

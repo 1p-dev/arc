@@ -59,11 +59,11 @@ function makeFakeSession() {
     turnEnded: vi.fn(),
     markGone: vi.fn(),
     endProcesses: vi.fn(async () => {}),
-    async steerTurn(text: string) {
+    async steerTurn(text: string, withdrawn?: () => boolean) {
       if (!sink?.steerPrompt) {
         return "no-turn" as const;
       }
-      return await sink.steerPrompt(text);
+      return await sink.steerPrompt(text, withdrawn);
     },
   };
 
@@ -73,7 +73,7 @@ function makeFakeSession() {
     notifications,
     emitUpdate: (update: unknown) => sink?.update(update),
     emitLost: (reason: string) => sink?.lost(reason),
-    steerTurn: (text: string) => session.steerTurn(text),
+    steerTurn: (text: string, withdrawn?: () => boolean) => session.steerTurn(text, withdrawn),
   };
 }
 
@@ -277,6 +277,29 @@ describe("runHarnessTurn session-prompt steering usage and edge cases", () => {
     const events = await eventsPromise;
     expect(events.at(-1)).toEqual({ type: "done", stopReason: "cancelled" });
     expect(fake.notifications).toEqual(["session/cancel"]);
+  });
+
+  it("sends nothing when withdrawn turns true while awaiting an in-flight steer handoff", async () => {
+    const fake = makeFakeSession();
+    const eventsPromise = collect(runHarnessTurn({ session: fake.session, prompt: [{ type: "text", text: "work" }] }));
+    expect(fake.requests).toHaveLength(1);
+
+    const firstSteer = fake.steerTurn("first");
+    expect(fake.requests).toHaveLength(2);
+
+    let withdrawn = false;
+    const secondSteer = fake.steerTurn("stale lock grant", () => withdrawn);
+    // Second steer waits behind the first handoff; the claim ends before handoff finishes.
+    withdrawn = true;
+    fake.requests[0].deferred.resolve({ stopReason: "end_turn" });
+
+    expect(await firstSteer).toBe("injected");
+    expect(await secondSteer).toBe("no-turn");
+    expect(fake.requests).toHaveLength(2);
+
+    fake.requests[1].deferred.resolve({ stopReason: "end_turn" });
+    const events = await eventsPromise;
+    expect(events.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
   });
 
   it("fails a turn whose connection was lost with the client's reason as a structured endReason", async () => {

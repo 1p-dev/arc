@@ -140,3 +140,37 @@ export function liftAttachmentManifest(
     attachments: mergeAttachmentManifestRefs(typed.attachments, attachments),
   };
 }
+
+/** Title or preview shown for a message that is nothing but its attachments. */
+const ATTACHMENT_ONLY_TITLE = "Attached file";
+const ATTACHMENT_MANIFEST_RE = /<chat-attachments>[\s\S]*?<\/chat-attachments>/g;
+/** An opener with no closing tag, which is what truncation leaves behind. */
+const ATTACHMENT_MANIFEST_OPENER_RE = /<chat-attachments>[\s\S]*$/;
+
+/**
+ * Remove every attachment manifest from message text, whole or truncated.
+ *
+ * Shared by titles and previews so the two cannot drift apart.
+ */
+export function stripAttachmentManifest(text: string): string {
+  return text.replace(ATTACHMENT_MANIFEST_RE, " ").replace(ATTACHMENT_MANIFEST_OPENER_RE, " ");
+}
+
+/**
+ * Strip the `<chat-attachments>` manifest before a title or preview is derived
+ * from message text.
+ *
+ * The manifest is transport, not something anybody wants to read in a list.
+ * Left in, it became the title or preview itself, and when truncated the
+ * closing tag was cut off too, so a paired-tag strip could no longer match it.
+ *
+ * Sending a file with no words is an ordinary case, so an attachment-only
+ * message gets a short label of its own rather than an empty string.
+ */
+export function titleTextFromMessage(text: string): string {
+  const stripped = stripAttachmentManifest(text).trim();
+  if (stripped) {
+    return stripped;
+  }
+  return text.includes(CHAT_ATTACHMENT_MANIFEST_START) ? ATTACHMENT_ONLY_TITLE : "";
+}

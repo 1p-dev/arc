@@ -63,6 +63,11 @@ import { ProviderStatusIndicator, STATUS_PANEL_WIDTH_CLASS } from "@/components/
 import { useProviderStatus } from "@/components/shell/provider-status/useProviderStatus";
 import { markModelCatalogChanged } from "@/gateway/modelCatalogRevision";
 import { setChatPoolOnScreen } from "@/lib/chat-pool-on-screen";
+import {
+  PROVIDER_ALERT_MUTE_FOREVER,
+  loadProviderAlertMutes,
+  saveProviderAlertMutes,
+} from "@/lib/provider-alert-mutes";
 
 function account(provider: string, profileId: string): ProviderAccountsMap["byProfile"][string] {
   return { provider, profileId, profileSource: "oauth", email: `${profileId}@example.test`, fetchedAt: Date.now() };
@@ -898,5 +903,207 @@ describe("the tiles' order by the chat's account pool", () => {
     expect(order()).toEqual(["anthropic:default", "openai-codex:default"]);
     await act(async () => result.current.handleOpenChange(false));
     await waitFor(() => expect(order()).toEqual(["openai-codex:default", "anthropic:default"]));
+  });
+});
+
+describe("accounts switched off in their router stay out of the panel and its counts", () => {
+  const prevUsage = state.usage;
+
+  afterEach(() => {
+    state.usage = prevUsage;
+  });
+
+  it("omits a router-disabled account from tiles, ok count, and alert count, and brings its tile back when switched on again", async () => {
+    const harbour: ProviderAccountsMap["byProfile"][string] = {
+      provider: "anthropic",
+      profileId: "anthropic:via:cliproxy:a1",
+      profileSource: "oauth",
+      customName: "Harbour",
+      email: "harbour@example.com",
+      fetchedAt: Date.now(),
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
+        prefix: "a1",
+        ref: "ref-a1",
+        label: "CLIProxyAPI",
+      },
+    };
+    const driftOff: ProviderAccountsMap["byProfile"][string] = {
+      provider: "anthropic",
+      profileId: "anthropic:via:cliproxy:a5",
+      profileSource: "oauth",
+      customName: "Drift",
+      email: "drift@example.com",
+      fetchedAt: Date.now(),
+      disabledInRouter: true,
+      routerPaused: true,
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
+        prefix: "a5",
+        ref: "ref-a5",
+        label: "CLIProxyAPI",
+      },
+    };
+
+    const activeSnap: ProviderUsageSnapshot = {
+      provider: "anthropic",
+      displayName: "Claude",
+      profileId: "anthropic:via:cliproxy:a1",
+      viaLabel: "CLIProxyAPI",
+      status: "active",
+      observedAt: Date.now(),
+      lastSuccessAt: Date.now(),
+      windows: [{ label: "5h", usedPercent: 28 }],
+    };
+    const offSnap: ProviderUsageSnapshot = {
+      provider: "anthropic",
+      displayName: "Claude",
+      profileId: "anthropic:via:cliproxy:a5",
+      viaLabel: "CLIProxyAPI",
+      status: "disabled",
+      error: "Disabled in CLIProxyAPI",
+      stale: false,
+      windows: [],
+    };
+
+    state.usage = {
+      data: { updatedAt: Date.now(), providers: [activeSnap, offSnap] },
+      refreshing: false,
+      refetch: vi.fn(),
+    };
+    arrange({
+      accounts: {
+        byProvider: { anthropic: harbour },
+        byProfile: { [harbour.profileId!]: harbour, [driftOff.profileId!]: driftOff },
+        profiles: {
+          [harbour.profileId!]: { id: harbour.profileId!, provider: "anthropic", customName: "Harbour", via: harbour.via },
+          [driftOff.profileId!]: {
+            id: driftOff.profileId!,
+            provider: "anthropic",
+            customName: "Drift",
+            via: driftOff.via,
+            disabledInRouter: true,
+            routerPaused: true,
+          },
+        },
+        providerIds: ["anthropic"],
+      },
+    });
+
+    const view = renderReadout();
+    const trigger = segment()!;
+    // Drift is off in its router: not counted in the readout and does not trigger an alert.
+    expect(trigger.textContent).toBe("1 ok");
+    expect(trigger.className).not.toContain("bg-destructive");
+
+    fireEvent.click(trigger);
+    await screen.findByRole("tablist", { name: "Provider status" });
+    expect(document.querySelector('[data-status-tab-value="provider:anthropic:via:cliproxy:a1"]')).not.toBeNull();
+    expect(document.querySelector('[data-status-tab-value="provider:anthropic:via:cliproxy:a5"]')).toBeNull();
+
+    // Switch Drift back on in the router: its tile comes back and the readout counts both accounts.
+    const driftOn: ProviderAccountsMap["byProfile"][string] = {
+      ...driftOff,
+      disabledInRouter: undefined,
+      routerPaused: undefined,
+    };
+    const onSnap: ProviderUsageSnapshot = {
+      ...offSnap,
+      status: "active",
+      error: undefined,
+      observedAt: Date.now(),
+      lastSuccessAt: Date.now(),
+      windows: [{ label: "5h", usedPercent: 14 }],
+    };
+    state.usage = {
+      data: { updatedAt: Date.now(), providers: [activeSnap, onSnap] },
+      refreshing: false,
+      refetch: vi.fn(),
+    };
+    arrange({
+      accounts: {
+        byProvider: { anthropic: harbour },
+        byProfile: { [harbour.profileId!]: harbour, [driftOn.profileId!]: driftOn },
+        profiles: {
+          [harbour.profileId!]: { id: harbour.profileId!, provider: "anthropic", customName: "Harbour", via: harbour.via },
+          [driftOn.profileId!]: { id: driftOn.profileId!, provider: "anthropic", customName: "Drift", via: driftOn.via },
+        },
+        providerIds: ["anthropic"],
+      },
+    });
+
+    view.rerender(
+      <MemoryRouter>
+        <div data-pill>
+          <ProviderStatusIndicator variant="readout" />
+        </div>
+      </MemoryRouter>,
+    );
+
+    expect(segment()!.textContent).toBe("2 ok");
+    expect(document.querySelector('[data-status-tab-value="provider:anthropic:via:cliproxy:a5"]')).not.toBeNull();
+  });
+});
+
+describe("saved alert mutes follow a provider that gains a display name", () => {
+  const prevUsage = state.usage;
+
+  afterEach(() => {
+    state.usage = prevUsage;
+  });
+
+  function arrangeSingleOpenCodeGoError() {
+    const snap: ProviderUsageSnapshot = {
+      provider: "opencode-go",
+      displayName: "",
+      profileId: "opencode-go:default",
+      status: "error",
+      error: "Account unavailable",
+      windows: [],
+    };
+    state.usage = {
+      data: { updatedAt: 1, providers: [snap] },
+      refreshing: false,
+      refetch: vi.fn(),
+    };
+    arrange({
+      accounts: {
+        byProvider: {},
+        byProfile: {},
+        profiles: {
+          "opencode-go:default": { id: "opencode-go:default", provider: "opencode-go", type: "api_key" },
+        },
+        providerIds: ["opencode-go"],
+        headerChipModes: { "opencode-go": "usage" },
+      },
+    });
+  }
+
+  it("keeps and re-keys a permanent mute saved under the raw provider id", async () => {
+    saveProviderAlertMutes({ "opencode-go": PROVIDER_ALERT_MUTE_FOREVER });
+    arrangeSingleOpenCodeGoError();
+
+    const { result } = renderHook(() => useProviderStatus(), { wrapper: MemoryRouter });
+    expect(result.current.chips.map((chip) => chip.key)).toEqual(["OpenCode Go"]);
+    expect(result.current.hasProviderAlert).toBe(false);
+    expect(result.current.mutedAlertCount).toBe(1);
+    expect(result.current.alertMutes).toEqual({ "OpenCode Go": PROVIDER_ALERT_MUTE_FOREVER });
+    await waitFor(() =>
+      expect(loadProviderAlertMutes()).toEqual({ "OpenCode Go": PROVIDER_ALERT_MUTE_FOREVER }),
+    );
+  });
+
+  it("keeps and re-keys a state-scoped mute saved under the raw provider id", async () => {
+    saveProviderAlertMutes({ "opencode-go": "error:Account unavailable" });
+    arrangeSingleOpenCodeGoError();
+
+    const { result } = renderHook(() => useProviderStatus(), { wrapper: MemoryRouter });
+    expect(result.current.hasProviderAlert).toBe(false);
+    expect(result.current.mutedAlertCount).toBe(1);
+    await waitFor(() =>
+      expect(loadProviderAlertMutes()).toEqual({ "OpenCode Go": "error:Account unavailable" }),
+    );
   });
 });

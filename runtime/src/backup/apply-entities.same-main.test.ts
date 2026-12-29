@@ -304,6 +304,46 @@ describe("full restore of main in files-only mode with an active runtime config 
     expect(stored.agent).toMatchObject({ id: "scout", identity: { emoji: "\u{1f9ed}" } });
   });
 
+  it("revives main and clears .deleted beside a different readable agent.json, and undo restores main", async () => {
+    const { mainWs, liveMain } = await seedLiveFilesOnlyAgents();
+    const tombstone = agentDeletionTombstonePath("main");
+    writeFileSync(tombstone, "2026-12-24T00:00:00.000Z\n");
+
+    const baseline = await readConfigFileSnapshotForWrite();
+    setRuntimeConfigSnapshot(
+      structuredClone(baseline.snapshot.config),
+      structuredClone(baseline.snapshot.resolved),
+      baseline.writeOptions.expectedConfigSource,
+    );
+
+    const changedMain = { ...liveMain, identity: { emoji: "\u{1f98a}" } };
+    const stagingDir = join(tmp, "staging");
+    stagePackedAgent(stagingDir, "main", changedMain);
+
+    const fsUndo: Array<() => void | Promise<void>> = [];
+    const applied = await agentApplier.apply(agentEntity("main", "Main"), {
+      stagingDir,
+      resolution: "overwrite",
+      includeSecrets: true,
+      hold: new RestoreHoldCollector(),
+      fsUndo,
+      fsCleanup: [],
+    } as ApplyContext);
+
+    expect(applied).toBe(true);
+    expect(existsSync(tombstone)).toBe(false);
+    expect(readFileSync(join(mainWs, "SOUL.md"), "utf-8")).toBe("source main\n");
+    const stored = JSON.parse(readFileSync(agentFilePath("main"), "utf-8")) as { agent: Record<string, unknown> };
+    expect(stored.agent).toEqual(changedMain);
+
+    for (const step of fsUndo.toReversed()) {
+      await step();
+    }
+    const reloaded = reloadConfigFromDisk();
+    expect(reloaded.agents?.list?.find((agent) => agent.id === "main")).toMatchObject(liveMain);
+    expect(readFileSync(join(mainWs, "SOUL.md"), "utf-8")).toBe("target main\n");
+  });
+
   it("keeps 1p.json and loadConfig() intact after undo in dual mode when main had a .deleted mark", async () => {
     process.env.PLAYER_ONE_AGENT_FILES = "1";
     expect(agentFilesMode()).toBe("dual");
@@ -462,6 +502,60 @@ describe("full restore of main in files-only mode with an active runtime config 
     }
     const diskConfig = JSON.parse(readFileSync(process.env.PLAYER_ONE_CONFIG_PATH!, "utf-8")) as PlayerOneConfig;
     expect(diskConfig.agents?.list?.find((agent) => agent.id === "main")).toEqual(liveMain);
+    const reloaded = reloadConfigFromDisk();
+    expect(reloaded.agents?.list?.find((agent) => agent.id === "main")).toMatchObject(liveMain);
+    expect(readFileSync(join(mainWs, "SOUL.md"), "utf-8")).toBe("target main\n");
+  });
+
+  it("repairs damaged agent.json when 1p.json holds main, and undo keeps main intact in loadConfig()", async () => {
+    const mainWs = join(tmp, "workspaces", "main");
+    mkdirSync(mainWs, { recursive: true });
+    writeFileSync(join(mainWs, "SOUL.md"), "target main\n");
+
+    const liveMain: Record<string, unknown> = {
+      id: "main",
+      default: true,
+      workspace: mainWs,
+      subagents: { allowAgents: ["*"] },
+      identity: { emoji: "\u{1f916}" },
+    };
+    const configWithMain: PlayerOneConfig = {
+      gateway: { mode: "local" },
+      agents: { list: [liveMain as NonNullable<NonNullable<PlayerOneConfig["agents"]>["list"]>[number]] },
+    };
+    writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH!, `${JSON.stringify(configWithMain, null, 2)}\n`);
+
+    mkdirSync(join(process.env.PLAYER_ONE_STATE_DIR!, "agents", "main"), { recursive: true });
+    writeFileSync(agentFilePath("main"), "{ damaged agent json\n");
+
+    const baseline = await readConfigFileSnapshotForWrite();
+    setRuntimeConfigSnapshot(
+      structuredClone(baseline.snapshot.config),
+      structuredClone(baseline.snapshot.resolved),
+      baseline.writeOptions.expectedConfigSource,
+    );
+
+    const stagingDir = join(tmp, "staging");
+    stagePackedAgent(stagingDir, "main", liveMain);
+
+    const fsUndo: Array<() => void | Promise<void>> = [];
+    const applied = await agentApplier.apply(agentEntity("main", "Main"), {
+      stagingDir,
+      resolution: "overwrite",
+      includeSecrets: true,
+      hold: new RestoreHoldCollector(),
+      fsUndo,
+      fsCleanup: [],
+    } as ApplyContext);
+
+    expect(applied).toBe(true);
+    expect(readFileSync(join(mainWs, "SOUL.md"), "utf-8")).toBe("source main\n");
+    const stored = JSON.parse(readFileSync(agentFilePath("main"), "utf-8")) as { agent: Record<string, unknown> };
+    expect(stored.agent).toEqual(liveMain);
+
+    for (const step of fsUndo.toReversed()) {
+      await step();
+    }
     const reloaded = reloadConfigFromDisk();
     expect(reloaded.agents?.list?.find((agent) => agent.id === "main")).toMatchObject(liveMain);
     expect(readFileSync(join(mainWs, "SOUL.md"), "utf-8")).toBe("target main\n");

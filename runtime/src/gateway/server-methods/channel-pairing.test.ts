@@ -196,9 +196,10 @@ describe("channel pairing gateway methods", () => {
       operatorAdminClient,
     );
 
-    expect(pairingMocks.writeConfigFile).toHaveBeenCalledWith({
-      commands: { ownerAllowFrom: ["discord:99", "telegram:4242"] },
-    });
+    expect(pairingMocks.writeConfigFile).toHaveBeenCalledWith(
+      { commands: { ownerAllowFrom: ["discord:99", "telegram:4242"] } },
+      { writerLabel: "gateway/channel-pairing.approve-owner" },
+    );
     expect(respond).toHaveBeenCalledWith(
       true,
       { channel: "telegram", id: "4242", ownerAdded: true, ownerEntry: "telegram:4242" },

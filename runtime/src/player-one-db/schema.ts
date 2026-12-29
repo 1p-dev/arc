@@ -29,7 +29,13 @@ import { ensureMemoryCopiesSchema } from "./memory-copies-schema.js";
 import { ensureMemorySpacesSchema } from "./memory-spaces-schema.js";
 import { ensureProjectParentsSchema } from "./project-parents-schema.js";
 import { ensureSeatKeysSchema } from "./seat-keys-schema.js";
+import {
+  ensureSessionLastReplyColumns,
+  LAST_REPLY_FILL_CURSOR_META_KEY,
+  LAST_REPLY_FILL_DONE_META_KEY,
+} from "./session-last-reply-schema.js";
 import { ensureSessionOperatorLastSchema } from "./session-operator-last-schema.js";
+import { ensureSessionPictureColumns } from "./session-picture-schema.js";
 import { ensureShareKindTables } from "./share-kinds-schema.js";
 import { ensureShareReadonlyTable } from "./share-readonly-schema.js";
 import { ensureShareTables } from "./share-schema.js";
@@ -344,7 +350,16 @@ export const MACHINES_USER_RULE_SCHEMA_VERSION = API_KEY_POOL_AND_MODELS_SCHEMA_
  * to `available_at`.
  */
 const SESSION_INPUT_COOLDOWN_WAIT_SCHEMA_VERSION = MACHINES_USER_RULE_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = SESSION_INPUT_COOLDOWN_WAIT_SCHEMA_VERSION;
+/**
+ * What a chat's row in the chat list shows beside its title: nullable columns on
+ * `session_index` for the last reply, with the trigger that keeps it to one
+ * conversation (`session-last-reply-schema.ts`), and for the chat's own picture
+ * (`session-picture-schema.ts`). Additive only; the version moves so `1p.db`
+ * is copied before the migration on first boot. Chained after
+ * the cooldown wait, never a literal.
+ */
+export const SESSION_LIST_ROW_SCHEMA_VERSION = SESSION_INPUT_COOLDOWN_WAIT_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = SESSION_LIST_ROW_SCHEMA_VERSION;
 
 /**
  * `player_one_meta` key holding when this install first ran a schema past
@@ -365,6 +380,7 @@ export const INHERITED_POOL_MARK_SINCE_META_KEY = "inherited_pool_mark_since";
  * so rolling back to the previous release starts cleanly.
  */
 export const RELEASE_UPDATE_NOTICE_META_KEY = "update_notice_checked:2026-12-27";
+export const RIBBON_UPDATE_NOTICE_META_KEY = "update_notice_checked:2026-12-30-ribbon";
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -3031,6 +3047,8 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureSessionReportRepairColumns(db);
   ensureCompactionReportColumns(db);
   ensureSessionIndexMetadataColumns(db);
+  const { alreadyPresent: hadLastReplyColumns } = ensureSessionLastReplyColumns(db);
+  ensureSessionPictureColumns(db);
   ensureSessionOperatorLastSchema(db);
   ensureComposerQueueSchema(db);
   rebuildChatFolderAssignments(db);
@@ -3098,12 +3116,12 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   }
   db.exec("BEGIN IMMEDIATE");
   try {
+    const lockedSchemaVersion = readStoredPlayerOneDbSchemaVersion(db) ?? 0;
     if (previousSchemaVersion === 0) {
       // Brand-new install: mark existing update notices done so only upgraded installs see them.
-      db.prepare("INSERT OR IGNORE INTO player_one_meta (key, value) VALUES (?, ?)").run(
-        RELEASE_UPDATE_NOTICE_META_KEY,
-        now,
-      );
+      for (const key of [RELEASE_UPDATE_NOTICE_META_KEY, RIBBON_UPDATE_NOTICE_META_KEY]) {
+        db.prepare("INSERT OR IGNORE INTO player_one_meta (key, value) VALUES (?, ?)").run(key, now);
+      }
     }
     if (previousSchemaVersion > 0 && previousSchemaVersion <= MACHINES_USER_RULE_SCHEMA_VERSION) {
       // Leaving a schema whose child chats predate the operator-cover mark: when
@@ -3111,6 +3129,27 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       db.prepare("INSERT OR IGNORE INTO player_one_meta (key, value) VALUES (?, ?)").run(
         INHERITED_POOL_MARK_SINCE_META_KEY,
         now,
+      );
+    }
+    if (
+      hadLastReplyColumns &&
+      Number.isFinite(lockedSchemaVersion) &&
+      lockedSchemaVersion > 0 &&
+      lockedSchemaVersion < SESSION_LIST_ROW_SCHEMA_VERSION
+    ) {
+      // An older build ran on this database after it already carried the
+      // last-reply columns: replies, deletes, and redactions made there never
+      // updated `lastReply`. Empty the stale values and drop the fill markers
+      // atomically with stamping `schema_version`, so the fill runs again and a
+      // broken-off start either rolls back cleanly or resumes without old words.
+      db.exec(
+        `UPDATE session_index
+            SET lastReply = NULL, lastReplyAt = NULL
+          WHERE lastReply IS NOT NULL OR lastReplyAt IS NOT NULL`,
+      );
+      db.prepare("DELETE FROM player_one_meta WHERE key IN (?, ?)").run(
+        LAST_REPLY_FILL_DONE_META_KEY,
+        LAST_REPLY_FILL_CURSOR_META_KEY,
       );
     }
     db.prepare(

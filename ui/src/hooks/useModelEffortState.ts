@@ -60,6 +60,8 @@ export interface ModelEffortState {
   effectiveModel: string | null;
   /** The chat's stored pin, or null when it follows routing. */
   activeModel: string | null;
+  /** The model the gateway has confirmed for the current turn, or null. While a queued switch waits for the turn to end, this stays on the model still serving that turn. */
+  confirmedModel?: string | null;
   /** What following routing gives this chat. */
   routingModel: string | null;
   /** Where a harness agent's new chat runs; its harness's own models apply only in the usual place. */
@@ -79,6 +81,8 @@ export interface ModelEffortState {
   /** The route has answered and the row lookup has settled: the label is
    *  final and the controls can show. */
   ready: boolean;
+  /** True once this chat's own settings (and pool route) are known: always true for an unstarted chat whose pool route succeeded, and true for a started chat once `chat.activity` has been read. */
+  chatSettingsRead?: boolean;
   /** The effective model's display name. */
   label: string;
   spec: ModelEffortSpec | undefined;
@@ -586,12 +590,14 @@ export function useModelEffortState(
     return {
       effectiveModel,
       activeModel,
+      confirmedModel: ctx.confirmedModel ?? null,
       routingModel,
       place,
       askPoolId,
       poolId: ctx.poolId ?? null,
       current,
       ready: !modelId || lookup.settled || interim !== null,
+      chatSettingsRead: false,
       label,
       spec: harnessSpec,
       shape: effortShape(harnessSpec),
@@ -640,12 +646,14 @@ export function useModelEffortState(
   return {
     effectiveModel,
     activeModel,
+    confirmedModel: ctx.confirmedModel ?? null,
     routingModel,
     place,
     askPoolId,
     poolId: chatPoolId,
     current,
     ready: ctx.modelReady && (!modelId || lookup.settled || interim !== null || Boolean(decisionMatchesEffective)),
+    chatSettingsRead: !ctx.poolRouteFailed && (isNewChat || ctx.sessionSettingsRead === true),
     label: autoModel ? "Auto" : label,
     spec,
     shape,

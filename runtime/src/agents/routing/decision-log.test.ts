@@ -145,6 +145,20 @@ describe("the model decision line", () => {
     expect(callerOverride).not.toHaveProperty("routed");
   });
 
+  it("names the route's first choice on a line the route decided, when the run starts on a later one", () => {
+    logModelRouteDecision({
+      path: "turn",
+      model: { provider: "openai", model: "gpt-6" },
+      by: "route",
+      route: ruleRoute,
+    });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("by=route");
+    expect(lines[0]).toContain("model=openai/gpt-6");
+    expect(lines[0]).toContain("routeWouldPick=anthropic/claude-opus-5");
+    expect(lines[0]).not.toContain("routed=");
+  });
+
   it("names the stored pin a turn moved off a superseded model, beside the model that ran and the router's own pick", () => {
     const fields = modelRouteDecisionFields({
       path: "turn",

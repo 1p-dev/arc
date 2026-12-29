@@ -110,6 +110,7 @@ import { MessageCallbacksContext, TelephonyCallsContext } from "./contexts";
 import { AnimatedCollapse, CopyablePre, useCardExpanded, useStableToggle } from "./disclosure";
 import { FoldingNotice, FoldingText } from "./folding-notice";
 import { MarkdownText } from "./markdown";
+import { MessageTime } from "./message-parts";
 import {
   ASYNC_COMMAND_RE,
   SENTRY_OK_RE,
@@ -378,28 +379,42 @@ export const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => 
 
 // ── System event badges / cards ──────────────────────────────────────
 
-const SentryOkBadge = () => (
+const CompactNoticeTime = ({ time }: { time?: Date }) => {
+  if (!time || Number.isNaN(time.getTime())) return null;
+  return (
+    <NoticeEnd className="whitespace-nowrap text-xs font-normal tabular-nums text-muted-foreground">
+      <time dateTime={time.toISOString()} title={time.toLocaleString()} data-notice-time="">
+        <MessageTime date={time} />
+      </time>
+    </NoticeEnd>
+  );
+};
+
+const SentryOkBadge = ({ time }: { time?: Date }) => (
   <Notice thread compact tone="success">
     <Activity aria-hidden="true" />
     <NoticeText>Sentry OK</NoticeText>
+    <CompactNoticeTime time={time} />
   </Notice>
 );
 
-const SentryCheckBadge = () => (
+const SentryCheckBadge = ({ time }: { time?: Date }) => (
   <Notice thread compact tone="info">
     <Activity aria-hidden="true" />
     <NoticeText>Sentry check</NoticeText>
+    <CompactNoticeTime time={time} />
   </Notice>
 );
 
-const ScheduledReminderCard = ({ content }: { content: string }) => (
-  <FoldingNotice tone="warning" icon={<Bell aria-hidden="true" />} label="Scheduled reminder" words={content} />
+const ScheduledReminderCard = ({ content, time }: { content: string; time?: Date }) => (
+  <FoldingNotice tone="warning" icon={<Bell aria-hidden="true" />} label="Scheduled reminder" words={content} time={time} />
 );
 
-const AsyncCommandCard = () => (
+const AsyncCommandCard = ({ time }: { time?: Date }) => (
   <Notice thread compact tone="info">
     <Terminal aria-hidden="true" />
     <NoticeText>Async command completed</NoticeText>
+    <CompactNoticeTime time={time} />
   </Notice>
 );
 
@@ -413,7 +428,7 @@ const AbortNoticeBadge = ({ notice }: { notice: AbortNotice }) => (
     <NoticeText>{notice.line}</NoticeText>
     {notice.at && (
       <NoticeEnd className="whitespace-nowrap text-xs text-muted-foreground">
-        <time dateTime={notice.at.toISOString()}>
+        <time dateTime={notice.at.toISOString()} title={notice.at.toLocaleString()}>
           {notice.noticed ? "noticed " : ""}
           {formatClockTime(notice.at)}
         </time>
@@ -422,18 +437,20 @@ const AbortNoticeBadge = ({ notice }: { notice: AbortNotice }) => (
   </Notice>
 );
 
-const SystemEventCard = ({ content }: { content: string }) => (
-  <FoldingNotice tone="info" icon={<Activity aria-hidden="true" />} label="System event" words={content} />
+const SystemEventCard = ({ content, time }: { content: string; time?: Date }) => (
+  <FoldingNotice tone="info" icon={<Activity aria-hidden="true" />} label="System event" words={content} time={time} />
 );
 
 const JobTerminalCard = ({
   title,
   summary,
   outcome,
+  time,
 }: {
   title: string;
   summary: string;
   outcome: "completed" | "cancelled";
+  time?: Date;
 }) => {
   const completed = outcome === "completed";
   return (
@@ -443,20 +460,21 @@ const JobTerminalCard = ({
       label={completed ? "Job complete" : "Job cancelled"}
       name={title}
       more={summary}
+      time={time}
     />
   );
 };
 
-const JobCompletionCard = (props: { title: string; summary: string }) => (
+const JobCompletionCard = (props: { title: string; summary: string; time?: Date }) => (
   <JobTerminalCard {...props} outcome="completed" />
 );
 
-const JobCancelledCard = (props: { title: string; summary: string }) => (
+const JobCancelledCard = (props: { title: string; summary: string; time?: Date }) => (
   <JobTerminalCard {...props} outcome="cancelled" />
 );
 
-const CronTriggerCard = ({ name, prompt }: { name: string; prompt: string }) => (
-  <FoldingNotice tone="info" icon={<Clock aria-hidden="true" />} label="Scheduled task" name={name} more={prompt} />
+const CronTriggerCard = ({ name, prompt, time }: { name: string; prompt: string; time?: Date }) => (
+  <FoldingNotice tone="info" icon={<Clock aria-hidden="true" />} label="Scheduled task" name={name} more={prompt} time={time} />
 );
 
 /** Work out which provider the failed run was pinned to, so we can offer
@@ -907,19 +925,19 @@ const ErrorBubbleCard = ({
 };
 
 /** Detect system-injected sentry / cron / exec / job-terminal / abort messages and render as cards. */
-export function parseSystemEventCard(text: string): React.ReactNode | null {
-  if (ABORT_NOTICE_RE.test(text)) return <AbortNoticeBadge notice={readAbortNotice({ text })} />;
-  if (SENTRY_OK_RE.test(text)) return <SentryOkBadge />;
+export function parseSystemEventCard(text: string, createdAt?: Date): React.ReactNode | null {
+  if (ABORT_NOTICE_RE.test(text)) return <AbortNoticeBadge notice={readAbortNotice({ text, createdAt })} />;
+  if (SENTRY_OK_RE.test(text)) return <SentryOkBadge time={createdAt} />;
   const job = parseJobCompletion(text);
-  if (job) return <JobCompletionCard title={job.title} summary={job.summary} />;
+  if (job) return <JobCompletionCard title={job.title} summary={job.summary} time={createdAt} />;
   const cron = parseCronTrigger(text);
-  if (cron) return <CronTriggerCard name={cron.name} prompt={cron.prompt} />;
+  if (cron) return <CronTriggerCard name={cron.name} prompt={cron.prompt} time={createdAt} />;
   if (SCHEDULED_REMINDER_RE.test(text))
-    return <ScheduledReminderCard content={parseReminderContent(text)} />;
-  if (ASYNC_COMMAND_RE.test(text)) return <AsyncCommandCard />;
-  if (SENTRY_POLL_RE.test(text)) return <SentryCheckBadge />;
+    return <ScheduledReminderCard content={parseReminderContent(text)} time={createdAt} />;
+  if (ASYNC_COMMAND_RE.test(text)) return <AsyncCommandCard time={createdAt} />;
+  if (SENTRY_POLL_RE.test(text)) return <SentryCheckBadge time={createdAt} />;
   if (SYSTEM_EVENT_RE.test(text))
-    return <SystemEventCard content={parseSystemEventContent(text)} />;
+    return <SystemEventCard content={parseSystemEventContent(text)} time={createdAt} />;
   return null;
 }
 
@@ -2507,19 +2525,25 @@ export function SystemNoticeCard(
   }
   if (system.type === "session-input-failed") {
     const inboxKind = system.data?.inboxKind;
+    const stoppedPartway = typeof system.data?.stoppedPartway === "string";
     const inboxHeading =
       inboxKind === "reply"
-        ? "Your Inbox reply wasn't delivered"
+        ? stoppedPartway
+          ? "Your Inbox reply stopped partway"
+          : "Your Inbox reply wasn't delivered"
         : inboxKind === "answer"
-          ? "Your Inbox answer wasn't delivered"
+          ? stoppedPartway
+            ? "Your Inbox answer stopped partway"
+            : "Your Inbox answer wasn't delivered"
           : null;
+    const heading = inboxHeading ?? (stoppedPartway ? "Turn stopped partway" : "Automatic update skipped");
     return (
       <SystemNoticeStrip
         severity="warn"
-        text={inboxHeading ?? "Automatic update skipped"}
+        text={heading}
         detail={text}
         headline
-        fold={inboxHeading !== null}
+        fold={inboxHeading !== null && !stoppedPartway}
         role="status"
       />
     );

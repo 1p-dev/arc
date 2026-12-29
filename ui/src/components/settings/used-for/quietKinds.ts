@@ -1,3 +1,4 @@
+import { activeBillingMeaningIndexRow } from "@/components/routing-list/copy";
 import type { ModelPurpose, ModelPurposes, PurposeLists } from "@/gateway/modelPurposesApi";
 import { ROUTING_KINDS, type RoutingKind } from "@/lib/provider-kinds";
 
@@ -46,6 +47,7 @@ export function kindsWithNothingAutomatic(params: {
     if (!served.has(kind)) return false;
     if (kind === "chat") return !params.chatHasAutomaticAccount;
     const lists = params.purposes ? listOf(params.purposes, kind) : undefined;
+    if (kind === "embedding" && activeBillingMeaningIndexRow(lists) !== undefined) return false;
     return lists !== undefined && Array.isArray(lists.routable) && lists.routable.length === 0;
   });
 }

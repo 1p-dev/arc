@@ -262,7 +262,7 @@ function allowedPoolsFields(raw: string | null): { allowedPools?: string[]; allo
   return stored.state === "list" ? { allowedPools: stored.poolIds } : {};
 }
 
-function normalizeProjectAvatar(value: ProjectAvatar | undefined): ProjectAvatar {
+export function normalizeProjectAvatar(value: ProjectAvatar | undefined): ProjectAvatar {
   if (value === undefined) {
     return { kind: "default" };
   }
@@ -928,15 +928,20 @@ export function setProjectDefaultWorkspaceIfMissing(projectIdValue: string, work
   return getProject(projectId)!;
 }
 
-export function setProjectPinned(projectIdValue: string, pinned: boolean): boolean {
+/** Updates `projects.is_pinned` on `db` without emitting; caller owns the transaction and `emitProjectsChanged`. */
+export function writeProjectPinnedInTx(db: DatabaseSync, projectIdValue: string, pinned: boolean): boolean {
   const projectId = nonEmpty(projectIdValue, "project_id_required");
-  const db = getPlayerOneDb();
   requireProject(db, projectId);
   const next = pinned ? 1 : 0;
   const result = db
     .prepare("UPDATE projects SET is_pinned = ? WHERE id = ? AND is_pinned <> ?")
     .run(next, projectId, next);
-  const changed = Number(result.changes ?? 0) > 0;
+  return Number(result.changes ?? 0) > 0;
+}
+
+export function setProjectPinned(projectIdValue: string, pinned: boolean): boolean {
+  const projectId = nonEmpty(projectIdValue, "project_id_required");
+  const changed = writeProjectPinnedInTx(getPlayerOneDb(), projectId, pinned);
   if (changed) {
     emitProjectsChanged({ action: "pin_set", projectId, pinned });
   }
@@ -2098,7 +2103,7 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
   try {
     const projects = db
       .prepare(
-        `SELECT id, name, description, avatar_kind, avatar_value, default_workspace_id,
+        `SELECT id, name, description, avatar_kind, avatar_value, is_pinned, default_workspace_id,
                 allowed_pools_json, default_pool_id
          FROM projects WHERE id IN (${placeholders})
        ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, name COLLATE NOCASE, id`,
@@ -2109,6 +2114,7 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
       description: string | null;
       avatar_kind: string;
       avatar_value: string | null;
+      is_pinned: number;
       default_workspace_id: string | null;
       allowed_pools_json: string | null;
       default_pool_id: string | null;
@@ -2148,6 +2154,7 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
           defaultWorkspaceSourceId: project.default_workspace_id,
           avatar: avatarFromRow(project.avatar_kind, project.avatar_value),
           isDefault: project.id === DEFAULT_PROJECT_ID,
+          isPinned: project.is_pinned === 1,
           // A one-project scope still names its parent: the importer keeps it
           // only when the archive carries that parent too.
           parentSourceId: parents.get(project.id) ?? null,
@@ -2195,6 +2202,7 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
     allowedPools: project.allowedPools === undefined ? undefined : normalizeProjectAllowedPools(project.allowedPools),
     allowedPoolsUnreadable: project.allowedPoolsUnreadable === true,
     defaultPoolId: project.defaultPoolId === undefined ? undefined : normalizeProjectPoolId(project.defaultPoolId),
+    isPinned: project.isPinned === undefined ? undefined : project.isPinned === true,
   }));
   const requestedMemberships = input.memberships.map((membership) => ({
     targetProjectId: assertProjectId(membership.targetProjectId),
@@ -2238,8 +2246,8 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
     const now = new Date().toISOString();
     const insertProject = db.prepare(
       `INSERT INTO projects
-         (id, name, description, avatar_kind, avatar_value, allowed_pools_json, default_pool_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, name, description, avatar_kind, avatar_value, is_pinned, allowed_pools_json, default_pool_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const project of projects) {
       const exists = db.prepare("SELECT 1 FROM projects WHERE id = ?").get(project.targetId);
@@ -2254,6 +2262,7 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
           project.description,
           project.avatar.kind,
           "value" in project.avatar ? project.avatar.value : null,
+          project.isPinned === true ? 1 : 0,
           project.allowedPoolsUnreadable
             ? UNREADABLE_ALLOWED_POOLS_JSON
             : project.allowedPools === undefined || project.allowedPools === null
@@ -2271,10 +2280,11 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
       } else if (
         project.allowedPoolsUnreadable ||
         project.allowedPools !== undefined ||
-        project.defaultPoolId !== undefined
+        project.defaultPoolId !== undefined ||
+        project.isPinned !== undefined
       ) {
         const sets: string[] = [];
-        const params: Array<string | null> = [];
+        const params: Array<string | number | null> = [];
         if (project.allowedPoolsUnreadable) {
           sets.push("allowed_pools_json = ?");
           params.push(UNREADABLE_ALLOWED_POOLS_JSON);
@@ -2285,6 +2295,10 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
         if (project.defaultPoolId !== undefined) {
           sets.push("default_pool_id = ?");
           params.push(project.defaultPoolId);
+        }
+        if (project.isPinned !== undefined) {
+          sets.push("is_pinned = ?");
+          params.push(project.isPinned ? 1 : 0);
         }
         sets.push("updated_at = ?");
         params.push(now, project.targetId);

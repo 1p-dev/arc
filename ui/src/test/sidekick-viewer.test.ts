@@ -139,13 +139,13 @@ describe("parseSidekickViewerQuery", () => {
   it("reads back exactly what the panel wrote, for a picture", () => {
     const url = buildSidekickViewerUrl({
       kind: "image",
-      url: "https://mai.1p.dev/__jobs__/media-file?path=media/generated/cat.png",
+      url: "https://instance.example.com/__jobs__/media-file?path=media/generated/cat.png",
       fileName: "Sales Q3",
     })!;
     expect(roundTrip(url)).toEqual({
       source: {
         kind: "image",
-        url: "https://mai.1p.dev/__jobs__/media-file?path=media/generated/cat.png",
+        url: "https://instance.example.com/__jobs__/media-file?path=media/generated/cat.png",
         fileName: "Sales Q3",
       },
       name: "Sales Q3",

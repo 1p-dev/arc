@@ -14,6 +14,7 @@ vi.mock("../agents/policy/local-resource-principal.js", async (importOriginal) =
 import { loadA2aInstanceIdentity } from "../a2a/identity.js";
 import { withChatFoldersOf } from "../agents/sandbox/chat-upload-cleanup.js";
 import { chatUploadFolderName } from "../agents/sandbox/chat-uploads.js";
+import { extractPointedTurnMessages } from "../channels/operator/inbox-thread.js";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../infra/operator-card-facts.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
@@ -23,6 +24,7 @@ import {
 } from "../player-one-db/orchestration-store.js";
 import { createProject, deleteProjectLink, setProjectLink, setSessionProjectId } from "../projects/store.js";
 import { appendAttachmentManifestToText } from "../sessions/chat-attachment-manifest-codec.js";
+import { buildSystemEntryMessage } from "../sessions/system-entry.js";
 import { SqliteAudioTranscriptCheckpointStore } from "./audio-transcript-checkpoints.js";
 import {
   AUDIO_TRANSCRIPT_INLINE_MAX_BYTES,
@@ -784,6 +786,145 @@ describe("prepareWorkspaceAttachmentInput", () => {
       deliveryId: "delivery-cancel",
       checkpointStore,
     });
+  });
+  it("saves transcripts over 10 KiB with operator metadata so Inbox threads show the recording and words, not instructions", async () => {
+    const size = await writeWorkspaceFile("voice-reply.webm", "audio");
+    const transcript = "w".repeat(AUDIO_TRANSCRIPT_INLINE_MAX_BYTES + 256);
+    const voiceRef: WorkspaceAttachmentReference = {
+      ...reference("voice-reply.webm", size, "audio/webm"),
+      origin: "voice-recorder",
+    };
+
+    const prepared = await prepareWorkspaceAttachmentInput({
+      deliveryId: "delivery-inbox-long-voice",
+      sessionKey: "agent:test:main",
+      message: "Check the Q4 totals.",
+      attachments: [voiceRef],
+      cfg: { agents: { list: [{ id: "test", workspace: workspaceRoot }] } },
+      dependencies: dependencies({
+        transcribeAudio: async () => ({ text: transcript }),
+      }),
+    });
+
+    expect(prepared.systemEntry).toMatchObject({
+      type: "audio-transcript-ready",
+      data: {
+        source: "audio-transcript",
+        audioCount: 1,
+        replyText: "Check the Q4 totals.",
+        attachments: [voiceRef],
+      },
+    });
+
+    const row = buildSystemEntryMessage({
+      ...prepared.systemEntry!,
+      idempotencyKey: "inbox-reply:req-1:long-voice",
+    });
+    const extracted = extractPointedTurnMessages({
+      pointer: {
+        sessionKey: "agent:test:main",
+        sessionId: "sid-1",
+        runId: "run-1",
+        userMessageId: "inbox-reply:req-1:long-voice",
+        at: new Date(row.timestamp).toISOString(),
+      },
+      transcriptMessages: [
+        row as unknown as Record<string, unknown>,
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "Got it, reviewing now." }],
+          timestamp: row.timestamp + 10,
+        },
+      ],
+    });
+    expect(extracted[0]?.parts).toEqual([
+      { type: "text", text: "Check the Q4 totals." },
+      {
+        type: "audio",
+        url: "",
+        fileName: voiceRef.fileName,
+        mimeType: voiceRef.mimeType,
+        workspaceId: voiceRef.workspaceId,
+        path: voiceRef.path,
+        size: voiceRef.size,
+        origin: "voice-recorder",
+      },
+    ]);
+    expect(JSON.stringify(extracted[0])).not.toMatch(
+      /The operator attached|The transcript is saved|Treat the file contents|summarise_file/,
+    );
+  });
+
+  it("omits synthetic [Attachment] placeholder from audio-transcript-ready replyText for wordless voice replies", async () => {
+    const size = await writeWorkspaceFile("voice-only.webm", "audio");
+    const transcript = "v".repeat(AUDIO_TRANSCRIPT_INLINE_MAX_BYTES + 256);
+    const voiceRef: WorkspaceAttachmentReference = {
+      ...reference("voice-only.webm", size, "audio/webm"),
+      origin: "voice-recorder",
+    };
+
+    const prepared = await prepareWorkspaceAttachmentInput({
+      deliveryId: "delivery-inbox-long-voice-only",
+      sessionKey: "agent:test:main",
+      message: "[Attachment]",
+      attachments: [voiceRef],
+      cfg: { agents: { list: [{ id: "test", workspace: workspaceRoot }] } },
+      dependencies: dependencies({
+        transcribeAudio: async () => ({ text: transcript }),
+      }),
+    });
+
+    expect(prepared.systemEntry?.data?.replyText).toBeUndefined();
+    expect(prepared.systemEntry?.data?.attachments).toEqual([voiceRef]);
+
+    const row = buildSystemEntryMessage({
+      ...prepared.systemEntry!,
+      idempotencyKey: "inbox-reply:req-1:long-voice-only",
+    });
+    const extracted = extractPointedTurnMessages({
+      pointer: {
+        sessionKey: "agent:test:main",
+        sessionId: "sid-1",
+        runId: "run-2",
+        userMessageId: "inbox-reply:req-1:long-voice-only",
+        at: new Date(row.timestamp).toISOString(),
+      },
+      transcriptMessages: [row as unknown as Record<string, unknown>],
+    });
+    expect(extracted[0]?.parts).toEqual([
+      {
+        type: "audio",
+        url: "",
+        fileName: voiceRef.fileName,
+        mimeType: voiceRef.mimeType,
+        workspaceId: voiceRef.workspaceId,
+        path: voiceRef.path,
+        size: voiceRef.size,
+        origin: "voice-recorder",
+      },
+    ]);
+  });
+
+  it("keeps short voice replies inline without a system entry", async () => {
+    const size = await writeWorkspaceFile("short-voice.webm", "audio");
+    const voiceRef: WorkspaceAttachmentReference = {
+      ...reference("short-voice.webm", size, "audio/webm"),
+      origin: "voice-recorder",
+    };
+
+    const prepared = await prepareWorkspaceAttachmentInput({
+      deliveryId: "delivery-inbox-short-voice",
+      sessionKey: "agent:test:main",
+      message: "Quick question.",
+      attachments: [voiceRef],
+      cfg: { agents: { list: [{ id: "test", workspace: workspaceRoot }] } },
+      dependencies: dependencies({
+        transcribeAudio: async () => ({ text: "Short voice reply." }),
+      }),
+    });
+
+    expect(prepared.systemEntry).toBeUndefined();
+    expect(prepared.message).toBe("Short voice reply.\n\nQuick question.");
   });
 });
 

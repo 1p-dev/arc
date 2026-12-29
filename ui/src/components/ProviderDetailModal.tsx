@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { QuietScroller } from "@/components/QuietScroller";
 import { Dialog, DialogClose, DialogContent, DialogDescription } from "@/components/ui/dialog";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import {
@@ -104,7 +105,7 @@ const DIALOG_FRAME =
   "flex max-h-[min(52rem,calc(100dvh-6rem))] max-w-none flex-col gap-0 overflow-hidden rounded-[20px] border-0 bg-background p-0 shadow-floating sm:rounded-[20px]";
 const DIALOG_WIDE = "w-[min(54rem,calc(100vw-2rem))]";
 const DIALOG_NARROW = "w-[min(34rem,calc(100vw-2rem))]";
-const BODY = "min-h-0 flex-1 overflow-y-auto [container-name:provider-detail] [container-type:inline-size]";
+const BODY = "overflow-y-auto [container-name:provider-detail] [container-type:inline-size]";
 const COLUMNS =
   "grid grid-cols-1 gap-x-6 gap-y-6 px-5 pb-6 pt-2 sm:px-6 [@container_provider-detail_(min-width:44rem)]:grid-cols-2";
 const COLUMN = "min-w-0 space-y-6";
@@ -647,7 +648,7 @@ export function ProviderDetailModal({
         {actions ? <AccountActionBar actions={actions} /> : null}
         {profileId && !extensionRetired && !notUsedInArc ? <LimitResetNotice profileId={profileId} providerName={effectiveTitle} /> : null}
 
-        <div ref={bodyRef} className={BODY}>
+        <QuietScroller ref={bodyRef} frameClassName="flex-auto" className={BODY}>
           <div className={cn(COLUMNS, actions && "pt-4")}>
             {twoColumns ? (
               <div className={COLUMN} data-provider-detail-column="use">
@@ -745,7 +746,7 @@ export function ProviderDetailModal({
             {factsColumn}
             {aboutRow}
           </div>
-        </div>
+        </QuietScroller>
       </DialogContent>
     );
   };

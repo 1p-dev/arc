@@ -51,7 +51,14 @@ import {
   type MachineSignInRecord,
   type MachinesViewData,
 } from "@/gateway/harnessManager";
-import { harnessSettingsFault, inlineChain, type HarnessOnLimit, type HarnessPoolView } from "@/gateway/harnessPool";
+import {
+  harnessSettingsFault,
+  inlineChain,
+  type HarnessOnLimit,
+  type HarnessPoolListEntry,
+  type HarnessPoolView,
+  type HarnessReadyAccount,
+} from "@/gateway/harnessPool";
 import { useGateway } from "@/gateway/hooks";
 import { useProviderUsage } from "@/gateway/jobsApi";
 import { invalidateProviderUsage, type ProviderUsageSnapshot } from "@/gateway/providerUsage";
@@ -72,6 +79,10 @@ import {
   type HarnessSetupTarget,
   type SignInQuotaLine,
 } from "./harness-inventory-model";
+import {
+  providerSwitchedOffLead,
+  switchedOffProviderNames,
+} from "./harness-ready-words";
 import { settingsFaultLabel } from "./harness-settings-fault-words";
 import { HarnessSetupDialog } from "./HarnessSetupDialog";
 import { HarnessesSkeleton } from "./HarnessesSkeleton";
@@ -79,6 +90,7 @@ import {
   COARSE_TOUCH_REACH,
   HARNESS_PILL_BASE,
   HARNESS_STATUS_MUTED_CLASS,
+  HARNESS_STATUS_OFF_CLASS,
   HARNESS_STATUS_OK_CLASS,
   HARNESS_STATUS_WORKING_CLASS,
   HarnessLogo,
@@ -89,6 +101,7 @@ import { signInPlaceLabel } from "./machines-model";
 import {
   harnessLabel,
   harnessPath,
+  harnessSummaryAccounts,
   harnessTransportMode,
   MACHINE_HARNESSES,
   MACHINES_TAB_PATH,
@@ -120,21 +133,29 @@ function formatModelChain(view: HarnessPoolView | undefined): string {
   return useLine ? useLine.charAt(0).toUpperCase() + useLine.slice(1) : "Default from pool";
 }
 
+export type PoolStandingTone = "ok" | "cooling" | "muted" | "provider-off";
+
+type OverviewPoolAccount = HarnessReadyAccount | HarnessPoolListEntry;
+
 export function poolStandingSummary(
   view: HarnessPoolView | undefined,
   now: number,
-): { text: string; tone: "ok" | "cooling" | "muted" } {
+): { text: string; tone: PoolStandingTone } {
   if (!view) return { text: "Loading", tone: "muted" };
-  const accounts = view.readyAccounts ?? view.list;
-  if (!accounts || accounts.length === 0) return { text: "No accounts", tone: "muted" };
+  const rawAccounts: readonly OverviewPoolAccount[] | undefined = view.readyAccounts ?? view.list;
+  if (!rawAccounts || rawAccounts.length === 0) return { text: "No accounts", tone: "muted" };
+  const accounts = harnessSummaryAccounts(view, rawAccounts);
+  if (accounts.length === 0) return { text: "No accounts", tone: "muted" };
   let ready = 0;
   let cooling = 0;
   let onlyWhenPicked = 0;
+  let providerSwitchedOff = 0;
   for (const entry of accounts) {
     const st = standingOf(entry, now);
     if (st === "ready") ready += 1;
     else if (st === "cooling") cooling += 1;
     else if (st === "only-when-picked") onlyWhenPicked += 1;
+    else if (st === "provider-switched-off") providerSwitchedOff += 1;
   }
   if (cooling > 0 && ready === 0) {
     return { text: `${cooling} cooling`, tone: "cooling" };
@@ -144,6 +165,9 @@ export function poolStandingSummary(
   }
   if (ready > 0) {
     return { text: `${ready} ready`, tone: "ok" };
+  }
+  if (providerSwitchedOff > 0) {
+    return { text: "Provider switched off", tone: "provider-off" };
   }
   // None it may use by itself: a new chat does not start, so this reads as something to look at.
   if (onlyWhenPicked > 0) {
@@ -166,12 +190,15 @@ export function countHarnessWarnings(views: Record<string, HarnessPoolView>, now
     if (view.transportMode === "machine-signed-in") continue;
     // The accounts in the answer are not in use while the saved settings are damaged or can't be read.
     if (harnessSettingsFault(view)) continue;
-    const accounts = view.readyAccounts ?? view.list;
-    if (!accounts || accounts.length === 0) continue;
+    const rawAccounts: readonly OverviewPoolAccount[] | undefined = view.readyAccounts ?? view.list;
+    if (!rawAccounts || rawAccounts.length === 0) continue;
+    const accounts = harnessSummaryAccounts(view, rawAccounts);
+    if (accounts.length === 0) continue;
     const hasReady = accounts.some((a) => standingOf(a, now) === "ready");
     const hasCooling = accounts.some((a) => standingOf(a, now) === "cooling");
     const hasOnlyWhenPicked = accounts.some((a) => standingOf(a, now) === "only-when-picked");
-    if (!hasReady && (hasCooling || hasOnlyWhenPicked)) count += 1;
+    const hasProviderSwitchedOff = accounts.some((a) => standingOf(a, now) === "provider-switched-off");
+    if (!hasReady && (hasCooling || hasOnlyWhenPicked || hasProviderSwitchedOff)) count += 1;
   }
   return count;
 }
@@ -245,6 +272,15 @@ function HarnessInventoryRow({
   const poolId = view?.poolId?.trim() || DEFAULT_POOL_ID;
   const poolName = view?.poolName?.trim() || DEFAULT_POOL_NAME;
   const standing = poolStandingSummary(view, now);
+  const standingRaw: readonly OverviewPoolAccount[] = view?.readyAccounts ?? view?.list ?? [];
+  const standingAccounts = harnessSummaryAccounts(view, standingRaw);
+  const fallbackNote =
+    standing.tone === "provider-off"
+      ? {
+          kind: "provider-switched-off" as const,
+          lead: providerSwitchedOffLead(switchedOffProviderNames(standingAccounts, now)),
+        }
+      : null;
   const { reporting, connectors } = reportingSummary(view);
   const onLimit: HarnessOnLimit = view?.onLimit ?? "fallover";
   const canToggleLimit = Boolean(view?.profile && view?.rule);
@@ -783,14 +819,17 @@ function HarnessInventoryRow({
                         <ArrowUpRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
                       </Link>
                       <span
+                        data-harness-pool-standing={standing.tone}
                         className={cn(
                           HARNESS_PILL_BASE,
                           "text-[10px]",
                           standing.tone === "ok"
                             ? HARNESS_STATUS_OK_CLASS
-                            : standing.tone === "cooling"
-                              ? availabilityToneClasses("intent")
-                              : HARNESS_STATUS_MUTED_CLASS,
+                            : standing.tone === "provider-off"
+                              ? HARNESS_STATUS_OFF_CLASS
+                              : standing.tone === "cooling"
+                                ? availabilityToneClasses("intent")
+                                : HARNESS_STATUS_MUTED_CLASS,
                         )}
                       >
                         {standing.text}
@@ -838,6 +877,21 @@ function HarnessInventoryRow({
                     />
                   </div>
                 </div>
+                {fallbackNote ? (
+                  <p className="text-xs text-muted-foreground" data-harness-fallback-note={fallbackNote.kind}>
+                    {fallbackNote.lead}{" "}
+                    <Link
+                      to={poolTabHref(poolId)}
+                      className={cn(
+                        COARSE_TOUCH_REACH,
+                        "font-medium text-foreground underline underline-offset-2 hover:text-foreground",
+                      )}
+                    >
+                      Accounts &amp; Pools
+                    </Link>
+                    .
+                  </p>
+                ) : null}
               </section>
             ) : null}
           </div>

@@ -163,4 +163,65 @@ describe("the maker stamp each scheduled job carries", () => {
     expect(timerCallbackScheduledJobs({ timerId: "t-1" })).toEqual({ scheduledJobs: ["t-1"] });
     expect(timerCallbackScheduledJobs({ makerSessionKey: "agent:main:main" })).toEqual({});
   });
+
+  it("keeps own jobs distinct from receivedScheduledJobs across narrowStatedOrigin and turnProvenanceStamp", () => {
+    const held = {
+      origin: "operator" as const,
+      passedOn: true,
+      scheduledJobs: ["t-recv", "t-own"],
+      scheduledJobMakers: { "t-recv": MAIN, "t-own": MAIN },
+      receivedScheduledJobs: ["t-recv"],
+    };
+
+    const narrowedFromHeld = narrowStatedOrigin({ origin: "operator", passedOn: false }, held);
+    expect(narrowedFromHeld.scheduledJobs).toEqual(["t-recv", "t-own"]);
+    expect(turnProvenanceStamp(narrowedFromHeld)).toMatchObject({
+      scheduledJobs: ["t-own"],
+      scheduledJobMakers: { "t-own": MAIN },
+    });
+
+    const narrowedWithStatedOwn = narrowStatedOrigin(
+      {
+        origin: "operator",
+        passedOn: false,
+        scheduledJobs: ["t-recv", "t-own"],
+        scheduledJobMakers: { "t-own": MAIN },
+      },
+      {
+        origin: "operator",
+        passedOn: true,
+        scheduledJobs: ["t-recv"],
+        scheduledJobMakers: { "t-recv": MAIN },
+        receivedScheduledJobs: ["t-recv"],
+      },
+    );
+    expect(turnProvenanceStamp(narrowedWithStatedOwn)).toMatchObject({
+      scheduledJobs: ["t-own"],
+      scheduledJobMakers: { "t-own": MAIN },
+    });
+
+    // Mirrors subagent-spawn firstTaskProvenance when stated origin is undefined.
+    const spawned = turnProvenanceStamp({
+      ...held,
+      ...mergeScheduledJobsCarriers({ scheduledJobs: undefined, scheduledJobMakers: undefined }, held),
+    });
+    expect(spawned).toMatchObject({
+      scheduledJobs: ["t-own"],
+      scheduledJobMakers: { "t-own": MAIN },
+    });
+  });
+
+  it("keeps non-timer parents separate from a malformed timer-callback lacking timer: true", () => {
+    const NON_TIMER = { makerSessionKey: "agent:main:main" };
+    const entry = timerCallbackScheduledJobs({
+      timerId: "t-1",
+      parentJobs: ["c-1"],
+      scheduledJobMakers: { "t-1": NON_TIMER, "c-1": NON_TIMER },
+    });
+    expect(entry).toEqual({
+      scheduledJobs: ["t-1", "c-1"],
+      scheduledJobMakers: { "t-1": NON_TIMER, "c-1": NON_TIMER },
+    });
+    expect(mergeScheduledJobsCarriers(undefined, entry)).toEqual(entry);
+  });
 });

@@ -34,7 +34,7 @@
       "kind": "access",
       "id": "vreq-access-1"
     },
-    "unread": false,
+    "unread": true,
     "inboxKind": "action",
     "projectId": "proj-billing",
     "projectName": "Billing"
@@ -76,7 +76,7 @@
       "kind": "capability",
       "id": "vreq-cap-1"
     },
-    "unread": false,
+    "unread": true,
     "inboxKind": "action",
     "projectId": "proj-billing",
     "projectName": "Billing"

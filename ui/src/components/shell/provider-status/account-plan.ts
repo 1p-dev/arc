@@ -3,6 +3,7 @@
  * the subscription's title for the details window. Moved out of ProviderStatusIndicator.tsx unchanged.
  */
 import type { ProviderAccount } from "@/gateway/jobsApi";
+import { formatPoolPlanLabel } from "@/lib/accountPoolDisplay";
 
 /** Friendly label for a subscription. The runtime reports the ChatGPT subscription provider as "Codex"; show the
  *  brand names operators recognise. The details window keeps the product name's capital. */
@@ -57,26 +58,52 @@ function claudeMaxMultiplier(account: ProviderAccount): string | undefined {
   return undefined;
 }
 
+/** Standalone or trailing credit figure (e.g. "$4.20", "($4.20)") that must never show in a plan badge. */
+const CREDIT_FIGURE_RE = /(?:^|\s+)\(?-?\$-?(?:\d[\d.,]*|\.\d+)\)?$/u;
+
+function formatBarePlanCode(code: string): string {
+  return code
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((word) => (/^\d+x$/.test(word) ? word : word.charAt(0).toUpperCase() + word.slice(1)))
+    .join(" ");
+}
+
+/** Clean one raw plan value (`planLabel` or `plan`) into a short marketed tier,
+ *  dropping credit figures, bare-code punctuation, and the leading provider
+ *  word. Returns undefined when nothing remains. */
+function cleanPlanTier(account: ProviderAccount, raw: string | undefined): string | undefined {
+  const formatted = formatPoolPlanLabel(account, raw);
+  if (!formatted) return undefined;
+  const withoutCredit = formatted.replace(CREDIT_FIGURE_RE, "").trim();
+  if (!withoutCredit) return undefined;
+  const named = /^[a-z][a-z0-9_-]{0,47}$/.test(withoutCredit)
+    ? (CHATGPT_PLAN_TIERS[withoutCredit] ?? formatBarePlanCode(withoutCredit))
+    : withoutCredit;
+  const stripped = named.replace(/^(claude|chatgpt)\s+/i, "").trim();
+  return stripped || named;
+}
+
 /** Short marketed plan tier for the tag -- "Max 20x", "Pro", "Plus", etc.
- *  Prefers the runtime's branded planLabel (dropping the leading provider word,
- *  since the provider is already named beside it), and otherwise derives the
- *  tier from the plan code plus rate tier. Returns undefined when no plan. */
+ *  Cleans account.planLabel first and falls back to account.plan (both
+ *  through formatPoolPlanLabel, dropping credit balances, bare codes, and
+ *  the leading provider word since the provider is already named beside it),
+ *  and otherwise derives Claude's tier from its detail flags and rate tier.
+ *  Returns undefined when no plan remains. */
 export function planTierLabel(account: ProviderAccount): string | undefined {
-  if (account.planLabel) {
-    const stripped = account.planLabel.replace(/^(claude|chatgpt)\s+/i, "").trim();
-    return stripped || account.planLabel;
-  }
-  const plan = account.plan?.toLowerCase();
+  const labeled = cleanPlanTier(account, account.planLabel);
+  if (labeled) return labeled;
+
+  const plan = cleanPlanTier(account, account.plan);
   if (/claude|anthropic/i.test(account.provider)) {
-    if (plan === "max" || detailFlag(account, "hasClaudeMax")) {
+    const planLower = plan?.toLowerCase();
+    if (planLower === "max" || (!plan && detailFlag(account, "hasClaudeMax"))) {
       const mult = claudeMaxMultiplier(account);
       return mult ? `Max ${mult}` : "Max";
     }
-    if (plan === "pro" || detailFlag(account, "hasClaudePro")) return "Pro";
-    if (plan === "free") return "Free";
+    if (plan) return plan;
+    if (detailFlag(account, "hasClaudePro")) return "Pro";
     return undefined;
   }
-  // ChatGPT and any other plan-code-based provider.
-  if (plan) return CHATGPT_PLAN_TIERS[plan] ?? plan.charAt(0).toUpperCase() + plan.slice(1);
-  return undefined;
+  return plan;
 }

@@ -20,21 +20,15 @@ export const CANCELLED_TURN_MESSAGE =
 /** How deep `isCommandLaneCancelled` follows `cause`: wrappers seen in the run paths are one or two deep. */
 const CANCELLED_CAUSE_DEPTH = 8;
 
-/**
- * True for a queued command that was cancelled before it ran (`CommandLaneCancelledError`), on the error itself or
- * anywhere in its `cause` chain (a wrapper must not turn a cancel into a failure). Cycle-safe and depth-capped.
- */
-export function isCommandLaneCancelled(err: unknown): boolean {
+/** Whether `test` holds for the error itself or anywhere in its `cause` chain. Cycle-safe and depth-capped. */
+function someInCauseChain(err: unknown, test: (error: object) => boolean): boolean {
   const seen = new Set<unknown>();
   let current: unknown = err;
   for (let depth = 0; depth <= CANCELLED_CAUSE_DEPTH; depth += 1) {
     if (typeof current !== "object" || current === null || seen.has(current)) {
       return false;
     }
-    if (
-      current instanceof CommandLaneCancelledError ||
-      (current as { commandLaneCancelled?: unknown }).commandLaneCancelled === true
-    ) {
+    if (test(current)) {
       return true;
     }
     seen.add(current);
@@ -44,12 +38,43 @@ export function isCommandLaneCancelled(err: unknown): boolean {
 }
 
 /**
+ * True for a queued command that was cancelled before it ran (`CommandLaneCancelledError`), on the error itself or
+ * anywhere in its `cause` chain (a wrapper must not turn a cancel into a failure).
+ */
+export function isCommandLaneCancelled(err: unknown): boolean {
+  return someInCauseChain(
+    err,
+    (error) =>
+      error instanceof CommandLaneCancelledError ||
+      (error as { commandLaneCancelled?: unknown }).commandLaneCancelled === true,
+  );
+}
+
+/** True for a queued command whose lane was emptied for a restart (`clearCommandLane` `forRestart`), read the same way. */
+export function isLaneClearedForRestart(err: unknown): boolean {
+  return someInCauseChain(err, (error) => (error as { clearedForRestart?: unknown }).clearedForRestart === true);
+}
+
+/** True for a queued command withdrawn by its caller's signal before it started (`CommandLaneWithdrawnError`). */
+export function isCommandLaneWithdrawn(err: unknown): boolean {
+  return someInCauseChain(
+    err,
+    (error) =>
+      error instanceof CommandLaneWithdrawnError || (error as { name?: unknown }).name === "CommandLaneWithdrawnError",
+  );
+}
+
+/**
  * Dedicated error type thrown when a queued command is rejected because
  * its lane was cleared.  Callers that fire-and-forget enqueued tasks can
  * catch (or ignore) this specific type to avoid unhandled-rejection noise.
  */
 export class CommandLaneClearedError extends CommandLaneCancelledError {
-  constructor(lane?: string) {
+  constructor(
+    lane?: string,
+    /** Emptied so that a steer's own turn runs next, not to stop what waited (`isLaneClearedForRestart`). */
+    readonly clearedForRestart = false,
+  ) {
     super(lane ? `Command lane "${lane}" cleared` : "Command lane cleared");
     this.name = "CommandLaneClearedError";
   }
@@ -788,7 +813,7 @@ export function getTotalQueuedTaskCount(): number {
   return total;
 }
 
-export function clearCommandLane(lane: string = CommandLane.Main) {
+export function clearCommandLane(lane: string = CommandLane.Main, opts?: { forRestart?: true }) {
   const cleaned = normalizeLane(lane);
   const state = queueState.lanes.get(cleaned);
   if (!state) {
@@ -801,7 +826,7 @@ export function clearCommandLane(lane: string = CommandLane.Main) {
   }
   for (const entry of pending) {
     entry.detachAbort?.();
-    entry.reject(new CommandLaneClearedError(cleaned));
+    entry.reject(new CommandLaneClearedError(cleaned, opts?.forRestart === true));
   }
   return removed;
 }

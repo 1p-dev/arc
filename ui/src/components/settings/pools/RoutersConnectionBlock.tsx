@@ -12,7 +12,9 @@ import {
   type RouterPanelStatus,
 } from "@/gateway/routerPanelApi";
 import { routerLocationLabel } from "@/lib/accountPoolDisplay";
+import { SWITCH_ON_CAN_BILL, SWITCH_ON_ENDS_TRIAL } from "@/lib/billingPhrase";
 import { availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
+import { providerDisplayName } from "@/lib/provider-display";
 import { extractHeldRouterAccounts } from "@/lib/routerHeldAccounts";
 import { managementHeldSentence } from "@/lib/routerManagementHold";
 import { cn } from "@/lib/utils";
@@ -26,6 +28,12 @@ export type RouterConnectionCardItem = {
   needsAddress?: boolean;
   notUsedInArc?: boolean;
   providerSwitchedOff?: boolean;
+  /** Switching the router back on can add to a bill, through its accounts. */
+  switchOnCanBill?: boolean;
+  /** Switching the router back on ends the Player One free trial. */
+  switchOnEndsTrial?: boolean;
+  /** True while the router is being switched back on. */
+  switchingOn?: boolean;
   operatorDisabled?: boolean;
   unreachable?: boolean;
   unreachableUntil?: number;
@@ -43,12 +51,16 @@ function RouterCard({
   router,
   onSync,
   onOpenSettings,
+  onSwitchOn,
   onFinishSetup,
+  flat,
 }: {
   router: RouterConnectionCardItem;
   onSync: () => void;
   onOpenSettings: () => void;
+  onSwitchOn?: () => void;
   onFinishSetup?: () => void;
+  flat: boolean;
 }) {
   const gw = useGateway();
   const [panelStatus, setPanelStatus] = useState<RouterPanelStatus | null>(null);
@@ -174,7 +186,7 @@ function RouterCard({
         data-router-status="finish-setup"
         data-step-offered-chip={router.id}
         title="Waiting for your OK: chat won't use this connection until you allow it."
-        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-[color-mix(in_srgb,hsl(var(--status-warn))_14%,hsl(var(--card)))] px-2 text-xs font-medium text-[hsl(var(--status-warn))]"
+        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-[color-mix(in_srgb,hsl(var(--status-warn))_14%,hsl(var(--card)))] px-2 text-xs font-medium text-[hsl(var(--tone-warning-fg))]"
       >
         <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         Finish setup
@@ -186,7 +198,7 @@ function RouterCard({
     <div
       data-router-connection-card={router.id}
       className={cn(
-        "rounded-2xl bg-card px-4 py-3 shadow-surface",
+        flat ? "px-3 py-3" : "rounded-2xl bg-card px-4 py-3 shadow-surface",
         router.notUsedInArc && UNAVAILABLE_CONFIG_ROW_CLASSES,
       )}
     >
@@ -223,6 +235,30 @@ function RouterCard({
                 <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 Open Management
               </a>
+            </Button>
+          ) : null}
+
+          {router.providerSwitchedOff && (router.switchOnCanBill || router.switchOnEndsTrial) && onSwitchOn ? (
+            <span className="text-xs text-muted-foreground">
+              {[
+                router.switchOnCanBill ? SWITCH_ON_CAN_BILL : undefined,
+                router.switchOnEndsTrial ? SWITCH_ON_ENDS_TRIAL : undefined,
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            </span>
+          ) : null}
+          {router.providerSwitchedOff && onSwitchOn ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={router.switchingOn}
+              onClick={onSwitchOn}
+              data-router-switch-on={router.id}
+              className="h-8 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-11"
+            >
+              {`Switch ${providerDisplayName(router.provider)} on`}
             </Button>
           ) : null}
 
@@ -323,12 +359,17 @@ export function RoutersConnectionBlock({
   routers,
   onSync,
   onOpenSettings,
+  onSwitchOn,
   onFinishSetup,
+  flat = false,
 }: {
   routers: readonly RouterConnectionCardItem[];
   onSync: (routerId: string) => void;
   onOpenSettings: (routerId: string) => void;
+  onSwitchOn?: (routerId: string) => void;
   onFinishSetup?: (routerId: string) => void;
+  /** The block stands on a surface of a card's own colour, so each router is a row between lines. */
+  flat?: boolean;
 }) {
   if (routers.length === 0) return null;
 
@@ -342,13 +383,15 @@ export function RoutersConnectionBlock({
           Accounts behind a router appear in the list below
         </span>
       </div>
-      <div className="space-y-2">
+      <div className={flat ? "divide-y divide-[hsl(var(--divider))] border-y border-[hsl(var(--divider))]" : "space-y-2"}>
         {routers.map((router) => (
           <RouterCard
             key={router.id}
             router={router}
+            flat={flat}
             onSync={() => onSync(router.id)}
             onOpenSettings={() => onOpenSettings(router.id)}
+            onSwitchOn={onSwitchOn ? () => onSwitchOn(router.id) : undefined}
             onFinishSetup={onFinishSetup ? () => onFinishSetup(router.id) : undefined}
           />
         ))}

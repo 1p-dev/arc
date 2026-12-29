@@ -174,7 +174,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "tts.status",
     "tts.providers",
     "ui.prefs.get",
+    "sidebar.chats.get",
     "sidebar.chats.list",
+    "sidebar.chats.unread_summary",
     "models.list",
     "models.get",
     "models.news",
@@ -367,6 +369,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "inbox.read",
     // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): reads
     // entries and writes nothing. `journal.append` is WRITE below.
+    "journal.board",
     "journal.query",
     // A live arc for the operator's pages (arc-live/rpc.ts): read its tree and
     // what waits in it, and write nothing; the handler also refuses anything
@@ -499,6 +502,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "sessions.steer",
     "sessions.abort",
     "sessions.title.set",
+    "sidebar.chats.set_picture",
     // Pauses/resumes background turn dispatch (#223): a state mutation, so
     // WRITE, not ADMIN — the Active Agents page control uses the operator
     // client's ordinary write scope.
@@ -644,6 +648,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "apps.pages.update",
     "apps.pages.delete",
     "apps.pages.reset",
+    "apps.rail.get",
+    "apps.rail.update",
     // An Arc app opened as its own client: its credential minted and renewed, from the operator's own page only
     // (`isOperatorCaller`, apps/app-session-rpc.ts). WRITE as the app's own scopes are; never reachable from an app.
     "apps.session.mint",
@@ -763,6 +769,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "operator.respondToRequest",
     // Follow-up conversation turn on an inbox entry (never steers; never settles).
     "operator.replyToRequest",
+    "operator.retryHeldReply",
+    "operator.discardHeldReply",
     // Operator-only dismissal (with Undo) and unified inbox reads (per-project, all-projects, and entry thread).
     "operator.dismissRequest",
     "operator.undoDismiss",
@@ -925,6 +933,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "onboard.auth.remove",
     "onboard.oauth.refresh",
     "todo.get",
+    "todo.summary",
     // The platform status surface (plugin-migration chunk 23): plugin-registered
     // until then, so they resolved to this WRITE default; a core handler has to
     // be classified by name. `health.ready` is the readiness probe target and
@@ -1135,7 +1144,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Lets that measuring go when the Backup tab closes: no more than the
     // estimate itself may do.
     "backup.export.estimate.release",
-    "backup.import.plan",
   ],
   [ADMIN_SCOPE]: [
     // Gateway heap snapshots dump the gateway process's full JS heap, including
@@ -1184,6 +1192,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "backup.export.rerun",
     "backup.import.create",
     "backup.import.preview",
+    "backup.import.plan",
     "backup.import.apply",
     "backup.import.golive",
     "backup.import.cancel",

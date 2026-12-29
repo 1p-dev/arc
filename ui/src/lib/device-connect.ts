@@ -35,6 +35,11 @@ export const DEVICE_CONNECT_EXTENSION_ID = /^[a-p]{32}$/;
 export const DEVICE_CONNECT_PLATFORMS = ["windows", "macos", "linux", "browser", "ios", "android"] as const;
 export type DeviceConnectPlatform = (typeof DEVICE_CONNECT_PLATFORMS)[number];
 
+/** The desktop companion platforms, which collect their code on a loopback listener. */
+export function isDesktopPlatform(platform: DeviceConnectPlatform): boolean {
+  return platform === "windows" || platform === "macos" || platform === "linux";
+}
+
 /** The Sidekick phone apps, which collect their code at the app's own address. */
 export function isPhonePlatform(platform: DeviceConnectPlatform): boolean {
   return platform === "ios" || platform === "android";
@@ -271,12 +276,21 @@ export function parseDeviceConnectQuery(
   if (!(DEVICE_CONNECT_PLATFORMS as readonly string[]).includes(platform)) {
     return { reason: "This request names a platform Sidekick does not run on." };
   }
+  const typedPlatform = platform as DeviceConnectPlatform;
   // The app's address is a phone's alone, as the runtime holds too: anything else naming it could not be listening there.
-  if (parseAppRedirect(redirectUri) && !isPhonePlatform(platform as DeviceConnectPlatform)) {
+  if (parseAppRedirect(redirectUri) && !isPhonePlatform(typedPlatform)) {
     return { reason: "This request asks to send you to the Sidekick phone app, and it is not from one." };
   }
+  // A loopback port belongs to a desktop companion, as the runtime holds too: a browser extension or phone app cannot listen there.
+  if (
+    parseLoopbackRedirect(redirectUri) &&
+    !(ownOrigin && parseSelfReturnRedirect(redirectUri, ownOrigin)) &&
+    !isDesktopPlatform(typedPlatform)
+  ) {
+    return { reason: "This request asks to send you to a local computer, and it is not from one." };
+  }
   return {
-    request: { state, codeChallenge, redirectUri, deviceName, platform: platform as DeviceConnectPlatform },
+    request: { state, codeChallenge, redirectUri, deviceName, platform: typedPlatform },
   };
 }
 

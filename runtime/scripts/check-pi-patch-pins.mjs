@@ -49,8 +49,15 @@
 // import, so it is parsed, not loaded. The tests that need a sentinel read it
 // through the same reader.
 //
+// PART FOUR, exact version pins, added 2026-12-26. Bare-metal installs run
+// `npm install` without a lockfile, and the postinstall patch driver refuses
+// any version other than the manifest's exact version. A semver range (`^`,
+// `~`, `>=`, `x`, `*`) on a PI_PATCH_MANIFEST dependency in package.json, or
+// on any production-closure package that pulls it in, lets the first newer
+// upstream release break every bare-metal deploy and rollback.
+//
 // This check is static and cheap, so it runs in `pnpm check` and catches all
-// three classes at lint time instead of at deploy time.
+// four classes at lint time instead of at deploy time.
 //
 // Execution is gated behind a direct-invocation check so the self-test
 // (src/agents/check-pi-patch-pins.test.ts) can import verifyTargetHashes
@@ -299,6 +306,337 @@ export function productionDependencyClosure(lock) {
 function packageNameFromLockKey(lockKey) {
   const at = lockKey.lastIndexOf("@");
   return at <= 0 ? lockKey : lockKey.slice(0, at);
+}
+
+const EXACT_SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u;
+const WORKSPACE_OR_LOCAL_SPEC_RE = /^(?:workspace:|link:|file:)/u;
+const ROOT_PROD_DEP_FIELDS = ["dependencies", "optionalDependencies"];
+const ALL_PACKAGE_DEP_FIELDS = ["dependencies", "optionalDependencies", "devDependencies", "peerDependencies"];
+
+/** True only for a single concrete semver version (no `^`, `~`, `>=`, `x`, `*`, `||`, or range operators). */
+export function isExactSemverVersion(spec) {
+  return typeof spec === "string" && EXACT_SEMVER_RE.test(spec);
+}
+
+/** @param {string} version */
+function stripPnpmVersionSuffix(version) {
+  const paren = version.indexOf("(");
+  return paren === -1 ? version : version.slice(0, paren);
+}
+
+/**
+ * @param {string} fromImporter
+ * @param {string} version
+ * @returns {string | null}
+ */
+function resolveLinkedImporterPath(fromImporter, version) {
+  if (!version.startsWith("link:")) {
+    return null;
+  }
+  const target = version.slice("link:".length);
+  const resolved = path.posix.normalize(fromImporter === "." ? target : path.posix.join(fromImporter, target));
+  return resolved === "" ? "." : resolved;
+}
+
+/**
+ * Every dependency covered by PI_PATCH_MANIFEST must be pinned to its exact
+ * manifest version (no semver ranges) in runtime/package.json and in every
+ * production-closure package that pulls it in, so lockfile-free bare-metal
+ * `npm install` cannot drift to an unpatched release.
+ *
+ * `options` is injectable so the self-test can drive the rule without editing
+ * this tree.
+ */
+export function collectVersionPinProblems(options) {
+  const { packageJson, lock, manifest = PI_PATCH_MANIFEST } = options;
+  /** @type {string[]} */
+  const problems = [];
+  if (!manifest || manifest.length === 0) {
+    return { problems };
+  }
+
+  const rootImporter = lock?.importers?.["."];
+  if (!rootImporter) {
+    throw new Error("pnpm-lock.yaml has no '.' importer.");
+  }
+  const importers = lock.importers ?? {};
+  const snapshots = lock.snapshots ?? {};
+  /** @type {Map<string, string>} */
+  const manifestByName = new Map();
+  for (const entry of manifest) {
+    manifestByName.set(String(entry.packageName), String(entry.version));
+  }
+
+  // 1. Direct root declarations in package.json and pnpm-lock.yaml importers["."].
+  for (const [packageName, version] of manifestByName) {
+    let pinnedInProd = false;
+    for (const field of ALL_PACKAGE_DEP_FIELDS) {
+      const deps = packageJson?.[field];
+      if (!deps || !Object.hasOwn(deps, packageName)) {
+        continue;
+      }
+      const spec = String(deps[packageName]);
+      if (ROOT_PROD_DEP_FIELDS.includes(field)) {
+        pinnedInProd = true;
+      }
+      if (!isExactSemverVersion(spec) || spec !== version) {
+        problems.push(
+          `  package.json ${field}."${packageName}": declared as "${spec}", must be exact "${version}" (no semver range).\n` +
+            "    Bare-metal deploys install with npm and no lockfile, and the postinstall patch\n" +
+            `    driver refuses any version of ${packageName} other than ${version}.`,
+        );
+      }
+    }
+    if (!pinnedInProd) {
+      problems.push(
+        `  ${packageName}@${version}: covered by PI_PATCH_MANIFEST but not pinned directly in\n` +
+          '    package.json "dependencies" or "optionalDependencies". Without a direct exact\n' +
+          `    pin ("${packageName}": "${version}"), a lockfile-free npm install can resolve\n` +
+          "    a newer version from a transitive range and fail postinstall.",
+      );
+    }
+    for (const field of ROOT_PROD_DEP_FIELDS) {
+      const lockSpec = rootImporter[field]?.[packageName]?.specifier;
+      if (typeof lockSpec !== "string") {
+        continue;
+      }
+      if (!isExactSemverVersion(lockSpec) || lockSpec !== version) {
+        problems.push(
+          `  ${lockRelativePath} importers["."].${field}."${packageName}": specifier is "${lockSpec}",\n` +
+            `    must be exact "${version}" (re-run \`pnpm install --lockfile-only\` after pinning package.json).`,
+        );
+      }
+    }
+  }
+
+  // 2. Walk the production closure from every root production dependency and
+  //    every linked workspace importer it reaches, checking:
+  //    - every snapshot edge targeting a manifest package resolves to its exact
+  //      manifest version;
+  //    - every root production dependency whose transitive closure pulls in a
+  //      manifest package is itself pinned to an exact version (no range);
+  //    - every linked workspace importer in the production closure that pulls in
+  //      a manifest package (directly or transitively) declares exact versions.
+  /** @type {Set<string>} */
+  const reportedEdges = new Set();
+  /** @type {Set<string>} */
+  const reportedWorkspaceSpecs = new Set();
+
+  /**
+   * @param {"importer" | "snapshot"} startKind
+   * @param {string} startKey
+   */
+  const walkSubgraph = (startKind, startKey) => {
+    /** @type {Set<string>} */
+    const reachedTargets = new Set();
+    /** @type {Set<string>} */
+    const seenSnapshots = new Set();
+    /** @type {Set<string>} */
+    const seenImporters = new Set();
+    /** @type {Array<{ kind: "importer" | "snapshot"; key: string }>} */
+    const queue = [{ kind: startKind, key: startKey }];
+
+    /**
+     * @param {string} parentLabel
+     * @param {string} depName
+     * @param {unknown} depVersion
+     */
+    const checkEdge = (parentLabel, depName, depVersion) => {
+      const targetVersion = manifestByName.get(depName);
+      if (targetVersion !== undefined) {
+        reachedTargets.add(depName);
+        if (typeof depVersion === "string" && !depVersion.startsWith("link:")) {
+          const baseVersion = stripPnpmVersionSuffix(depVersion);
+          if (baseVersion && baseVersion !== targetVersion) {
+            const dedupe = `${parentLabel}|${depName}|${baseVersion}`;
+            if (!reportedEdges.has(dedupe)) {
+              reportedEdges.add(dedupe);
+              problems.push(
+                `  ${parentLabel} -> ${depName}@${baseVersion}: production dependency closure resolves\n` +
+                  `    ${depName} to ${baseVersion}, but PI_PATCH_MANIFEST pins ${targetVersion}.`,
+              );
+            }
+          }
+        }
+      }
+    };
+
+    while (queue.length > 0) {
+      const current = queue.pop();
+      if (!current) {
+        continue;
+      }
+      if (current.kind === "importer") {
+        if (seenImporters.has(current.key)) {
+          continue;
+        }
+        seenImporters.add(current.key);
+        const importer = importers[current.key];
+        if (!importer) {
+          continue;
+        }
+        for (const field of ROOT_PROD_DEP_FIELDS) {
+          for (const [depName, depEntry] of Object.entries(importer[field] ?? {})) {
+            const depVersion = depEntry?.version;
+            checkEdge(`${current.key}/package.json`, depName, depVersion);
+            if (typeof depVersion !== "string") {
+              continue;
+            }
+            const linked = resolveLinkedImporterPath(current.key, depVersion);
+            if (linked && importers[linked]) {
+              queue.push({ kind: "importer", key: linked });
+            } else {
+              queue.push({ kind: "snapshot", key: `${depName}@${depVersion}` });
+            }
+          }
+        }
+        continue;
+      }
+
+      if (seenSnapshots.has(current.key)) {
+        continue;
+      }
+      seenSnapshots.add(current.key);
+      const snapshot = snapshots[current.key];
+      if (!snapshot) {
+        continue;
+      }
+      for (const field of ROOT_PROD_DEP_FIELDS) {
+        for (const [depName, depVersion] of Object.entries(snapshot[field] ?? {})) {
+          checkEdge(current.key, depName, depVersion);
+          if (typeof depVersion === "string") {
+            queue.push({ kind: "snapshot", key: `${depName}@${depVersion}` });
+          }
+        }
+      }
+    }
+
+    return { reachedTargets, seenImporters };
+  };
+
+  /** @type {Set<string>} */
+  const prodWorkspaceImporters = new Set();
+  for (const field of ROOT_PROD_DEP_FIELDS) {
+    for (const [depName, lockEntry] of Object.entries(rootImporter[field] ?? {})) {
+      const depVersion = lockEntry?.version;
+      if (typeof depVersion !== "string") {
+        continue;
+      }
+      const linked = resolveLinkedImporterPath(".", depVersion);
+      const result =
+        linked && importers[linked]
+          ? walkSubgraph("importer", linked)
+          : walkSubgraph("snapshot", `${depName}@${depVersion}`);
+      for (const imp of result.seenImporters) {
+        prodWorkspaceImporters.add(imp);
+      }
+      const directTargetVersion = manifestByName.get(depName);
+      if (directTargetVersion !== undefined) {
+        // Check resolved version of direct manifest dependency as well.
+        if (!depVersion.startsWith("link:")) {
+          const baseVersion = stripPnpmVersionSuffix(depVersion);
+          if (baseVersion && baseVersion !== directTargetVersion) {
+            problems.push(
+              `  package.json ${field}."${depName}": resolves to ${baseVersion} in ${lockRelativePath},\n` +
+                `    but PI_PATCH_MANIFEST pins ${directTargetVersion}.`,
+            );
+          }
+        }
+        continue;
+      }
+      if (result.reachedTargets.size === 0) {
+        continue;
+      }
+      const pulled = [...result.reachedTargets]
+        .toSorted()
+        .map((name) => `${name}@${manifestByName.get(name) ?? ""}`)
+        .join(", ");
+      const declaredSpec =
+        packageJson?.[field] && Object.hasOwn(packageJson[field], depName)
+          ? String(packageJson[field][depName])
+          : undefined;
+      if (
+        declaredSpec !== undefined &&
+        !WORKSPACE_OR_LOCAL_SPEC_RE.test(declaredSpec) &&
+        !isExactSemverVersion(declaredSpec)
+      ) {
+        problems.push(
+          `  package.json ${field}."${depName}": declared as "${declaredSpec}", but ${depName} pulls\n` +
+            `    patched dependency ${pulled} into the production closure. Pin "${depName}" to an\n` +
+            "    exact version (no semver range) so a lockfile-free npm install cannot upgrade it\n" +
+            "    to a release that pulls an unpatched version.",
+        );
+      }
+      const lockSpec = typeof lockEntry.specifier === "string" ? lockEntry.specifier : undefined;
+      if (
+        lockSpec !== undefined &&
+        !WORKSPACE_OR_LOCAL_SPEC_RE.test(lockSpec) &&
+        !isExactSemverVersion(lockSpec) &&
+        lockSpec !== declaredSpec
+      ) {
+        problems.push(
+          `  ${lockRelativePath} importers["."].${field}."${depName}": specifier is "${lockSpec}",\n` +
+            `    but ${depName} pulls patched dependency ${pulled} into the production closure.\n` +
+            "    Re-run `pnpm install --lockfile-only` after pinning package.json.",
+        );
+      }
+    }
+  }
+
+  for (const impPath of prodWorkspaceImporters) {
+    const importer = importers[impPath];
+    if (!importer) {
+      continue;
+    }
+    for (const field of ROOT_PROD_DEP_FIELDS) {
+      for (const [depName, lockEntry] of Object.entries(importer[field] ?? {})) {
+        const spec = typeof lockEntry?.specifier === "string" ? lockEntry.specifier : undefined;
+        if (!spec || WORKSPACE_OR_LOCAL_SPEC_RE.test(spec)) {
+          continue;
+        }
+        const directTargetVersion = manifestByName.get(depName);
+        if (directTargetVersion !== undefined) {
+          if (!isExactSemverVersion(spec) || spec !== directTargetVersion) {
+            const key = `${impPath}|${field}|${depName}`;
+            if (!reportedWorkspaceSpecs.has(key)) {
+              reportedWorkspaceSpecs.add(key);
+              problems.push(
+                `  ${impPath}/package.json ${field}."${depName}": declared as "${spec}", must be exact\n` +
+                  `    "${directTargetVersion}" (no semver range) because ${impPath} is in the production closure.`,
+              );
+            }
+          }
+          continue;
+        }
+        const depVersion = lockEntry?.version;
+        if (typeof depVersion !== "string") {
+          continue;
+        }
+        const linked = resolveLinkedImporterPath(impPath, depVersion);
+        const sub =
+          linked && importers[linked]
+            ? walkSubgraph("importer", linked)
+            : walkSubgraph("snapshot", `${depName}@${depVersion}`);
+        if (sub.reachedTargets.size > 0 && !isExactSemverVersion(spec)) {
+          const pulled = [...sub.reachedTargets]
+            .toSorted()
+            .map((name) => `${name}@${manifestByName.get(name) ?? ""}`)
+            .join(", ");
+          const key = `${impPath}|${field}|${depName}`;
+          if (!reportedWorkspaceSpecs.has(key)) {
+            reportedWorkspaceSpecs.add(key);
+            problems.push(
+              `  ${impPath}/package.json ${field}."${depName}": declared as "${spec}", but ${depName} pulls\n` +
+                `    patched dependency ${pulled} into the production closure. Pin "${depName}" to an\n` +
+                "    exact version (no semver range).",
+            );
+          }
+        }
+      }
+    }
+  }
+
+  return { problems };
 }
 
 /**
@@ -641,6 +979,18 @@ function main() {
       '  plus package.json "files" (the postinstall driver applies it: bare-metal npm).',
       "  Landing only the pnpm half leaves production installs without a patch that",
       "  was believed shipped.",
+    ]);
+  }
+
+  const versionPins = collectVersionPinProblems({ packageJson, lock });
+  if (versionPins.problems.length > 0) {
+    fail([
+      "  Patched dependencies must be pinned to exact versions (no semver ranges):",
+      "",
+      ...versionPins.problems,
+      "",
+      "  Bare-metal deploys install with npm and no lockfile, and the postinstall",
+      "  driver refuses any version other than the manifest's exact version.",
     ]);
   }
 

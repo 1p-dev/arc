@@ -28,6 +28,7 @@ import {
   writeHeaderOnly,
   writeRangesFromSource,
 } from "../../sessions/transcript-tree.js";
+import { refreshLastReply } from "../../sidebar/last-reply-store.js";
 import { resolveExistingSessionTranscriptPath } from "../session-utils.fs.js";
 import { loadSessionEntry } from "../session-utils.js";
 import { isOwnerOperatorCaller } from "./agent-config-writer.js";
@@ -145,6 +146,23 @@ async function persistRewrittenTranscriptUsage(
     existing ? { ...existing, ...usage } : undefined,
   );
   return resolveSessionProjectedInputTokens({ ...target.entry, ...usage });
+}
+
+/**
+ * Read the chat's last reply again after its transcript was rewritten, then tell
+ * the open lists. Called in a `finally`: a failure in the steps after the rewrite
+ * must not leave words in a list that are no longer in the chat.
+ */
+async function announceRewrite(
+  target: MutationTarget,
+  action: "message_delete" | "message_redact" | "rewind",
+): Promise<void> {
+  await refreshLastReply({
+    sessionKey: target.sessionKey,
+    agentId: target.agentId,
+    transcriptPath: target.filePath,
+  });
+  publishSessionIndexUpdated(target.sessionKey, { action });
 }
 
 export const chatMutationHandlers: GatewayRequestHandlers = {
@@ -280,6 +298,7 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
           lastTextAt: now,
           updatedAt: now,
         });
+        await refreshLastReply({ sessionKey: newSessionKey, agentId: source.agentId, transcriptPath: newFile });
         publishSessionIndexUpdated(newSessionKey, {
           action: "fork",
           projectId: sourceProjectId,
@@ -366,20 +385,23 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
 
         await applyDeletePlan(target.filePath, plan);
         const remaining = plan.totalMessageCount - plan.removedMessageCount;
-        const selectedPath = await extractCoherentPath(target.filePath, Infinity);
-        const selectedDisplayTokens = selectedPath.targetFound // secret-scan-ok -- numeric token projection
-          ? selectedPath.projectedInputTokens
-          : 0;
-        const selectedConservativeTokens = selectedPath.targetFound // secret-scan-ok -- numeric token projection
-          ? selectedPath.conservativeProjectedInputTokens
-          : 0;
-        const projectedTokens = await persistRewrittenTranscriptUsage(target, selectedConservativeTokens);
-        updateChat(target.sessionKey, {
-          messageCount: remaining,
-          ...createChatTranscriptPathUsagePatch(selectedDisplayTokens ?? projectedTokens),
-          updatedAt: new Date().toISOString(),
-        });
-        publishSessionIndexUpdated(target.sessionKey, { action: "message_delete" });
+        try {
+          const selectedPath = await extractCoherentPath(target.filePath, Infinity);
+          const selectedDisplayTokens = selectedPath.targetFound // secret-scan-ok -- numeric token projection
+            ? selectedPath.projectedInputTokens
+            : 0;
+          const selectedConservativeTokens = selectedPath.targetFound // secret-scan-ok -- numeric token projection
+            ? selectedPath.conservativeProjectedInputTokens
+            : 0;
+          const projectedTokens = await persistRewrittenTranscriptUsage(target, selectedConservativeTokens);
+          updateChat(target.sessionKey, {
+            messageCount: remaining,
+            ...createChatTranscriptPathUsagePatch(selectedDisplayTokens ?? projectedTokens),
+            updatedAt: new Date().toISOString(),
+          });
+        } finally {
+          await announceRewrite(target, "message_delete");
+        }
         respond(true, { ok: true, messagesRemaining: remaining });
       });
     } catch (error) {
@@ -421,8 +443,11 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
           ? await applyCredentialRedaction(target.filePath)
           : await planCredentialRedaction(target.filePath);
         if (apply && plan.entries.length > 0) {
-          updateChat(target.sessionKey, { updatedAt: new Date().toISOString() });
-          publishSessionIndexUpdated(target.sessionKey, { action: "message_redact" });
+          try {
+            updateChat(target.sessionKey, { updatedAt: new Date().toISOString() });
+          } finally {
+            await announceRewrite(target, "message_redact");
+          }
         }
         respond(true, {
           ok: true,
@@ -491,13 +516,16 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
 
         if (cutoffSeq === 0 || (!extract.targetFound && extract.steppedOffStart)) {
           await writeHeaderOnly(target.filePath, extract.headerLine);
-          const projectedTokens = await persistRewrittenTranscriptUsage(target, 0);
-          updateChat(target.sessionKey, {
-            messageCount: 0,
-            ...createChatTranscriptPathUsagePatch(projectedTokens),
-            updatedAt: new Date().toISOString(),
-          });
-          publishSessionIndexUpdated(target.sessionKey, { action: "rewind" });
+          try {
+            const projectedTokens = await persistRewrittenTranscriptUsage(target, 0);
+            updateChat(target.sessionKey, {
+              messageCount: 0,
+              ...createChatTranscriptPathUsagePatch(projectedTokens),
+              updatedAt: new Date().toISOString(),
+            });
+          } finally {
+            await announceRewrite(target, "rewind");
+          }
           respond(true, {
             ok: true,
             messagesRemoved: extract.totalMessageCount,
@@ -533,13 +561,19 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
 
         const remaining = extract.messageCount;
         const removedCount = Math.max(0, extract.totalMessageCount - remaining);
-        const projectedTokens = await persistRewrittenTranscriptUsage(target, extract.conservativeProjectedInputTokens);
-        updateChat(target.sessionKey, {
-          messageCount: remaining,
-          ...createChatTranscriptPathUsagePatch(extract.projectedInputTokens ?? projectedTokens),
-          updatedAt: new Date().toISOString(),
-        });
-        publishSessionIndexUpdated(target.sessionKey, { action: "rewind" });
+        try {
+          const projectedTokens = await persistRewrittenTranscriptUsage(
+            target,
+            extract.conservativeProjectedInputTokens,
+          );
+          updateChat(target.sessionKey, {
+            messageCount: remaining,
+            ...createChatTranscriptPathUsagePatch(extract.projectedInputTokens ?? projectedTokens),
+            updatedAt: new Date().toISOString(),
+          });
+        } finally {
+          await announceRewrite(target, "rewind");
+        }
         respond(true, {
           ok: true,
           messagesRemoved: removedCount,

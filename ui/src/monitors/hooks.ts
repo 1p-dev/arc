@@ -1572,6 +1572,13 @@ export type TaggedSessionRow = SessionRow & {
   room?: "shared" | "team" | null;
   /** The coding harness the chat runs on, from its own record; absent for a chat on Arc and where the record names none. */
   harness?: string;
+  /** The start of the last reply of the chat's own agent, in plain words; null when there is none. Only the web's chat list reads it. */
+  lastReply?: string | null;
+  /** The picture chosen for the chat: `initials` for none, or the name of the icon or image in `avatarValue`. */
+  avatarKind?: "initials" | "icon" | "image";
+  avatarValue?: string | null;
+  /** The different agents at work in the chat and its direct helpers; null below two. */
+  agentCount?: number | null;
 };
 
 // ---------------------------------------------------------------------------

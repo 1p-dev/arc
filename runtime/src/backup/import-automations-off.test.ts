@@ -303,7 +303,7 @@ describe("imported automations: switched off on merge and stamped from approving
         approvingTurn: OPERATOR_TURN,
       });
       expect(cron.getJob("t-full")?.enabled).toBe(false);
-      expect(hold.items).toEqual([{ kind: "scheduledTask", id: "t-full" }]);
+      expect(hold.items).toEqual([{ kind: "scheduledTask", id: "t-full", name: "Disk watchdog" }]);
 
       createImport("imp-full", "operator");
       updateImportStatus("imp-full", "applied");
@@ -618,7 +618,7 @@ describe("imported automations: switched off on merge and stamped from approving
       expect(triggerState("f-legacy")).toBe("disabled");
       expect(triggerState("f-full")).toBe("disabled");
       expect(hold.items).toHaveLength(1);
-      expect(hold.items[0]).toMatchObject({ kind: "flowTrigger", flowId: idFull });
+      expect(hold.items[0]).toMatchObject({ kind: "flowTrigger", flowId: idFull, name: "f-full" });
     });
 
     it("counts declared flow schedules from FLOW.md (ignoring crafted build.json compileReport)", () => {

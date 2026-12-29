@@ -516,7 +516,7 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
       expect(agentOk).toBe(false);
       expect(agentErr?.code).toBe(ErrorCodes.INVALID_REQUEST);
       expect(agentErr?.message).toMatch(/other accounts/i);
-      expect(agentErr?.message).toContain("Admin → Accounts, the router's address");
+      expect(agentErr?.message).toContain("Admin → Accounts & Pools, the router's address");
       expect(getProvider("cliproxy")?.baseUrl).toBe(`${router.baseUrl}/v1`);
       expect(mocks.upserts.map((u) => u.profileId)).toEqual(["cliproxy:router-a"]);
 

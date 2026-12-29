@@ -75,7 +75,7 @@ describe("the sidebar's resize seam", () => {
   });
 
   it("is the seam the desktop sidebar draws", () => {
-    const sidebar = readFileSync(path.join(process.cwd(), "src/components/sidebar/Sidebar.tsx"), "utf8");
+    const sidebar = readFileSync(path.join(process.cwd(), "src/components/sidebar/SidebarFrame.tsx"), "utf8");
     expect(sidebar).toMatch(/<SidebarResizeSeam\s+label="Resize the sidebar"/);
     expect(sidebar).not.toMatch(/onMouseDown=\{onDragStart\}/);
   });

@@ -37,6 +37,10 @@ vi.mock("@/gateway/useOrchestrationEvents", () => ({
   },
 }));
 
+/** The pinned rows come from the same method as the list, asked for on their own. */
+const isPinnedRead = (method: string, params?: Record<string, unknown>) => method === "sidebar.chats.list" && params?.pinnedOnly === true;
+const isListRead = (method: string, params?: Record<string, unknown>) => method === "sidebar.chats.list" && params?.pinnedOnly !== true;
+
 const request = vi.fn();
 const gateway = {
   status: "connected",
@@ -111,7 +115,7 @@ function deferred<T>() {
 beforeEach(() => {
   SIDEBAR_SCOPE_CACHE.clear();
   request.mockReset().mockImplementation((method: string, params: Record<string, unknown>) => {
-    if (method === "sidebar.chats.list") {
+    if (isListRead(method, params)) {
       return Promise.resolve({
         ok: true,
         payload: {
@@ -126,9 +130,7 @@ beforeEach(() => {
         },
       });
     }
-    const pinnedProjectId = typeof params.projectId === "string"
-      ? params.projectId
-      : "project-b";
+    const pinnedProjectId = params.allProjects === true ? "project-b" : params.projectId as string;
     return Promise.resolve({
       ok: true,
       payload: { sessions: [row("pinned-row", pinnedProjectId)] },
@@ -305,10 +307,8 @@ describe("all-projects sidebar scope", () => {
       folder: null,
       prefetchFolders: [{ projectId: "project-a", folderId: "folder-a" }],
     }));
-    expect(request).toHaveBeenCalledWith("session_index.list", expect.objectContaining({
-      projectId: "project-a",
-      isPinned: true,
-    }));
+    const pinnedCall = request.mock.calls.find(([method, params]) => isPinnedRead(method, params));
+    expect(pinnedCall?.[1]).toEqual(expect.objectContaining({ projectId: "project-a", allProjects: false, folder: null }));
     expect(result.current.pinned.map((session) => session.key)).toEqual(["pinned-row"]);
     expect(result.current.folderStats).toEqual({
       "folder-a": { chatCount: 1, unreadCount: 0 },
@@ -327,7 +327,7 @@ describe("all-projects sidebar scope", () => {
 
     await waitFor(() => expect(result.current.sessions.map((session) => session.key)).toEqual(["global-row"]));
 
-    const sidebarCall = request.mock.calls.find(([method]) => method === "sidebar.chats.list");
+    const sidebarCall = request.mock.calls.find(([method, params]) => isListRead(method, params));
     expect(sidebarCall?.[1]).toEqual(expect.objectContaining({
       projectId: "project-a",
       allProjects: true,
@@ -342,8 +342,8 @@ describe("all-projects sidebar scope", () => {
       includeFolderStats: true,
       prefetchFolders: [{ projectId: "project-a", folderId: "folder-a" }],
     }));
-    const pinnedCall = request.mock.calls.find(([method]) => method === "session_index.list");
-    expect(pinnedCall?.[1]).not.toHaveProperty("projectId");
+    const pinnedCall = request.mock.calls.find(([method, params]) => isPinnedRead(method, params));
+    expect(pinnedCall?.[1]).toHaveProperty("allProjects", true);
     expect(result.current.pinned.map((session) => session.key)).toEqual(["pinned-row"]);
     expect(result.current.pinned[0]?.projectId).toBe("project-b");
     expect(result.current.folderStats).toEqual({
@@ -353,7 +353,7 @@ describe("all-projects sidebar scope", () => {
 
   it("keeps the explicit All-projects scope while paginating", async () => {
     request.mockImplementation((method: string, params: Record<string, unknown>) => {
-      if (method !== "sidebar.chats.list") {
+      if (!isListRead(method, params)) {
         return Promise.resolve({ ok: true, payload: { sessions: [] } });
       }
       return Promise.resolve({
@@ -402,7 +402,7 @@ describe("all-projects sidebar scope", () => {
     const allResponse = deferred<{ ok: true; payload: { sessions: ReturnType<typeof row>[] } }>();
     request.mockClear();
     request.mockImplementation((method: string, params: Record<string, unknown>) => {
-      if (method === "sidebar.chats.list" && params.allProjects === true) return allResponse.promise;
+      if (isListRead(method, params) && params.allProjects === true) return allResponse.promise;
       return Promise.resolve({ ok: true, payload: { sessions: [] } });
     });
 
@@ -460,8 +460,8 @@ describe("all-projects sidebar scope", () => {
       includeFolderStats: true,
       folder: null,
     }));
-    const pinnedCall = request.mock.calls.find(([method]) => method === "session_index.list");
-    expect(pinnedCall?.[1]).not.toHaveProperty("projectId");
+    const pinnedCall = request.mock.calls.find(([method, params]) => isPinnedRead(method, params));
+    expect(pinnedCall?.[1]).toHaveProperty("allProjects", true);
     expect(result.current.pinned[0]?.key).toBe("pinned-row");
     expect(result.current.pinned[0]?.projectId).toBe("project-b");
   });
@@ -484,7 +484,7 @@ describe("all-projects sidebar scope", () => {
       payload: { sessions: ReturnType<typeof row>[] };
     }>();
     request.mockClear();
-    request.mockImplementation((method: string) => method === "sidebar.chats.list"
+    request.mockImplementation((method: string, params: Record<string, unknown>) => isListRead(method, params)
       ? allFolderResponse.promise
       : Promise.resolve({ ok: true, payload: { sessions: [] } }));
 
@@ -508,16 +508,16 @@ describe("all-projects sidebar scope", () => {
       (action) => action.key,
     );
     expect(keys).not.toContain("pin");
-    expect(keys).toEqual(["select", "rename", "fork", "hide", "delete"]);
+    expect(keys).toEqual(["select", "rename", "picture", "fork", "hide", "delete"]);
   });
 
   it("offers no Fork on a coding-harness chat's row and keeps every other action", () => {
     const keys = (sessionKey: string) =>
       sessionRowActions(sessionKey, false, vi.fn()).map((action) => action.key);
 
-    expect(keys("agent:claude:acp:chat-1")).toEqual(["select", "pin", "rename", "hide", "delete"]);
+    expect(keys("agent:claude:acp:chat-1")).toEqual(["select", "pin", "rename", "picture", "hide", "delete"]);
     expect(keys("agent:robin:acp:chat-1")).not.toContain("fork");
-    expect(keys("agent:main:aa:chat-1")).toEqual(["select", "pin", "rename", "fork", "hide", "delete"]);
+    expect(keys("agent:main:aa:chat-1")).toEqual(["select", "pin", "rename", "picture", "fork", "hide", "delete"]);
   });
 });
 
@@ -528,7 +528,7 @@ describe("opening a chat keeps it in its folder (#779)", () => {
   // folder shows after the next refresh.
   function mockFolderedScope() {
     request.mockImplementation((method: string, params: Record<string, unknown>) => {
-      if (method === "sidebar.chats.list") {
+      if (isListRead(method, params)) {
         return Promise.resolve({
           ok: true,
           payload: {
@@ -559,11 +559,11 @@ describe("opening a chat keeps it in its folder (#779)", () => {
     result: { current: ReturnType<typeof useScope> },
     sessionKey: string,
   ) {
-    const callsBefore = request.mock.calls.filter(([method]) => method === "sidebar.chats.list").length;
+    const callsBefore = request.mock.calls.filter(([method, params]) => isListRead(method, params)).length;
     act(() => result.current.markReadLocal(sessionKey));
     act(() => result.current.refetch());
     await waitFor(() => expect(
-      request.mock.calls.filter(([method]) => method === "sidebar.chats.list").length,
+      request.mock.calls.filter(([method, params]) => isListRead(method, params)).length,
     ).toBe(callsBefore + 1));
     await waitFor(() => expect(result.current.loading).toBe(false));
   }
@@ -576,7 +576,7 @@ describe("opening a chat keeps it in its folder (#779)", () => {
     await openAndRefresh(result, "in-folder-a");
 
     // The refresh reused the cached folder page rather than prefetching again.
-    const lastCall = request.mock.calls.filter(([method]) => method === "sidebar.chats.list").at(-1);
+    const lastCall = request.mock.calls.filter(([method, params]) => isListRead(method, params)).at(-1);
     expect(lastCall?.[1]).toEqual(expect.objectContaining({ prefetchFolders: undefined }));
     expect(folderKeys(result.current.prefetchedFolderPages)).toEqual(["in-folder-a", "in-folder-b"]);
   });
@@ -604,7 +604,7 @@ describe("opening a chat keeps it in its folder (#779)", () => {
   // The title write is what triggers the refresh that reuses the cached pages.
   it("keeps the opened chats in their folder when another chat's title changes (#804)", async () => {
     request.mockImplementation((method: string, params: Record<string, unknown>) => {
-      if (method === "sidebar.chats.list") {
+      if (isListRead(method, params)) {
         return Promise.resolve({
           ok: true,
           payload: {
@@ -631,7 +631,7 @@ describe("opening a chat keeps it in its folder (#779)", () => {
 
     act(() => result.current.markReadLocal("in-folder-a"));
     act(() => result.current.markReadLocal("in-folder-b"));
-    const callsBefore = request.mock.calls.filter(([method]) => method === "sidebar.chats.list").length;
+    const callsBefore = request.mock.calls.filter(([method, params]) => isListRead(method, params)).length;
     act(() => orchestration.handler?.({
       type: "session_index.updated",
       entityId: "in-folder-c",
@@ -639,14 +639,14 @@ describe("opening a chat keeps it in its folder (#779)", () => {
     }));
     // The rename is patched in place; it no longer re-reads the list.
     await new Promise((resolve) => setTimeout(resolve, 400));
-    expect(request.mock.calls.filter(([method]) => method === "sidebar.chats.list").length).toBe(callsBefore);
+    expect(request.mock.calls.filter(([method, params]) => isListRead(method, params)).length).toBe(callsBefore);
     expect(result.current.prefetchedFolderPages["folder-a"]?.sessions.find((s) => s.key === "in-folder-c")?.label)
       .toBe("Deliberate");
 
     // And the next refresh, which reuses the cached pages, still keeps them.
     act(() => result.current.refetch());
     await waitFor(() => expect(
-      request.mock.calls.filter(([method]) => method === "sidebar.chats.list").length,
+      request.mock.calls.filter(([method, params]) => isListRead(method, params)).length,
     ).toBeGreaterThan(callsBefore));
     await waitFor(() => expect(result.current.loading).toBe(false));
 
@@ -687,7 +687,7 @@ describe("the Pinned section and the chat list agree on what a pinned chat is (#
   it("keeps a pinned chat the default list can show in Pinned, whatever its key", async () => {
     const pinnedKey = "agent:main:subagent:ordinary-child";
     request.mockImplementation((method: string, params: Record<string, unknown>) => {
-      const rows = method === "sidebar.chats.list"
+      const rows = isListRead(method, params)
         ? [row("agent:main:aa:recent")]
         : [row(pinnedKey)];
       return Promise.resolve({
@@ -703,11 +703,11 @@ describe("the Pinned section and the chat list agree on what a pinned chat is (#
     const { result } = renderHook(() => useScope(projectScope), { wrapper });
     await waitFor(() => expect(result.current.sessions.map((session) => session.key)).toEqual(["agent:main:aa:recent"]));
 
-    const sidebarCall = request.mock.calls.find(([method]) => method === "sidebar.chats.list");
+    const sidebarCall = request.mock.calls.find(([method, params]) => isListRead(method, params));
     expect(sidebarCall?.[1]).toEqual(expect.objectContaining({ participated: true }));
     expect(result.current.pinned.map((session) => session.key)).toEqual([pinnedKey]);
     // Hidden agents stay hidden from Pinned; only the key-shape hiding is gone.
-    const pinnedCall = request.mock.calls.find(([method]) => method === "session_index.list");
+    const pinnedCall = request.mock.calls.find(([method, params]) => isPinnedRead(method, params));
     expect(pinnedCall?.[1]).toEqual(expect.objectContaining({ excludeAgentIds: SIDEBAR_HIDDEN_AGENTS }));
   });
 });
@@ -721,7 +721,7 @@ describe("a read made in another window reaches this sidebar live", () => {
 
   function mockUnreadFolderedScope() {
     request.mockImplementation((method: string, params: Record<string, unknown>) => {
-      if (method === "sidebar.chats.list") {
+      if (isListRead(method, params)) {
         return Promise.resolve({
           ok: true,
           payload: {
@@ -745,10 +745,10 @@ describe("a read made in another window reaches this sidebar live", () => {
   }
 
   async function refetchedAfter(deliver: () => void) {
-    const callsBefore = request.mock.calls.filter(([method]) => method === "sidebar.chats.list").length;
+    const callsBefore = request.mock.calls.filter(([method, params]) => isListRead(method, params)).length;
     act(deliver);
     await waitFor(() => expect(
-      request.mock.calls.filter(([method]) => method === "sidebar.chats.list").length,
+      request.mock.calls.filter(([method, params]) => isListRead(method, params)).length,
     ).toBeGreaterThan(callsBefore));
   }
 
@@ -813,7 +813,7 @@ describe("the list under a picked agent", () => {
   beforeEach(() => {
     request.mockReset().mockImplementation((method: string, params: Record<string, unknown>) => {
       const harnessAgent = params.agentId === "arc-coder";
-      const sessions = method === "sidebar.chats.list"
+      const sessions = isListRead(method, params)
         ? [harnessAgent ? { ...row(HARNESS_CHAT), agentId: "arc-coder" } : row(LEAD_CHAT)]
         : [];
       return Promise.resolve({ ok: true, payload: { sessions, folderStats: [], folderPages: [] } });
@@ -840,8 +840,8 @@ describe("the list under a picked agent", () => {
 });
 
 describe("a message updates its own row, not the whole list (whole-scan audit row 5)", () => {
-  const listCalls = () => request.mock.calls.filter(([method]) => method === "sidebar.chats.list").length;
-  const getCalls = () => request.mock.calls.filter(([method]) => method === "session_index.get").length;
+  const listCalls = () => request.mock.calls.filter(([method, params]) => isListRead(method, params)).length;
+  const getCalls = () => request.mock.calls.filter(([method]) => method === "sidebar.chats.get").length;
   const settle = (ms = 450) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
   const message = (entityId: string, payload: Record<string, unknown> = {}) =>
     orchestration.handler?.({
@@ -853,10 +853,10 @@ describe("a message updates its own row, not the whole list (whole-scan audit ro
   function mockScope(listed: string[]) {
     const index = new Map<string, ReturnType<typeof row> & { lastText: string | null; lastTextAt: string | null }>();
     request.mockImplementation((method: string, params: Record<string, unknown>) => {
-      if (method === "sidebar.chats.list") {
+      if (isListRead(method, params)) {
         return Promise.resolve({ ok: true, payload: { sessions: listed.map((key) => index.get(key) ?? row(key)) } });
       }
-      if (method === "session_index.get") {
+      if (method === "sidebar.chats.get") {
         const key = params.sessionKey as string;
         return Promise.resolve({ ok: true, payload: { session: index.get(key) ?? row(key) } });
       }
@@ -959,6 +959,43 @@ describe("a message updates its own row, not the whole list (whole-scan audit ro
     });
     await waitFor(() => expect(listCalls()).toBe(before + 1));
   }, 10_000);
+
+  it("in My chats, lists a new chat whose first message is stored after the send was accepted", async () => {
+    const listed = ["agent:main:a"];
+    mockScope(listed);
+    const { result } = renderHook(() => useScope(projectScope), { wrapper });
+    await waitFor(() => expect(result.current.sessions).toHaveLength(1));
+    await settle();
+    const before = listCalls();
+
+    // The send is accepted: the write is announced while the chat has no message, so the list leaves it out.
+    act(() => message("agent:main:aa:new", { action: "operator_message", operatorMessage: true }));
+    await waitFor(() => expect(listCalls()).toBe(before + 1));
+    await settle();
+    expect(result.current.sessions.map((s) => s.key)).toEqual(["agent:main:a"]);
+
+    listed.unshift("agent:main:aa:new");
+    act(() => message("agent:main:aa:new"));
+    await waitFor(() => expect(result.current.sessions.map((s) => s.key)).toContain("agent:main:aa:new"), { timeout: 5_000 });
+  }, 15_000);
+
+  it("in My chats, reads the list only once more for a chat written in that the view still does not list", async () => {
+    mockScope(["agent:main:a"]);
+    const { result } = renderHook(() => useScope(projectScope), { wrapper });
+    await waitFor(() => expect(result.current.sessions).toHaveLength(1));
+    await settle();
+    const before = listCalls();
+
+    act(() => message("agent:main:aa:elsewhere", { action: "operator_message", operatorMessage: true }));
+    await waitFor(() => expect(listCalls()).toBe(before + 1));
+    act(() => message("agent:main:aa:elsewhere"));
+    await waitFor(() => expect(listCalls()).toBe(before + 2), { timeout: 5_000 });
+    act(() => {
+      for (let i = 0; i < 20; i += 1) message("agent:main:aa:elsewhere");
+    });
+    await settle(3_500);
+    expect(listCalls()).toBe(before + 2);
+  }, 20_000);
 
   it("reads the list once for a burst of structural changes", async () => {
     mockScope(["agent:main:a"]);
@@ -1145,7 +1182,7 @@ describe("hidden pinned chats in Recent (T-1215)", () => {
     const cursor1 = { sortAt: "2026-12-15T10:45:00.000Z", sessionKey: "agent:main:aa:pin-6" };
 
     request.mockImplementation((method: string, params: Record<string, unknown>) => {
-      if (method === "sidebar.chats.list") {
+      if (isListRead(method, params)) {
         if (!params.cursor) {
           return Promise.resolve({
             ok: true,
@@ -1212,13 +1249,13 @@ describe("hidden pinned chats in Recent (T-1215)", () => {
     };
 
     request.mockImplementation((method: string, params: Record<string, unknown>) => {
-      if (method === "sidebar.chats.list") {
+      if (isListRead(method, params)) {
         return Promise.resolve({
           ok: true,
           payload: { sessions: [existingRecent], nextCursor: null, folderStats: [], folderPages: [] },
         });
       }
-      if (method === "session_index.get" && params.sessionKey === hiddenPin.sessionKey) {
+      if (method === "sidebar.chats.get" && params.sessionKey === hiddenPin.sessionKey) {
         return Promise.resolve({ ok: true, payload: { session: hiddenPin } });
       }
       return Promise.resolve({ ok: true, payload: { sessions: [hiddenPin] } });

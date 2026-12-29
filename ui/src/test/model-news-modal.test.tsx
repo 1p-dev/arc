@@ -52,6 +52,7 @@ vi.mock("@/components/HomeAnnouncementModal", () => ({
 }));
 
 import ModelNewsModal from "@/components/ModelNewsModal";
+import { BootstrapOnboardedContext } from "@/contexts/BootstrapOnboardedContext";
 import { NEWS_RECHECK_MS } from "@/lib/modelNews";
 
 const TabGateway = (gatewayHooks as unknown as { TabGateway: Context<unknown> }).TabGateway;
@@ -380,6 +381,40 @@ describe("the model news modal", () => {
     await settle(tab);
     expect(dialog()).not.toBeInTheDocument();
     expect(server.writes).toEqual([]);
+  });
+
+  it("stays closed and makes no requests before onboarding is confirmed, then checks once confirmed", async () => {
+    const server = fakeServer({ revision: 102, news: NEWS });
+    const tab = server.client();
+    const view = render(
+      <BootstrapOnboardedContext.Provider value={false}>
+        <TabGateway.Provider value={tab}>
+          <MemoryRouter initialEntries={["/admin/backups/restore"]}>
+            <ModelNewsModal />
+          </MemoryRouter>
+        </TabGateway.Provider>
+      </BootstrapOnboardedContext.Provider>,
+    );
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(dialog()).not.toBeInTheDocument();
+    expect(tab.request).not.toHaveBeenCalled();
+    expect(server.writes).toEqual([]);
+
+    view.rerender(
+      <BootstrapOnboardedContext.Provider value={true}>
+        <TabGateway.Provider value={tab}>
+          <MemoryRouter initialEntries={["/admin/backups/restore"]}>
+            <ModelNewsModal />
+          </MemoryRouter>
+        </TabGateway.Provider>
+      </BootstrapOnboardedContext.Provider>,
+    );
+
+    expect(await screen.findByRole("dialog", { name: "Model updates" })).toBeInTheDocument();
+    expect(tab.request).toHaveBeenCalledWith("models.news", { since: 0 });
   });
 });
 

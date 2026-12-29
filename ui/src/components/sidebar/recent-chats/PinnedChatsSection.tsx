@@ -6,17 +6,20 @@ import { sessionTitle } from "@/components/session-helpers";
 import { isEngramSession } from "@/lib/agent-detail-policy";
 import { preserveSidebarComposerFocusFrame } from "@/lib/sidebar-navigation";
 import { moveKeysAroundTarget, type useChatFolders } from "@/hooks/useChatFolders";
-import type { TaggedSessionRow } from "@/monitors/hooks";
 import { SidebarChatDropZone } from "@/components/sidebar/recent-chats/SidebarChatDropZone";
+import type { TaggedSessionRow } from "@/monitors/hooks";
 import type { SidebarSelectionBusyAction } from "./SidebarChatSelectionControls";
 import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
-import { ChatRowPin, HiddenHelpersBadge, SidebarChatSelectButton, UnreadCountPill, UnreadCountText } from "./row-parts";
+import { ChatRowBody } from "./ChatRowBody";
+import { chatRowContent } from "./chat-picture";
+import { HiddenHelpersBadge, SidebarChatSelectButton } from "./row-parts";
 import { displayTitle, sessionRowActions } from "./session-rows";
 import {
   chatRowActionsTrigger,
   chatRowButtonClassName,
   chatRowClassName,
   chatRowMenuItems,
+  chatRowRenameClassName,
   selectionDisabledReason,
   type ChatRowContext,
 } from "./ChatRow";
@@ -31,13 +34,14 @@ export type PinnedDropTarget = { key: string; position: "before" | "after" } | n
  * reorder affordances (drag between rows, move up/down) that an ordinary row
  * has no use for. Everything the two forms DO share arrives as `rowCtx`, the
  * same object ChatRow takes, and the look, the menu and the selection entry
- * points come from ChatRow's helpers, so the shared half stays in one place.
- * The pin is the muted mark at the right of the row (B38), not a glyph before
- * the title.
+ * points come from ChatRow's helpers and what stands in the row from
+ * `ChatRowBody`, so the shared half stays in one place.
  */
 export interface PinnedChatsSectionProps {
   rowCtx: ChatRowContext;
   pinnedSessions: TaggedSessionRow[];
+  /** Every pinned chat's key, those a filter hides included: what a new order is made from. */
+  pinKeysInOrder: readonly string[];
   /** The slice actually drawn: all of them when expanded, the first N when not. */
   visiblePins: TaggedSessionRow[];
   /** Dragged keys that are not themselves pinned, i.e. candidates to pin by drop. */
@@ -68,6 +72,7 @@ export interface PinnedChatsSectionProps {
 export function PinnedChatsSection({
   rowCtx,
   pinnedSessions,
+  pinKeysInOrder,
   visiblePins,
   draggedUnpinnedChatKeys,
   pinnedDropTarget,
@@ -104,7 +109,7 @@ export function PinnedChatsSection({
           onDropChats={(chatKeys) => {
             folders.setPinnedOrder([
               ...chatKeys,
-              ...pinnedSessions.map((session) => session.key),
+              ...pinKeysInOrder,
               ...folders.pinnedOrder,
             ]);
             void pinChats(chatKeys);
@@ -113,7 +118,7 @@ export function PinnedChatsSection({
             if (selectionMode) clearSelection();
           }}
         >
-          <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 ${SIDEBAR_GROUP_HEADER} [&>*]:opacity-[var(--push-fade,1)]`}>
+          <div data-push-header className={`sticky ${selectionMode ? "top-[calc(var(--sidebar-list-top-h,0px)+2.75rem)]" : "top-[var(--sidebar-list-top-h,0px)]"} z-10 ${SIDEBAR_GROUP_HEADER} [&>*]:opacity-[var(--push-fade,1)]`}>
             <button
               type="button"
               data-sidebar-touch-target
@@ -169,7 +174,7 @@ export function PinnedChatsSection({
                 : null;
               if (rename.editingKey === s.key) {
                 return (
-                  <div key={s.key} className="px-[9px] py-0.5">
+                  <div key={s.key} className={chatRowRenameClassName(rowCtx.oneLine)}>
                     <input
                       ref={rename.inputRef}
                       value={rename.value}
@@ -193,6 +198,7 @@ export function PinnedChatsSection({
                       folderActionFor(s),
                       projectActionFor(s, isRunning),
                     ],
+                    { includePicture: !rowCtx.oneLine },
                   );
               const menuItems = chatRowMenuItems({
                 actions,
@@ -253,7 +259,7 @@ export function PinnedChatsSection({
                       : "after";
                     folders.setPinnedOrder(moveKeysAroundTarget(
                       folders.pinnedOrder,
-                      pinnedSessions.map((session) => session.key),
+                      pinKeysInOrder,
                       draggedChatKeys,
                       s.key,
                       position,
@@ -283,6 +289,7 @@ export function PinnedChatsSection({
                     isActive,
                     isParent,
                     isDragged: draggedChatKeys.includes(s.key),
+                    oneLine: rowCtx.oneLine,
                   })}
                 >
                   {pinnedOrderPosition ? (
@@ -332,18 +339,26 @@ export function PinnedChatsSection({
                       event.preventDefault();
                       openSession(s.key, event.currentTarget);
                     } : undefined}
-                    className={chatRowButtonClassName({ selectionMode, selectionDisabled, isActive, isUnread })}
+                    className={chatRowButtonClassName({ selectionMode, selectionDisabled, isActive, isUnread, oneLine: rowCtx.oneLine })}
                     title={selectionMode && isRunning ? `${title} — running` : title}
                     aria-current={!selectionMode && isActive ? "page" : undefined}
                     aria-expanded={foldHelpers ? foldHelpers.expanded : undefined}
                     aria-pressed={selectionMode ? isSelected : undefined}
                   >
-                    <UnreadCountPill count={isUnread ? unreadCount : 0} />
-                    <span className="min-w-0 flex-1 truncate">{title}</span>
-                    {hasLiveCall && <LiveCallBadge className={isActive ? "text-sidebar-primary-foreground" : undefined} />}
-                    {foldHelpers && !foldHelpers.expanded ? <HiddenHelpersBadge count={foldHelpers.hiddenCount} /> : null}
-                    <UnreadCountText count={isUnread ? unreadCount : 0} />
-                    <ChatRowPin />
+                    <ChatRowBody
+                      sessionKey={s.key}
+                      title={title}
+                      agentName={rowCtx.agentNameOf?.(s.agentId)}
+                      {...chatRowContent(s)}
+                      unreadCount={isUnread ? unreadCount : 0}
+                      needsYou={rowCtx.needsYouKeys?.has(s.key.toLowerCase())}
+                      pinned
+                      oneLine={rowCtx.oneLine}
+                      marks={<>
+                        {hasLiveCall && <LiveCallBadge className={isActive ? "text-sidebar-primary-foreground" : undefined} />}
+                        {foldHelpers && !foldHelpers.expanded ? <HiddenHelpersBadge count={foldHelpers.hiddenCount} /> : null}
+                      </>}
+                    />
                   </button>
                   {busy ? (
                     <span className={`absolute right-2 top-1/2 -translate-y-1/2 p-1 ${isActive ? "text-sidebar-primary-foreground/80" : "text-muted-foreground"}`}>

@@ -44,10 +44,10 @@ export function OptionsStep({
     <div className="space-y-6">
       {main.map((field) => draw(field))}
       {hasMore && (
-        <div className="rounded-xl border">
+        <div className="border-t border-[hsl(var(--divider))]">
           <button
             type="button"
-            className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-sm font-medium"
+            className="flex w-full items-center justify-between gap-2 py-3 text-left text-sm font-medium"
             aria-expanded={more}
             onClick={() => setMore((open) => !open)}
           >
@@ -55,7 +55,7 @@ export function OptionsStep({
             <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", more && "rotate-180")} aria-hidden="true" />
           </button>
           {more && (
-            <div className="space-y-5 border-t px-4 py-4">
+            <div className="space-y-5 pt-1">
               {advancedOptions.map((field) => draw(field, true))}
               {advanced.map((field) => draw(field))}
             </div>
@@ -87,7 +87,8 @@ function StepField({
   }
   if (field.type === "confirm") {
     return (
-      <div className="flex items-start justify-between gap-4 rounded-xl border px-4 py-3">
+      // A line parts it from the field above; the first field has none above it.
+      <div className="flex items-start justify-between gap-4 border-[hsl(var(--divider))] [&:not(:first-child)]:border-t [&:not(:first-child)]:pt-4">
         <div className="space-y-1">
           <Label htmlFor={`connection-field-${field.id}`} className="text-sm font-medium">{field.label}</Label>
           {field.description && <p className="text-xs text-muted-foreground">{field.description}</p>}

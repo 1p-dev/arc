@@ -162,4 +162,21 @@ describe("handleBtwCommand", () => {
       reply: { text: "nothing important", btw: { question: "what changed?" } },
     });
   });
+
+  it("forwards senderIsOwner and telephonyTurn to runBtwSideQuestion", async () => {
+    const params = buildParams("/btw status?", { Provider: "telephony" });
+    params.agentDir = "/tmp/agent";
+    params.command.senderIsOwner = false;
+    params.sessionEntry = { sessionId: "session-1", updatedAt: Date.now() };
+    runBtwSideQuestionMock.mockResolvedValue({ text: "ok" });
+
+    await handleBtwCommand(params, true);
+
+    expect(runBtwSideQuestionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        senderIsOwner: false,
+        telephonyTurn: true,
+      }),
+    );
+  });
 });

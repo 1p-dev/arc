@@ -25,7 +25,7 @@ export function SharedChatComposerNotice({ className }: { className?: string }) 
     return (
       <p
         role="alert"
-        className={cn("text-xs text-[hsl(var(--status-warn))]", className)}
+        className={cn("text-xs text-[hsl(var(--tone-warning-fg))]", className)}
         data-shared-chat-refusal="true"
       >
         {hosted.ownerRefusal}

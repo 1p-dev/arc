@@ -9,6 +9,7 @@ import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { CliBackendConfig } from "../../config/types.js";
 import { createManagedTempDir } from "../../infra/managed-temp.js";
+import { CommandLaneWithdrawnError } from "../../process/command-queue.js";
 import { buildTtsSystemPromptHint } from "../../tts/tts.js";
 import { isRecord } from "../../utils.js";
 import { buildModelAliasLines } from "../model-alias-lines.js";
@@ -21,33 +22,61 @@ import { buildAgentSystemPrompt } from "../system-prompt.js";
 export { buildCliSupervisorScopeKey, resolveCliNoOutputTimeoutMs } from "./reliability.js";
 
 const CLI_RUN_QUEUE = new KeyedAsyncQueue();
-export function enqueueCliRun<T>(key: string, task: () => Promise<T>, abortSignal?: AbortSignal): Promise<T> {
-  if (!abortSignal) {
+export function enqueueCliRun<T>(
+  key: string,
+  task: () => Promise<T>,
+  abortSignal?: AbortSignal,
+  withdrawSignal?: AbortSignal,
+): Promise<T> {
+  if (!abortSignal && !withdrawSignal) {
     return CLI_RUN_QUEUE.enqueue(key, task);
   }
 
-  abortSignal.throwIfAborted();
+  abortSignal?.throwIfAborted();
+  if (withdrawSignal?.aborted) {
+    return Promise.reject(new CommandLaneWithdrawnError(`cli:${key}`));
+  }
   let taskStarted = false;
+  let withdrawn = false;
   const queued = CLI_RUN_QUEUE.enqueue(key, async () => {
+    abortSignal?.throwIfAborted();
+    if (withdrawn || withdrawSignal?.aborted) {
+      throw new CommandLaneWithdrawnError(`cli:${key}`);
+    }
     taskStarted = true;
-    abortSignal.throwIfAborted();
+    abortSignal?.throwIfAborted();
     return await task();
   });
 
   return new Promise<T>((resolve, reject) => {
     let settled = false;
-    const cleanup = () => abortSignal.removeEventListener("abort", onAbort);
+    const cleanup = () => {
+      abortSignal?.removeEventListener("abort", onAbort);
+      withdrawSignal?.removeEventListener("abort", onWithdraw);
+    };
     const onAbort = () => {
       if (taskStarted || settled) {
         return;
       }
       settled = true;
       cleanup();
-      reject(abortSignal.reason);
+      reject(abortSignal?.reason);
     };
-    abortSignal.addEventListener("abort", onAbort, { once: true });
-    if (abortSignal.aborted) {
+    const onWithdraw = () => {
+      if (taskStarted || settled) {
+        return;
+      }
+      withdrawn = true;
+      settled = true;
+      cleanup();
+      reject(new CommandLaneWithdrawnError(`cli:${key}`));
+    };
+    abortSignal?.addEventListener("abort", onAbort, { once: true });
+    withdrawSignal?.addEventListener("abort", onWithdraw, { once: true });
+    if (abortSignal?.aborted) {
       onAbort();
+    } else if (withdrawSignal?.aborted) {
+      onWithdraw();
     }
     void queued.then(
       (value) => {

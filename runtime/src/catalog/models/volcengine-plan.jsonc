@@ -258,8 +258,8 @@
         "adaptive": true,
         "note": "Always thinks; thinking cannot be turned off on this plan.",
       },
-      "tagline": "Z.AI's GLM-5.3 flagship on Volcengine's Coding Plan",
-      "description": "GLM-5.3 as served on Volcengine's Coding Plan: Zhipu's flagship coding model with a 1M-token context and always-on thinking. It draws the plan's quota faster than most rows, so Volcengine suggests it for hard problems.",
+      "tagline": "Z.AI's previous flagship on Volcengine's Coding Plan",
+      "description": "Volcengine shuts this model down on its Coding Plan on 5 January 2027 and suggests GLM-5.4. GLM-5.3 as served on Volcengine's Coding Plan: Zhipu's previous flagship coding model with a 1M-token context and always-on thinking. It draws the plan's quota faster than most rows, so Volcengine suggests it for hard problems.",
     },
     // 1925114: "GLM-5.3-Flash | 智谱首个原生多模态模型 ... 支持图片输入 ... 上下文窗口：1024k ... 最大输出长度：128k"; in the 1M
     // list. Ark's per-token copy "始终启用思考，不再支持禁用思考" (always thinks) (1449737).
@@ -343,7 +343,7 @@
         "note": "Thinking is on or off here; its depth is Volcengine's default.",
       },
       "tagline": "DeepSeek's fast, economical V4 on the Coding Plan",
-      "description": "DeepSeek V4 Flash as served on Volcengine's Coding Plan: DeepSeek's faster, more economical V4 model with a 1M-token context and thinking on by default, billed from the plan's quota.",
+      "description": "Volcengine shuts this model down on its Coding Plan on 6 January 2027 and suggests DeepSeek V4.1 Flash. DeepSeek V4 Flash as served on Volcengine's Coding Plan: DeepSeek's faster, more economical V4 model with a 1M-token context and thinking on by default, billed from the plan's quota.",
     },
     // 1925114: "DeepSeek-V4-Pro | ... Agent 能力显著增强 ... 默认开启深度思考(thinking)，支持手动关闭 ... 抵扣系数较高 ...
     // 上下文窗口：1024k ... 最大输出长度：384k"; in the 1M list.
@@ -428,7 +428,7 @@
         "note": "Thinks by default; the plan documents no way to turn it off.",
       },
       "tagline": "Kimi K2.8 preview, close to K3, on the Coding Plan",
-      "description": "Kimi K2.8 Preview as served on Volcengine's Coding Plan: a preview Moonshot AI model close to K3 in overall performance with more efficient thinking, image input and a 1M-token context.",
+      "description": "Volcengine shuts this model down on its Coding Plan on 6 January 2027 and suggests Kimi K3.1 Pro. Kimi K2.8 Preview as served on Volcengine's Coding Plan: a preview Moonshot AI model close to K3 in overall performance with more efficient thinking, image input and a 1M-token context.",
     },
     // 1925114: "Kimi-K3 | 原生支持视觉理解，并拥有 100 万 token 上下文窗口 ... 抵扣系数高，仅建议 Pro 套餐用户使用。Kimi-K3
     // 默认开启思考，不支持关闭思考 ... 上下文窗口：1024k ... 最大输出长度：128k" (native vision, 1M context, heavy on quota,
@@ -459,6 +459,74 @@
       "releasedAt": "2026-07-16",
       "tagline": "Moonshot's previous flagship, heavy on plan quota",
       "description": "Kimi K3 as served on Volcengine's Coding Plan: Moonshot AI's previous flagship with native vision, a 1M-token context and always-on thinking. It draws the plan's quota fastest, so Volcengine advises it for Pro subscribers only.",
+    },
+    // GLM-5.4 and Kimi K3.1 Pro: what Volcengine names in place of GLM-5.3 (off the plan 2027-01-05 14:00 UTC+8) and
+    // Kimi K2.8 Preview (2027-01-06 14:00 UTC+8), https://docs.volcengine.com/docs/ark/coding-plan-personal-model-deprecation?lang=zh
+    // (read 2026-12-26). Added beside the old rows, last in the file and `manualOnly`, so a person can move by hand and
+    // nothing moves by itself: no saved choice, Auto pick or coding route changes. The retiring rows carry the date in
+    // their description, not in `retiresOn`: the publish gate refuses a current row from that date on, and the rows stay.
+    // The plan overview (read 2026-12-26): "glm-5.4 上下文窗口：1024K 最大输出：128K 文本、图片、视频". Thinking cannot be
+    // turned off: "始终启用思考，不再支持禁用思考" (https://www.volcengine.com/docs/82379/1449737, read 2026-12-26).
+    {
+      "id": "glm-5.4",
+      "name": "GLM-5.4 (Coding Plan)",
+      "minRuntimeVersion": "4.0.45",
+      "manualOnly": true,
+      "family": "glm-5.4",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1024000,
+      "maxTokens": 128000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (https://artificialanalysis.ai/models/glm-5-4, read 2026-12-26): GLM-5.4 max index
+      // 37 on v5.1.1, which divides to 7. Power is 8, one point up: the other GLM rows are graded on v4.3.2, where GLM-5.3
+      // is 8, and on v5.1.1 GLM-5.4 leads every GLM model on Z.ai. Speed 1: 35.43 s to the first answer token plus 500
+      // tokens at 92 tok/s, about 41 s.
+      "grades": { "power": 8, "speed": 1 },
+      "tokenizerFamily": "glm-5.4",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; thinking cannot be turned off.",
+      },
+      "tagline": "Z.AI's current flagship on Volcengine's Coding Plan",
+      "description": "GLM-5.4 as served on Volcengine's Coding Plan: Z.AI's current flagship for coding and long agent tasks, with image input, a 1M-token context and always-on thinking, billed from the plan's quota. Volcengine suggests it in place of GLM-5.3.",
+    },
+    // The plan overview (read 2026-12-26): "kimi-k3.1-pro 上下文窗口：1024K 最大输出：1024K 文本、图片、视频". Output is held to
+    // 128K, near Moonshot's own API default for the model (131072, moonshot.jsonc), so a request leaves room for its prompt.
+    // "始终开启思考，不使用 thinking 参数" (always thinks, takes no thinking parameter; 1449737, read 2026-12-26).
+    {
+      "id": "kimi-k3.1-pro",
+      "name": "Kimi K3.1 Pro (Coding Plan)",
+      "minRuntimeVersion": "4.0.45",
+      "manualOnly": true,
+      "family": "kimi-k3.1-pro",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1024000,
+      "maxTokens": 128000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Grades from Artificial Analysis (https://artificialanalysis.ai/providers/kimi, read 2026-12-26): power 8, Kimi K3.1
+      // Pro max index 43 on v5.1.1; speed 0, as moonshot.jsonc records it on Kimi's own API.
+      "grades": { "power": 8, "speed": 0 },
+      "tokenizerFamily": "kimi-k3.1-pro",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; thinking cannot be turned off.",
+      },
+      // Kimi K3.1 Pro's public release, as moonshot.jsonc records it.
+      "releasedAt": "2026-10-23",
+      "tagline": "Moonshot's flagship on Volcengine's Coding Plan",
+      "description": "Kimi K3.1 Pro as served on Volcengine's Coding Plan: Moonshot AI's flagship for long agent tasks and coding, with image input, a 1M-token context and always-on thinking, billed from the plan's quota. Volcengine suggests it in place of Kimi K2.8 Preview.",
     },
   ],
   "superseded": {

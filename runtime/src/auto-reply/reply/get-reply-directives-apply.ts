@@ -1,3 +1,4 @@
+import { sessionSandboxedOrUnknown } from "../../agents/sandbox/runtime-status.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry, SessionScope } from "../../config/sessions/types.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
@@ -143,7 +144,13 @@ export async function applyInlineDirectiveOverrides(params: {
     ownerAuthoritySource: command.ownerAuthoritySource,
     ...(ctx.InputProvenance ? { inputProvenance: ctx.InputProvenance } : {}),
   });
-  const accountChat = { forOwner: command.senderIsOwner, sessionKey, isGroup, chatType: sessionEntry.chatType };
+  const accountChat = {
+    forOwner: command.senderIsOwner,
+    sandboxed: sessionSandboxedOrUnknown({ cfg, sessionKey, sessionId: sessionEntry?.sessionId }),
+    sessionKey,
+    isGroup,
+    chatType: sessionEntry.chatType,
+  };
   const createDirectiveHandlingBase = () => ({
     cfg,
     accountChat,

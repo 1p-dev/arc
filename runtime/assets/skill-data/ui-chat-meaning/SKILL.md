@@ -24,13 +24,13 @@ The switch heads the page. While it is on, a progress block sits under it: a bar
 - **Paused**, in amber, with why and what to do:
   - the model it is built on is turned off for Memory search: chat searches use words only until the operator turns it back on, under **Turned off** on Memory search (**Open Memory search**), or rebuilds on another model. Everything already embedded is kept, so turning it back on embeds nothing again.
   - the model it is built on is ignored: the same pause, until the main agent stops ignoring it (`models`, action `unignore`, with the full `provider/model`), or the operator rebuilds on another model. Turned off and ignored, both have to be undone. Giving the model back starts the embedding again, which can bill its account.
-  - the model it is built on cannot serve: the runtime's reason, which names the fix (an account switched off, signed out, or connected by a sign-in where embeddings need an API key), with **Open Accounts**. Chat searches use words only until it can embed again, or until the operator rebuilds on another model.
-  - the last round failed, with the provider's words (a rate limit, a refused key): it tries again by itself in about a minute; if it keeps failing, check that provider's account on the Accounts page (**Open Accounts**).
+  - the model it is built on cannot serve: the runtime's reason, which names the fix (an account switched off, signed out, or connected by a sign-in where embeddings need an API key), with **Open Accounts & Pools**. Chat searches use words only until it can embed again, or until the operator rebuilds on another model.
+  - the last round failed, with the provider's words (a rate limit, a refused key): it tries again by itself in about a minute; if it keeps failing, check that provider's account on Accounts & Pools (**Open Accounts & Pools**).
   - the chat index is not answering, so nothing can be counted or embedded: it carries on by itself when the index is back.
 
 While it is embedding (or a round has just failed) and the page is open in front of the operator, the page reads its status again every few seconds, so the bar, the count and the time left move without a reload; it stops once every chat is embedded and while the tab is hidden. Off, there is no progress block.
 
-**Switching off** stops the background work and meaning in searches, and keeps what is embedded: switching on again carries on where it stopped, on the same model. If nothing can embed, the switch stays off and says why (connect a provider that embeds on the Accounts page).
+**Switching off** stops the background work and meaning in searches, and keeps what is embedded: switching on again carries on where it stopped, on the same model. If nothing can embed, the switch stays off and says why (connect a provider that embeds on Accounts & Pools).
 
 ## Model
 
@@ -48,10 +48,10 @@ The switch and the rebuild are the operator's to press on this page; you cannot 
 
 ## Related places
 
-Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Accounts](/admin/accounts)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Accounts & Pools](/admin/accounts)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
 - Memory search (Routing & Models), the order it starts on and where a model turned off is turned back on -- `/admin/routing/other/embeddings`
-- Accounts, to fix a paused account -- `/admin/accounts`
+- Accounts & Pools, to fix a paused account -- `/admin/accounts`
 - Background Tasks, where the back-fill job runs -- `/admin/background-tasks`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.

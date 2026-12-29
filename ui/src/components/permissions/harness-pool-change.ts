@@ -102,10 +102,3 @@ export function harnessPoolChangeBiller(
 export function harnessRunsOnSignIn(change: Pick<HarnessPoolChange, "harness" | "provider">): boolean {
   return change.harness === "antigravity" && change.provider === GOOGLE_ANTIGRAVITY_PROVIDER;
 }
-
-/** Where the account goes, as the card says it: the end of the list, or a place in it (from 1, as a person counts). */
-export function harnessPoolPlace(change: Pick<HarnessPoolChange, "harnessLabel" | "position">): string {
-  return change.position === undefined
-    ? `It goes at the end of ${change.harnessLabel}'s accounts.`
-    : `It goes in at place ${change.position + 1} of ${change.harnessLabel}'s accounts.`;
-}

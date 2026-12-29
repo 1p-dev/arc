@@ -139,4 +139,43 @@ describe("a responsive picker", () => {
     fireEvent.pointerDown(document.body);
     await waitFor(() => expect(screen.queryByTestId("body")).not.toBeInTheDocument());
   });
+
+  it("lets a phone sheet keep focus on another control it opened when closing", async () => {
+    phone.on = true;
+    function Handoff() {
+      const [open, setOpen] = useState(false);
+      const [handed, setHanded] = useState(false);
+      return (
+        <>
+          <ResponsivePopover
+            open={open}
+            onOpenChange={setOpen}
+            trigger={<button type="button">Open menu</button>}
+            title="Menu"
+            onCloseAutoFocus={(event) => {
+              if (handed) event.preventDefault();
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setHanded(true);
+                setOpen(false);
+              }}
+            >
+              Open list
+            </button>
+          </ResponsivePopover>
+          {handed ? <button type="button" ref={(el) => el?.focus()}>Agent choice</button> : null}
+        </>
+      );
+    }
+    render(<Handoff />);
+    const trigger = screen.getByRole("button", { name: "Open menu" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: "Open list" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Agent choice" })).toHaveFocus();
+  });
 });

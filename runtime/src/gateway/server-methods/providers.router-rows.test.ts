@@ -38,7 +38,7 @@ vi.mock("../../agents/providers/discovery-cache.js", async (importOriginal) => (
   refreshProviderDiscovery: vi.fn(async () => {}),
 }));
 
-const OPUS = "anthropic/claude-opus-5-5";
+const OPUS = "anthropic/claude-opus-5-6";
 
 async function call(method: string, params: Record<string, unknown>): Promise<boolean | undefined> {
   const respond = vi.fn();
@@ -68,8 +68,8 @@ describe("provider writes drop a router's rows for routing", () => {
       );
     }
     clearDiscoveredModelMetadata();
-    setDiscoveredModelMetadata("router-a", "claude-opus-5-5", { canonicalRef: OPUS });
-    setDiscoveredModelMetadata("router-b", "claude-opus-5-5", { canonicalRef: OPUS });
+    setDiscoveredModelMetadata("router-a", "claude-opus-5-6", { canonicalRef: OPUS });
+    setDiscoveredModelMetadata("router-b", "claude-opus-5-6", { canonicalRef: OPUS });
   });
 
   afterEach(() => {
@@ -87,8 +87,8 @@ describe("provider writes drop a router's rows for routing", () => {
         ollama: vi.fn(async () => []),
         openaiCompat: vi.fn(async () => [
           {
-            id: "claude-opus-5-5",
-            name: "claude-opus-5-5",
+            id: "claude-opus-5-6",
+            name: "claude-opus-5-6",
             reasoning: true,
             input: ["text" as const],
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -135,29 +135,29 @@ describe("provider writes drop a router's rows for routing", () => {
 
   it("providers.delete", async () => {
     expect(await call("providers.delete", { id: "router-a" })).toBe(true);
-    expect(serving()).toEqual(["router-b/claude-opus-5-5"]);
+    expect(serving()).toEqual(["router-b/claude-opus-5-6"]);
   });
 
   it("providers.setEnabled off", async () => {
     expect(await call("providers.setEnabled", { id: "router-a", enabled: false })).toBe(true);
-    expect(serving()).toEqual(["router-b/claude-opus-5-5"]);
+    expect(serving()).toEqual(["router-b/claude-opus-5-6"]);
   });
 
   it("providers.set taking the router off discovery", async () => {
     const provider = { id: "router-a", type: "openai_compat", baseUrl: "http://router-a/v1", discovery: false };
     expect(await call("providers.set", { provider })).toBe(true);
-    expect(serving()).toEqual(["router-b/claude-opus-5-5"]);
+    expect(serving()).toEqual(["router-b/claude-opus-5-6"]);
   });
 
   it("providers.set moving the router to another address", async () => {
     const provider = { id: "router-a", type: "openai_compat", baseUrl: "http://elsewhere/v1", discovery: true };
     expect(await call("providers.set", { provider })).toBe(true);
-    expect(serving()).toEqual(["router-b/claude-opus-5-5"]);
+    expect(serving()).toEqual(["router-b/claude-opus-5-6"]);
   });
 
   it("providers.set saving the same router unchanged keeps its rows", async () => {
     const provider = { id: "router-a", type: "openai_compat", baseUrl: "http://router-a/v1", discovery: true };
     expect(await call("providers.set", { provider })).toBe(true);
-    expect(serving()).toEqual(["router-a/claude-opus-5-5", "router-b/claude-opus-5-5"]);
+    expect(serving()).toEqual(["router-a/claude-opus-5-6", "router-b/claude-opus-5-6"]);
   });
 });

@@ -94,6 +94,11 @@ export class AudioGapDetector {
     return this.speechDetected ? this.lastSpeechAt : undefined;
   }
 
+  /** True once confirmed speech has paused long enough to warn before auto-sending. */
+  isPendingAutoSend(now: number, enabled: boolean, triggerSilenceMs = 650): boolean {
+    return Boolean(enabled && !this.emitted && this.pausedAt === undefined && this.speechDetected && this.lastSpeechAt !== undefined && now - this.lastSpeechAt >= triggerSilenceMs);
+  }
+
   pause(now: number): void {
     this.pausedAt ??= now;
   }

@@ -164,7 +164,7 @@ describe("the last step for a key added beside two subscriptions", () => {
 
 describe("the last step for a key added beside the free trial", () => {
   const TRIAL_ROWS = [{ ...held("chat", "routable"), endsTrial: true }, held("embedding", "routable")];
-  const ENDS_TRIAL = /with Chat on ends your Player One free trial\./;
+  const ENDS_TRIAL = /with Chat on ends your free Player One AI\./;
 
   it("says why Chat starts on, and that confirming with it on ends the trial", async () => {
     renderStep(TRIAL_ROWS, "OpenAI API key");

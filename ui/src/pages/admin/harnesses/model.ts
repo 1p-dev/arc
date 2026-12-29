@@ -152,6 +152,7 @@ export function standingOf(
     | Pick<HarnessPoolListEntry, "state" | "restingUntil" | "reason" | "routerAccount">,
   now: number,
 ): EffectivePoolStanding {
+  if (entry.state === "provider-switched-off") return "provider-switched-off";
   if (entry.state === "not-used-in-arc" || entry.reason === "not_used_in_arc") return "not-used-in-arc";
   if (entry.state === "needs-ok") return "needs-ok";
   if (entry.state === "parked") return "parked";
@@ -166,6 +167,24 @@ export function standingOf(
   }
   if (entry.state !== "cooling") return entry.state;
   return isCooling(entry, now) ? "cooling" : "ready";
+}
+
+/**
+ * The rows that decide a harness's standing pill, warning count, top notice, and ready numbers:
+ * when the pool holds any account of this harness's own providers (`served === true` or
+ * `view.poolHasOwnAccounts`), judge on those rows only so another provider's accounts never
+ * mask an off, resting, or key-only own provider. A harness with no own account in the pool,
+ * or no own provider (e.g. OpenCode without a rule), counts every row as before.
+ */
+export function harnessSummaryAccounts<T extends { served?: boolean }>(
+  view: Pick<HarnessPoolView, "poolHasOwnAccounts"> | undefined,
+  accounts: readonly T[],
+): readonly T[] {
+  const own = accounts.filter((entry) => entry.served === true);
+  if (own.length > 0 || view?.poolHasOwnAccounts) {
+    return own;
+  }
+  return accounts;
 }
 
 export function coolingChipText(until: number, now: number): string {

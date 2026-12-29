@@ -8,7 +8,7 @@
  * today, or a right-hand pane later.
  */
 import { useState, type ReactNode } from "react";
-import { Check, ChevronDown, MoreHorizontal } from "lucide-react";
+import { Check, ChevronDown, Clock, Info, Minus, MoreHorizontal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { InboxPriorityMarker } from "@/components/operator/InboxPriorityMarker";
@@ -19,6 +19,7 @@ import { PictureFrameContext } from "@/components/assistant-ui/thread/contexts";
 import { EXPLAIN_FAILURE_WORDS, type ExplainResult, type QuestionExplain } from "@/lib/operator-explain";
 import { CHOICE_LABEL_CHARS } from "@/lib/question-choices";
 import type { EntryCard } from "@/lib/inbox/inbox-entry-thread";
+import type { HistoryOutcomeKind } from "@/lib/inbox/inbox-model";
 import { cn } from "@/lib/utils";
 import { ENTRY_BODY_PICTURES } from "./inbox-pictures";
 import { InboxSenderMark, type InboxAvatar } from "./InboxParts";
@@ -52,7 +53,7 @@ export type InboxEntryCardProps = {
   /** "Asked 22:46 (16 Dec)", "Updated 10:46": the entry's own times, already in words. */
   times: { asked: string; updated?: string };
   /** Once settled: what was decided, in place of the choices. */
-  outcome?: { label: string; summary?: string } | null;
+  outcome?: { kind?: HistoryOutcomeKind; label: string; summary?: string } | null;
   /** The choices, while the operator can still decide; nothing on an entry waiting on someone else. */
   decide?: InboxEntryCardDecide | null;
   canDismiss: boolean;
@@ -199,6 +200,35 @@ function outcomeParts(outcome: { label: string; summary?: string }): { lead: str
   return { lead: label, rest: summary };
 }
 
+type OutcomeMark = "check" | "x" | "clock" | "minus" | "info";
+
+/**
+ * Icon and tone beside a settled entry's outcome: approved, answered, settled and opened entries keep the green tick;
+ * denied and dismissed entries wear the muted cross used on settled permission, share, approval and card-response
+ * lines (`PermissionRequestCard`, `ShareRequestCard`, `ExecApprovalCard`, `UiResponseCard`); expired entries wear the
+ * muted clock; withdrawn, information and test entries wear quiet neutral marks instead of a green tick.
+ */
+function outcomeMark(kind: HistoryOutcomeKind | undefined): { Icon: typeof Check; tone: string; mark: OutcomeMark } {
+  switch (kind) {
+    case "denied":
+    case "dismissed":
+      return { Icon: X, tone: "text-muted-foreground", mark: "x" };
+    case "expired":
+      return { Icon: Clock, tone: "text-muted-foreground", mark: "clock" };
+    case "withdrawn":
+      return { Icon: Minus, tone: "text-muted-foreground", mark: "minus" };
+    case "info":
+    case "test":
+      return { Icon: Info, tone: "text-muted-foreground", mark: "info" };
+    case "answered":
+    case "approved":
+    case "settled_in_conversation":
+    case "opened":
+    default:
+      return { Icon: Check, tone: "text-[hsl(var(--status-done))]", mark: "check" };
+  }
+}
+
 export function InboxEntryCard({
   card,
   who,
@@ -311,9 +341,15 @@ export function InboxEntryCard({
           {outcome ? (
             (() => {
               const parts = outcomeParts(outcome);
+              const { Icon, tone, mark } = outcomeMark(outcome.kind);
               return (
-                <p data-testid="inbox-entry-outcome" className="flex items-center gap-2 text-sm text-foreground">
-                  <Check className="h-4 w-4 shrink-0 text-[hsl(var(--status-done))]" aria-hidden="true" />
+                <p
+                  data-testid="inbox-entry-outcome"
+                  data-outcome-kind={outcome.kind}
+                  data-outcome-mark={mark}
+                  className="flex items-center gap-2 text-sm text-foreground"
+                >
+                  <Icon className={cn("h-4 w-4 shrink-0", tone)} aria-hidden="true" />
                   <span className="font-medium">{parts.lead}</span>
                   {parts.rest ? <span className="text-muted-foreground">· {parts.rest}</span> : null}
                 </p>

@@ -206,7 +206,9 @@ export const linePlugin: ChannelPlugin<ResolvedLineAccount> = createChatChannelP
               delete nextCfg.channels;
             }
           }
-          await getLineRuntime().config.writeConfigFile(nextCfg);
+          await getLineRuntime().config.writeConfigFile(nextCfg, {
+            writerLabel: "extension/line.logout",
+          });
         }
 
         const resolved = getLineRuntime().channel.line.resolveLineAccount({

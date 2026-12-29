@@ -549,8 +549,9 @@ describe("inbox-reply-bridge through real session-input delivery service (P1-1, 
     }
     expect(setupOrdinary.runFromStoredAuthority).toHaveBeenCalledTimes(1);
     const ordinaryCall = setupOrdinary.runFromStoredAuthority.mock.calls[0] as unknown[];
-    expect(ordinaryCall[9]).toBeUndefined();
-    expect(ordinaryCall).toHaveLength(6);
+    expect(ordinaryCall.slice(6, 11)).toEqual([undefined, undefined, undefined, undefined, undefined]);
+    expect(ordinaryCall[11]).toBeInstanceOf(AbortSignal);
+    expect(ordinaryCall).toHaveLength(12);
   });
 
   it("hands a recording to the queue, to be transcribed before the turn", async () => {

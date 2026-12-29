@@ -108,4 +108,49 @@ describe("SystemNoticeCard connection delivery", () => {
     expect(card).not.toHaveTextContent("Your Inbox answer wasn't delivered");
     expect(screen.queryByRole("button")).toBeNull();
   });
+
+  it("renders stopped-partway headings instead of Automatic update skipped for Inbox and general turns", () => {
+    const { rerender } = render(
+      <SystemNoticeCard
+        system={{
+          type: "session-input-failed",
+          severity: "warn",
+          data: { source: "session-input", inboxKind: "reply", stoppedPartway: "tool" },
+        }}
+        text="Your Inbox reply started a turn, but it stopped partway after running a tool."
+      />,
+    );
+    let card = screen.getByRole("status");
+    expect(card).toHaveTextContent("Your Inbox reply stopped partway");
+    expect(card).not.toHaveTextContent("Automatic update skipped");
+    expect(screen.queryByRole("button")).toBeNull();
+
+    rerender(
+      <SystemNoticeCard
+        system={{
+          type: "session-input-failed",
+          severity: "warn",
+          data: { source: "session-input", inboxKind: "answer", stoppedPartway: "answer" },
+        }}
+        text="Your Inbox answer started a turn, but it stopped partway after part of an answer was written."
+      />,
+    );
+    card = screen.getByRole("status");
+    expect(card).toHaveTextContent("Your Inbox answer stopped partway");
+    expect(card).not.toHaveTextContent("Automatic update skipped");
+
+    rerender(
+      <SystemNoticeCard
+        system={{
+          type: "session-input-failed",
+          severity: "warn",
+          data: { source: "session-input", stoppedPartway: "tool" },
+        }}
+        text="A scheduled timer's turn stopped partway after running a tool."
+      />,
+    );
+    card = screen.getByRole("status");
+    expect(card).toHaveTextContent("Turn stopped partway");
+    expect(card).not.toHaveTextContent("Automatic update skipped");
+  });
 });

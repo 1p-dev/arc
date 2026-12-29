@@ -161,7 +161,7 @@ function CloudPicker({ remoteId, selected, onNavigate }: CloudPickerProps) {
       </div>
 
       {/* Listing */}
-      <div className="rounded-xl border border-border bg-background overflow-hidden max-h-52 overflow-y-auto">
+      <div className="border-y border-[hsl(var(--divider))] max-h-52 overflow-y-auto">
         {loading && (
           <div className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -183,14 +183,14 @@ function CloudPicker({ remoteId, selected, onNavigate }: CloudPickerProps) {
                   setBrowsePath(parent);
                   onNavigate(parent);
                 }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-muted-foreground hover:bg-accent transition-colors border-b border-border last:border-b-0 cursor-pointer"
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-muted-foreground hover:bg-accent transition-colors border-b border-[hsl(var(--divider))] last:border-b-0 cursor-pointer focus-visible:outline-offset-[-2px]"
               >
                 <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
                 <span>..</span>
               </button>
             )}
             {creatingFolder && (
-              <div className="flex items-center gap-2 px-3 py-1.5 border-b border-border bg-accent/30">
+              <div className="flex items-center gap-2 px-3 py-1.5 border-b border-[hsl(var(--divider))] bg-accent/30">
                 <FolderPlus className="h-3.5 w-3.5 shrink-0 text-warning" />
                 <input
                   ref={newFolderInputRef}
@@ -216,7 +216,7 @@ function CloudPicker({ remoteId, selected, onNavigate }: CloudPickerProps) {
                 key={entry.path}
                 type="button"
                 onClick={() => { setBrowsePath(entry.path); onNavigate(entry.path); }}
-                className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-accent transition-colors border-b border-border last:border-b-0 cursor-pointer ${
+                className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-accent transition-colors border-b border-[hsl(var(--divider))] last:border-b-0 cursor-pointer focus-visible:outline-offset-[-2px] ${
                   selected === entry.path ? "bg-accent text-foreground" : "text-foreground"
                 }`}
               >

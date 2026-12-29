@@ -97,10 +97,11 @@ describe("EditPageSheet", () => {
     expect(list.className).not.toContain("rounded");
 
     // Desktop drag handles are shown
-    expect(screen.getByLabelText("Drag Dashboard")).toBeInTheDocument();
+    expect(screen.getByLabelText("Drag Board")).toBeInTheDocument();
+    expect(screen.getByLabelText("Drag Running")).toBeInTheDocument();
 
     // Row detail lines show origin + Works in scope ("Arc's page · This project", "Live arc · This project")
-    expect(screen.getByText("Arc's page · This project")).toBeInTheDocument();
+    expect(screen.getAllByText("Arc's page · This project").length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText("Live arc · This project").length).toBeGreaterThanOrEqual(1);
 
     // Reset button (no Delete page) opens confirmation dialog; Cancel returns focus without calling onReset

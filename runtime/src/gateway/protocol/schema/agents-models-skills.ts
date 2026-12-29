@@ -55,6 +55,8 @@ export const ModelChoiceServedBySchema = Type.Object(
     profileId: NonEmptyString,
     label: NonEmptyString,
     billing: BillingPhraseSchema,
+    /** The plan that serves the model, by name, when its provider or its router says which. */
+    plan: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );

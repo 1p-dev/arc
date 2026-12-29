@@ -1,5 +1,6 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { accountUseRefusal } from "../../agents/auth-profiles/account-use-refusal.js";
+import { accountPlanLabel } from "../../agents/auth-profiles/accounts.js";
 import { accountsModelYesCovers } from "../../agents/auth-profiles/allowed-model-account.js";
 import { type CoveredAccount, coveredAccounts } from "../../agents/auth-profiles/covered-accounts.js";
 import { isProfileUnavailableForModel, resolveAuthProfileOrderForUse } from "../../agents/auth-profiles/order.js";
@@ -178,6 +179,8 @@ export type WireModelServedBy = {
   profileId: string;
   label: string;
   billing: BillingPhrase;
+  /** The plan that serves the model ("Claude Max 20x"), when its provider or its router says which. */
+  plan?: string;
 };
 
 export type WireModelServingRefusal = {
@@ -290,8 +293,10 @@ function resolveChatServingAccount(params: {
     if (!profileId) {
       return {};
     }
+    const plan = accountPlanLabel(store, profileId)?.trim();
     return {
       servedBy: {
+        ...(plan ? { plan } : {}),
         profileId,
         label: servingAccountLabel(store, profileId),
         billing: billingPhraseOfStoredProfile(store, profileId, params.modelId, params.provider),

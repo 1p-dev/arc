@@ -26,6 +26,7 @@ import { runnableAction, useOperatorActionRunner } from "@/hooks/useOperatorActi
 import type { OperatorRequest, OperatorRequestAction } from "@/gateway/jobsApi";
 import { InboxEntryCard, InboxEntryLeading } from "./InboxEntryCard";
 import type { InboxAvatar } from "./InboxParts";
+import { useInboxSourcesOptional } from "./inbox-sources-context";
 import { HiddenCardActionsContext, collectHiddenCardActions } from "@/components/ui-cards/chat/lifted-actions";
 import { PictureFrameContext } from "@/components/assistant-ui/thread/contexts";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -96,9 +97,21 @@ function isRowAheadOfThread(rowReq: InboxRequest | null, threadReq: InboxRequest
   return false;
 }
 
+function isFromArc(req: InboxRequest | null): boolean {
+  const src = req?.source;
+  if (!src) return false;
+  if (src.kind === "system") return true;
+  if (src.kind === "agent" && !src.sessionKey?.trim()) {
+    const id = src.agentId?.trim();
+    return id === "system" || id === "ui";
+  }
+  return false;
+}
+
 export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, onChanged, onTitle, onSettled }: InboxEntryViewProps) {
   const gateway = useGateway();
   const api = useInboxApi();
+  const sources = useInboxSourcesOptional();
   const entry = useInboxEntry({ entryId, allProjects, onRead: onChanged });
   const thread = entry.thread;
   const threadRequest = (thread?.request ?? null) as InboxRequest | null;
@@ -197,13 +210,23 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   // The chat's working sign while the agent works on a reply sent here. A settled or read-only entry shows none: its
   // conversation is closed to new replies.
   const working = readOnly || offer.settled ? null : entry.replyWork;
+  const heldReplies = from === "others" ? undefined : thread?.heldReplies;
+  const openChat = sources?.openChat;
+  const requestProjectId = request?.projectId ?? undefined;
   const inboxEntry = useMemo(
     () => ({
       requestId: readOnly ? "" : entryId,
+      heldRequestId: from === "others" ? "" : entryId,
       messages,
       answeredRuns,
       loading: entry.loading,
       working,
+      heldReplies,
+      onHeldChange: () => {
+        void refresh();
+        onChanged();
+      },
+      ...(openChat ? { onOpenChat: (sessionKey: string) => openChat(sessionKey, requestProjectId) } : {}),
       onReplied: (result: { runId: string; sessionKey?: string }) => {
         noteReplyRun(result.runId, result.sessionKey);
         onChanged();
@@ -217,7 +240,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
             },
           }),
     }),
-    [answeredRuns, entry.loading, entryId, messages, noteReplyRun, onChanged, readOnly, working],
+    [answeredRuns, entry.loading, entryId, from, heldReplies, messages, noteReplyRun, onChanged, openChat, readOnly, refresh, requestProjectId, working],
   );
 
   const answer = useCallback(
@@ -260,18 +283,18 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
     settledFired.current = true;
     if (onSettled) onSettled();
     else onBack();
-    toast(`Dismissed · ${replyAgentName} will be told in 10s`, {
+    toast(replyAgentId ? `Dismissed · ${replyAgentName} will be told in 10s` : "Dismissed", {
       action: {
         label: "Undo",
         onClick: () => {
           void api.undoDismiss(entryId).then((undone) => {
-            if (!undone.ok) toast.error("Dismissal already sent.");
+            if (!undone.ok) toast.error(replyAgentId ? "Dismissal already sent." : "Could not undo.");
             onChanged();
           });
         },
       },
     });
-  }, [api, busy, entryId, onBack, onChanged, onSettled, replyAgentName]);
+  }, [api, busy, entryId, onBack, onChanged, onSettled, replyAgentId, replyAgentName]);
 
   const markUnread = useCallback(async () => {
     // Before the server is asked, so a reply that lands meanwhile does not read it again.
@@ -304,7 +327,15 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   const actions = useOperatorActionRunner({ onOpened: onBack });
   const action = !offer.settled && from !== "others" ? runnableAction(request as Pick<OperatorRequest, "action"> | null) : null;
   const single = action
-    ? { label: actionLabel(action), onPress: () => void actions.runAction(request as OperatorRequest).then(onChanged) }
+    ? {
+        label: actionLabel(action),
+        onPress: () => {
+          keepUnread(false);
+          if (sources) void sources.markEntryRead(request as OperatorRequest);
+          else void api.markRead(entryId).then((res) => { if (res.ok) onChanged(); });
+          void actions.runAction(request as OperatorRequest).then(onChanged);
+        },
+      }
     : null;
   const decides = (offer.showBar || Boolean(action)) && from !== "others";
 
@@ -316,6 +347,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   const now = Date.now();
   const urgency = request ? normalizeUrgency(request.urgency) : waiting?.urgency;
   const isInfo = request ? isInfoEntry(request) : waiting?.isInfo;
+  const isArcNotice = Boolean(isInfo) && isFromArc(request);
   const priority = request ? normalizePriority(request, urgency ?? "normal", Boolean(isInfo)) : waiting?.priority;
   const cardNode = (
     <InboxEntryCard
@@ -330,10 +362,10 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
         urgentReason: waiting?.urgentReason,
       }}
       times={{
-        asked: card.askedMs !== null ? `Asked ${entryTimeLabel(card.askedMs, now)}` : "",
+        asked: card.askedMs !== null ? `${isArcNotice ? "Sent" : "Asked"} ${entryTimeLabel(card.askedMs, now)}` : "",
         updated: card.updated?.ms ? `Updated ${entryTimeLabel(card.updated.ms, now)}` : undefined,
       }}
-      outcome={history ? { label: history.outcomeLabel, summary: history.outcomeSummary } : null}
+      outcome={history ? { kind: history.outcomeKind, label: history.outcomeLabel, summary: history.outcomeSummary } : null}
       decide={
         decides && !offer.settled
           ? {
@@ -415,6 +447,8 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
                   offer.isInfo ? null : closedEntryNotice(history?.outcomeKind)
                 ) : from === "others" ? (
                   "Waiting on someone else. Nothing to answer here."
+                ) : isArcNotice ? (
+                  "This is a notice from Arc, so there's nothing to reply to."
                 ) : decides ? (
                   "This entry takes a choice, not a reply."
                 ) : (

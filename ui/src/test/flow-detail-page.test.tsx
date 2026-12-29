@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   runsTableProps: null as Record<string, unknown> | null,
   lint: null as unknown,
   capabilities: null as unknown,
+  lintCapsCalls: [] as Array<[string, string]>,
   request: vi.fn(),
   resetChat: vi.fn(),
   projectsEnabled: true,
@@ -63,7 +64,10 @@ vi.mock("@/pages/flows/FlowRunsTable", () => ({
   },
 }));
 vi.mock("@/components/flowdown/useFlowdownLintAndCaps", () => ({
-  useFlowdownLintAndCaps: () => ({ lint: state.lint, capabilities: state.capabilities, loading: false, error: null, refresh: vi.fn() }),
+  useFlowdownLintAndCaps: (workspaceId: string, path: string) => {
+    state.lintCapsCalls.push([workspaceId, path]);
+    return { lint: state.lint, capabilities: state.capabilities, loading: false, error: null, refresh: vi.fn() };
+  },
 }));
 vi.mock("@/components/projects/EntityProjectsTab", () => ({
   EntityProjectsTab: ({ entityId }: { entityId: string }) => <div>Projects of {entityId}</div>,
@@ -144,6 +148,7 @@ beforeEach(() => {
   state.runsTableProps = null;
   state.lint = null;
   state.capabilities = null;
+  state.lintCapsCalls = [];
   state.request.mockReset().mockResolvedValue({ ok: true, payload: { run: { id: "run-9" } } });
   state.projectsEnabled = true;
 });
@@ -218,6 +223,21 @@ describe("A flow's own page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run" }));
     expect(await screen.findByRole("dialog")).toHaveTextContent("Run Refund check");
     expect(state.request).not.toHaveBeenCalled();
+  });
+
+  it("ignores a deleted flow's retired build when a new flow shares its name", () => {
+    state.activity = {
+      builds: [{ ...BUILD, retiredAt: "2026-10-03T00:00:00Z" }],
+      runs: [],
+      asks: [],
+      buildsLoaded: true,
+    };
+    renderPage("/manage/flows/flow/ws-a/Refund%20check");
+    expect(screen.getAllByText("Not accepted yet").length).toBeGreaterThan(0);
+    expect(screen.getByText(/No accepted build yet\./)).toBeInTheDocument();
+    expect(screen.queryByText("build-7")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("keeps its tabs in the path, and hands its Runs tab this flow", () => {
@@ -317,5 +337,28 @@ describe("A flow's own page", () => {
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete flow" }));
     await waitFor(() => expect(state.deleteFlow).toHaveBeenCalled());
     expect(screen.getByTestId("location")).toHaveTextContent("/manage/flows/flow/ws-a/Refund%20check");
+  });
+
+  it("shows the workspace-relative path, Files link and lint path for a project workspace flow", () => {
+    const projectUuid = "a1b2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c";
+    state.flows = [{
+      ...FLOW,
+      workspaceId: "ws-proj",
+      workspaceName: "Operations",
+      name: "Room check",
+      path: `/home/u/workspaces/projects/${projectUuid}/flows/room-check/FLOW.md`,
+    }];
+    const { unmount } = renderPage("/manage/flows/flow/ws-proj/Room%20check");
+    const metaLink = screen.getByRole("link", { name: "flows/room-check/FLOW.md" });
+    expect(metaLink).toHaveAttribute("href", "/workspaces/ws-proj?path=flows%2Froom-check");
+    expect(metaLink).toHaveAttribute("title", "flows/room-check/FLOW.md");
+    unmount();
+
+    renderPage("/manage/flows/flow/ws-proj/Room%20check/definition");
+    const fileCard = screen.getByRole("heading", { name: "File" }).closest("section")!;
+    expect(within(fileCard).getByText("flows/room-check/FLOW.md")).toBeInTheDocument();
+    expect(within(fileCard).getByRole("link", { name: /Show in Files/ }))
+      .toHaveAttribute("href", "/workspaces/ws-proj?path=flows%2Froom-check");
+    expect(state.lintCapsCalls).toContainEqual(["ws-proj", "flows/room-check/FLOW.md"]);
   });
 });

@@ -285,6 +285,37 @@ describe("restore-state: after the parts arrive", () => {
     expect(run([...arrived, { type: "server/status", status: previewed([]) }], initialRestoreState("chosen")).phase).toBe("merge");
   });
 
+  it("offers Import chosen items on a backup that is too old for a full restore", () => {
+    const tooOld = run([
+      ...arrived,
+      { type: "server/status", status: previewed([{ code: "too_old", detail: { instanceOnly: true } }]) },
+    ]);
+    expect(tooOld.phase).toBe("tooOld");
+    expect(restoreReducer(tooOld, { type: "merge/open" }).phase).toBe("merge");
+    expect(
+      run(
+        [...arrived, { type: "server/status", status: previewed([{ code: "too_old", detail: null }]) }],
+        initialRestoreState("chosen"),
+      ).phase,
+    ).toBe("merge");
+    // A real non-instance blocker still stops Import chosen items even when the backup is also too old.
+    expect(
+      run(
+        [
+          ...arrived,
+          {
+            type: "server/status",
+            status: previewed([
+              { code: "too_old", detail: { instanceOnly: true } },
+              { code: "wont_fit", detail: null },
+            ]),
+          },
+        ],
+        initialRestoreState("chosen"),
+      ).phase,
+    ).toBe("wontFit");
+  });
+
   it("restores, restarts once when the connection drops, then is done", () => {
     const applying = run([...arrived, { type: "server/status", status: status({ status: "applying", phase: "applying" }) }]);
     expect(applying.phase).toBe("restoring");
@@ -317,6 +348,41 @@ describe("restore-state: after the parts arrive", () => {
       restarting: true,
     });
     expect(live.phase).toBe("done");
+  });
+
+  it("ticks the Go live checklist item on golive/done and leaves it open on golive/failed", () => {
+    const checklist = [
+      { kind: "goLive" as const, label: "Make sure the old Arc is stopped, then press Go live", link: null, done: false, detail: null },
+      { kind: "webhookUrl" as const, label: "Update webhook URLs", link: null, done: false, detail: null },
+    ];
+    const done = run([
+      ...arrived,
+      { type: "server/status", status: status({ status: "applied", phase: "done", checklist }) },
+    ]);
+
+    const failed = restoreReducer(restoreReducer(done, { type: "golive/start" }), {
+      type: "golive/failed",
+      message: "Go live refused",
+    });
+    expect(failed.server?.checklist[0].done).toBe(false);
+    expect(failed.server?.checklist[1].done).toBe(false);
+
+    const live = restoreReducer(restoreReducer(done, { type: "golive/start" }), {
+      type: "golive/done",
+      enabled: [{ kind: "scheduledTask", id: "t1" }],
+      failed: [],
+      restarting: false,
+    });
+    expect(live.server?.checklist[0].done).toBe(true);
+    expect(live.server?.checklist[1].done).toBe(false);
+
+    // An older in-flight status poll for the same import cannot untick Go live.
+    const afterStalePoll = restoreReducer(live, {
+      type: "server/status",
+      status: status({ status: "applied", phase: "done", checklist }),
+    });
+    expect(afterStalePoll.server?.checklist[0].done).toBe(true);
+    expect(afterStalePoll.server?.checklist[1].done).toBe(false);
   });
 
   it("offers Go live on a restore that finished with steps to look at, and only then Start over", () => {

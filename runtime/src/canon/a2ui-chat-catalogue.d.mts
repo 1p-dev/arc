@@ -225,6 +225,12 @@ export interface ChoiceRevealReading {
 }
 /** Null when the reveal does not read; the pick is a string (the web) or a list (a channel). */
 export function readChoiceReveal(reveal: unknown, value: unknown): ChoiceRevealReading | null;
+/** Whether a ChoiceCards' `children` draw only links and buttons, so the option keeps its own fields above them. */
+export function childrenOnlyControls(
+  children: unknown,
+  get: (id: string) => { component: string; child?: unknown; children?: unknown } | undefined,
+  depth?: number,
+): boolean;
 /** Whether a card holds a question with an action whose answer has been shown: a reveal that reads and a pick, by absolute paths. */
 export function choiceRevealed(card: unknown, data: unknown): boolean;
 /**

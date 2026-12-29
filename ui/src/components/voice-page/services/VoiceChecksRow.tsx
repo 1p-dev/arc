@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { CheckCircle2, CircleDashed, Info, Loader2, XCircle, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ExpandingBody } from "@/components/ui/ExpandingBody";
 import { cn } from "@/lib/utils";
 import type { VoiceServicePart } from "../voice-page-tabs";
 import { VoiceSettingRow } from "../VoiceSettingRow";
@@ -10,8 +11,8 @@ import { useVoiceChecks, type VoiceCheckState } from "./useVoiceChecks";
 const LOOK: Record<VoiceCheckState, { icon: LucideIcon; tone: string; words: string }> = {
   waiting: { icon: CircleDashed, tone: "text-muted-foreground", words: "Waiting" },
   running: { icon: Loader2, tone: "animate-spin text-muted-foreground", words: "Checking" },
-  ok: { icon: CheckCircle2, tone: "text-[hsl(var(--status-done))]", words: "Fine" },
-  note: { icon: Info, tone: "text-[hsl(var(--status-warn))]", words: "Fine, with a note" },
+  ok: { icon: CheckCircle2, tone: "text-[hsl(var(--tone-success-fg))]", words: "Fine" },
+  note: { icon: Info, tone: "text-[hsl(var(--tone-warning-fg))]", words: "Fine, with a note" },
   failed: { icon: XCircle, tone: "text-destructive", words: "Failed" },
   skipped: { icon: CircleDashed, tone: "text-muted-foreground", words: "Not checked" },
 };
@@ -81,29 +82,31 @@ export function VoiceChecksRow({ open, onToggle }: { open: boolean; onToggle: (p
             </Button>
           </>
         }
-      >
-        {open ? (
-          <div id={detailsId} className="space-y-2">
-            <ul className="space-y-2">
-              {checks.map((entry) => {
-                const { icon: Icon, tone, words } = LOOK[entry.state];
-                return (
-                  <li key={entry.label} data-voice-check={entry.state} className="flex items-start gap-2 text-xs leading-[18px]">
-                    <Icon aria-hidden="true" className={cn("mt-px h-4 w-4 shrink-0", tone)} />
-                    <span className="min-w-0">
-                      <span className="text-foreground">{entry.label}</span>
-                      <span className="sr-only">: {words}</span>
-                      {entry.ms !== undefined ? <span className="text-muted-foreground"> · {entry.ms} ms</span> : null}
-                      {entry.detail ? <span className="block break-words text-muted-foreground">{entry.detail}</span> : null}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-            {version ? <p className="text-xs text-muted-foreground">Voice service version {version}.</p> : null}
-          </div>
-        ) : null}
-      </VoiceSettingRow>
+        // `under`, not `children`: those stand 12px down even when nothing is open.
+        under={
+          <ExpandingBody open={open} className="pt-3">
+            <div id={detailsId} className="space-y-2">
+              <ul className="space-y-2">
+                {checks.map((entry) => {
+                  const { icon: Icon, tone, words } = LOOK[entry.state];
+                  return (
+                    <li key={entry.label} data-voice-check={entry.state} className="flex items-start gap-2 text-xs leading-[18px]">
+                      <Icon aria-hidden="true" className={cn("mt-px h-4 w-4 shrink-0", tone)} />
+                      <span className="min-w-0">
+                        <span className="text-foreground">{entry.label}</span>
+                        <span className="sr-only">: {words}</span>
+                        {entry.ms !== undefined ? <span className="text-muted-foreground"> · {entry.ms} ms</span> : null}
+                        {entry.detail ? <span className="block break-words text-muted-foreground">{entry.detail}</span> : null}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+              {version ? <p className="text-xs text-muted-foreground">Voice service version {version}.</p> : null}
+            </div>
+          </ExpandingBody>
+        }
+      />
     </div>
   );
 }

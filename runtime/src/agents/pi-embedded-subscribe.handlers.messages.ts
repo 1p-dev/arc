@@ -3,6 +3,7 @@ import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-p
 import { parseReplyDirectives } from "../auto-reply/reply/reply-directives.js";
 import { SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
+import { noteAgentRunWorkStarted } from "../infra/agent-run-work.js";
 import { createInlineCodeState } from "../markdown/code-spans.js";
 import { readSystemEntryType } from "../sessions/system-entry-reader.js";
 import { isTeamChatGuidanceSystemEntry } from "../sessions/team-chat.js";
@@ -293,6 +294,10 @@ export function handleMessageUpdate(
     ctx.state.lastStreamedAssistant = next;
     if (!holdSilentPrefix) {
       ctx.state.lastStreamedAssistantCleaned = cleanedText;
+    }
+
+    if (shouldEmit) {
+      noteAgentRunWorkStarted(ctx.params.runId, "answer");
     }
 
     if (shouldEmit && !ctx.params.suppressAssistantDisplay) {

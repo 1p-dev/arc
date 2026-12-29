@@ -94,6 +94,7 @@ function fmtTokens(n: number | null): string {
   return `${(n / 1_000_000).toFixed(1)}M`;
 }
 
+/** One row of a card's list: a line above it, no surface of its own. The card's last row follows its bottom corners. */
 function Collapsible({
   title,
   badge,
@@ -107,11 +108,14 @@ function Collapsible({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="rounded-lg bg-[color-mix(in_srgb,hsl(var(--muted))_30%,hsl(var(--card)))] shadow-surface">
+    <div className="border-t border-[hsl(var(--divider))] last:rounded-b-lg">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center gap-2 px-4 py-3 text-sm font-semibold hover:bg-[color-mix(in_srgb,hsl(var(--muted))_50%,hsl(var(--card)))] transition-colors rounded-lg"
+        className={cn(
+          "w-full flex items-center gap-2 px-6 py-3 text-sm font-semibold hover:bg-[color-mix(in_srgb,hsl(var(--button-hover))_50%,hsl(var(--card)))] transition-colors focus-visible:outline-offset-[-2px]",
+          !open && "rounded-b-[inherit]",
+        )}
       >
         {open ? <ChevronDown className="w-4 h-4 text-muted-foreground" /> : <ChevronRight className="w-4 h-4 text-muted-foreground" />}
         <span className="flex-1 text-left text-foreground">{title}</span>
@@ -121,7 +125,7 @@ function Collapsible({
           </span>
         )}
       </button>
-      {open && <div className="border-t border-border p-4">{children}</div>}
+      {open && <div className="px-6 pb-5">{children}</div>}
     </div>
   );
 }
@@ -555,33 +559,31 @@ export default function Observe() {
                               The system prompt and the most recent user turn. Click to expand.
                             </CardDescription>
                           </CardHeader>
-                          <CardContent className="space-y-3">
-                            <Collapsible
-                              title="User prompt (last turn)"
-                              badge={`${capture.userPrompt.length} chars`}
-                              defaultOpen={true}
-                            >
-                              <div className="flex items-center justify-end mb-2">
-                                <CopyButton text={capture.userPrompt} />
-                              </div>
-                              <pre className="text-xs whitespace-pre-wrap break-words text-foreground font-mono bg-[color-mix(in_srgb,hsl(var(--muted))_20%,hsl(var(--card)))] p-3 rounded-md max-h-[40vh] overflow-y-auto">
-                                {capture.userPrompt || "(empty)"}
-                              </pre>
-                            </Collapsible>
+                          <Collapsible
+                            title="User prompt (last turn)"
+                            badge={`${capture.userPrompt.length} chars`}
+                            defaultOpen={true}
+                          >
+                            <div className="flex items-center justify-end mb-2">
+                              <CopyButton text={capture.userPrompt} />
+                            </div>
+                            <pre className="text-xs whitespace-pre-wrap break-words text-foreground font-mono bg-[color-mix(in_srgb,hsl(var(--muted))_20%,hsl(var(--card)))] p-3 rounded-md max-h-[40vh] overflow-y-auto">
+                              {capture.userPrompt || "(empty)"}
+                            </pre>
+                          </Collapsible>
 
-                            <Collapsible
-                              title="System prompt"
-                              badge={`${capture.systemPrompt.length} chars`}
-                              defaultOpen={false}
-                            >
-                              <div className="flex items-center justify-end mb-2">
-                                <CopyButton text={capture.systemPrompt} />
-                              </div>
-                              <pre className="text-xs whitespace-pre-wrap break-words text-foreground font-mono bg-[color-mix(in_srgb,hsl(var(--muted))_20%,hsl(var(--card)))] p-3 rounded-md max-h-[60vh] overflow-y-auto">
-                                {capture.systemPrompt}
-                              </pre>
-                            </Collapsible>
-                          </CardContent>
+                          <Collapsible
+                            title="System prompt"
+                            badge={`${capture.systemPrompt.length} chars`}
+                            defaultOpen={false}
+                          >
+                            <div className="flex items-center justify-end mb-2">
+                              <CopyButton text={capture.systemPrompt} />
+                            </div>
+                            <pre className="text-xs whitespace-pre-wrap break-words text-foreground font-mono bg-[color-mix(in_srgb,hsl(var(--muted))_20%,hsl(var(--card)))] p-3 rounded-md max-h-[60vh] overflow-y-auto">
+                              {capture.systemPrompt}
+                            </pre>
+                          </Collapsible>
                         </Card>
 
                         {/* Tools card */}
@@ -592,40 +594,38 @@ export default function Observe() {
                               Every tool the agent had available on this turn — name, description, and JSON schema.
                             </CardDescription>
                           </CardHeader>
-                          <CardContent>
-                            {capture.tools.length === 0 ? (
+                          {capture.tools.length === 0 ? (
+                            <CardContent>
                               <p className="text-sm text-muted-foreground">No tools loaded for this turn.</p>
-                            ) : (
-                              <div className="space-y-2">
-                                {capture.tools.map((t, i) => (
-                                  <Collapsible
-                                    key={`${t.name}:${i}`}
-                                    title={t.name}
-                                    badge={t.description.slice(0, 60) + (t.description.length > 60 ? "…" : "")}
-                                  >
-                                    <div className="space-y-3">
-                                      <div>
-                                        <div className="text-xs font-semibold text-muted-foreground mb-1">
-                                          Description
-                                        </div>
-                                        <p className="text-sm text-foreground">
-                                          {t.description || "(no description)"}
-                                        </p>
-                                      </div>
-                                      <div>
-                                        <div className="text-xs font-semibold text-muted-foreground mb-1">
-                                          Schema
-                                        </div>
-                                        <pre className="text-xs font-mono bg-[color-mix(in_srgb,hsl(var(--muted))_20%,hsl(var(--card)))] p-3 rounded-md overflow-x-auto">
-                                          {JSON.stringify(t.schema, null, 2)}
-                                        </pre>
-                                      </div>
+                            </CardContent>
+                          ) : (
+                            capture.tools.map((t, i) => (
+                              <Collapsible
+                                key={`${t.name}:${i}`}
+                                title={t.name}
+                                badge={t.description.slice(0, 60) + (t.description.length > 60 ? "…" : "")}
+                              >
+                                <div className="space-y-3">
+                                  <div>
+                                    <div className="text-xs font-semibold text-muted-foreground mb-1">
+                                      Description
                                     </div>
-                                  </Collapsible>
-                                ))}
-                              </div>
-                            )}
-                          </CardContent>
+                                    <p className="text-sm text-foreground">
+                                      {t.description || "(no description)"}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <div className="text-xs font-semibold text-muted-foreground mb-1">
+                                      Schema
+                                    </div>
+                                    <pre className="text-xs font-mono bg-[color-mix(in_srgb,hsl(var(--muted))_20%,hsl(var(--card)))] p-3 rounded-md overflow-x-auto">
+                                      {JSON.stringify(t.schema, null, 2)}
+                                    </pre>
+                                  </div>
+                                </div>
+                              </Collapsible>
+                            ))
+                          )}
                         </Card>
                       </>
                     )}

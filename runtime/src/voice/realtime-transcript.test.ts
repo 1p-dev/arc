@@ -312,6 +312,35 @@ describe("a fast-voice line spoken while a turn runs in the chat", () => {
     expect(participation.recordOperatorParticipation).not.toHaveBeenCalled();
   });
 
+  it("notes the operator's words on their own call once, never a retried line, the reply, another's call or a refused line", async () => {
+    const { listenToPersonActivity } = await import("../test-helpers/person-activity.js");
+    const heard: number[] = [];
+    const release = listenToPersonActivity((at) => heard.push(at));
+    try {
+      const operatorsCall = { ...call, transport: "pipecat", startedByOrigin: "operator" };
+      sessions.getVoiceSession.mockReturnValue(operatorsCall);
+      const at = Date.now() - 60_000;
+      queueRealtimeVoiceTranscript({ ...line, role: "user", text: "Hello", seq: 20, at });
+      await settle();
+      expect(heard).toEqual([at]);
+
+      append.appendUserTranscriptMessage.mockReturnValueOnce({ ok: true, message: { role: "user" } });
+      queueRealtimeVoiceTranscript({ ...line, role: "user", text: "Hello", seq: 20, at }); // the voice-bot's retry
+      await settle();
+      queueRealtimeVoiceTranscript({ ...line, role: "assistant", text: "Hi.", seq: 21 });
+      await settle();
+      sessions.getVoiceSession.mockReturnValue({ ...call, transport: "pipecat", startedByOrigin: "api" });
+      queueRealtimeVoiceTranscript({ ...line, role: "user", text: "Someone else's call", seq: 22 });
+      await settle();
+      sessions.getVoiceSession.mockReturnValue(undefined);
+      queueRealtimeVoiceTranscript({ ...line, role: "user", text: "hi", seq: 23 });
+      await settle();
+      expect(heard).toEqual([at]);
+    } finally {
+      release();
+    }
+  });
+
   it("is refused at once, not queued, when there is no live Fast voice call or the line is malformed", () => {
     sessions.getVoiceSession.mockReturnValue(undefined);
     expect(queueRealtimeVoiceTranscript({ ...line, role: "user", text: "hi", seq: 0 })).toMatchObject({

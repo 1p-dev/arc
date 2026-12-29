@@ -1,4 +1,3 @@
-import type { CSSProperties } from "react";
 import { ExternalLink, HelpCircle, LayoutDashboard, LogOut, SunMoon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
@@ -16,9 +15,8 @@ const SEGMENT_TOUCH_REACH = "relative after:absolute after:inset-x-0 after:-inse
 
 export interface AccountPanelFootProps {
   drawer: boolean;
-  /** The panel's side padding, and on a phone its bottom safe area. */
+  /** The panel's side padding. */
   className?: string;
-  style?: CSSProperties;
   onClose: () => void;
   onHelp?: () => void;
   onLogout: () => void | Promise<void>;
@@ -30,14 +28,14 @@ export interface AccountPanelFootProps {
  * (its red read at about 1.3:1 in dark, where --destructive is a deep red meant as a fill). Choosing a theme keeps
  * the panel open, so the change is seen; everything else closes it.
  */
-export function AccountPanelFoot({ drawer, className, style, onClose, onHelp, onLogout }: AccountPanelFootProps) {
+export function AccountPanelFoot({ drawer, className, onClose, onHelp, onLogout }: AccountPanelFootProps) {
   const helpUrl = useHelpUrl();
   // An installation with its own passwords has no dashboard to go to.
   const signInMode = useSignInMode();
   const { theme, setTheme } = useTheme();
   const row = cn(ROW, drawer ? "min-h-11" : "min-h-9");
   return (
-    <div data-account-panel-foot className={cn("flex shrink-0 flex-col gap-0.5 pt-1", className)} style={style}>
+    <div data-account-panel-foot className={cn("flex shrink-0 flex-col gap-0.5 bg-background pt-1", className)}>
       <div className={cn("flex items-center gap-2.5 px-2.5", drawer ? "min-h-11" : "min-h-9")}>
         <SunMoon className={ICON} strokeWidth={ICON_STROKE} aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate text-sm">Theme</span>

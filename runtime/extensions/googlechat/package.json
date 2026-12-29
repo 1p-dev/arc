@@ -2,7 +2,7 @@
   "name": "@1p-dev/googlechat",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One Google Chat channel plugin",
+  "description": "Google Chat channel for Arc",
   "type": "module",
   "dependencies": {
     "google-auth-library": "^10.7.0"

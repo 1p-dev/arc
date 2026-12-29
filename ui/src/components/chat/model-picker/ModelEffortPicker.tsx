@@ -78,7 +78,11 @@ function ModelEffortPickerImpl({
   const { mobile, sidekickPanel } = useSurface();
   const stacked = mobile || sidekickPanel;
   const [open, setOpen] = useState(false);
-  const [info, setInfo] = useState<{ model: ModelChoice; accountKind: AccountKind | undefined } | null>(null);
+  const [info, setInfo] = useState<{
+    model: ModelChoice;
+    accountKind: AccountKind | undefined;
+    offInArc?: boolean;
+  } | null>(null);
   const [handoff] = useState(() => getSidebarChatControlsHandoff());
   const searchRef = useRef<HTMLInputElement>(null);
   const providersRef = useRef<HTMLDivElement>(null);
@@ -143,7 +147,7 @@ function ModelEffortPickerImpl({
       currentSessionTokens={currentSessionTokens}
       onCompactRequest={onCompactRequest}
       onClose={() => setOpen(false)}
-      onMoreDetails={(model, accountKind) => setInfo({ model, accountKind })}
+      onMoreDetails={(model, accountKind, options) => setInfo({ model, accountKind, offInArc: options?.offInArc })}
       disableRunOn={disableRunOn}
       harnessChatKey={harnessChatKey}
       onNewChat={onNewChat}
@@ -157,6 +161,7 @@ function ModelEffortPickerImpl({
       model={info.model}
       subscription={info.accountKind === "subscription"}
       accountKind={info.accountKind}
+      offInArc={info.offInArc}
       onClose={() => setInfo(null)}
       // Inside the dialog, not on the body: Radix keeps the pointer and the
       // focus within an open modal, so a card portalled to the body would be

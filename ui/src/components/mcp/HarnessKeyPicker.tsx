@@ -108,16 +108,23 @@ function keySummary(key: HarnessKeyRecord): string {
   return `${scopes} · ${used}`;
 }
 
+/** The part under the key chooser: a filled panel, or a line above it where a card already holds the picker. */
+const PART_PANEL = "rounded-xl bg-[color-mix(in_srgb,hsl(var(--muted))_60%,hsl(var(--card)))] p-4";
+const PART_FLUSH = "border-t border-[hsl(var(--divider))] pt-4";
+
 export function HarnessKeyPicker({
   keys,
   choice,
   onKeysChanged,
+  flush = false,
 }: {
   /** The instance's live harness keys; null while loading. */
   keys: HarnessKeyRecord[] | null;
   choice: HarnessKeyChoice;
   /** Called after a key is made or reissued, for a list to refetch. */
   onKeysChanged?: () => void;
+  /** The picker stands in a card, so it draws no panel of its own. */
+  flush?: boolean;
 }) {
   // A key just made may not be in the list yet; the record it came back with stands in.
   const listed = keys ?? [];
@@ -170,6 +177,7 @@ export function HarnessKeyPicker({
 
       {shown === NEW_KEY_CHOICE ? (
         <CreateKeyForm
+          flush={flush}
           onCreated={(issued) => {
             holdNow({ ...issued, how: "created" });
             onKeysChanged?.();
@@ -190,6 +198,7 @@ export function HarnessKeyPicker({
         <ExistingKey
           key={record.id}
           record={record}
+          flush={flush}
           onPasted={(token) => holdNow({ record, token, how: "pasted" })}
           onReissued={(issued) => {
             holdNow({ ...issued, how: "reissued" });
@@ -201,7 +210,13 @@ export function HarnessKeyPicker({
   );
 }
 
-function CreateKeyForm({ onCreated }: { onCreated: (issued: { record: HarnessKeyRecord; token: string }) => void }) {
+function CreateKeyForm({
+  flush,
+  onCreated,
+}: {
+  flush: boolean;
+  onCreated: (issued: { record: HarnessKeyRecord; token: string }) => void;
+}) {
   const gw = useGateway();
   const ids = useId();
   const [name, setName] = useState("");
@@ -241,7 +256,7 @@ function CreateKeyForm({ onCreated }: { onCreated: (issued: { record: HarnessKey
   return (
     <form
       onSubmit={(event) => void create(event)}
-      className="space-y-4 rounded-xl bg-[color-mix(in_srgb,hsl(var(--muted))_60%,hsl(var(--card)))] p-4"
+      className={cn("space-y-4", flush ? PART_FLUSH : PART_PANEL)}
       aria-label="Create a harness key"
       data-harness-key-create
     >
@@ -345,10 +360,12 @@ function CreateKeyForm({ onCreated }: { onCreated: (issued: { record: HarnessKey
 
 function ExistingKey({
   record,
+  flush,
   onPasted,
   onReissued,
 }: {
   record: HarnessKeyRecord;
+  flush: boolean;
   onPasted: (token: string) => void;
   onReissued: (issued: { record: HarnessKeyRecord; token: string }) => void;
 }) {
@@ -372,7 +389,7 @@ function ExistingKey({
   };
 
   return (
-    <div className="space-y-3 rounded-xl bg-[color-mix(in_srgb,hsl(var(--muted))_60%,hsl(var(--card)))] p-4" data-harness-key-existing={record.id}>
+    <div className={cn("space-y-3", flush ? PART_FLUSH : PART_PANEL)} data-harness-key-existing={record.id}>
       <p className="text-xs text-muted-foreground">
         {keySummary(record)}. Arc keeps only a fingerprint of a key, so it cannot show this one again: paste the key
         you saved, or reissue it.

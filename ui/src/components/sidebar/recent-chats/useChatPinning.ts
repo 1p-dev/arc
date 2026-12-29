@@ -31,6 +31,7 @@ export interface ChatPinning {
 
 export function useChatPinning({
   serverPinnedSessions,
+  allServerPinnedKeys,
   sessions,
   pinnedOrder,
   availableSessionsRef,
@@ -40,6 +41,10 @@ export function useChatPinning({
   /** Pinned rows from the dedicated `isPinned: true` query, so they are not
    *  limited to the recent-chats window. */
   serverPinnedSessions: TaggedSessionRow[];
+  /** Every pinned chat's key from the server, including pins hidden by the
+   *  active filter (such as read pins under Unread), so row menus still know
+   *  they are pinned. */
+  allServerPinnedKeys?: ReadonlySet<string>;
   sessions: TaggedSessionRow[];
   pinnedOrder: readonly string[];
   /** By ref, not by value: the map is derived downstream of the pinned keys
@@ -52,11 +57,14 @@ export function useChatPinning({
   const gw = useContext(GatewayContext);
   const pinnedKeys = useMemo(() => {
     const keys = new Set(serverPinnedSessions.map((s) => s.key));
+    if (allServerPinnedKeys) {
+      for (const key of allServerPinnedKeys) keys.add(key);
+    }
     for (const session of sessions) {
       if (session.isPinned) keys.add(session.key);
     }
     return keys;
-  }, [serverPinnedSessions, sessions]);
+  }, [allServerPinnedKeys, serverPinnedSessions, sessions]);
 
   const [optimisticPins, setOptimisticPins] = useState<Set<string>>(new Set());
   const [optimisticUnpins, setOptimisticUnpins] = useState<Set<string>>(new Set());

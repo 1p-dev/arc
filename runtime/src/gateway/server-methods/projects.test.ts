@@ -2,8 +2,18 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
-import { DEFAULT_PROJECT_ID, setSessionProjectId, setSystemAgentIds } from "../../projects/store.js";
+import { onAppsChanged } from "../../apps/events.js";
+import { createAppsRail } from "../../apps/rail-store.js";
+import { APP_RAIL_PREFS_KEY } from "../../apps/rail.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import {
+  DEFAULT_PROJECT_ID,
+  listPinnedProjectIds,
+  setProjectPinned,
+  setSessionProjectId,
+  setSystemAgentIds,
+} from "../../projects/store.js";
+import { readUiPrefs, updateUiPref } from "../../ui-prefs/store.js";
 import { listGatewayMethods } from "../server-methods-list.js";
 import { projectsHandlers } from "./projects.js";
 
@@ -343,5 +353,64 @@ describe("project gateway handlers", () => {
         entityId: "passthrough",
       }),
     ).toMatchObject({ ok: false, error: { message: "project_entity_membership_immutable" } });
+  });
+
+  it("syncs explicit project.pin.set acts to apps.rail without pulling in pre-ribbon pins or new projects", async () => {
+    const pre = await call("project.create", { name: "Pre Ribbon" });
+    const preId = (pre.payload as { project: { id: string } }).project.id;
+    // Simulates a pin stored before the ribbon existed (no apps.rail row).
+    setProjectPinned(preId, true);
+
+    const fresh = await call("project.create", { name: "Newly Made" });
+    const freshId = (fresh.payload as { project: { id: string } }).project.id;
+    const rail = createAppsRail();
+    expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toBeUndefined();
+    expect(rail.full().map((e) => e.ref)).toEqual(["chats", "inbox", "dashboard", "manage", "all"]);
+
+    // Unpinning a pre-ribbon pin on a new ribbon keeps apps.rail absent.
+    expect(await call("project.pin.set", { projectId: preId, pinned: false })).toMatchObject({ ok: true });
+    expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toBeUndefined();
+
+    // Explicitly pinning freshId puts only freshId on the ribbon and emits apps.changed.
+    setProjectPinned(preId, true);
+    let appsEvents = 0;
+    const off = onAppsChanged(() => {
+      appsEvents += 1;
+    });
+    try {
+      expect(await call("project.pin.set", { projectId: freshId, pinned: true })).toMatchObject({ ok: true });
+      expect(appsEvents).toBe(1);
+      expect(rail.full().map((e) => e.ref)).toEqual(["chats", "inbox", "dashboard", "manage", "all", freshId]);
+      expect(rail.full().map((e) => e.ref)).not.toContain(preId);
+
+      // Explicitly unpinning removes it from the ribbon too.
+      expect(await call("project.pin.set", { projectId: freshId, pinned: false })).toMatchObject({ ok: true });
+      expect(appsEvents).toBe(2);
+      expect(rail.full().map((e) => e.ref)).toEqual(["chats", "inbox", "dashboard", "manage", "all"]);
+
+      // An unreadable apps.rail row refuses and rolls back is_pinned instead of diverging or overwriting apps.rail.
+      updateUiPref(APP_RAIL_PREFS_KEY, () => "broken");
+      expect(await call("project.pin.set", { projectId: freshId, pinned: true })).toMatchObject({ ok: false });
+      expect(listPinnedProjectIds()).not.toContain(freshId);
+      expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toBe("broken");
+
+      // A failing second write (ui_preferences) inside the shared transaction rolls back is_pinned too.
+      updateUiPref(APP_RAIL_PREFS_KEY, () => null);
+      const db = getPlayerOneDb();
+      db.exec(`
+        CREATE TRIGGER fail_pin_rail BEFORE INSERT ON ui_preferences
+        WHEN NEW.key = '${APP_RAIL_PREFS_KEY}'
+        BEGIN SELECT RAISE(ABORT, 'rail_tx_boom'); END;
+      `);
+      try {
+        expect(await call("project.pin.set", { projectId: freshId, pinned: true })).toMatchObject({ ok: false });
+        expect(listPinnedProjectIds()).not.toContain(freshId);
+        expect(readUiPrefs()[APP_RAIL_PREFS_KEY]).toBeUndefined();
+      } finally {
+        db.exec("DROP TRIGGER IF EXISTS fail_pin_rail");
+      }
+    } finally {
+      off();
+    }
   });
 });

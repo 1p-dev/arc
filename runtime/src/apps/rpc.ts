@@ -1,10 +1,12 @@
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
-import { isOwnerOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
+import { isOperatorCaller, isOwnerOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
 import type { GatewayClient, GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { APPS_METHOD_FAILED_EVT, appsLog, safeErrorCode, type AppsLog } from "./apps-log.js";
 import { defaultDashboardPage } from "./pages.js";
 import { appConnectionOf } from "./permissions/index.js";
 import { isAppPlace, readAppRef, readProjectId } from "./placements.js";
+import { getAppsRail, type AppsRail, type RailChangeResult } from "./rail-store.js";
+import { RAIL_ENTRY_KINDS, RAIL_OPS, readRailEntryId, type RailEntry, type RailEntryId, type RailOp } from "./rail.js";
 import type { AppsRefusal, AppsService } from "./service.js";
 import { APP_PLACES, type AppPage, type AppRef, type ArcPageId, type PageItem } from "./types.js";
 
@@ -48,6 +50,12 @@ export const APPS_PAGES_METHODS = [
   APPS_PAGES_RESET_METHOD,
 ] as const;
 
+export const APPS_RAIL_GET_METHOD = "apps.rail.get";
+export const APPS_RAIL_UPDATE_METHOD = "apps.rail.update";
+
+/** The app rail's saved order (`rail.ts`), WRITE-scoped like the pages. No app's connection calls either. */
+export const APPS_RAIL_METHODS = [APPS_RAIL_GET_METHOD, APPS_RAIL_UPDATE_METHOD] as const;
+
 /** Every apps method. Listing, reading, placements and pages (titles are workspace content) read every project's
  *  workspace, so they are WRITE, as `workspace.files.list` is (operator ruling, 20 Nov 2026); adding, copying,
  *  removing, placing and editing pages are WRITE as changes. */
@@ -61,6 +69,7 @@ export const APPS_WRITE_SCOPE_METHODS = [
   APPS_PLACE_METHOD,
   APPS_UNPLACE_METHOD,
   ...APPS_PAGES_METHODS,
+  ...APPS_RAIL_METHODS,
 ] as const;
 
 export type AppsPagesMethod = (typeof APPS_PAGES_METHODS)[number];
@@ -106,6 +115,11 @@ export type AppsPagesMethodShapes = {
   [APPS_PAGES_RESET_METHOD]: { params: AppsPagesResetParams; result: AppsPagesResetResult };
 };
 
+/** Empty when nothing is stored: the page draws the built-in order. */
+export type AppsRailGetResult = { entries: RailEntry[] };
+export type AppsRailUpdateParams = RailEntryId & { op: RailOp; before?: RailEntryId };
+export type AppsRailUpdateResult = RailChangeResult;
+
 export const SITE_SCOPE_NEEDS_OPERATOR_CODE = "site_scope_needs_operator";
 
 const SITE_SCOPE_NEEDS_OPERATOR: AppsRefusal = {
@@ -137,7 +151,21 @@ function hasSiteScopeItem(items: unknown): boolean {
   );
 }
 
+/** Whether this stored page has a whole-site tab, which only the owner operator's own connection may keep in a write. */
+async function pageHasSiteScope(service: AppsService, id: string): Promise<boolean> {
+  const page = (await service.listPages()).find((entry) => entry.id === id);
+  return page !== undefined && hasSiteScopeItem(page.items);
+}
+
 class BadParams extends Error {}
+
+function railEntry(value: unknown, field: string): RailEntryId {
+  const parsed = readRailEntryId(value);
+  if (!parsed) {
+    throw new BadParams(`${field} must be a kind (${RAIL_ENTRY_KINDS.join(", ")}) and the ref of one`);
+  }
+  return parsed;
+}
 
 function ref(value: unknown, field = "ref"): AppRef {
   const parsed = readAppRef(value);
@@ -165,8 +193,13 @@ function projectIds(value: unknown): string[] {
   return value.map(projectId);
 }
 
-export function createAppsHandlers(params: { service: () => AppsService; log?: AppsLog }): GatewayRequestHandlers {
+export function createAppsHandlers(params: {
+  service: () => AppsService;
+  rail?: () => AppsRail;
+  log?: AppsLog;
+}): GatewayRequestHandlers {
   const log = params.log ?? appsLog();
+  const rail = params.rail ?? getAppsRail;
   const handle =
     (
       method: string,
@@ -314,11 +347,8 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
           if (hasSiteScopeItem(p.items)) {
             return SITE_SCOPE_NEEDS_OPERATOR;
           }
-        } else {
-          const existing = (await service.listPages()).find((page) => page.id === p.id);
-          if (existing && hasSiteScopeItem(existing.items)) {
-            return SITE_SCOPE_NEEDS_OPERATOR;
-          }
+        } else if (await pageHasSiteScope(service, p.id)) {
+          return SITE_SCOPE_NEEDS_OPERATOR;
         }
       }
       if (client && !isOwnerOperatorCaller(client)) {
@@ -352,6 +382,31 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
         return OWNER_ONLY_APP_MUTATION;
       }
       return service.resetPage(p.id !== undefined ? { id: p.id } : {});
+    }),
+    [APPS_RAIL_GET_METHOD]: handle(APPS_RAIL_GET_METHOD, async () => ({ entries: rail().read() })),
+    [APPS_RAIL_UPDATE_METHOD]: handle(APPS_RAIL_UPDATE_METHOD, async (p, service, client) => {
+      if (client && !isOwnerOperatorCaller(client)) {
+        return {
+          ok: false,
+          code: "owner_only",
+          message: "Only an owner connection may change the bar of icons on the left.",
+        } satisfies AppsRefusal;
+      }
+      const op = RAIL_OPS.find((known) => known === p.op);
+      if (!op) {
+        throw new BadParams(`op must be one of ${RAIL_OPS.join(", ")}`);
+      }
+      const entry = railEntry(p, "the entry");
+      const before = p.before !== undefined ? railEntry(p.before, "before") : undefined;
+      // Adding or removing a page writes it (`onMenu`), so the rule of `apps.pages.update` holds here as well.
+      const writesPage = entry.kind === "page" && op !== "move";
+      if (writesPage && !canWriteSiteScope(client) && (await pageHasSiteScope(service, entry.ref))) {
+        return SITE_SCOPE_NEEDS_OPERATOR;
+      }
+      return rail().change(
+        { op, entry, ...(before ? { before } : {}) },
+        { addedBy: isOperatorCaller(client) ? "person" : "system", pages: service },
+      );
     }),
   };
 }

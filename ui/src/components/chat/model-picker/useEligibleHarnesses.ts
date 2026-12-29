@@ -39,6 +39,17 @@ export function refusedOverOwnSignIn(row: Pick<EligibleHarnessWireRow, "eligible
   return !row.eligible && ([refused, resting, held] as string[]).includes(row.code ?? "");
 }
 
+/**
+ * The `code` of a harness whose account pool's sign-in for this chat is at its limit, or held for its quota
+ * (`runtime/src/gateway/harness-pool/allowed-harnesses.ts`, `buildWaitRefusal`).
+ */
+export const POOL_SIGN_IN_RESTING_CODE = "pool_sign_in_resting";
+
+/** Whether a harness is refused only until its pool's sign-in is past its limit, which passes by itself. */
+export function refusedWhilePoolSignInRests(row: Pick<EligibleHarnessWireRow, "eligible" | "code">): boolean {
+  return !row.eligible && row.code === POOL_SIGN_IN_RESTING_CODE;
+}
+
 export interface EligibleHarnessesResponse {
   entry?: string;
   model?: string;
@@ -249,6 +260,16 @@ export function eligibleHarnessesRequestParams(
   return params;
 }
 
+type EligibleHarnessesSettled = {
+  key: string;
+  gateway: ReturnType<typeof useGateway>;
+  data: EligibleHarnessesResponse | null;
+  antigravityDetail: string | undefined;
+  error: string | null;
+};
+
+const DISCONNECTED_ERROR = "Disconnected from Arc. Reconnect to check where this chat can run.";
+
 /**
  * Reads `routing.eligibleHarnesses` on the operator's connection for the new-chat
  * Run on picker. Re-reads whenever the highlighted model, agent, project, pool, or
@@ -264,27 +285,33 @@ export function useEligibleHarnesses({
   refreshKey,
 }: UseEligibleHarnessesParams): UseEligibleHarnessesResult {
   const gateway = useGateway();
+  const status = gateway?.status;
   const revision = useModelCatalogRevision();
-  const [data, setData] = useState<EligibleHarnessesResponse | null>(null);
-  const [antigravityDetail, setAntigravityDetail] = useState<string | undefined>(undefined);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const connected = Boolean(gateway && status === "connected");
+  const requestKey =
+    enabled && connected
+      ? JSON.stringify([
+          entry ?? null,
+          agentId ?? null,
+          projectId ?? null,
+          poolId ?? null,
+          requirePool,
+          refreshKey ?? null,
+          revision,
+        ])
+      : null;
+
+  const [settled, setSettled] = useState<EligibleHarnessesSettled | null>(null);
   const seqRef = useRef(0);
 
+  if (!requestKey && settled !== null) {
+    setSettled(null);
+  }
+
   useEffect(() => {
-    if (!enabled) return;
-    if (!gateway || gateway.status !== "connected") {
-      setData(null);
-      setAntigravityDetail(undefined);
-      setLoading(false);
-      setError("Disconnected from Arc. Reconnect to check where this chat can run.");
-      return;
-    }
+    if (!requestKey || !gateway) return;
 
     const seq = ++seqRef.current;
-    setLoading(true);
-    setError(null);
-
     const params = eligibleHarnessesRequestParams({ entry, agentId, projectId, poolId });
 
     let cancelled = false;
@@ -296,32 +323,43 @@ export function useEligibleHarnesses({
           const msg =
             (res.error as { message?: string } | undefined)?.message?.trim() ||
             "Could not check where this chat can run.";
-          setData(null);
-          setAntigravityDetail(undefined);
-          setError(msg);
-          setLoading(false);
+          setSettled({
+            key: requestKey,
+            gateway,
+            data: null,
+            antigravityDetail: undefined,
+            error: msg,
+          });
           return;
         }
         const parsed = parseEligibleHarnessesPayload(res.payload, requirePool);
         if (!parsed.ok) {
-          setData(null);
-          setAntigravityDetail(undefined);
-          setError(parsed.error);
-          setLoading(false);
+          setSettled({
+            key: requestKey,
+            gateway,
+            data: null,
+            antigravityDetail: undefined,
+            error: parsed.error,
+          });
           return;
         }
-        setData(parsed.data);
-        setError(null);
-        setLoading(false);
 
         const agyEligible = parsed.data.harnesses.some(
           (row) => row.harness === "antigravity" && row.eligible,
         );
         const activePoolId = parsed.data.pool?.id;
-        if (!agyEligible || !activePoolId) {
-          setAntigravityDetail(undefined);
-          return;
-        }
+        setSettled((prev) => ({
+          key: requestKey,
+          gateway,
+          data: parsed.data,
+          antigravityDetail:
+            agyEligible && activePoolId && prev?.data?.pool?.id === activePoolId
+              ? prev.antigravityDetail
+              : undefined,
+          error: null,
+        }));
+
+        if (!agyEligible || !activePoolId) return;
         // Best-effort read of the paired computer and sign-in name scoped strictly to this chat's pool.
         // Never fall back to a sign-in from another pool when `pools.list` fails or has no matching ref.
         void Promise.all([
@@ -330,14 +368,23 @@ export function useEligibleHarnesses({
         ])
           .then(([poolsRes, signInRes]) => {
             if (cancelled || seqRef.current !== seq) return;
-            setAntigravityDetail(
+            const detail =
               poolsRes.ok && signInRes.ok
                 ? pickAntigravitySignInDetailForPool(activePoolId, poolsRes.payload, signInRes.payload)
-                : undefined,
+                : undefined;
+            setSettled((prev) =>
+              prev && prev.key === requestKey && prev.gateway === gateway
+                ? { ...prev, antigravityDetail: detail }
+                : prev,
             );
           })
           .catch(() => {
-            if (!cancelled && seqRef.current === seq) setAntigravityDetail(undefined);
+            if (cancelled || seqRef.current !== seq) return;
+            setSettled((prev) =>
+              prev && prev.key === requestKey && prev.gateway === gateway
+                ? { ...prev, antigravityDetail: undefined }
+                : prev,
+            );
           });
       })
       .catch((err: unknown) => {
@@ -346,16 +393,32 @@ export function useEligibleHarnesses({
           err instanceof Error && err.message.trim()
             ? err.message.trim()
             : "Could not check where this chat can run.";
-        setData(null);
-        setAntigravityDetail(undefined);
-        setError(msg);
-        setLoading(false);
+        setSettled({
+          key: requestKey,
+          gateway,
+          data: null,
+          antigravityDetail: undefined,
+          error: msg,
+        });
       });
 
     return () => {
       cancelled = true;
     };
-  }, [enabled, entry, agentId, projectId, poolId, requirePool, refreshKey, gateway, revision]);
+  }, [requestKey, entry, agentId, projectId, poolId, requirePool, gateway]);
 
-  return { data, antigravityDetail, loading, error };
+  if (!enabled) {
+    return { data: null, antigravityDetail: undefined, loading: false, error: null };
+  }
+  if (!connected) {
+    return { data: null, antigravityDetail: undefined, loading: false, error: DISCONNECTED_ERROR };
+  }
+
+  const current = settled && settled.key === requestKey && settled.gateway === gateway ? settled : null;
+  return {
+    data: current ? current.data : (settled?.data ?? null),
+    antigravityDetail: current ? current.antigravityDetail : settled?.antigravityDetail,
+    loading: current === null,
+    error: current ? current.error : null,
+  };
 }

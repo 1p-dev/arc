@@ -50,7 +50,7 @@ const ALERTS_ASSIST_DEF = defineAssist({
   summary:
     "The Alerts page: named notification modes, live channel availability and per-row testing, plus recent history.",
   context:
-    "This page manages the operator's notification modes (Current, Work, Home, Travelling, Sleep, and custom modes) and their contact card's alert channels. " +
+    "This page manages the operator's notification modes (Current, Work, Home, Travelling, Away, Sleep, and custom modes) and their contact card's alert channels. " +
     "The `communication` skill covers switching or editing modes with `notification_modes`, asking questions with `operator_ask` / `questions`, and sending notices with `operator_notify`. " +
     "In the history, `Via` is where each answer came from; an answer a connected coding tool gave on the operator's behalf reads `MCP · <its name>`.",
   panel: {

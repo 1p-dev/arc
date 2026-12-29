@@ -351,7 +351,7 @@ describe("agentCommand removed user pin preservation and live pin source fidelit
                   sessionId: `s-allow-${mode}`,
                   updatedAt: Date.now(),
                   providerOverride: "anthropic",
-                  modelOverride: "claude-opus-5-5",
+                  modelOverride: "claude-opus-5-6",
                   authProfileOverride: removedProfile,
                   authProfileOverrideSource: "user",
                 }
@@ -359,7 +359,7 @@ describe("agentCommand removed user pin preservation and live pin source fidelit
                   sessionId: `s-allow-${mode}`,
                   updatedAt: Date.now(),
                   providerOverride: "anthropic",
-                  modelOverride: `claude-opus-5-5@${removedProfile}`,
+                  modelOverride: `claude-opus-5-6@${removedProfile}`,
                 },
         };
         fs.mkdirSync(path.dirname(storePath), { recursive: true });
@@ -410,9 +410,9 @@ describe("agentCommand removed user pin preservation and live pin source fidelit
         const persisted = loadSessionStore(storePath, "test");
         if (mode === "authProfileOverride") {
           expect(persisted[sessionKey]?.authProfileOverride).toBe(removedProfile);
-          expect(persisted[sessionKey]?.modelOverride).toBe("claude-opus-5-5");
+          expect(persisted[sessionKey]?.modelOverride).toBe("claude-opus-5-6");
         } else {
-          expect(persisted[sessionKey]?.modelOverride).toBe(`claude-opus-5-5@${removedProfile}`);
+          expect(persisted[sessionKey]?.modelOverride).toBe(`claude-opus-5-6@${removedProfile}`);
         }
       });
     }
@@ -1257,7 +1257,7 @@ describe("agentCommand removed user pin preservation and live pin source fidelit
 
   it.each([
     { what: "an account", model: undefined },
-    { what: "a model and an account", model: "claude-opus-5-5" },
+    { what: "a model and an account", model: "claude-opus-5-6" },
   ])(
     "records that another account answers while the router doesn't list the pick of $what, and clears it when it is back",
     async ({ model }) => {
@@ -1311,7 +1311,7 @@ describe("agentCommand removed user pin preservation and live pin source fidelit
           flushRouterCaches();
         };
         storeAccounts([other]);
-        writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5"] } });
+        writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-6"] } });
         flushRouterCaches();
         const listed = (live: string[], missing: string[]) =>
           reconcilePendingRouterDrops({
@@ -1325,7 +1325,7 @@ describe("agentCommand removed user pin preservation and live pin source fidelit
           payloads: [{ text: "ok" }],
           meta: {
             durationMs: 5,
-            agentMeta: { sessionId: "s-unlisted-pick", provider: "anthropic", model: "claude-opus-5-5" },
+            agentMeta: { sessionId: "s-unlisted-pick", provider: "anthropic", model: "claude-opus-5-6" },
           },
         });
         const row = () => loadSessionStore(storePath, "test")[sessionKey];
@@ -1335,7 +1335,7 @@ describe("agentCommand removed user pin preservation and live pin source fidelit
         expect(vi.mocked(runEmbeddedPiAgent).mock.calls[0]?.[0].authProfileId).toBeUndefined();
         expect(row()?.temporaryFallback).toMatchObject({
           active: true,
-          fallbackModel: "anthropic/claude-opus-5-5",
+          fallbackModel: "anthropic/claude-opus-5-6",
           reason: expect.stringContaining("the router doesn't list the account picked for this chat right now"),
         });
         expect(row()?.authProfileOverride).toBe(picked);

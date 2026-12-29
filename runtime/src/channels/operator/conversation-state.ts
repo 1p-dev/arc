@@ -303,8 +303,166 @@ export function observeOperatorReplyAssistantOutput(params: {
 }
 
 /**
- * Compute the entry's UI conversation state from its stored timestamps and
- * reply capability:
+ * Mark an entry unread (when still open for a reply, or answered for a held
+ * answer) and broadcast `arc.changed` when a reply or answer is held on
+ * terminal failure.
+ */
+export function noteOperatorInboxRowHeld(params: {
+  requestId: string;
+  sessionKey: string;
+  kind: "reply" | "answer";
+}): void {
+  const requestId = params.requestId.trim();
+  const sessionKey = params.sessionKey.trim();
+  if (!requestId) {
+    return;
+  }
+  forgetOperatorReplyTurn(requestId);
+  try {
+    const db = getOrchestrationDb();
+    const nowIso = new Date().toISOString();
+    const operatorContactId = primaryOperatorContactId();
+    if (params.kind === "answer") {
+      db.prepare(
+        `UPDATE operator_requests
+            SET noticeUnread = 1
+          WHERE id = ?
+            AND status = 'answered'
+            AND heldUntil IS NULL
+            AND pendingDismissAt IS NULL
+            AND (recipientContactId IS NULL OR recipientContactId = ?)`,
+      ).run(...sqlParams(requestId, operatorContactId));
+    } else {
+      db.prepare(
+        `UPDATE operator_requests
+            SET noticeUnread = 1
+          WHERE id = ?
+            AND ((status = 'pending' AND (deadline IS NULL OR deadline > ?)) OR noticeUnread = 1)
+            AND heldUntil IS NULL
+            AND pendingDismissAt IS NULL
+            AND (recipientContactId IS NULL OR recipientContactId = ?)`,
+      ).run(...sqlParams(requestId, nowIso, operatorContactId));
+    }
+  } catch {
+    // Best-effort observer: never disrupt queue delivery.
+  }
+  if (sessionKey) {
+    emitArcChanged({ what: "session", sessionKey, reason: "question" });
+  }
+}
+
+/** Notify open Inbox views when an entry's reply or answer parks for an outage/cooldown retry. */
+export function noteOperatorInboxRowWaiting(params: { sessionKey: string }): void {
+  const sessionKey = params.sessionKey.trim();
+  if (sessionKey) {
+    emitArcChanged({ what: "session", sessionKey, reason: "question" });
+  }
+}
+
+/**
+ * Synchronise an open entry's `replyTurnRunId`, `replyTurnAt`, and thread
+ * pointer right before an Inbox reply turn dispatches. Heals a crash between
+ * `1p.db` (`retryHeldInboxItem`) and `orchestration.db`, and keeps
+ * `conversationState` on `"answering"` during outage retry probes after 10 min.
+ */
+export function syncOperatorReplyTurnDispatch(params: {
+  requestId: string;
+  sessionKey: string;
+  idempotencyKey: string;
+  runId: string;
+  nowIso?: string;
+}): void {
+  const requestId = params.requestId.trim();
+  const sessionKey = params.sessionKey.trim();
+  const runId = params.runId.trim();
+  if (!requestId || !sessionKey || !runId) {
+    return;
+  }
+  const nowIso = params.nowIso ?? new Date().toISOString();
+  try {
+    const db = getOrchestrationDb();
+    const row = db
+      .prepare(
+        `SELECT status, noticeUnread, pendingDismissAt, replyTurnRunId, thread FROM operator_requests WHERE id = ?`,
+      )
+      .get(...sqlParams(requestId)) as
+      | {
+          status?: string;
+          noticeUnread?: number | null;
+          pendingDismissAt?: string | null;
+          replyTurnRunId?: string | null;
+          thread?: string | null;
+        }
+      | undefined;
+    if (!row || row.pendingDismissAt || (row.status !== "pending" && row.noticeUnread !== 1)) {
+      return;
+    }
+    let nextThreadJson = row.thread ?? null;
+    if (row.thread) {
+      try {
+        const parsed = JSON.parse(row.thread) as Array<Record<string, unknown>>;
+        if (Array.isArray(parsed)) {
+          let changed = false;
+          const updated = parsed.map((pointer) => {
+            if (pointer && typeof pointer === "object" && pointer.userMessageId === params.idempotencyKey) {
+              if (pointer.runId !== runId) {
+                changed = true;
+                return { ...pointer, runId, at: nowIso };
+              }
+            }
+            return pointer;
+          });
+          if (changed) {
+            nextThreadJson = JSON.stringify(updated);
+          }
+        }
+      } catch {
+        // Leave thread JSON untouched if malformed.
+      }
+    }
+    db.prepare(
+      `UPDATE operator_requests
+          SET replyTurnAt = ?, replyTurnRunId = ?, agentRepliedAt = NULL, thread = ?
+        WHERE id = ? AND (status = 'pending' OR noticeUnread = 1) AND pendingDismissAt IS NULL`,
+    ).run(...sqlParams(nowIso, runId, nextThreadJson, requestId));
+    noteOperatorReplyTurnStarted({ requestId, sessionKey, runId });
+  } catch {
+    // Best-effort sync: never block turn dispatch.
+  }
+}
+
+/** Clear `noticeUnread` on an answered entry once its last held answer settles. */
+export function noteOperatorInboxRowSettled(params: {
+  requestId: string;
+  sessionKey: string;
+  kind: "reply" | "answer";
+  hasMoreHeld: boolean;
+}): void {
+  const requestId = params.requestId.trim();
+  const sessionKey = params.sessionKey.trim();
+  if (!requestId) {
+    return;
+  }
+  if (params.kind === "answer" && !params.hasMoreHeld) {
+    try {
+      const db = getOrchestrationDb();
+      db.prepare(`UPDATE operator_requests SET noticeUnread = 0 WHERE id = ? AND status = 'answered'`).run(
+        ...sqlParams(requestId),
+      );
+    } catch {
+      // Best-effort observer.
+    }
+    if (sessionKey) {
+      emitArcChanged({ what: "session", sessionKey, reason: "question" });
+    }
+  }
+}
+
+/**
+ * Compute the entry's UI conversation state from its stored timestamps, reply
+ * capability, and any held/waiting rows in `session_input_queue`:
+ *   - One or more held rows (`state === "held"`): `"not_delivered"`.
+ *   - One or more waiting rows (`state === "waiting"` on outage/cooldown): `"answering"`.
  *   - No reply-capable target (buttons-only entry): `undefined`.
  *   - No operator reply turn sent yet (`!replyTurnAt`): `undefined`.
  *   - Agent produced assistant output at or after `replyTurnAt`: `"replied"`.
@@ -320,7 +478,14 @@ export function computeOperatorConversationState(
     agentRepliedAt?: string;
   },
   nowMs: number = Date.now(),
+  opts?: { hasHeldReply?: boolean; hasWaitingReply?: boolean },
 ): InboxConversationState | undefined {
+  if (opts?.hasHeldReply === true) {
+    return "not_delivered";
+  }
+  if (opts?.hasWaitingReply === true) {
+    return "answering";
+  }
   if (!operatorRequestCanReply(request)) {
     return undefined;
   }

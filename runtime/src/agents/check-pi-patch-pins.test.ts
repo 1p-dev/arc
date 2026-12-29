@@ -16,6 +16,8 @@ import * as pinsCheck from "../../scripts/check-pi-patch-pins.mjs";
 
 const {
   collectParityProblems,
+  collectVersionPinProblems,
+  isExactSemverVersion,
   productionDependencyClosure,
   readPostinstallSentinelPatches,
   verifyPostinstallSentinels,
@@ -443,5 +445,133 @@ describe("check-pi-patch-pins postinstall sentinels", () => {
 
     const passedAround = `${writerSource}\n[].forEach(applyPatch);\n`;
     expect(() => readPostinstallSentinelPatches(passedAround, writer)).toThrow(/other than by a direct call/);
+  });
+});
+
+describe("check-pi-patch-pins exact version pins", () => {
+  const packageJson = JSON.parse(fs.readFileSync(path.join(packageRoot, "package.json"), "utf8")) as {
+    dependencies: Record<string, string>;
+    optionalDependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  };
+  const lock = parseYaml(fs.readFileSync(path.join(packageRoot, "pnpm-lock.yaml"), "utf8"));
+
+  it("passes the real tree with exact pins everywhere", () => {
+    expect(collectVersionPinProblems({ packageJson, lock }).problems).toEqual([]);
+  });
+
+  it("recognizes exact semver versions and rejects ranges", () => {
+    expect(isExactSemverVersion("2.7.0")).toBe(true);
+    expect(isExactSemverVersion("1.2.0-beta.3")).toBe(true);
+    for (const range of ["^2.7.0", "~2.7.0", ">=2.7.0", "<=2.7.0", "2.7.x", "2.x", "*", "2.7.0 || 2.8.0", "latest"]) {
+      expect(isExactSemverVersion(range), range).toBe(false);
+    }
+  });
+
+  it.each(["^2.7.0", "~2.7.0", ">=2.7.0", "2.7.x", "*"])(
+    "rejects semver range %s on a PI_PATCH_MANIFEST dependency in package.json",
+    (range) => {
+      const problems: string[] = collectVersionPinProblems({
+        packageJson: { ...packageJson, dependencies: { ...packageJson.dependencies, jiti: range } },
+        lock,
+      }).problems;
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain('package.json dependencies."jiti"');
+      expect(problems[0]).toContain(range);
+    },
+  );
+
+  it("rejects a PI_PATCH_MANIFEST dependency that is omitted from root prod dependencies", () => {
+    const { jiti: _omitted, ...restDeps } = packageJson.dependencies;
+    const problems: string[] = collectVersionPinProblems({
+      packageJson: { ...packageJson, dependencies: restDeps },
+      lock,
+    }).problems;
+    expect(problems.join("\n")).toContain("jiti@2.7.0");
+    expect(problems.join("\n")).toContain("not pinned directly");
+  });
+
+  it("rejects a stale range specifier in pnpm-lock.yaml", () => {
+    const driftedLock = {
+      ...lock,
+      importers: {
+        ...lock.importers,
+        ".": {
+          ...lock.importers["."],
+          dependencies: {
+            ...lock.importers["."].dependencies,
+            jiti: { ...lock.importers["."].dependencies.jiti, specifier: "^2.7.0" },
+          },
+        },
+      },
+    };
+    const problems: string[] = collectVersionPinProblems({ packageJson, lock: driftedLock }).problems;
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('importers["."].dependencies."jiti"');
+  });
+
+  it("rejects a semver range on a root production dependency that transitively pulls in a patched package", () => {
+    const problems: string[] = collectVersionPinProblems({
+      packageJson: {
+        ...packageJson,
+        dependencies: { ...packageJson.dependencies, "@earendil-works/pi-agent-core": "^0.82.0" },
+      },
+      lock,
+    }).problems;
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('package.json dependencies."@earendil-works/pi-agent-core"');
+    expect(problems[0]).toContain("@earendil-works/pi-ai@0.82.0");
+  });
+
+  it("rejects a semver range in a linked workspace package pulled into the production closure", () => {
+    const withWorkspaceLock = {
+      ...lock,
+      importers: {
+        ...lock.importers,
+        ".": {
+          ...lock.importers["."],
+          dependencies: {
+            ...lock.importers["."].dependencies,
+            "@player-one/helper": { specifier: "workspace:*", version: "link:packages/helper" },
+          },
+        },
+        "packages/helper": {
+          dependencies: {
+            jiti: { specifier: "^2.7.0", version: lock.importers["."].dependencies.jiti.version },
+          },
+        },
+      },
+    };
+    const problems: string[] = collectVersionPinProblems({
+      packageJson: {
+        ...packageJson,
+        dependencies: { ...packageJson.dependencies, "@player-one/helper": "workspace:*" },
+      },
+      lock: withWorkspaceLock,
+    }).problems;
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('packages/helper/package.json dependencies."jiti"');
+    expect(problems[0]).toContain("^2.7.0");
+  });
+
+  it("rejects a production-closure snapshot resolving a patched dependency to a different version", () => {
+    const piCoreKey = `@earendil-works/pi-agent-core@${lock.importers["."].dependencies["@earendil-works/pi-agent-core"].version}`;
+    const driftedLock = {
+      ...lock,
+      snapshots: {
+        ...lock.snapshots,
+        [piCoreKey]: {
+          ...lock.snapshots[piCoreKey],
+          dependencies: {
+            ...lock.snapshots[piCoreKey].dependencies,
+            "@earendil-works/pi-ai": "0.83.0",
+          },
+        },
+      },
+    };
+    const problems: string[] = collectVersionPinProblems({ packageJson, lock: driftedLock }).problems;
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("@earendil-works/pi-ai@0.83.0");
+    expect(problems[0]).toContain("PI_PATCH_MANIFEST pins 0.82.0");
   });
 });

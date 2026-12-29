@@ -437,7 +437,7 @@ export function modelDetailLines(
   m: ModelChoice,
   accountKind: AccountKind | undefined,
   now: number = Date.now(),
-  options: { harness?: boolean } = {},
+  options: { harness?: boolean; groupOffInArc?: boolean } = {},
 ): DetailLine[] {
   const lines: DetailLine[] = [];
   const hasWindow = typeof m.contextWindow === "number" && m.contextWindow > 0;
@@ -491,9 +491,14 @@ function money(n: number): string {
 export function modelCostLine(
   m: ModelChoice,
   accountKind: AccountKind | undefined,
-  options: { harness?: boolean } = {},
+  options: { harness?: boolean; groupOffInArc?: boolean } = {},
 ): string | null {
-  if (!options.harness && m.servingRefusal) return null;
+  if (
+    !options.harness &&
+    (Boolean(m.servingRefusal) || (Boolean(options.groupOffInArc) && isModelSwitchedOff(m) && !m.servedBy))
+  ) {
+    return null;
+  }
   const billing = billingPhraseFromWire(
     (options.harness ? undefined : m.servedBy?.billing) ?? m.verdict?.billingPhrase ?? m.billing,
   );

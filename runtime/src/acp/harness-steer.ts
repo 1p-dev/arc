@@ -44,9 +44,10 @@ import type { AcpSteerOutcome } from "./runtime/types.js";
 /**
  * `not-harness`: the chat is no harness session; `origin-differs`: see the header; `agent-use-off`: the harness agent's
  * account has its "Let my agents use it" switch off and this steer is no person's own chat (`harnessAgentUseRefusal`),
- * so it joins nothing, and its sender is told.
+ * so it joins nothing, and its sender is told; `dropped`: a pre-delivery staleness check (`shouldDrop`) found the
+ * message no longer valid (such as a lock grant whose claim ended or passed on) so it must never be delivered.
  */
-export type HarnessSteerResult = AcpSteerOutcome | "not-harness" | "origin-differs" | "agent-use-off";
+export type HarnessSteerResult = AcpSteerOutcome | "not-harness" | "origin-differs" | "agent-use-off" | "dropped";
 
 export type HarnessSteerInput = {
   cfg: PlayerOneConfig;
@@ -67,7 +68,14 @@ export type HarnessSteerInput = {
   waitedForTurn?: boolean;
   /** The message was taken back, or its delivery ended another way: it joins nothing any more. */
   withdrawn?: () => boolean;
+  /** Pre-delivery staleness check (e.g. a lock grant whose claim ended): `drop` discards it, `defer` leaves it queued. */
+  shouldDrop?: () => "keep" | "drop" | "defer";
 };
+
+function checkHarnessSteerDrop(shouldDrop: HarnessSteerInput["shouldDrop"]): "dropped" | "no-turn" | undefined {
+  const verdict = shouldDrop?.();
+  return verdict === "drop" ? "dropped" : verdict === "defer" ? "no-turn" : undefined;
+}
 
 /** Whether two turn origins are judged alike: the same origin, from the same scheduled jobs. */
 function sameTurnOrigin(a: TurnOrigin, b: TurnOrigin): boolean {
@@ -77,7 +85,7 @@ function sameTurnOrigin(a: TurnOrigin, b: TurnOrigin): boolean {
 
 type SteerGate =
   | { ok: true; sessionKey: string; agentId: string; own: TurnOrigin }
-  | { ok: false; result: Exclude<HarnessSteerResult, "injected" | "failed"> };
+  | { ok: false; result: Exclude<HarnessSteerResult, "injected" | "failed" | "dropped"> };
 
 /** Whether `input` may be steered into the session's running turn now, before anything is built or sent. */
 /** A turn of the session is about to start: the ACP manager holds one, or the input queue dispatched one. */
@@ -274,6 +282,25 @@ export async function steerIntoHarnessTurn(input: HarnessSteerInput): Promise<Ha
         ),
         input.teamChat,
       ) as unknown as Record<string, unknown>);
+  const beforeSend = checkHarnessSteerDrop(input.shouldDrop);
+  if (beforeSend) {
+    return beforeSend;
+  }
+  let droppedAtSend = false;
+  const withdrawn =
+    input.withdrawn || input.shouldDrop
+      ? () => {
+          if (input.withdrawn?.()) {
+            return true;
+          }
+          const verdict = input.shouldDrop?.();
+          if (verdict === "drop") {
+            droppedAtSend = true;
+            return true;
+          }
+          return verdict === "defer";
+        }
+      : undefined;
   const operatorJoined = operatorJoinsRun(readHarnessTurnOrigin(sessionKey).runId);
   const outcome = await manager.steerTurn({
     cfg: input.cfg,
@@ -282,8 +309,11 @@ export async function steerIntoHarnessTurn(input: HarnessSteerInput): Promise<Ha
     row,
     ...(input.systemEntry ? { doNotCutToolCalls: true } : {}),
     ...(input.waitedForTurn ? { waitedForTurn: true } : {}),
-    ...(input.withdrawn ? { withdrawn: input.withdrawn } : {}),
+    ...(withdrawn ? { withdrawn } : {}),
   });
+  if (droppedAtSend) {
+    return "dropped";
+  }
   if (outcome === "injected") {
     const { inputProvenance, systemEntry } = input;
     const entry = { inputProvenance, systemEntries: systemEntry ? [systemEntry] : [] };
@@ -332,6 +362,10 @@ export async function steerIntoHarnessTurnWhenItStarts(
   for (;;) {
     if (input.withdrawn?.()) {
       return "no-turn";
+    }
+    const drop = checkHarnessSteerDrop(input.shouldDrop);
+    if (drop) {
+      return drop;
     }
     // Nothing is offered while the turn is being set up, so the message can still be taken back.
     if (manager.isSettingUpTurn(input.sessionKey)) {

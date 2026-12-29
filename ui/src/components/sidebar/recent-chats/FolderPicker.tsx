@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 
+import { DRAWER_ROW } from "@/components/sidebar/drawer-rows";
 import { ResponsivePopover } from "@/components/ui/responsive-popover";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
@@ -29,12 +30,12 @@ import { cn } from "@/lib/utils";
 /**
  * A row in the filter menu's size (private-repo/1p/plans/ui-shell/ B51, the demo's
  * `.menu-item`): 32px at 13px with 9px corners and a 10px gap after the 16px
- * glyph, inset in the list's 6px padding. On a phone it stays 44px for the
- * thumb, and the virtual list's estimate follows (ROW_HEIGHT).
+ * glyph, inset in the list's 6px padding. On a phone it is as tall as the
+ * drawer's rows (drawer-rows.ts), and the virtual list's estimate follows
+ * (ROW_HEIGHT).
  */
-const ROW =
-  "flex min-h-11 w-full items-center gap-2.5 rounded-[9px] px-2 py-1 text-left text-sm tracking-normal text-foreground transition-colors hover:bg-accent md:min-h-8";
-const ROW_HEIGHT = { desktop: 32, phone: 44 } as const;
+const ROW = `flex ${DRAWER_ROW} w-full items-center gap-2.5 rounded-[9px] px-2 py-1 text-left text-sm tracking-normal text-foreground transition-colors hover:bg-accent md:min-h-8`;
+const ROW_HEIGHT = { desktop: 32, phone: 36 } as const;
 /** The list's inset, the filter menu's 6px padding (p-1.5). */
 const LIST_INSET = 6;
 const VIRTUAL_LIST_THRESHOLD = 30;
@@ -229,7 +230,7 @@ export function FolderPickerPanel({
       <div aria-hidden="true" className="mx-3 h-px bg-input" />
       <div className="p-1.5">
         {creating ? (
-          <div className="flex min-h-11 items-center gap-1 md:min-h-8">
+          <div className={`flex ${DRAWER_ROW} items-center gap-1 md:min-h-8`}>
             <input
               ref={createRef}
               value={draftName}
@@ -248,7 +249,7 @@ export function FolderPickerPanel({
               type="button"
               onClick={commitCreate}
               aria-label="Create folder"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[9px] text-primary hover:bg-accent md:h-8 md:w-8"
+              className="flex h-9 w-11 shrink-0 items-center justify-center rounded-[9px] text-primary hover:bg-accent md:h-8 md:w-8"
             >
               <Check className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -256,7 +257,7 @@ export function FolderPickerPanel({
               type="button"
               onClick={() => setCreating(false)}
               aria-label="Cancel new folder"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[9px] text-muted-foreground hover:bg-accent hover:text-foreground md:h-8 md:w-8"
+              className="flex h-9 w-11 shrink-0 items-center justify-center rounded-[9px] text-muted-foreground hover:bg-accent hover:text-foreground md:h-8 md:w-8"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>

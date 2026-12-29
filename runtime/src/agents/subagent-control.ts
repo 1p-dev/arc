@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { steerIntoHarnessTurn } from "../acp/harness-steer.js";
 import { clearSessionQueues } from "../auto-reply/reply/queue.js";
 import {
@@ -22,7 +23,8 @@ import {
   stopGatewaySessionRuns,
 } from "../gateway/session-run-stop.js";
 import { logVerbose } from "../globals.js";
-import { leaveLockQueues } from "../locks/service.js";
+import { lockNow } from "../locks/service-state.js";
+import { leaveLockQueues, listActiveLocksForResource } from "../locks/service.js";
 import { isSubagentSessionKey, parseAgentSessionKey, type ParsedAgentSessionKey } from "../routing/session-key.js";
 import { cancelSessionRunNotices } from "../run-notice/cancel.js";
 import { endSeatKeysOfSession } from "../seat-keys/end.js";
@@ -52,7 +54,7 @@ import { stopSessionBranch, type BranchStopResult } from "./session-branch-stop.
 import { holdQueueForSteerRestart } from "./steer-restart-hold.js";
 import { resolveStoredSubagentCapabilities } from "./subagent-capabilities.js";
 import { SUBAGENT_ENDED_REASON_KILLED } from "./subagent-lifecycle-events.js";
-import type { SubagentReach } from "./subagent-reach.js";
+import { resolveSubagentReach, type SubagentReach } from "./subagent-reach.js";
 import {
   clearSubagentRunSteerRestart,
   countPendingDescendantRuns,
@@ -294,6 +296,15 @@ export function listControlledSpawnedSessions(params: {
   return views;
 }
 
+function isSessionRunActive(sessionKey: string, entry?: SessionEntry, ignorePersistedAcpState = false): boolean {
+  return (
+    (entry?.sessionId ? isEmbeddedPiRunActive(entry.sessionId, { orWaiting: true }) : false) ||
+    isSessionTurnComing({ sessionKey, sessionId: entry?.sessionId }) ||
+    (!ignorePersistedAcpState && entry?.acp?.state === "running") ||
+    getAcpSessionManager().hasLiveTurn(sessionKey)
+  );
+}
+
 /**
  * A session the registry holds no run for, shaped like a run so the one
  * resolve/kill/steer path serves both (see listControlledSpawnedSessions).
@@ -309,10 +320,7 @@ export function buildSpawnedSessionRunView(params: {
   // A coding harness's turn runs in the ACP manager, not as an embedded run;
   // its row says while one runs. A turn on its way to its start is live too,
   // wherever it waits: a stop has to reach it (`session-turn-coming.ts`).
-  const active =
-    isEmbeddedPiRunActive(entry.sessionId, { orWaiting: true }) ||
-    isSessionTurnComing({ sessionKey: childSessionKey, sessionId: entry.sessionId }) ||
-    entry.acp?.state === "running";
+  const active = isSessionRunActive(childSessionKey, entry);
   const label = entry.label?.trim() || childSessionKey;
   const startedAt = entry.startedAt ?? entry.updatedAt ?? Date.now();
   return {
@@ -916,6 +924,7 @@ function describeCommandsNotEnded(processIds: readonly string[]): string {
 
 /** A halted session as the kill result names it: its label, why, and the wakes removed. */
 type HaltedSessionReport = { label: string; why: string[]; wakesRemoved: number };
+type HeldLockReport = { resource: string; claimId: string; sessionKey: string; label: string };
 
 const MAX_HALTED_NAMED = 8;
 
@@ -962,6 +971,42 @@ function describeStillStarting(labels: readonly string[]): string {
   return ` A turn of ${named}${more} is still starting and could not be cut: stop ${labels.length === 1 ? "it" : "them"} again in a moment.`;
 }
 
+function heldLocksOfHalted(halted: BranchHaltResult["haltedSessions"]): {
+  locks: HeldLockReport[];
+  unreadable?: true;
+} {
+  if (halted.length === 0) {
+    return { locks: [] };
+  }
+  const byKey = new Map(halted.map((s) => [s.sessionKey.toLowerCase(), s.label ?? s.sessionKey]));
+  const now = lockNow();
+  try {
+    return {
+      locks: listActiveLocksForResource()
+        .filter((row) => row.state === "held" && row.expiresAt > now && byKey.has(row.sessionKey.toLowerCase()))
+        .map((row) => ({
+          resource: row.resource,
+          claimId: row.id,
+          sessionKey: row.sessionKey,
+          label: byKey.get(row.sessionKey.toLowerCase()) ?? row.sessionKey,
+        })),
+    };
+  } catch {
+    return { locks: [], unreadable: true };
+  }
+}
+
+function describeHeldLocks(locks: readonly HeldLockReport[], unreadable?: true): string {
+  if (unreadable) {
+    return ' Could not read which locks the stopped sessions still hold; check with lock(action:"status").';
+  }
+  if (locks.length === 0) {
+    return "";
+  }
+  const named = locks.map((lock) => `${lock.resource} (${quoteSessionName(lock.label)}, claim_id ${lock.claimId})`);
+  return ` Locks still held: ${named.join(", ")}. Stopping a session doesn't end work it started on another machine. Once nothing of it runs there, free the lock with lock(action:"release", resource:..., claim_id:...).`;
+}
+
 /** The halt's own report, as fields: absent when it removed and ended nothing. */
 function haltReport(
   halted: BranchHaltResult,
@@ -973,7 +1018,10 @@ function haltReport(
   wakesRemoved?: number;
   commandsEnded?: number;
   commandsNotEnded?: string[];
+  heldLocks?: HeldLockReport[];
+  heldLocksUnreadable?: true;
 } {
+  const { locks: heldLocks, unreadable: heldLocksUnreadable } = heldLocksOfHalted(halted.haltedSessions);
   return {
     ...(halted.haltedSessions.length > 0
       ? {
@@ -988,6 +1036,8 @@ function haltReport(
     ...(halted.wakesRemoved > 0 ? { wakesRemoved: halted.wakesRemoved } : {}),
     ...(halted.commandsEnded > 0 ? { commandsEnded: halted.commandsEnded } : {}),
     ...(halted.commandsNotEnded.length > 0 ? { commandsNotEnded: halted.commandsNotEnded } : {}),
+    ...(heldLocks.length > 0 ? { heldLocks } : {}),
+    ...(heldLocksUnreadable ? { heldLocksUnreadable } : {}),
   };
 }
 
@@ -998,7 +1048,8 @@ export function describeHalt(halted: ReturnType<typeof haltReport>): string {
     describeStillStarting(halted.stillStarting ?? []) +
     describeWakesRemoved(halted.wakesRemoved ?? 0) +
     describeCommandsEnded(halted.commandsEnded ?? 0) +
-    describeCommandsNotEnded(halted.commandsNotEnded ?? [])
+    describeCommandsNotEnded(halted.commandsNotEnded ?? []) +
+    describeHeldLocks(halted.heldLocks ?? [], halted.heldLocksUnreadable)
   );
 }
 
@@ -1138,6 +1189,8 @@ type ControlledKillFields = {
   commandsEnded?: number;
   /** The process ids of those it could not end; absent when none. */
   commandsNotEnded?: string[];
+  heldLocks?: HeldLockReport[];
+  heldLocksUnreadable?: true;
   error?: string;
   text?: string;
 };
@@ -1287,6 +1340,48 @@ export function sessionRunViewForKey(params: {
         entry: { ...entry, sessionId: entry.sessionId },
       })
     : undefined;
+}
+
+export function checkStoppedSessionLockRelease(params: {
+  cfg: PlayerOneConfig;
+  callerSessionKey: string;
+  targetSessionKey: string;
+  sandboxed?: boolean;
+  runId?: string;
+  senderIsOwner?: boolean;
+}): "ok" | "forbidden" | "active" {
+  const resolved = resolveSubagentController({
+    cfg: params.cfg,
+    agentSessionKey: params.callerSessionKey,
+    callerRunId: params.runId,
+  });
+  const reach = resolveSubagentReach({
+    sessionKey: resolved.controllerSessionKey,
+    sandboxed: params.sandboxed,
+    runId: params.runId,
+    senderIsOwner: params.senderIsOwner,
+  });
+  const entry = resolveSessionEntryForKey({ cfg: params.cfg, key: params.targetSessionKey, cache: new Map() }).entry;
+  if (
+    resolved.controlScope !== "children" ||
+    !entry ||
+    !subagentControlDeps.isSessionAncestor({
+      ancestorKey: resolved.controllerSessionKey,
+      sessionKey: params.targetSessionKey,
+    }) ||
+    (reach !== "descendants" && leadKeyOf(entry)?.toLowerCase() !== resolved.controllerSessionKey.toLowerCase())
+  ) {
+    return "forbidden";
+  }
+  const registryRun = getSubagentRunByChildSessionKey(params.targetSessionKey);
+  if (
+    typeof entry.haltedAt !== "number" ||
+    (registryRun && !registryRun.endedAt) ||
+    isSessionRunActive(params.targetSessionKey, entry, true)
+  ) {
+    return "active";
+  }
+  return "ok";
 }
 
 export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessionKey: string }) {
@@ -1587,7 +1682,7 @@ export async function steerControlledSubagentRun(params: {
   if (sessionId) {
     abortEmbeddedPiRun(sessionId);
   }
-  const cleared = clearSessionQueues([params.entry.childSessionKey, sessionId]);
+  const cleared = clearSessionQueues([params.entry.childSessionKey, sessionId], { forRestart: true });
   if (cleared.followupCleared > 0 || cleared.laneCleared > 0) {
     logVerbose(
       `subagents control steer: cleared followups=${cleared.followupCleared} lane=${cleared.laneCleared} keys=${cleared.keys.join(",")}`,

@@ -30,7 +30,7 @@ export function GatewayRestartCard({ taskId, jobId, taskTitle, jobTitle }: Gatew
       <div
         className="inline-flex max-w-full items-center gap-2 rounded-lg border
                    border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)]
-                   px-3 py-1.5 text-xs text-[hsl(var(--status-warn))]"
+                   px-3 py-1.5 text-xs text-[hsl(var(--tone-warning-fg))]"
       >
         <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[hsl(var(--status-warn)/0.18)]">
           <RefreshCw className="h-3 w-3" strokeWidth={2.5} />

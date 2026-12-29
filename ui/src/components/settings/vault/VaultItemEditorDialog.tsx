@@ -115,7 +115,7 @@ export function VaultItemEditorDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent scrolls className="max-h-[90vh] sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>
             {mode === "create" ? "Add secure item" : mode === "rotate" ? "Replace the stored value" : "Edit details"}

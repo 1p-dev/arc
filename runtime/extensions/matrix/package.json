@@ -1,7 +1,7 @@
 {
   "name": "@1p-dev/matrix",
   "version": "2026.3.22",
-  "description": "Player One Matrix channel plugin",
+  "description": "Matrix channel for Arc",
   "type": "module",
   "dependencies": {
     "@matrix-org/matrix-sdk-crypto-nodejs": "^0.4.0",

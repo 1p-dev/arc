@@ -1441,6 +1441,10 @@ class ErrorSpeakProcessor(FrameProcessor):
             if not frame.fatal and _is_silent_speech_report(frame):
                 logger.info("a TTS reply context ended with no audio; not a call failure")
                 return
+            if self._session and self._session.realtime_mode and isinstance(frame.processor, TTSService):
+                # It speaks only the opening lines: the call runs on its realtime model without it.
+                logger.warning("a realtime call's opening voice failed; the call goes on")
+                return
             if self._ending:
                 logger.debug("call already ending on a terminal error; not reporting this one")
                 return

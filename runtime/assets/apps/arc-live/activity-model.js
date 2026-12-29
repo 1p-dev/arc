@@ -238,11 +238,14 @@
     if (kind === "run") return "Waiting on a test run";
     if (kind === "lock") return "Waiting on a lock";
     if (kind === "report") return "Waiting on a report";
-    if (kind === "session") {
+    if (kind === "session" || kind === "review") {
       var session = index && index.sessions ? index.sessions.get(ref) : null;
       var who = session
         ? model.nameOf(session, null, index.names)
         : model.nameOf(null, { who: ref, sessionKey: ref }, index ? index.names : null);
+      if (kind === "review") {
+        return who && who !== "Unnamed chat" ? "Waiting on review by " + who : "Waiting on a review";
+      }
       return who && who !== "Unnamed chat" ? "Waiting on " + who : "Waiting on another chat";
     }
     if (kind === "task") {

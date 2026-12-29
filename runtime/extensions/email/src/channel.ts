@@ -516,10 +516,13 @@ export const emailChannelPlugin = {
       if (section.defaultAccount === accountId) {
         delete nextSection.defaultAccount;
       }
-      await getEmailRuntime().config.writeConfigFile({
-        ...cfg,
-        channels: { ...cfg.channels, email: nextSection },
-      } as typeof cfg);
+      await getEmailRuntime().config.writeConfigFile(
+        {
+          ...cfg,
+          channels: { ...cfg.channels, email: nextSection },
+        } as typeof cfg,
+        { writerLabel: "extension/email.logout" },
+      );
       return { cleared: true, loggedOut: true };
     },
     async startAccount(ctx) {

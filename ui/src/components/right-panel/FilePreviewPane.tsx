@@ -5,6 +5,7 @@ import {
   Download,
   Eye,
   GripVertical,
+  History,
   Info,
   Loader2,
   MoreVertical,
@@ -49,9 +50,12 @@ import {
 } from "./preview-utils";
 import { FileTabEditor, type FileTabEditorMode } from "./FileTabEditor";
 import { useFileExportActions } from "./useFileExportActions";
+import { useFileTabDraft } from "./useFileTabDraft";
 import LineHighlightView from "@/components/workspace/LineHighlightView";
 import { MissingFileOr } from "@/components/MissingFileNotice";
 import { ViewerLoading } from "@/components/workspace/viewers/ViewerLoading";
+import { Button } from "@/components/ui/button";
+import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { cn } from "@/lib/utils";
 import { QuietScroller } from "@/components/QuietScroller";
 import { anchorScroller } from "@/lib/reading-anchor/dom";
@@ -82,6 +86,8 @@ function canStreamDirect(mimeType: string): boolean {
 interface FilePreviewPaneProps {
   target: PreviewTarget;
   mode: PreviewMode;
+  /** Whether this tab is currently shown; hidden audio tabs defer loading until first shown. */
+  visible?: boolean;
   onClose: () => void;
   refreshNonce?: number;
   /** Where a Markdown link to another workspace file goes: a file tab opens it in a tab of its own, a Files tab in place. */
@@ -119,6 +125,7 @@ const FILE_MENU_NUB = { arrow: true, arrowPadding: 14 } as const;
 export default function FilePreviewPane({
   target,
   mode,
+  visible = true,
   onClose,
   refreshNonce = 0,
   onOpenPath,
@@ -147,6 +154,13 @@ export default function FilePreviewPane({
   // open the tab does not reload under the person; a change on disk meanwhile is remembered and asked about on save.
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  // The draft outlasts the pane (lib/file-tab-drafts.ts). `draftIsBack`: the editor opened with a kept one, and the
+  // notice over it has Save and Discard in place of the band's.
+  const drafts = useFileTabDraft(target);
+  // New each time a file is opened in this pane, the same file too, so a slow save can tell whether it was left.
+  const draftsRef = useRef(drafts);
+  draftsRef.current = drafts;
+  const [draftIsBack, setDraftIsBack] = useState(false);
   const [editorMode, setEditorMode] = useState<FileTabEditorMode>("rich");
   // An HTML file's switch (operator, 2026-10-13: "a switch on html files to be able to edit them and view them, like
   // md"): View runs the page, Source is its text in the code editor. Viewed while editing, the page runs the draft, so
@@ -196,8 +210,11 @@ export default function FilePreviewPane({
   const targetKeyRef = useRef(targetKey);
   targetKeyRef.current = targetKey;
   const [shownTargetKey, setShownTargetKey] = useState(targetKey);
+  // Hidden audio tabs wait until their first showing before loading, then stay loaded when switched away.
+  const [shownOnce, setShownOnce] = useState(visible);
   if (shownTargetKey !== targetKey) {
     setShownTargetKey(targetKey);
+    setShownOnce(visible);
     setLoading(true);
     setError(null);
     setContent("");
@@ -205,8 +222,11 @@ export default function FilePreviewPane({
     setSignedUrl(undefined);
     setEditing(false);
     setDraft("");
+    setDraftIsBack(false);
     setChangedOnDisk(false);
     handoff.drop();
+  } else if (visible && !shownOnce) {
+    setShownOnce(true);
   }
 
   // Revision counter -- bumped by FS change events to trigger reload.
@@ -239,6 +259,8 @@ export default function FilePreviewPane({
   }, [target.path]);
 
   const inferredMime = useMemo(() => inferMimeType(fileName), [fileName]);
+  const isAudioFile = inferredMime.split(";")[0].trim().toLowerCase().startsWith("audio/");
+  const deferAudioLoad = isAudioFile && !shownOnce;
   const isHtmlFile = mimeType === "text/html" || /\.html?$/i.test(fileName);
   const usePowerPointPreview = isPowerPointMime(inferredMime);
   const useDirectStream = canStreamDirect(inferredMime) || usePowerPointPreview;
@@ -301,6 +323,7 @@ export default function FilePreviewPane({
   useEffect(() => {
     if (!hasLoadedOnce.current) setSignedUrl(undefined);
     if (!useDirectStream && !downloadOnly) return;
+    if (deferAudioLoad) return;
     const base = gateway.httpBaseUrl;
     if (!base || !gateway.token) return;
 
@@ -336,6 +359,7 @@ export default function FilePreviewPane({
     gateway,
     useDirectStream,
     downloadOnly,
+    deferAudioLoad,
     usePowerPointPreview,
     inferredMime,
     fileName,
@@ -365,6 +389,8 @@ export default function FilePreviewPane({
         // or the end of an edit, so a download re-run for any other reason keeps the frame.
         setContentRevision(revision);
         setTextFormat(file.format);
+        // The person opened the file: edits kept from before come back. Not on a later reload, under a reader.
+        if (!hasLoadedOnce.current && file.format && openKeptDraftRef.current(withLf(file.content))) handoff.openQuietly();
         hasLoadedOnce.current = true;
         setLoading(false);
       })
@@ -377,7 +403,7 @@ export default function FilePreviewPane({
     return () => {
       loadIdRef.current += 1;
     };
-  }, [target.workspaceId, target.path, api, useDirectStream, downloadOnly, inferredMime, revision]);
+  }, [target.workspaceId, target.path, api, useDirectStream, downloadOnly, inferredMime, revision, handoff]);
 
   // Reset loaded state when target changes
   useEffect(() => {
@@ -436,22 +462,49 @@ export default function FilePreviewPane({
   const canEdit = inBand && !useDirectStream && !loading && !error && textFormat !== null;
   // An HTML page viewed while its source is being edited: the page runs the draft, in its frame.
   const htmlPreviewing = editing && isHtmlFile && htmlView === "view";
-  /** Open the editor at `place` (a double-click), else at the text at the top of the reading view. */
-  const startEditing = useCallback(
-    (place?: ReadingAnchor | null) => {
-      handoff.hold(place);
-      editBaseRef.current = editableText;
+  /** Open the editor with `text`, on a file that now reads `fileText`. */
+  const openEditor = useCallback(
+    (text: string, fileText: string) => {
+      editBaseRef.current = fileText;
       // The agent's highlighted lines give way once the person edits: back from the editor, the highlight would
       // scroll itself to the middle of the view rather than stay where they were.
       if (lineKey) setLineCleared(lineKey);
-      setDraft(editableText);
+      setDraft(text);
+      setDraftIsBack(false);
       setEditorMode("rich");
       setHtmlView("source");
       setChangedOnDisk(false);
       assetsChangedWhileEditingRef.current = false;
       setEditing(true);
     },
-    [editableText, handoff, lineKey],
+    [lineKey],
+  );
+  /** Open the editor with the edits kept from before, when there are any. */
+  const openKeptDraft = (fileText: string): boolean => {
+    const kept = inBand ? drafts.open(fileText) : null;
+    if (!kept) return false;
+    openEditor(kept.text, fileText);
+    setDraftIsBack(true);
+    // Save asks before it writes over what changed meanwhile.
+    setChangedOnDisk(kept.fileChanged);
+    return true;
+  };
+  const openKeptDraftRef = useRef(openKeptDraft);
+  openKeptDraftRef.current = openKeptDraft;
+  /** Open the editor at `place` (a double-click), else at the text at the top of the reading view. */
+  const startEditing = useCallback(
+    (place?: ReadingAnchor | null) => {
+      handoff.hold(place);
+      if (!openKeptDraftRef.current(editableText)) openEditor(editableText, editableText);
+    },
+    [editableText, handoff, openEditor],
+  );
+  const changeDraft = useCallback(
+    (text: string) => {
+      setDraft(text);
+      drafts.keep(text, editBaseRef.current);
+    },
+    [drafts],
   );
   /**
    * Whether leaving the editor must redraw the page: its frame stayed up running the draft while a file it loads
@@ -470,11 +523,13 @@ export default function FilePreviewPane({
   /** Leave the editor with nothing kept: what is on disk shows again, read afresh if it changed meanwhile. */
   const endEditing = useCallback(() => {
     handoff.hold();
+    drafts.discard();
     setEditing(false);
+    setDraftIsBack(false);
     setHtmlView("view");
     if (changedOnDisk || redrawAfterEditing(draft === editableText)) setRevision((r) => r + 1);
     setChangedOnDisk(false);
-  }, [changedOnDisk, draft, editableText, handoff, redrawAfterEditing]);
+  }, [changedOnDisk, draft, drafts, editableText, handoff, redrawAfterEditing]);
   const cancelEditing = useCallback(() => {
     if (draft !== editableText && !window.confirm("Discard your changes to this file?")) return;
     endEditing();
@@ -503,7 +558,8 @@ export default function FilePreviewPane({
   );
   /**
    * Save the draft. Ctrl or Cmd + S keeps the editor open with its scroll and caret where they are, as a keyboard save
-   * does in any editor; Save on the band saves and returns to the reading view at the same place.
+   * does in any editor; Save on the band saves and returns to the reading view at the same place, unless more was typed
+   * while it was saving: those words are not in the file yet, so the editor stays open with them.
    */
   const saveEditing = useCallback(async (close: boolean): Promise<boolean> => {
     if (saving) return false;
@@ -514,21 +570,23 @@ export default function FilePreviewPane({
       return false;
     }
     if (!textFormat) return false;
-    const savedKey = targetKey;
     // The save's own echo from disk must read as unchanged, and it can arrive before the write's reply does.
     const previousBase = editBaseRef.current;
     editBaseRef.current = draft;
     const saved = restoreLineEnds(content, draft);
     setSaving(true);
+    drafts.saving(true);
     try {
       await api.uploadNamedWorkspaceFile(target.workspaceId, target.path, encodeTextFile(saved, textFormat));
       toast.success(`Saved ${fileName}`);
       onSaved?.(target.path);
-      // The pane moved on to another file while this one saved: nothing of this draft belongs on it.
-      if (targetKeyRef.current !== savedKey) return true;
+      const typedMore = drafts.saved(draft);
+      // The pane moved on while this one saved, to another file or there and back: nothing of this draft belongs on it.
+      if (draftsRef.current !== drafts) return true;
       setContent(saved);
       setChangedOnDisk(false);
-      if (close) {
+      setDraftIsBack(false);
+      if (close && !typedMore) {
         handoff.hold();
         setEditing(false);
         setHtmlView("view");
@@ -536,13 +594,15 @@ export default function FilePreviewPane({
       }
       return true;
     } catch (err) {
-      editBaseRef.current = previousBase;
+      drafts.notSaved(previousBase);
+      if (draftsRef.current === drafts) editBaseRef.current = previousBase;
       toast.error(err instanceof Error ? err.message : "The file could not be saved.");
       return false;
     } finally {
       setSaving(false);
+      drafts.saving(false);
     }
-  }, [saving, changedOnDisk, textFormat, targetKey, api, target.workspaceId, target.path, content, draft, onSaved, fileName, handoff, redrawAfterEditing]);
+  }, [saving, changedOnDisk, textFormat, api, target.workspaceId, target.path, content, draft, drafts, onSaved, fileName, handoff, redrawAfterEditing]);
   // Ctrl or Cmd + S saves while editing, inside this tab only, and keeps editing.
   const onEditKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -841,7 +901,7 @@ export default function FilePreviewPane({
               Not saved yet
             </span>
           ) : null}
-          {changedOnDisk ? (
+          {changedOnDisk && !draftIsBack ? (
             <span className="px-1 text-xs text-muted-foreground" role="status">
               Changed on disk
             </span>
@@ -863,19 +923,23 @@ export default function FilePreviewPane({
               Send changes
             </button>
           ) : null}
-          <button
-            type="button"
-            onClick={() => void saveEditing(true)}
-            disabled={saving}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 [corner-shape:round]"
-            title="Save (Ctrl or Cmd + S)"
-          >
-            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
-            Save
-          </button>
-          <button type="button" onClick={cancelEditing} className={PANEL_BAND_BUTTON} title="Cancel editing" aria-label="Cancel editing">
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          {draftIsBack ? null : (
+            <>
+              <button
+                type="button"
+                onClick={() => void saveEditing(true)}
+                disabled={saving}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 [corner-shape:round]"
+                title="Save (Ctrl or Cmd + S)"
+              >
+                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+                Save
+              </button>
+              <button type="button" onClick={cancelEditing} className={PANEL_BAND_BUTTON} title="Cancel editing" aria-label="Cancel editing">
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </>
+          )}
         </PanelBandControls>
       ) : inBand ? (
         <PanelBandControls slot={bandSlot}>
@@ -1003,13 +1067,31 @@ export default function FilePreviewPane({
         </div>
       ) : null}
 
+      {editing && draftIsBack ? (
+        <div className="shrink-0 border-b border-border p-3">
+          <Notice role="status" className="items-center">
+            <History aria-hidden="true" />
+            <NoticeTitle>Your unsaved changes are back</NoticeTitle>
+            <NoticeEnd className="flex items-center gap-1">
+              <Button variant="outline" size="sm" className="h-7 px-3 text-xs" onClick={cancelEditing} disabled={saving}>
+                Discard
+              </Button>
+              <Button size="sm" className="h-7 px-3 text-xs" onClick={() => void saveEditing(true)} disabled={saving}>
+                Save
+              </Button>
+            </NoticeEnd>
+            {changedOnDisk ? <NoticeText>The file has changed since.</NoticeText> : null}
+          </Notice>
+        </div>
+      ) : null}
+
       {/* Content */}
       <div ref={contentRef} className="flex-1 min-h-0" onKeyDown={onEditKeyDown} onDoubleClick={onReadingDoubleClick}>
         {editing && !htmlPreviewing ? (
           <AnchorHandoffContext.Provider value={handoff}>
             <FileTabEditor
               value={draft}
-              onChange={setDraft}
+              onChange={changeDraft}
               fileName={fileName}
               mimeType={mimeType}
               editorMode={editorMode}
@@ -1017,7 +1099,7 @@ export default function FilePreviewPane({
               assets={mdLinkResolver}
             />
           </AnchorHandoffContext.Provider>
-        ) : loading ? (
+        ) : deferAudioLoad ? null : loading ? (
           <ViewerLoading label="Loading file" />
         ) : error ? (
           <MissingFileOr error={error} noun="file" className="h-full">

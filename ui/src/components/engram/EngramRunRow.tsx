@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, MessageSquare } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
+import { ExpandingBody } from "@/components/ui/ExpandingBody";
 import type { EngramRun } from "@/gateway/engramCoordinatorApi";
 import { formatEngramDuration, formatEngramMilliseconds, formatEngramQueueReason, formatEngramTime } from "@/lib/engram-format";
 import { cn } from "@/lib/utils";
@@ -161,7 +162,7 @@ export function EngramRunRow({
   return (
     <article
       data-engram-run={run.id}
-      className={cn(ENGRAM_ROW_CLASS, "space-y-3 [content-visibility:auto] [contain-intrinsic-size:84px]")}
+      className={cn(ENGRAM_ROW_CLASS, "[content-visibility:auto] [contain-intrinsic-size:84px]")}
     >
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center">
         <Button
@@ -213,7 +214,9 @@ export function EngramRunRow({
           )}
         </div>
       </div>
-      {expanded ? <RunDetails run={run} id={detailsId} /> : null}
+      <ExpandingBody open={expanded} className="pt-3">
+        <RunDetails run={run} id={detailsId} />
+      </ExpandingBody>
     </article>
   );
 }

@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 const DIRECTION_ICON = { bisync: ArrowLeftRight, pull: ArrowDownToLine, push: ArrowUpFromLine } as const;
 
 const STATUS_TEXT: Record<MountStatusTone, string> = {
-  done: "text-[hsl(var(--status-done))]",
+  done: "text-[hsl(var(--tone-success-fg))]",
   running: "text-muted-foreground",
   failed: "text-destructive",
   quiet: "text-muted-foreground",

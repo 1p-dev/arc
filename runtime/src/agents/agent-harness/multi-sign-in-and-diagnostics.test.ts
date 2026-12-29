@@ -828,7 +828,7 @@ describe("model compatibility for fixed-login harnesses and explicit picks", () 
       code: "harness_model_incompatible",
     });
 
-    // Antigravity fixed-login model on Claude -> incompatible.
+    // Antigravity own model on Claude or Arc -> incompatible, with plain wording and "Nothing was started."
     const badEndpointModel = await resolveSessionStartTarget({
       agentId: "planner",
       cfg,
@@ -840,6 +840,21 @@ describe("model compatibility for fixed-login harnesses and explicit picks", () 
     expect(badEndpointModel).toMatchObject({
       kind: "refused",
       code: "harness_model_incompatible",
+      error: "antigravity/gemini-3-pro runs only in Antigravity CLI. Nothing was started.",
+    });
+
+    const badNativeModel = await resolveSessionStartTarget({
+      agentId: "planner",
+      cfg,
+      requestedHarness: "arc",
+      requestedModel: "antigravity/gemini-4-neon",
+      store,
+      now: NOW,
+    });
+    expect(badNativeModel).toMatchObject({
+      kind: "refused",
+      code: "harness_model_incompatible",
+      error: "antigravity/gemini-4-neon runs only in Antigravity CLI. Nothing was started.",
     });
 
     // Explicit pick on Codex with Anthropic model (no usable account / off-wire) -> refused early.

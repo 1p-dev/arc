@@ -52,7 +52,7 @@ vi.mock("sonner", () => ({
   },
 }));
 
-function createFakeGateway() {
+function createFakeGateway(opts?: { startPayload?: Record<string, unknown> }) {
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
   const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
   const gateway = {
@@ -69,6 +69,7 @@ function createFakeGateway() {
             model: "grok-voice-transcribe-2.0",
             language: "en",
             maxDurationMs: 300_000,
+            ...(opts?.startPayload ?? {}),
           },
         };
       }
@@ -433,6 +434,168 @@ describe("DictationMicButton & DictationVuPill", () => {
     rerender(<DictationNotice kind="max-duration" onClick={onClick} />);
     expect(screen.getByTestId("dictation-max-duration-notice")).toHaveTextContent("Stopped at 5-min limit · text kept");
     expect(roundOnly(container)).toEqual([]);
+  });
+
+  it("keeps sampling levels during the sign (including across phone breakpoint) and redraws the visible canvas when the sign hides", () => {
+    const rafQueue: FrameRequestCallback[] = [];
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    const cancelRafSpy = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    const drawsByCanvas = new Map<HTMLCanvasElement, number>();
+    const getCtxSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
+      return {
+        save: vi.fn(),
+        restore: vi.fn(),
+        scale: vi.fn(),
+        clearRect: vi.fn(),
+        beginPath: vi.fn(),
+        roundRect: vi.fn(),
+        rect: vi.fn(),
+        fill: vi.fn(() => {
+          drawsByCanvas.set(this, (drawsByCanvas.get(this) ?? 0) + 1);
+        }),
+        fillStyle: "",
+        globalAlpha: 1,
+      } as unknown as CanvasRenderingContext2D;
+    });
+    const flushFrame = (now: number) => {
+      const batch = rafQueue.splice(0, rafQueue.length);
+      for (const cb of batch) cb(now);
+    };
+
+    try {
+      const sampleLevels = vi.fn((bars: Float32Array) => {
+        bars.fill(0.5);
+        return 0.05;
+      });
+      const { rerender } = render(
+        <DictationVuPill
+          phase="listening"
+          session={null}
+          phone={false}
+          continueListeningActive={false}
+          autoSendCountdownActive={false}
+          sampleLevels={sampleLevels}
+          onCancel={vi.fn()}
+          onStop={vi.fn()}
+        />,
+      );
+
+      const firstCanvas = screen.getByTestId("dictation-vu-canvas") as HTMLCanvasElement;
+      flushFrame(16);
+      expect(sampleLevels).toHaveBeenCalled();
+      expect(drawsByCanvas.get(firstCanvas) ?? 0).toBeGreaterThan(0);
+
+      // Sign turns on: sampleLevels keeps running.
+      rerender(
+        <DictationVuPill
+          phase="listening"
+          session={null}
+          phone={false}
+          continueListeningActive={false}
+          autoSendCountdownActive
+          sampleLevels={sampleLevels}
+          onCancel={vi.fn()}
+          onStop={vi.fn()}
+        />,
+      );
+      sampleLevels.mockClear();
+      flushFrame(32);
+      expect(sampleLevels).toHaveBeenCalled();
+
+      // Sign goes away at the same breakpoint: the visible canvas must still be drawn on.
+      rerender(
+        <DictationVuPill
+          phase="listening"
+          session={null}
+          phone={false}
+          continueListeningActive={false}
+          autoSendCountdownActive={false}
+          sampleLevels={sampleLevels}
+          onCancel={vi.fn()}
+          onStop={vi.fn()}
+        />,
+      );
+      const desktopCanvasAgain = screen.getByTestId("dictation-vu-canvas") as HTMLCanvasElement;
+      drawsByCanvas.set(desktopCanvasAgain, 0);
+      sampleLevels.mockClear();
+      flushFrame(40);
+      expect(sampleLevels).toHaveBeenCalled();
+      expect(drawsByCanvas.get(desktopCanvasAgain) ?? 0).toBeGreaterThan(0);
+
+      // Sign turns on again, then crosses the phone breakpoint: sampleLevels must keep running.
+      rerender(
+        <DictationVuPill
+          phase="listening"
+          session={null}
+          phone={false}
+          continueListeningActive={false}
+          autoSendCountdownActive
+          sampleLevels={sampleLevels}
+          onCancel={vi.fn()}
+          onStop={vi.fn()}
+        />,
+      );
+      rerender(
+        <DictationVuPill
+          phase="listening"
+          session={null}
+          phone
+          continueListeningActive={false}
+          autoSendCountdownActive
+          sampleLevels={sampleLevels}
+          onCancel={vi.fn()}
+          onStop={vi.fn()}
+        />,
+      );
+      sampleLevels.mockClear();
+      flushFrame(48);
+      expect(sampleLevels).toHaveBeenCalled();
+
+      // Sign goes away (user spoke again): visible canvas must keep being drawn on.
+      rerender(
+        <DictationVuPill
+          phase="listening"
+          session={null}
+          phone
+          continueListeningActive={false}
+          autoSendCountdownActive={false}
+          sampleLevels={sampleLevels}
+          onCancel={vi.fn()}
+          onStop={vi.fn()}
+        />,
+      );
+      const visibleCanvas = screen.getByTestId("dictation-vu-canvas") as HTMLCanvasElement;
+      drawsByCanvas.set(visibleCanvas, 0);
+      sampleLevels.mockClear();
+      flushFrame(64);
+      expect(sampleLevels).toHaveBeenCalled();
+      expect(drawsByCanvas.get(visibleCanvas) ?? 0).toBeGreaterThan(0);
+
+      // Sign announces politely and never wraps.
+      rerender(
+        <DictationVuPill
+          phase="listening"
+          session={null}
+          phone={false}
+          continueListeningActive={false}
+          autoSendCountdownActive
+          sampleLevels={sampleLevels}
+          onCancel={vi.fn()}
+          onStop={vi.fn()}
+        />,
+      );
+      expect(screen.getByTestId("dictation-sending-countdown")).toHaveClass("whitespace-nowrap");
+      const status = screen.getByRole("status");
+      expect(status).toHaveAttribute("aria-live", "polite");
+      expect(status).toHaveTextContent("Sending…");
+    } finally {
+      rafSpy.mockRestore();
+      cancelRafSpy.mockRestore();
+      getCtxSpy.mockRestore();
+    }
   });
 });
 
@@ -994,6 +1157,2002 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
     expect(onSubmitText).not.toHaveBeenCalled();
     expect(boxText).toBe("Check the deploy logs now");
     expect(result.current.state.phase).toBe("idle");
+  });
+
+  it.each([
+    ["patient", 4_000],
+    ["balanced", 2_000],
+    ["quick", 1_100],
+  ] as const)(
+    "first take (%s): shows 'Sending…' sign after 650 ms and sends at %i ms of silence in all",
+    async (sensitivity, requiredSilenceMs) => {
+      vi.useFakeTimers();
+      const fake = createFakeGateway();
+      let boxText = "";
+      let selection = { start: 0, end: 0 };
+      const onSubmitText = vi.fn();
+
+      const { result, unmount } = renderHook(() =>
+        useLiveDictation({
+          gateway: fake.gateway,
+          gatewayConnected: true,
+          inputDeviceId: "",
+          autoSubmitEnabled: true,
+          autoSubmitSensitivity: sensitivity,
+          speakBackPending: false,
+          getTextAndSelection: () => ({ text: boxText, selection }),
+          setTextAndSelection: (next, sel) => {
+            boxText = next;
+            selection = sel;
+          },
+          onSubmitText,
+        }),
+      );
+
+      await act(async () => {
+        await result.current.start();
+      });
+
+      const bars = new Float32Array(16);
+      micMockState.rms = 0.08;
+      result.current.sampleLevels(bars);
+      act(() => {
+        fake.emitDictation({ dictationId: "dict-1", kind: "final", text: "Check the deploy logs now" });
+      });
+
+      // Silence begins; first poll at 120 ms records silenceSince = 120.
+      micMockState.rms = 0.001;
+      result.current.sampleLevels(bars);
+
+      // Before 650 ms of silence (t = 720, silentFor = 600): no sign yet
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(720);
+      });
+      expect(result.current.state.autoSendCountdownActive).toBe(false);
+      expect(onSubmitText).not.toHaveBeenCalled();
+
+      // Past 650 ms of silence (t = 840, silentFor = 720): sign appears, not sent yet
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120);
+      });
+      expect(result.current.state.autoSendCountdownActive).toBe(true);
+      expect(onSubmitText).not.toHaveBeenCalled();
+
+      // Still waiting 50 ms before the full pause duration (silenceSince=120 + requiredSilenceMs - 50)
+      const beforeSendMs = 120 + requiredSilenceMs - 50 - 840;
+      if (beforeSendMs > 0) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(beforeSendMs);
+        });
+      }
+      expect(onSubmitText).not.toHaveBeenCalled();
+
+      // Crossing requiredSilenceMs on the next 120 ms poll sends at the exact same tick as before
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(170);
+        fake.emitDictation({ dictationId: "dict-1", kind: "closed", reason: "stopped" });
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(onSubmitText).toHaveBeenCalledTimes(1);
+      expect(boxText).toBe("Check the deploy logs now");
+      unmount();
+    },
+  );
+
+  it("first take: late words arriving 1.5 s into a Balanced pause still send 900 ms after those words (unchanged)", async () => {
+    vi.useFakeTimers();
+    const fake = createFakeGateway();
+    let boxText = "";
+    let selection = { start: 0, end: 0 };
+    const startMs = Date.now();
+    let sentAtOffset: number | null = null;
+
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: true,
+        autoSubmitSensitivity: "balanced",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text: boxText, selection }),
+        setTextAndSelection: (next, sel) => {
+          boxText = next;
+          selection = sel;
+        },
+        onSubmitText: () => {
+          sentAtOffset = Date.now() - startMs;
+        },
+      }),
+    );
+
+    await act(async () => {
+      await result.current.start();
+    });
+
+    const bars = new Float32Array(16);
+    micMockState.rms = 0.08;
+    result.current.sampleLevels(bars);
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "final", text: "Check the deploy logs now" });
+    });
+
+    // Silence begins (first poll at t=120 sets silenceSince=120).
+    micMockState.rms = 0.001;
+    result.current.sampleLevels(bars);
+
+    // At t=840 (silentFor=720), sign appears.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(840);
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+    // At t=1620 (1.5 s into silence), late transcript words arrive -> sign clears, silenceSince stays at 120.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(780);
+    });
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "final", text: "and check the cache" });
+    });
+    // On a first take, arriving eligible words must not blink the sign off while silence continues.
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+    // At t=2400 (780 ms after late words): sign stays continuously on, not sent yet (< 900 ms quiet transcript).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(780);
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+    expect(sentAtOffset).toBeNull();
+
+    // At t=2520 (900 ms after late words, 2400 ms of silence): sends on the exact same poll tick as base.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120);
+      fake.emitDictation({ dictationId: "dict-1", kind: "closed", reason: "stopped" });
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(sentAtOffset).toBe(2_520);
+  });
+
+  it("first take: soft sound (0.018) during the sign clears it and holds back auto-send", async () => {
+    vi.useFakeTimers();
+    const fake = createFakeGateway();
+    let boxText = "";
+    let selection = { start: 0, end: 0 };
+    const startMs = Date.now();
+    let sentAtOffset: number | null = null;
+
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: true,
+        autoSubmitSensitivity: "balanced",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text: boxText, selection }),
+        setTextAndSelection: (next, sel) => {
+          boxText = next;
+          selection = sel;
+        },
+        onSubmitText: () => {
+          sentAtOffset = Date.now() - startMs;
+        },
+      }),
+    );
+
+    await act(async () => {
+      await result.current.start();
+    });
+
+    const bars = new Float32Array(16);
+    micMockState.rms = 0.08;
+    result.current.sampleLevels(bars);
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "final", text: "Check the deploy logs now" });
+    });
+
+    micMockState.rms = 0.001;
+    result.current.sampleLevels(bars);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(840);
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+    // Soft speech (0.018, between SILENCE 0.015 and SPEECH 0.022) clears the sign and holds back sending.
+    micMockState.rms = 0.018;
+    result.current.sampleLevels(bars);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_560); // t=2400, well past 2000 ms
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(false);
+    expect(sentAtOffset).toBeNull();
+    expect(result.current.state.phase).toBe("listening");
+
+    // Returning to silence at t=2400 (silenceSince=2520) sends 2040 ms later at t=4560.
+    micMockState.rms = 0.001;
+    result.current.sampleLevels(bars);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_160);
+      fake.emitDictation({ dictationId: "dict-1", kind: "closed", reason: "stopped" });
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(sentAtOffset).toBe(4_560);
+  });
+
+  it("first take: changing sensitivity during the pause applies immediately (Balanced -> Patient)", async () => {
+    vi.useFakeTimers();
+    const fake = createFakeGateway();
+    let boxText = "";
+    let selection = { start: 0, end: 0 };
+    const startMs = Date.now();
+    let sentAtOffset: number | null = null;
+
+    const { result, rerender } = renderHook(
+      ({ sensitivity }: { sensitivity: "balanced" | "patient" }) =>
+        useLiveDictation({
+          gateway: fake.gateway,
+          gatewayConnected: true,
+          inputDeviceId: "",
+          autoSubmitEnabled: true,
+          autoSubmitSensitivity: sensitivity,
+          speakBackPending: false,
+          getTextAndSelection: () => ({ text: boxText, selection }),
+          setTextAndSelection: (next, sel) => {
+            boxText = next;
+            selection = sel;
+          },
+          onSubmitText: () => {
+            sentAtOffset = Date.now() - startMs;
+          },
+        }),
+      { initialProps: { sensitivity: "balanced" as "balanced" | "patient" } },
+    );
+
+    await act(async () => {
+      await result.current.start();
+    });
+
+    const bars = new Float32Array(16);
+    micMockState.rms = 0.08;
+    result.current.sampleLevels(bars);
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "final", text: "Check the deploy logs now" });
+    });
+
+    micMockState.rms = 0.001;
+    result.current.sampleLevels(bars);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(840);
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+    // Switch to Patient (4 s) mid-pause at t=1200 -> must NOT send at Balanced's 2 s.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(360);
+    });
+    rerender({ sensitivity: "patient" });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_880); // t=4080, silentFor=3960 < 4000
+    });
+    expect(sentAtOffset).toBeNull();
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+    // At t=4200 (silentFor=4080 >= 4000): sends at the exact same poll tick as base.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120);
+      fake.emitDictation({ dictationId: "dict-1", kind: "closed", reason: "stopped" });
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(sentAtOffset).toBe(4_200);
+  });
+
+  it("keeps rearmed takes waiting the full pause after the 650 ms sign", async () => {
+    vi.useFakeTimers();
+    const fake = createFakeGateway();
+    let boxText = "";
+    let selection = { start: 0, end: 0 };
+    const onSubmitText = vi.fn();
+
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: true,
+        autoSubmitSensitivity: "balanced",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text: boxText, selection }),
+        setTextAndSelection: (next, sel) => {
+          boxText = next;
+          selection = sel;
+        },
+        onSubmitText,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.start({ rearmed: true });
+    });
+
+    const bars = new Float32Array(16);
+    micMockState.rms = 0.08;
+    result.current.sampleLevels(bars);
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "final", text: "Check the deploy logs now" });
+    });
+
+    micMockState.rms = 0.001;
+    result.current.sampleLevels(bars);
+
+    // Sign appears at t = 840 (silentFor = 720)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(840);
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+    // At t = 2200 (past 2000 ms total, but only 1360 ms after sign): rearmed must NOT have sent yet
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_360);
+    });
+    expect(onSubmitText).not.toHaveBeenCalled();
+
+    // At t = 2840 (2000 ms after sign): sends
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(700);
+      fake.emitDictation({ dictationId: "dict-1", kind: "closed", reason: "stopped" });
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(onSubmitText).toHaveBeenCalledTimes(1);
+  });
+
+  it("first take: speaking again clears the sign and sends nothing", async () => {
+    vi.useFakeTimers();
+    const fake = createFakeGateway();
+    let boxText = "";
+    let selection = { start: 0, end: 0 };
+    const onSubmitText = vi.fn();
+
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: true,
+        autoSubmitSensitivity: "balanced",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text: boxText, selection }),
+        setTextAndSelection: (next, sel) => {
+          boxText = next;
+          selection = sel;
+        },
+        onSubmitText,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.start();
+    });
+
+    const bars = new Float32Array(16);
+    micMockState.rms = 0.08;
+    result.current.sampleLevels(bars);
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "final", text: "Check the deploy logs now" });
+    });
+
+    micMockState.rms = 0.001;
+    result.current.sampleLevels(bars);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(840);
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+    // Speaking again clears the sign and cancels the pending send
+    micMockState.rms = 0.08;
+    result.current.sampleLevels(bars);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_500);
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(false);
+    expect(onSubmitText).not.toHaveBeenCalled();
+    expect(result.current.state.phase).toBe("listening");
+  });
+
+  it("first take: tapping the sign keeps the text, sends nothing, and stops listening", async () => {
+    vi.useFakeTimers();
+    const fake = createFakeGateway();
+    let boxText = "";
+    let selection = { start: 0, end: 0 };
+    const onSubmitText = vi.fn();
+
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: true,
+        autoSubmitSensitivity: "balanced",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text: boxText, selection }),
+        setTextAndSelection: (next, sel) => {
+          boxText = next;
+          selection = sel;
+        },
+        onSubmitText,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.start();
+    });
+
+    const bars = new Float32Array(16);
+    micMockState.rms = 0.08;
+    result.current.sampleLevels(bars);
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "final", text: "Check the deploy logs now" });
+    });
+
+    micMockState.rms = 0.001;
+    result.current.sampleLevels(bars);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(840);
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+    await act(async () => {
+      result.current.cancelAutoSendCountdown();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    // Cancel itself must request gateway stop and tear down the mic BEFORE any server `closed` event.
+    expect(result.current.state.autoSendCountdownActive).toBe(false);
+    expect(result.current.state.phase).toBe("stopping");
+    expect(micMockState.stop).toHaveBeenCalled();
+    expect(fake.requests.some((r) => r.method === "voice.dictation.stop")).toBe(true);
+
+    await act(async () => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "closed", reason: "stopped" });
+      await vi.advanceTimersByTimeAsync(2_500);
+    });
+    expect(onSubmitText).not.toHaveBeenCalled();
+    expect(boxText).toBe("Check the deploy logs now");
+    expect(result.current.state.phase).toBe("idle");
+    expect(result.current.state.autoSendCountdownActive).toBe(false);
+  });
+
+  it("first take: fewer than three words shows no sign and sends nothing; Auto send off shows no sign", async () => {
+    vi.useFakeTimers();
+
+    // 1) Fewer than three words: no sign at 650 ms, no send at 2 s
+    {
+      const fake = createFakeGateway();
+      let boxText = "";
+      let selection = { start: 0, end: 0 };
+      const onSubmitText = vi.fn();
+      const { result, unmount } = renderHook(() =>
+        useLiveDictation({
+          gateway: fake.gateway,
+          gatewayConnected: true,
+          inputDeviceId: "",
+          autoSubmitEnabled: true,
+          autoSubmitSensitivity: "balanced",
+          speakBackPending: false,
+          getTextAndSelection: () => ({ text: boxText, selection }),
+          setTextAndSelection: (next, sel) => {
+            boxText = next;
+            selection = sel;
+          },
+          onSubmitText,
+        }),
+      );
+
+      await act(async () => {
+        await result.current.start();
+      });
+      const bars = new Float32Array(16);
+      micMockState.rms = 0.08;
+      result.current.sampleLevels(bars);
+      act(() => {
+        fake.emitDictation({ dictationId: "dict-1", kind: "final", text: "Hello there" });
+      });
+      micMockState.rms = 0.001;
+      result.current.sampleLevels(bars);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(840);
+      });
+      expect(result.current.state.autoSendCountdownActive).toBe(false);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_500);
+        fake.emitDictation({ dictationId: "dict-1", kind: "closed", reason: "stopped" });
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(result.current.state.autoSendCountdownActive).toBe(false);
+      expect(onSubmitText).not.toHaveBeenCalled();
+      expect(boxText).toBe("Hello there");
+      unmount();
+    }
+
+    // 2) Auto send off: no sign, no send
+    {
+      const fake = createFakeGateway();
+      let boxText = "";
+      let selection = { start: 0, end: 0 };
+      const onSubmitText = vi.fn();
+      const { result, unmount } = renderHook(() =>
+        useLiveDictation({
+          gateway: fake.gateway,
+          gatewayConnected: true,
+          inputDeviceId: "",
+          autoSubmitEnabled: false,
+          autoSubmitSensitivity: "balanced",
+          speakBackPending: false,
+          getTextAndSelection: () => ({ text: boxText, selection }),
+          setTextAndSelection: (next, sel) => {
+            boxText = next;
+            selection = sel;
+          },
+          onSubmitText,
+        }),
+      );
+
+      await act(async () => {
+        await result.current.start();
+      });
+      const bars = new Float32Array(16);
+      micMockState.rms = 0.08;
+      result.current.sampleLevels(bars);
+      act(() => {
+        fake.emitDictation({ dictationId: "dict-1", kind: "final", text: "Check the deploy logs now" });
+      });
+      micMockState.rms = 0.001;
+      result.current.sampleLevels(bars);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+      expect(result.current.state.autoSendCountdownActive).toBe(false);
+    expect(onSubmitText).not.toHaveBeenCalled();
+    expect(result.current.state.phase).toBe("listening");
+    unmount();
+  }
+  });
+
+  it("first take: sign starts at 650 ms before words arrive and stays on without a gap when words land at 1.1 s or 3.0 s", async () => {
+    vi.useFakeTimers();
+
+    for (const [wordsDelayMs, expectedSendOffsetMs] of [
+      [1_100, 2_160],
+      [3_000, 3_960],
+    ] as const) {
+      const fake = createFakeGateway();
+      let boxText = "";
+      let selection = { start: 0, end: 0 };
+      const startMs = Date.now();
+      let sentAtOffset: number | null = null;
+      const onSubmitText = vi.fn(() => {
+        sentAtOffset = Date.now() - startMs;
+      });
+
+      const { result, unmount } = renderHook(() =>
+        useLiveDictation({
+          gateway: fake.gateway,
+          gatewayConnected: true,
+          inputDeviceId: "",
+          autoSubmitEnabled: true,
+          autoSubmitSensitivity: "balanced",
+          speakBackPending: false,
+          getTextAndSelection: () => ({ text: boxText, selection }),
+          setTextAndSelection: (next, sel) => {
+            boxText = next;
+            selection = sel;
+          },
+          onSubmitText,
+        }),
+      );
+
+      await act(async () => {
+        await result.current.start();
+      });
+
+      // Speech detected (one 120 ms poll sees rms >= 0.022), box still empty (words still in flight).
+      const bars = new Float32Array(16);
+      micMockState.rms = 0.08;
+      result.current.sampleLevels(bars);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120);
+      });
+      const pauseStartMs = Date.now();
+      micMockState.rms = 0.001;
+      result.current.sampleLevels(bars);
+
+      // Before 650 ms (480 ms): sign must NOT be up yet.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(480);
+      });
+      expect(result.current.state.autoSendCountdownActive).toBe(false);
+
+      // At 840 ms (silentFor = 720 ms >= 650 ms): sign is up even though box is empty.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(360);
+      });
+      expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+      // Step poll-by-poll up to wordsDelayMs (including past Balanced 2.0 s for the 3.0 s case):
+      // the sign must NEVER blink off.
+      let elapsed = 840;
+      while (elapsed + 120 <= wordsDelayMs) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(120);
+        });
+        elapsed += 120;
+        expect(result.current.state.autoSendCountdownActive).toBe(true);
+        expect(onSubmitText).not.toHaveBeenCalled();
+      }
+      if (elapsed < wordsDelayMs) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(wordsDelayMs - elapsed);
+        });
+        elapsed = wordsDelayMs;
+      }
+
+      // Words arrive in the box -> sign must stay continuously on (no blink).
+      act(() => {
+        fake.emitDictation({ dictationId: "dict-1", kind: "final", text: "Please check the build status right now." });
+      });
+      expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+      // Step on the exact 120 ms poll grid until finishStop triggers; sign must stay on without a gap.
+      const toNextPoll = 120 - (elapsed % 120);
+      if (toNextPoll < 120) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(toNextPoll);
+        });
+        elapsed += toNextPoll;
+        expect(result.current.state.autoSendCountdownActive).toBe(true);
+      }
+      while (result.current.state.phase === "listening" && elapsed < 6_000) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(120);
+        });
+        elapsed += 120;
+        expect(result.current.state.autoSendCountdownActive).toBe(true);
+      }
+      expect(result.current.state.phase).toBe("stopping");
+      expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+      await act(async () => {
+        fake.emitDictation({ dictationId: "dict-1", kind: "closed", reason: "stopped" });
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(onSubmitText).toHaveBeenCalledTimes(1);
+      expect(sentAtOffset! - (pauseStartMs - startMs)).toBe(expectedSendOffsetMs);
+      expect(result.current.state.autoSendCountdownActive).toBe(false);
+      unmount();
+    }
+  });
+
+  it("first take: noise without words ends the early sign by itself and sends nothing", async () => {
+    vi.useFakeTimers();
+    const fake = createFakeGateway();
+    let boxText = "";
+    let selection = { start: 0, end: 0 };
+    const onSubmitText = vi.fn();
+
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: true,
+        autoSubmitSensitivity: "balanced",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text: boxText, selection }),
+        setTextAndSelection: (next, sel) => {
+          boxText = next;
+          selection = sel;
+        },
+        onSubmitText,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.start();
+    });
+
+    // Brief cough/door noise (rms >= 0.022), then steady silence with zero words ever arriving.
+    const bars = new Float32Array(16);
+    micMockState.rms = 0.08;
+    result.current.sampleLevels(bars);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120);
+    });
+    micMockState.rms = 0.001;
+    result.current.sampleLevels(bars);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(840);
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+    // After 5 s of silence with still no words, the sign ends by itself and nothing is sent.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_400);
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(false);
+    expect(onSubmitText).not.toHaveBeenCalled();
+
+    // If very late words arrive at 6 s (after the 5 s cap cleared the empty-box sign),
+    // the sign must reappear AT ONCE (not 650 ms later) and stay up until auto-send (~900 ms later).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(760); // t = 6_000 ms
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(false);
+    const wordsArrivedAt = Date.now();
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "final", text: "Please check the build status right now." });
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+    let sentAt: number | null = null;
+    // Wait until auto-send fires; sign stays continuously up for ~900+ ms.
+    let elapsed = 0;
+    while (result.current.state.phase === "listening" && elapsed < 2_000) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120);
+      });
+      elapsed += 120;
+      expect(result.current.state.autoSendCountdownActive).toBe(true);
+    }
+    expect(result.current.state.phase).toBe("stopping");
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+    await act(async () => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "closed", reason: "stopped" });
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    sentAt = Date.now() - 50;
+    expect(onSubmitText).toHaveBeenCalledTimes(1);
+    expect(sentAt - wordsArrivedAt).toBeGreaterThanOrEqual(900);
+  });
+
+  it("first take: too few words arriving after early sign clears it immediately and sends nothing", async () => {
+    vi.useFakeTimers();
+    const fake = createFakeGateway();
+    let boxText = "";
+    let selection = { start: 0, end: 0 };
+    const onSubmitText = vi.fn();
+
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: true,
+        autoSubmitSensitivity: "balanced",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text: boxText, selection }),
+        setTextAndSelection: (next, sel) => {
+          boxText = next;
+          selection = sel;
+        },
+        onSubmitText,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.start();
+    });
+
+    const bars = new Float32Array(16);
+    micMockState.rms = 0.08;
+    result.current.sampleLevels(bars);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120);
+    });
+    micMockState.rms = 0.001;
+    result.current.sampleLevels(bars);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(840);
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+    // Fewer than three words arrive -> sign clears immediately.
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "final", text: "Hello there" });
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(false);
+
+    // Silence continues past Balanced 2 s -> stops with nothing sent, text kept.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+      fake.emitDictation({ dictationId: "dict-1", kind: "closed", reason: "stopped" });
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(false);
+    expect(onSubmitText).not.toHaveBeenCalled();
+    expect(boxText).toBe("Hello there");
+  });
+
+  it("first take: tapping the sign before words arrive keeps late chunked words (>1.5 s) in the box without sending", async () => {
+    vi.useFakeTimers();
+    const fake = createFakeGateway({
+      startPayload: {
+        dictationId: "dict-chunked",
+        mode: "chunked",
+        provider: "player-one-voice",
+        providerName: "Player One Voice",
+        model: "whisper-large-v3-turbo",
+        chunkMs: 3_500,
+        maxDurationMs: 300_000,
+      },
+    });
+    let boxText = "";
+    let selection = { start: 0, end: 0 };
+    const onSubmitText = vi.fn();
+
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: true,
+        autoSubmitSensitivity: "balanced",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text: boxText, selection }),
+        setTextAndSelection: (next, sel) => {
+          boxText = next;
+          selection = sel;
+        },
+        onSubmitText,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.start();
+    });
+
+    const bars = new Float32Array(16);
+    micMockState.rms = 0.08;
+    result.current.sampleLevels(bars);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120);
+    });
+    micMockState.rms = 0.001;
+    result.current.sampleLevels(bars);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(840);
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+    expect(boxText).toBe("");
+
+    // Tap before any words have arrived.
+    await act(async () => {
+      result.current.cancelAutoSendCountdown();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(false);
+    expect(result.current.state.phase).toBe("stopping");
+    expect(fake.requests.some((r) => r.method === "voice.dictation.stop")).toBe(true);
+
+    // Chunked transcription takes 2.2 s (> 1.5 s live flush timeout) before emitting final + closed.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_200);
+    });
+    expect(result.current.state.phase).toBe("stopping");
+
+    await act(async () => {
+      fake.emitDictation({
+        dictationId: "dict-chunked",
+        kind: "final",
+        text: "Please check the build status right now.",
+      });
+      fake.emitDictation({ dictationId: "dict-chunked", kind: "closed", reason: "stopped" });
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(boxText).toBe("Please check the build status right now.");
+    expect(onSubmitText).not.toHaveBeenCalled();
+    expect(result.current.state.phase).toBe("idle");
+  });
+
+  it("first take: sign stays visible and tappable during the final stop flush wait, and a tap cancels sending", async () => {
+    vi.useFakeTimers();
+    const fake = createFakeGateway();
+    let boxText = "";
+    let selection = { start: 0, end: 0 };
+    const onSubmitText = vi.fn();
+
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: true,
+        autoSubmitSensitivity: "balanced",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text: boxText, selection }),
+        setTextAndSelection: (next, sel) => {
+          boxText = next;
+          selection = sel;
+        },
+        onSubmitText,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.start();
+    });
+
+    const bars = new Float32Array(16);
+    micMockState.rms = 0.08;
+    result.current.sampleLevels(bars);
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "final", text: "Check the deploy logs" });
+    });
+    micMockState.rms = 0.001;
+    result.current.sampleLevels(bars);
+
+    // Advance until auto-send enters the final stop flush wait (waiting for server `closed`).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_160);
+    });
+    expect(result.current.state.phase).toBe("stopping");
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+    expect(onSubmitText).not.toHaveBeenCalled();
+
+    // Wait 600 ms into the flush wait, then tap the sign in the last moment.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+      result.current.cancelAutoSendCountdown();
+      await Promise.resolve();
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(false);
+    expect(result.current.state.phase).toBe("stopping");
+
+    // Trailing words arrive during the flush wait before `closed`: they must land, and nothing sends.
+    await act(async () => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "final", text: "right now" });
+      fake.emitDictation({ dictationId: "dict-1", kind: "closed", reason: "stopped" });
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(boxText).toBe("Check the deploy logs right now");
+    expect(onSubmitText).not.toHaveBeenCalled();
+    expect(result.current.state.phase).toBe("idle");
+    // Must not have sent a duplicate stop RPC when tapped mid-stopping.
+    expect(fake.requests.filter((r) => r.method === "voice.dictation.stop")).toHaveLength(1);
+  });
+
+  it("first take: tapping during the last wait before chunk upload finishes or after closed does not re-run finishStop", async () => {
+    vi.useFakeTimers();
+
+    // Moment A: tap while mic.stop() is still flushing/uploading the last chunk.
+    {
+      const fake = createFakeGateway({
+        startPayload: {
+          dictationId: "dict-chunked-a",
+          mode: "chunked",
+          provider: "player-one-voice",
+          providerName: "Player One Voice",
+          model: "whisper-large-v3-turbo",
+          chunkMs: 3_500,
+          maxDurationMs: 300_000,
+        },
+      });
+      let boxText = "";
+      let selection = { start: 0, end: 0 };
+      const onSubmitText = vi.fn();
+      let resolveMicStop!: () => void;
+      micMockState.stop.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveMicStop = resolve;
+          }),
+      );
+
+      const { result, unmount } = renderHook(() =>
+        useLiveDictation({
+          gateway: fake.gateway,
+          gatewayConnected: true,
+          inputDeviceId: "",
+          autoSubmitEnabled: true,
+          autoSubmitSensitivity: "balanced",
+          speakBackPending: false,
+          getTextAndSelection: () => ({ text: boxText, selection }),
+          setTextAndSelection: (next, sel) => {
+            boxText = next;
+            selection = sel;
+          },
+          onSubmitText,
+        }),
+      );
+
+      await act(async () => {
+        await result.current.start();
+      });
+      const bars = new Float32Array(16);
+      micMockState.rms = 0.08;
+      result.current.sampleLevels(bars);
+      act(() => {
+        fake.emitDictation({ dictationId: "dict-chunked-a", kind: "final", text: "Check the deploy logs" });
+      });
+      micMockState.rms = 0.001;
+      result.current.sampleLevels(bars);
+
+      // Enter finishStop({ sendAfter: true }): mic.stop() is now pending (uploading trailing chunk).
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_160);
+      });
+      expect(result.current.state.phase).toBe("stopping");
+      expect(result.current.state.autoSendCountdownActive).toBe(true);
+      expect(fake.requests.some((r) => r.method === "voice.dictation.stop")).toBe(false);
+
+      // Tap the sign BEFORE mic.stop() finishes uploading the trailing chunk.
+      await act(async () => {
+        result.current.cancelAutoSendCountdown();
+        await Promise.resolve();
+      });
+      expect(result.current.state.autoSendCountdownActive).toBe(false);
+      // Must NOT have called voice.dictation.stop early before the chunk upload finished!
+      expect(fake.requests.some((r) => r.method === "voice.dictation.stop")).toBe(false);
+
+      // Now mic.stop() finishes uploading the last chunk -> gateway receives stop ONCE, emits final + closed.
+      await act(async () => {
+        resolveMicStop();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(fake.requests.filter((r) => r.method === "voice.dictation.stop")).toHaveLength(1);
+
+      await act(async () => {
+        fake.emitDictation({ dictationId: "dict-chunked-a", kind: "final", text: "right now" });
+        fake.emitDictation({ dictationId: "dict-chunked-a", kind: "closed", reason: "stopped" });
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(boxText).toBe("Check the deploy logs right now");
+      expect(onSubmitText).not.toHaveBeenCalled();
+      expect(result.current.state.phase).toBe("idle");
+      unmount();
+    }
+
+    // Moment B: tap right after `closed` arrives (while stopping teardown is still finishing).
+    {
+      const fake = createFakeGateway({
+        startPayload: {
+          dictationId: "dict-chunked-b",
+          mode: "chunked",
+          provider: "player-one-voice",
+          providerName: "Player One Voice",
+          model: "whisper-large-v3-turbo",
+          chunkMs: 3_500,
+          maxDurationMs: 300_000,
+        },
+      });
+      let boxText = "";
+      let selection = { start: 0, end: 0 };
+      const onSubmitText = vi.fn();
+
+      const { result, unmount } = renderHook(() =>
+        useLiveDictation({
+          gateway: fake.gateway,
+          gatewayConnected: true,
+          inputDeviceId: "",
+          autoSubmitEnabled: true,
+          autoSubmitSensitivity: "balanced",
+          speakBackPending: false,
+          getTextAndSelection: () => ({ text: boxText, selection }),
+          setTextAndSelection: (next, sel) => {
+            boxText = next;
+            selection = sel;
+          },
+          onSubmitText,
+        }),
+      );
+
+      await act(async () => {
+        await result.current.start();
+      });
+      const bars = new Float32Array(16);
+      micMockState.rms = 0.08;
+      result.current.sampleLevels(bars);
+      act(() => {
+        fake.emitDictation({ dictationId: "dict-chunked-b", kind: "final", text: "Check the deploy logs now" });
+      });
+      micMockState.rms = 0.001;
+      result.current.sampleLevels(bars);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_160);
+      });
+      expect(result.current.state.phase).toBe("stopping");
+      expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+      // Server emits `closed`, and synchronously in the same tick before teardown microtasks settle, user taps cancel.
+      await act(async () => {
+        fake.emitDictation({ dictationId: "dict-chunked-b", kind: "closed", reason: "stopped" });
+        result.current.cancelAutoSendCountdown();
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      // Must return to idle immediately (NOT stuck waiting 10 s for a second `closed`), and NOT send.
+      expect(result.current.state.phase).toBe("idle");
+      expect(onSubmitText).not.toHaveBeenCalled();
+      expect(boxText).toBe("Check the deploy logs now");
+      expect(fake.requests.filter((r) => r.method === "voice.dictation.stop")).toHaveLength(1);
+      unmount();
+    }
+  });
+
+  it("DictationVuPill: tooltip hovered before the sign does not reopen by itself after the sign clears", async () => {
+    vi.useFakeTimers();
+    const { rerender } = render(
+      <DictationVuPill
+        phase="listening"
+        phone={false}
+        continueListeningActive={false}
+        session={{
+          dictationId: "dict-tt",
+          mode: "chunked",
+          provider: "player-one-voice",
+          providerName: "Player One Voice",
+          model: "whisper-large-v3-turbo",
+        }}
+        sampleLevels={() => 0.25}
+        autoSendCountdownActive={false}
+        onStop={vi.fn()}
+        onCancel={vi.fn()}
+        onCancelAutoSend={vi.fn()}
+      />,
+    );
+
+    const status = screen.getByRole("status");
+    const trigger = status.parentElement?.querySelector("[data-state]") ?? status.querySelector("[data-state]") ?? status;
+    fireEvent.pointerMove(trigger, { pointerType: "mouse" });
+    fireEvent.pointerEnter(trigger, { pointerType: "mouse" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    expect(screen.queryByRole("tooltip")).not.toBeNull();
+
+    // Sign appears (hides the bars); pointer leaves while hidden (no pointerleave reaches hidden trigger).
+    rerender(
+      <DictationVuPill
+        phase="listening"
+        phone={false}
+        continueListeningActive={false}
+        session={{
+          dictationId: "dict-tt",
+          mode: "chunked",
+          provider: "player-one-voice",
+          providerName: "Player One Voice",
+          model: "whisper-large-v3-turbo",
+        }}
+        sampleLevels={() => 0.25}
+        autoSendCountdownActive={true}
+        onStop={vi.fn()}
+        onCancel={vi.fn()}
+        onCancelAutoSend={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    // Sign goes away when speech resumes: tooltip must NOT pop back open by itself.
+    rerender(
+      <DictationVuPill
+        phase="listening"
+        phone={false}
+        continueListeningActive={false}
+        session={{
+          dictationId: "dict-tt",
+          mode: "chunked",
+          provider: "player-one-voice",
+          providerName: "Player One Voice",
+          model: "whisper-large-v3-turbo",
+        }}
+        sampleLevels={() => 0.25}
+        autoSendCountdownActive={false}
+        onStop={vi.fn()}
+        onCancel={vi.fn()}
+        onCancelAutoSend={vi.fn()}
+      />,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("rearmed take: sign stays up and clears cleanly on tap during the last wait; arriving words during stopping do not blink it", async () => {
+    vi.useFakeTimers();
+    const fake = createFakeGateway();
+    let boxText = "";
+    let selection = { start: 0, end: 0 };
+    const onSubmitText = vi.fn();
+
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: true,
+        autoSubmitSensitivity: "balanced",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text: boxText, selection }),
+        setTextAndSelection: (next, sel) => {
+          boxText = next;
+          selection = sel;
+        },
+        onSubmitText,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.start({ rearmed: true });
+    });
+
+    const bars = new Float32Array(16);
+    micMockState.rms = 0.08;
+    result.current.sampleLevels(bars);
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "final", text: "Check the deploy logs" });
+    });
+    micMockState.rms = 0.001;
+    result.current.sampleLevels(bars);
+
+    // 650 ms silence triggers sign, then full 2000 ms pause enters `stopping`.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(840);
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(result.current.state.phase).toBe("stopping");
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+    // Trailing words arriving during `stopping` on a rearmed take must NOT blink the sign off.
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "final", text: "please" });
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+    // Tapping the sign during `stopping` on a rearmed take must clear the sign immediately and prevent send.
+    await act(async () => {
+      result.current.cancelAutoSendCountdown();
+      await Promise.resolve();
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(false);
+
+    await act(async () => {
+      fake.emitDictation({ dictationId: "dict-1", kind: "closed", reason: "stopped" });
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(onSubmitText).not.toHaveBeenCalled();
+    expect(boxText).toBe("Check the deploy logs please");
+    expect(result.current.state.phase).toBe("idle");
+  });
+
+  it("voice shortcut (stop) during the last wait takes back sending without re-running finishStop or dropping the trailing chunk", async () => {
+    vi.useFakeTimers();
+    const fake = createFakeGateway({
+      startPayload: {
+        dictationId: "dict-shortcut",
+        mode: "chunked",
+        provider: "player-one-voice",
+        providerName: "Player One Voice",
+        model: "whisper-large-v3-turbo",
+        chunkMs: 3_500,
+        maxDurationMs: 300_000,
+      },
+    });
+    let boxText = "";
+    let selection = { start: 0, end: 0 };
+    const onSubmitText = vi.fn();
+    let resolveMicStop!: () => void;
+    micMockState.stop.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveMicStop = resolve;
+        }),
+    );
+
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: true,
+        autoSubmitSensitivity: "balanced",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text: boxText, selection }),
+        setTextAndSelection: (next, sel) => {
+          boxText = next;
+          selection = sel;
+        },
+        onSubmitText,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.start();
+    });
+    const bars = new Float32Array(16);
+    micMockState.rms = 0.08;
+    result.current.sampleLevels(bars);
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-shortcut", kind: "final", text: "Check the deploy logs" });
+    });
+    micMockState.rms = 0.001;
+    result.current.sampleLevels(bars);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_160);
+    });
+    expect(result.current.state.phase).toBe("stopping");
+    expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+    // Voice shortcut calls stop() while mic.stop() is still uploading the trailing chunk.
+    await act(async () => {
+      await result.current.stop();
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(false);
+    expect(fake.requests.some((r) => r.method === "voice.dictation.stop")).toBe(false);
+
+    await act(async () => {
+      resolveMicStop();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(fake.requests.filter((r) => r.method === "voice.dictation.stop")).toHaveLength(1);
+
+    await act(async () => {
+      fake.emitDictation({ dictationId: "dict-shortcut", kind: "final", text: "right now" });
+    });
+    expect(result.current.state.autoSendCountdownActive).toBe(false);
+    await act(async () => {
+      fake.emitDictation({ dictationId: "dict-shortcut", kind: "closed", reason: "stopped" });
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(boxText).toBe("Check the deploy logs right now");
+    expect(onSubmitText).not.toHaveBeenCalled();
+    expect(result.current.state.phase).toBe("idle");
+  });
+
+  it("commit 1 stopping-wait safety: editing cancels send, :acp:->:aa: while listening keeps take, chat switch while stopping cancels, Send never double-sends", async () => {
+    vi.useFakeTimers();
+
+    const makeChunkedGateway = (id: string) =>
+      createFakeGateway({
+        startPayload: {
+          dictationId: id,
+          mode: "chunked",
+          provider: "player-one-voice",
+          providerName: "Player One Voice",
+          model: "whisper-large-v3-turbo",
+          chunkMs: 3_500,
+          maxDurationMs: 300_000,
+        },
+      });
+
+    // 1) In-place sessionKey change (:acp: -> :aa: when toggling Run-on in a new chat) while listening keeps the take!
+    {
+      const fake = makeChunkedGateway("dict-acp-aa");
+      let boxText = "";
+      let selection = { start: 0, end: 0 };
+      const onSubmitText = vi.fn();
+      const { result, rerender, unmount } = renderHook(
+        ({ sessionKey }: { sessionKey: string }) =>
+          useLiveDictation({
+            gateway: fake.gateway,
+            gatewayConnected: true,
+            sessionKey,
+            inputDeviceId: "",
+            autoSubmitEnabled: true,
+            autoSubmitSensitivity: "balanced",
+            speakBackPending: false,
+            getTextAndSelection: () => ({ text: boxText, selection }),
+            setTextAndSelection: (next, sel) => {
+              boxText = next;
+              selection = sel;
+            },
+            onSubmitText,
+          }),
+        { initialProps: { sessionKey: "agent:main:acp:draft-1" } },
+      );
+      await act(async () => {
+        await result.current.start();
+      });
+      expect(result.current.state.phase).toBe("listening");
+      rerender({ sessionKey: "agent:main:aa:draft-1" });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(result.current.state.phase).toBe("listening");
+      expect(fake.requests.some((r) => r.method === "voice.dictation.cancel")).toBe(false);
+      unmount();
+    }
+
+    // 2) Editing during stopping cancels send and preserves edit.
+    {
+      const fake = makeChunkedGateway("dict-edit-c1");
+      let boxText = "";
+      let selection = { start: 0, end: 0 };
+      const onSubmitText = vi.fn();
+      const { result, unmount } = renderHook(() =>
+        useLiveDictation({
+          gateway: fake.gateway,
+          gatewayConnected: true,
+          inputDeviceId: "",
+          autoSubmitEnabled: true,
+          autoSubmitSensitivity: "balanced",
+          speakBackPending: false,
+          getTextAndSelection: () => ({ text: boxText, selection }),
+          setTextAndSelection: (next, sel) => {
+            boxText = next;
+            selection = sel;
+          },
+          onSubmitText,
+        }),
+      );
+      await act(async () => {
+        await result.current.start();
+      });
+      const bars = new Float32Array(16);
+      micMockState.rms = 0.08;
+      result.current.sampleLevels(bars);
+      act(() => {
+        fake.emitDictation({ dictationId: "dict-edit-c1", kind: "final", text: "Check the deploy logs" });
+      });
+      micMockState.rms = 0.001;
+      result.current.sampleLevels(bars);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_160);
+      });
+      expect(result.current.state.phase).toBe("stopping");
+      act(() => {
+        boxText = "Check the deploy logs please";
+        selection = { start: boxText.length, end: boxText.length };
+        result.current.markUserEditing();
+      });
+      expect(result.current.state.autoSendCountdownActive).toBe(false);
+      await act(async () => {
+        fake.emitDictation({ dictationId: "dict-edit-c1", kind: "closed", reason: "stopped" });
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(onSubmitText).not.toHaveBeenCalled();
+      expect(boxText).toBe("Check the deploy logs please");
+      unmount();
+    }
+
+    // 3) Chat switch during stopping tears down cleanly without sending or leaking late words.
+    {
+      const fake = makeChunkedGateway("dict-switch-c1");
+      let boxText = "";
+      let selection = { start: 0, end: 0 };
+      const onSubmitText = vi.fn();
+      const { result, rerender, unmount } = renderHook(
+        ({ sessionKey }: { sessionKey: string }) =>
+          useLiveDictation({
+            gateway: fake.gateway,
+            gatewayConnected: true,
+            sessionKey,
+            inputDeviceId: "",
+            autoSubmitEnabled: true,
+            autoSubmitSensitivity: "balanced",
+            speakBackPending: false,
+            getTextAndSelection: () => ({ text: boxText, selection }),
+            setTextAndSelection: (next, sel) => {
+              boxText = next;
+              selection = sel;
+            },
+            onSubmitText,
+          }),
+        { initialProps: { sessionKey: "chat-1" } },
+      );
+      await act(async () => {
+        await result.current.start();
+      });
+      const bars = new Float32Array(16);
+      micMockState.rms = 0.08;
+      result.current.sampleLevels(bars);
+      act(() => {
+        fake.emitDictation({ dictationId: "dict-switch-c1", kind: "final", text: "Check the deploy logs" });
+      });
+      micMockState.rms = 0.001;
+      result.current.sampleLevels(bars);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_160);
+      });
+      expect(result.current.state.phase).toBe("stopping");
+      boxText = "";
+      selection = { start: 0, end: 0 };
+      rerender({ sessionKey: "chat-2" });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(result.current.state.phase).toBe("idle");
+      await act(async () => {
+        fake.emitDictation({ dictationId: "dict-switch-c1", kind: "final", text: "late words" });
+        fake.emitDictation({ dictationId: "dict-switch-c1", kind: "closed", reason: "stopped" });
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(boxText).toBe("");
+      expect(onSubmitText).not.toHaveBeenCalled();
+      unmount();
+    }
+
+    // 4) Pressing Send during stopping sends once and late words never land in next draft.
+    {
+      const fake = makeChunkedGateway("dict-send-c1");
+      let boxText = "";
+      let selection = { start: 0, end: 0 };
+      const onSubmitText = vi.fn();
+      const { result, unmount } = renderHook(() =>
+        useLiveDictation({
+          gateway: fake.gateway,
+          gatewayConnected: true,
+          inputDeviceId: "",
+          autoSubmitEnabled: true,
+          autoSubmitSensitivity: "balanced",
+          speakBackPending: false,
+          getTextAndSelection: () => ({ text: boxText, selection }),
+          setTextAndSelection: (next, sel) => {
+            boxText = next;
+            selection = sel;
+          },
+          onSubmitText,
+        }),
+      );
+      await act(async () => {
+        await result.current.start();
+      });
+      const bars = new Float32Array(16);
+      micMockState.rms = 0.08;
+      result.current.sampleLevels(bars);
+      act(() => {
+        fake.emitDictation({ dictationId: "dict-send-c1", kind: "final", text: "Check the deploy logs" });
+      });
+      micMockState.rms = 0.001;
+      result.current.sampleLevels(bars);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_160);
+      });
+      let sentByButton = "";
+      act(() => {
+        sentByButton = result.current.commitAndStopForSend();
+      });
+      expect(sentByButton).toBe("Check the deploy logs");
+      boxText = "";
+      selection = { start: 0, end: 0 };
+      await act(async () => {
+        fake.emitDictation({ dictationId: "dict-send-c1", kind: "final", text: "trailing" });
+        fake.emitDictation({ dictationId: "dict-send-c1", kind: "closed", reason: "stopped" });
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(boxText).toBe("");
+      expect(onSubmitText).not.toHaveBeenCalled();
+      unmount();
+    }
+
+    // 5) Lost connection during the stopping wait returns to idle, keeps text, and sends nothing.
+    {
+      const fake = makeChunkedGateway("dict-disc-c1");
+      let boxText = "";
+      let selection = { start: 0, end: 0 };
+      const onSubmitText = vi.fn();
+      const { result, rerender, unmount } = renderHook(
+        ({ gatewayConnected }: { gatewayConnected: boolean }) =>
+          useLiveDictation({
+            gateway: fake.gateway,
+            gatewayConnected,
+            inputDeviceId: "",
+            autoSubmitEnabled: true,
+            autoSubmitSensitivity: "balanced",
+            speakBackPending: false,
+            getTextAndSelection: () => ({ text: boxText, selection }),
+            setTextAndSelection: (next, sel) => {
+              boxText = next;
+              selection = sel;
+            },
+            onSubmitText,
+          }),
+        { initialProps: { gatewayConnected: true } },
+      );
+      await act(async () => {
+        await result.current.start();
+      });
+      const bars = new Float32Array(16);
+      micMockState.rms = 0.08;
+      result.current.sampleLevels(bars);
+      act(() => {
+        fake.emitDictation({ dictationId: "dict-disc-c1", kind: "final", text: "Check the deploy logs" });
+      });
+      micMockState.rms = 0.001;
+      result.current.sampleLevels(bars);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_160);
+      });
+      expect(result.current.state.phase).toBe("stopping");
+      expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+      rerender({ gatewayConnected: false });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(result.current.state.phase).toBe("idle");
+      expect(result.current.state.autoSendCountdownActive).toBe(false);
+      expect(boxText).toBe("Check the deploy logs");
+      expect(onSubmitText).not.toHaveBeenCalled();
+      unmount();
+    }
+
+    // 6) Pressing X (cancel) during the stopping wait removes dictated words, keeps prior text, sends nothing.
+    {
+      const fake = makeChunkedGateway("dict-cancel-x-c1");
+      let boxText = "Existing prefix";
+      let selection = { start: boxText.length, end: boxText.length };
+      const onSubmitText = vi.fn();
+      const { result, unmount } = renderHook(() =>
+        useLiveDictation({
+          gateway: fake.gateway,
+          gatewayConnected: true,
+          inputDeviceId: "",
+          autoSubmitEnabled: true,
+          autoSubmitSensitivity: "balanced",
+          speakBackPending: false,
+          getTextAndSelection: () => ({ text: boxText, selection }),
+          setTextAndSelection: (next, sel) => {
+            boxText = next;
+            selection = sel;
+          },
+          onSubmitText,
+        }),
+      );
+      await act(async () => {
+        await result.current.start();
+      });
+      const bars = new Float32Array(16);
+      micMockState.rms = 0.08;
+      result.current.sampleLevels(bars);
+      act(() => {
+        fake.emitDictation({ dictationId: "dict-cancel-x-c1", kind: "final", text: "Check the deploy logs" });
+      });
+      micMockState.rms = 0.001;
+      result.current.sampleLevels(bars);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_160);
+      });
+      expect(result.current.state.phase).toBe("stopping");
+      expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+      await act(async () => {
+        await result.current.cancel();
+      });
+      expect(result.current.state.phase).toBe("idle");
+      expect(result.current.state.autoSendCountdownActive).toBe(false);
+      expect(boxText).toBe("Existing prefix");
+
+      await act(async () => {
+        fake.emitDictation({ dictationId: "dict-cancel-x-c1", kind: "final", text: "late words" });
+        fake.emitDictation({ dictationId: "dict-cancel-x-c1", kind: "closed", reason: "cancelled" });
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(boxText).toBe("Existing prefix");
+      expect(onSubmitText).not.toHaveBeenCalled();
+      unmount();
+    }
+  });
+
+  it("clicking the Stop button during the last wait while the sign is up cancels sending, keeps text and late words, then disables Stop once the sign clears", async () => {
+    vi.useFakeTimers();
+    const fake = createFakeGateway({
+      startPayload: {
+        dictationId: "dict-stop-btn",
+        mode: "chunked",
+        provider: "player-one-voice",
+        providerName: "Player One Voice",
+        model: "whisper-large-v3-turbo",
+        chunkMs: 3_500,
+        maxDurationMs: 300_000,
+      },
+    });
+    let boxText = "";
+    let selection = { start: 0, end: 0 };
+    const onSubmitText = vi.fn();
+    let latestDictation!: ReturnType<typeof useLiveDictation>;
+
+    function StopButtonHarness() {
+      const dictation = useLiveDictation({
+        gateway: fake.gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: true,
+        autoSubmitSensitivity: "balanced",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text: boxText, selection }),
+        setTextAndSelection: (next, sel) => {
+          boxText = next;
+          selection = sel;
+        },
+        onSubmitText,
+      });
+      latestDictation = dictation;
+      if (dictation.state.phase === "idle") return null;
+      return (
+        <DictationVuPill
+          phase={dictation.state.phase}
+          phone={false}
+          continueListeningActive={false}
+          session={dictation.state.session}
+          sampleLevels={dictation.sampleLevels}
+          autoSendCountdownActive={dictation.state.autoSendCountdownActive}
+          onStop={() => void dictation.stop()}
+          onCancel={() => void dictation.cancel()}
+          onCancelAutoSend={dictation.cancelAutoSendCountdown}
+        />
+      );
+    }
+
+    render(<StopButtonHarness />);
+    await act(async () => {
+      await latestDictation.start();
+    });
+
+    const bars = new Float32Array(16);
+    micMockState.rms = 0.08;
+    latestDictation.sampleLevels(bars);
+    act(() => {
+      fake.emitDictation({ dictationId: "dict-stop-btn", kind: "final", text: "Check the deploy logs" });
+    });
+    micMockState.rms = 0.001;
+    latestDictation.sampleLevels(bars);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_160);
+    });
+    expect(latestDictation.state.phase).toBe("stopping");
+    expect(latestDictation.state.autoSendCountdownActive).toBe(true);
+
+    // While the sign is up in stopping, the shown Stop button must be enabled and clicking it must cancel sending.
+    const stopBtn = screen.getByRole("button", { name: "Stop dictating" }) as HTMLButtonElement;
+    expect(stopBtn.disabled).toBe(false);
+
+    await act(async () => {
+      fireEvent.click(stopBtn);
+      await Promise.resolve();
+    });
+    expect(latestDictation.state.autoSendCountdownActive).toBe(false);
+    expect(latestDictation.state.phase).toBe("stopping");
+    // Once the sign is gone and it is still finishing, Stop is disabled as today.
+    expect(stopBtn.disabled).toBe(true);
+    expect(fake.requests.filter((r) => r.method === "voice.dictation.stop")).toHaveLength(1);
+
+    await act(async () => {
+      fake.emitDictation({ dictationId: "dict-stop-btn", kind: "final", text: "right now" });
+      fake.emitDictation({ dictationId: "dict-stop-btn", kind: "closed", reason: "stopped" });
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(boxText).toBe("Check the deploy logs right now");
+    expect(onSubmitText).not.toHaveBeenCalled();
+    expect(latestDictation.state.phase).toBe("idle");
+  });
+
+  it("chunked last wait: tap or Stop button at 1 s extends wait so a 3 s trailing piece still lands unsent, while no tap and no closed still sends at 1.5 s (base time)", async () => {
+    vi.useFakeTimers();
+
+    const makeChunkedGateway = (id: string) =>
+      createFakeGateway({
+        startPayload: {
+          dictationId: id,
+          mode: "chunked",
+          provider: "player-one-voice",
+          providerName: "Player One Voice",
+          model: "whisper-large-v3-turbo",
+          chunkMs: 3_500,
+          maxDurationMs: 300_000,
+        },
+      });
+
+    // 1) Tap on the sign at 1 s into the last wait -> trailing piece at 3 s still lands in the box, nothing sent.
+    {
+      const fake = makeChunkedGateway("dict-ext-tap");
+      let boxText = "";
+      let selection = { start: 0, end: 0 };
+      const onSubmitText = vi.fn();
+      const { result, unmount } = renderHook(() =>
+        useLiveDictation({
+          gateway: fake.gateway,
+          gatewayConnected: true,
+          inputDeviceId: "",
+          autoSubmitEnabled: true,
+          autoSubmitSensitivity: "balanced",
+          speakBackPending: false,
+          getTextAndSelection: () => ({ text: boxText, selection }),
+          setTextAndSelection: (next, sel) => {
+            boxText = next;
+            selection = sel;
+          },
+          onSubmitText,
+        }),
+      );
+      await act(async () => {
+        await result.current.start();
+      });
+      const bars = new Float32Array(16);
+      micMockState.rms = 0.08;
+      result.current.sampleLevels(bars);
+      act(() => {
+        fake.emitDictation({ dictationId: "dict-ext-tap", kind: "final", text: "Check the deploy logs" });
+      });
+      micMockState.rms = 0.001;
+      result.current.sampleLevels(bars);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_160);
+      });
+      expect(result.current.state.phase).toBe("stopping");
+      expect(result.current.state.autoSendCountdownActive).toBe(true);
+
+      // Tap at 1 s into the last wait.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      await act(async () => {
+        result.current.cancelAutoSendCountdown();
+        await Promise.resolve();
+      });
+      expect(result.current.state.autoSendCountdownActive).toBe(false);
+      expect(result.current.state.phase).toBe("stopping");
+
+      // Advance another 2 s (3 s total into the last wait, well past 1.5 s): still waiting for trailing piece.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000);
+      });
+      expect(result.current.state.phase).toBe("stopping");
+      await act(async () => {
+        fake.emitDictation({ dictationId: "dict-ext-tap", kind: "final", text: "after three seconds" });
+        fake.emitDictation({ dictationId: "dict-ext-tap", kind: "closed", reason: "stopped" });
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(boxText).toBe("Check the deploy logs after three seconds");
+      expect(onSubmitText).not.toHaveBeenCalled();
+      expect(result.current.state.phase).toBe("idle");
+      unmount();
+    }
+
+    // 2) Real click on the Stop button at 1 s into the last wait -> trailing piece at 3 s lands unsent.
+    {
+      const fake = makeChunkedGateway("dict-ext-stop-btn");
+      let boxText = "";
+      let selection = { start: 0, end: 0 };
+      const onSubmitText = vi.fn();
+      let latestDictation!: ReturnType<typeof useLiveDictation>;
+
+      function StopExtendHarness() {
+        const dictation = useLiveDictation({
+          gateway: fake.gateway,
+          gatewayConnected: true,
+          inputDeviceId: "",
+          autoSubmitEnabled: true,
+          autoSubmitSensitivity: "balanced",
+          speakBackPending: false,
+          getTextAndSelection: () => ({ text: boxText, selection }),
+          setTextAndSelection: (next, sel) => {
+            boxText = next;
+            selection = sel;
+          },
+          onSubmitText,
+        });
+        latestDictation = dictation;
+        if (dictation.state.phase === "idle") return null;
+        return (
+          <DictationVuPill
+            phase={dictation.state.phase}
+            phone={false}
+            continueListeningActive={false}
+            session={dictation.state.session}
+            sampleLevels={dictation.sampleLevels}
+            autoSendCountdownActive={dictation.state.autoSendCountdownActive}
+            onStop={() => void dictation.stop()}
+            onCancel={() => void dictation.cancel()}
+            onCancelAutoSend={dictation.cancelAutoSendCountdown}
+          />
+        );
+      }
+
+      const { unmount } = render(<StopExtendHarness />);
+      await act(async () => {
+        await latestDictation.start();
+      });
+      const bars = new Float32Array(16);
+      micMockState.rms = 0.08;
+      latestDictation.sampleLevels(bars);
+      act(() => {
+        fake.emitDictation({ dictationId: "dict-ext-stop-btn", kind: "final", text: "Check the deploy logs" });
+      });
+      micMockState.rms = 0.001;
+      latestDictation.sampleLevels(bars);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_160);
+      });
+      expect(latestDictation.state.phase).toBe("stopping");
+      expect(latestDictation.state.autoSendCountdownActive).toBe(true);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      const stopBtn = screen.getByRole("button", { name: "Stop dictating" }) as HTMLButtonElement;
+      expect(stopBtn.disabled).toBe(false);
+      await act(async () => {
+        fireEvent.click(stopBtn);
+        await Promise.resolve();
+      });
+      expect(latestDictation.state.autoSendCountdownActive).toBe(false);
+      expect(stopBtn.disabled).toBe(true);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000);
+      });
+      expect(latestDictation.state.phase).toBe("stopping");
+      await act(async () => {
+        fake.emitDictation({ dictationId: "dict-ext-stop-btn", kind: "final", text: "via stop button" });
+        fake.emitDictation({ dictationId: "dict-ext-stop-btn", kind: "closed", reason: "stopped" });
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(boxText).toBe("Check the deploy logs via stop button");
+      expect(onSubmitText).not.toHaveBeenCalled();
+      expect(latestDictation.state.phase).toBe("idle");
+      unmount();
+    }
+
+    // 3) No tap and no `closed`: sends at exact base time (2160 ms pause + 1500 ms STOP_FLUSH_WAIT_MS = 3660 ms).
+    {
+      const fake = makeChunkedGateway("dict-no-closed-base");
+      let boxText = "";
+      let selection = { start: 0, end: 0 };
+      const startMs = Date.now();
+      let sentAt: number | null = null;
+      const { result, unmount } = renderHook(() =>
+        useLiveDictation({
+          gateway: fake.gateway,
+          gatewayConnected: true,
+          inputDeviceId: "",
+          autoSubmitEnabled: true,
+          autoSubmitSensitivity: "balanced",
+          speakBackPending: false,
+          getTextAndSelection: () => ({ text: boxText, selection }),
+          setTextAndSelection: (next, sel) => {
+            boxText = next;
+            selection = sel;
+          },
+          onSubmitText: () => {
+            sentAt = Date.now() - startMs;
+          },
+        }),
+      );
+      await act(async () => {
+        await result.current.start();
+      });
+      const bars = new Float32Array(16);
+      micMockState.rms = 0.08;
+      result.current.sampleLevels(bars);
+      act(() => {
+        fake.emitDictation({ dictationId: "dict-no-closed-base", kind: "final", text: "Check the deploy logs" });
+      });
+      micMockState.rms = 0.001;
+      result.current.sampleLevels(bars);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_659);
+      });
+      expect(sentAt).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+        await Promise.resolve();
+      });
+      expect(sentAt).toBe(3_660);
+      expect(result.current.state.phase).toBe("idle");
+      unmount();
+    }
   });
 
   it("blocks rearm while spoken reply playback is active and caps hands-free loop at 3 rounds (Rules 1 & 2)", () => {

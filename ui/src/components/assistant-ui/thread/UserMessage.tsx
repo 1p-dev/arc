@@ -36,7 +36,8 @@ import { useAgentList } from "@/monitors/hooks";
 import { useThreadRowView } from "@/components/chat/TeamChatRuns";
 import { TeamChatChip } from "@/components/chat/TeamChatChip";
 import type { TeamTally } from "@/lib/thread-layout";
-import { CompactLayoutContext, OutboardAvatarsContext } from "./contexts";
+import { CompactLayoutContext, NoticeTimeContext, OutboardAvatarsContext } from "./contexts";
+import { parseSystemEventCard } from "./cards";
 import { cn } from "@/lib/utils";
 import {
   extractAudioParts,
@@ -539,6 +540,34 @@ export const UserMessage = memo(function UserMessage() {
       {renderOperatorAvatar("")}
     </div>
   );
+
+  // System-event notices (scheduled tasks, reminders, system events, job
+  // completions, compact badges) carry their timestamp on their own line so
+  // consecutive notices sit 12 px apart without a repeated timestamp footer.
+  const isSystemNoticeRow =
+    isSystem &&
+    contentParts.length > 0 &&
+    contentParts.every(
+      (part) =>
+        part.type === "text" &&
+        typeof part.text === "string" &&
+        (part.text.trim().length === 0 || parseSystemEventCard(part.text) !== null),
+    ) &&
+    contentParts.some(
+      (part) =>
+        part.type === "text" &&
+        typeof part.text === "string" &&
+        parseSystemEventCard(part.text) !== null,
+    );
+  if (isSystemNoticeRow) {
+    return (
+      <NoticeTimeContext.Provider value={message.createdAt}>
+        <MessagePrimitive.Root data-notice-row="">
+          <MessagePrimitive.Content components={smartTextComponents} />
+        </MessagePrimitive.Root>
+      </NoticeTimeContext.Provider>
+    );
+  }
 
   // System-originated messages (subagent context, internal events) render
   // left-aligned without a bubble, like assistant messages.

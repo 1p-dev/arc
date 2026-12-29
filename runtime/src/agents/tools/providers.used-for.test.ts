@@ -114,6 +114,9 @@ describe("providers tool: what an account is used for", () => {
     const off = await run({ action: "used_for", profileId: "google:default" });
     expect(off.accounts).toMatchObject([{ rows: [{ kind: "embedding", routable: true, modelsOff: true }] }]);
     expect(String(off.modelsOffNote)).toContain("the account is not used for it by itself");
+    expect(String(off.modelsOffNote)).toContain(
+      "except by a Search chats by meaning index already built on one of them",
+    );
     expect(await run({ action: "used_for", profileId: "openai-codex:frank" })).not.toHaveProperty("modelsOffNote");
   });
 

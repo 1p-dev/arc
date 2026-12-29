@@ -1,9 +1,12 @@
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import moonshotPlugin from "../../extensions/moonshot/index.js";
 import { realCatalogue } from "../../test/helpers/models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { SecretRef } from "../config/types.secrets.js";
+import type { ProviderPlugin } from "../plugins/types.js";
 import { resolveSecretRefString } from "../secrets/resolve.js";
+import { registerProviderPlugins } from "../test-utils/plugin-registration.js";
 import { createVaultSecretRefResolver } from "../vault/runtime.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
 import { applyAuthChoice } from "./auth-choice.js";
@@ -61,6 +64,19 @@ async function resolveStoredApiKey(profile: StoredProfile | undefined) {
   });
 }
 
+// Stub provider discovery to return only the statically imported Moonshot
+// plugin, matching auth-choice.test.ts. Without this, applyAuthChoice compiles
+// every bundled extension plugin from TypeScript source via jiti (~90-120 s on
+// the first test).
+const resolvePluginProviders = vi.hoisted(() => vi.fn<() => ProviderPlugin[]>(() => []));
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../plugins/providers.runtime.js")>();
+  return {
+    ...actual,
+    resolvePluginProviders,
+  };
+});
+
 // The catalogue is Moonshot's model source: setup writes the connection and
 // copies no row into config. The default is the recommended row, read by role.
 const MOONSHOT_DEFAULT_MODEL = realCatalogue.recommended("moonshot").ref;
@@ -76,6 +92,11 @@ describe("applyAuthChoice (moonshot)", () => {
     "PI_CODING_AGENT_DIR",
     "MOONSHOT_API_KEY",
   ]);
+
+  beforeEach(() => {
+    resolvePluginProviders.mockReset();
+    resolvePluginProviders.mockReturnValue(registerProviderPlugins(moonshotPlugin));
+  });
 
   async function setupTempState() {
     const env = await setupAuthTestEnv("player-one-auth-");

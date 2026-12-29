@@ -22,6 +22,7 @@ vi.mock("./registry.js", async (importOriginal) => {
 
 const { closeOrchestrationDb, getOrchestrationDb, setOrchestrationDbPathForTests } =
   await import("../../player-one-db/orchestration-store.js");
+const { switchContactMode } = await import("../../notifications/index.js");
 const registry = await import("./registry.js");
 const { operatorHandlers } = await import("../../gateway/server-methods/operator.js");
 const { createOperatorNotifyTool } = await import("../../agents/tools/operator/notify.js");
@@ -188,6 +189,86 @@ describe("operator.notify", () => {
     expect(answer.ok).toBe(false);
     expect(answer.payload).toMatchObject({ error: "workspace_access_denied" });
     expect(notifySpy.mock.calls.length).toBe(beforeCalls);
+  });
+  it("reports Inbox recording and active mode when Sleep or Work sends no alert channels", async () => {
+    switchContactMode({ modeId: "sleep" });
+
+    const lowRaw = await createOperatorNotifyTool("general").execute("call-sleep-low", {
+      message: "Morning check-up passed.",
+      urgency: "low",
+    });
+    const low = JSON.parse(lowRaw.content[0].text) as Record<string, unknown>;
+    expect(low).toEqual({
+      notified: true,
+      inInbox: true,
+      channels: [],
+      failedChannels: [],
+      mode: "Sleep",
+      note: "Recorded in the operator's Inbox. No channel was pinged because the operator's active mode (Sleep) does not send alerts for low notices. Do not resend.",
+    });
+
+    const normalRaw = await createOperatorNotifyTool("general").execute("call-sleep-normal", {
+      message: "Daily check-up summary.",
+      urgency: "normal",
+    });
+    const normal = JSON.parse(normalRaw.content[0].text) as Record<string, unknown>;
+    expect(normal).toEqual({
+      notified: true,
+      inInbox: true,
+      channels: [],
+      failedChannels: [],
+      mode: "Sleep",
+      note: "Recorded in the operator's Inbox. No channel was pinged because the operator's active mode (Sleep) does not send alerts for normal notices. Do not resend.",
+    });
+
+    const rpc = await call("operator.notify", { message: "Check complete", urgency: "low" }, HARNESS_CLIENT);
+    expect(rpc.ok).toBe(true);
+    expect(rpc.payload).toMatchObject({
+      notified: true,
+      inInbox: true,
+      channels: [],
+      failedChannels: [],
+      mode: "Sleep",
+      note: expect.stringContaining("Recorded in the operator's Inbox."),
+    });
+
+    switchContactMode({ modeId: "work" });
+    const workLowRaw = await createOperatorNotifyTool("general").execute("call-work-low", {
+      message: "Quiet note during work.",
+      urgency: "low",
+    });
+    const workLow = JSON.parse(workLowRaw.content[0].text) as Record<string, unknown>;
+    expect(workLow).toMatchObject({
+      notified: true,
+      inInbox: true,
+      channels: [],
+      failedChannels: [],
+      mode: "Work",
+      note: expect.stringContaining("active mode (Work) does not send alerts for low notices"),
+    });
+
+    switchContactMode({ modeId: "home" });
+    const homeNormalRaw = await createOperatorNotifyTool("general").execute("call-home-normal", {
+      message: "Normal note with no phone registered.",
+      urgency: "normal",
+    });
+    const homeNormal = JSON.parse(homeNormalRaw.content[0].text) as Record<string, unknown>;
+    expect(homeNormal).toMatchObject({
+      notified: true,
+      inInbox: true,
+      channels: [],
+      failedChannels: [],
+      mode: "Home",
+      note: expect.stringContaining("No alert channel in the operator's active mode (Home) was available"),
+    });
+
+    const stored = getOrchestrationDb()
+      .prepare("SELECT question, noticeUnread, status, cancelReason FROM operator_requests ORDER BY rowid")
+      .all() as Array<Record<string, unknown>>;
+    expect(stored).toHaveLength(5);
+    for (const entry of stored) {
+      expect(entry).toMatchObject({ noticeUnread: 1, status: "cancelled", cancelReason: "notify_only" });
+    }
   });
 });
 

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { harnessChatAddressee } from "@/lib/acp-harness";
 import { resolveChatAgent } from "@/lib/agent-detail-policy";
 import { composerPlaceholder } from "@/lib/composer-placeholder";
@@ -59,6 +59,10 @@ describe("who a harness chat's composer speaks to", () => {
     mcpServers: [],
   };
 
+  afterEach(() => {
+    rememberHarnessAgents([]);
+  });
+
   it("is the harness agent itself, by its own name and chip, with no harness badge", () => {
     rememberHarnessAgents([{ id: "robin", harness }]);
     expect(harnessChatAddressee("agent:robin:acp:4f1c", { id: "robin", name: "Robin" })).toEqual({ name: "Robin" });
@@ -67,9 +71,25 @@ describe("who a harness chat's composer speaks to", () => {
     ).toBe("Message Robin...");
   });
 
-  it("is the harness, by its mark and name, for a chat of no harness agent", () => {
+  it("is the ordinary agent itself, with its own name and chip, in an :acp: chat", () => {
+    rememberHarnessAgents([{ id: "scout" }]);
+    expect(harnessChatAddressee("agent:scout:acp:4f1c", { id: "scout", name: "Scout" })).toEqual({ name: "Scout" });
+    expect(
+      composerPlaceholder({ forge: false, flowEdit: false, harnessChatName: "Scout", agent: { id: "scout", name: "Scout" } }),
+    ).toBe("Message Scout...");
+    // Still resolves to the agent even before the roster cache is primed when chatAgent matches the key.
     rememberHarnessAgents([]);
+    expect(harnessChatAddressee("agent:scout:acp:4f1c", { id: "scout", name: "Scout" })).toEqual({ name: "Scout" });
+  });
+
+  it("is the harness, by its mark and name, for a chat of no roster agent", () => {
+    rememberHarnessAgents([{ id: "main" }]);
     expect(harnessChatAddressee("agent:codex:acp:4f1c", undefined)).toEqual({
+      name: "Codex",
+      badge: { id: "codex", name: "Codex" },
+    });
+    // When chatAgent fell back to the selected agent rather than matching the key, keep the harness badge.
+    expect(harnessChatAddressee("agent:codex:acp:4f1c", { id: "main", name: "Main" })).toEqual({
       name: "Codex",
       badge: { id: "codex", name: "Codex" },
     });

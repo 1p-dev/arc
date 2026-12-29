@@ -24,7 +24,15 @@ function rawFile(provider: string): Record<string, unknown> & { models: Array<Re
 function anthropicWithBlock(block: Record<string, unknown> = {}) {
   const raw = rawFile("anthropic");
   const holder = raw.models.find((row) => row.recommended === true);
-  const claimant = raw.models.find((row) => row !== holder && row.manualOnly !== true && row.alias === undefined);
+  const supersededTargets = new Set(Object.values((raw.superseded as Record<string, string> | undefined) ?? {}));
+  const claimant = raw.models.find(
+    (row) =>
+      row !== holder &&
+      row.manualOnly !== true &&
+      row.alias === undefined &&
+      row.minRuntimeVersion === undefined &&
+      !supersededTargets.has(String(row.id)),
+  );
   if (!holder || !claimant || typeof holder.alias !== "string") {
     throw new Error("the shipped Anthropic file no longer has a recommended row with an alias and a second row");
   }
@@ -114,7 +122,10 @@ describe("defaultFrom: claims that follow a build capability", () => {
 
   it("the publish gate refuses two blocks that claim recommended for one provider", () => {
     const { raw, claimantId, holderId } = anthropicWithBlock();
-    const second = raw.models.find((candidate) => candidate.id !== claimantId && candidate.id !== holderId);
+    const second = raw.models.find(
+      (candidate) =>
+        candidate.id !== claimantId && candidate.id !== holderId && candidate.minRuntimeVersion === undefined,
+    );
     if (!second) {
       throw new Error("the shipped Anthropic file has fewer than three rows");
     }
@@ -309,8 +320,14 @@ describe("defaultFrom: claims that follow a build capability", () => {
     const { raw, claimantId } = anthropicWithBlock();
     const p1p = rawFile("player-one-provider");
     // Only its Claude rows, so the rows it inherits from are all in the two files read here.
-    p1p.models = p1p.models.filter((candidate) => String(candidate.inheritsFrom).startsWith("anthropic/"));
-    const child = structuredClone(p1p.models[0]);
+    p1p.models = p1p.models.filter(
+      (candidate) => candidate.recommended === true || String(candidate.inheritsFrom).startsWith("anthropic/"),
+    );
+    const template = p1p.models.find((candidate) => typeof candidate.inheritsFrom === "string");
+    if (!template) {
+      throw new Error("player-one-provider has no Anthropic-inheriting row");
+    }
+    const child = structuredClone(template);
     child.id = "inheriting-test-row";
     child.name = "Inheriting test row";
     child.inheritsFrom = `anthropic/${claimantId}`;
@@ -373,7 +390,10 @@ describe("defaultFrom: claims that follow a build capability", () => {
 
   it("the publish gate refuses two blocks claiming one alias, or one harness name in another case", () => {
     const { raw, claimantId, holderId } = anthropicWithBlock();
-    const second = raw.models.find((candidate) => candidate.id !== claimantId && candidate.id !== holderId);
+    const second = raw.models.find(
+      (candidate) =>
+        candidate.id !== claimantId && candidate.id !== holderId && candidate.minRuntimeVersion === undefined,
+    );
     if (!second) {
       throw new Error("the shipped Anthropic file has fewer than three rows");
     }
@@ -491,33 +511,33 @@ describe("the shipped Anthropic 5.6 rows", () => {
     "default-model-fallback-direct-calls",
   ];
 
-  it("ask, on both rows, for exactly the capabilities of every change the 5.6 default needs", () => {
+  it("asks, on Sonnet 5.6, for exactly the capabilities of every change the 5.6 default needs", () => {
     const blocks = rawFile("anthropic").models.filter(
       (model) => model.defaultFrom !== undefined && model.id !== "claude-fable-5-2",
     );
-    expect(blocks.map((model) => String(model.id)).toSorted()).toEqual(["claude-opus-5-6", "claude-sonnet-5-6"]);
+    expect(blocks.map((model) => String(model.id)).toSorted()).toEqual(["claude-sonnet-5-6"]);
     for (const model of blocks) {
       expect((model.defaultFrom as { requires: unknown }).requires, String(model.id)).toEqual(ALL);
     }
   });
 
-  it("keep the 5.5 rows as the default in a build that lacks any one of them", () => {
+  it("keeps Sonnet 5.5 as the sonnet tier in a build that lacks any one of them, while Opus 5.6 leads directly", () => {
     for (const missing of ALL) {
       expect(shipped(ALL.filter((name) => name !== missing)), `without ${missing}`).toEqual({
-        recommended: "claude-opus-5-5",
-        opus: "claude-opus-5-5",
+        recommended: "claude-opus-5-6",
+        opus: "claude-opus-5-6",
         sonnet: "claude-sonnet-5-5",
       });
     }
     // A 4.0.76 build names only the chat fallback.
     expect(shipped(["default-model-fallback"])).toEqual({
-      recommended: "claude-opus-5-5",
-      opus: "claude-opus-5-5",
+      recommended: "claude-opus-5-6",
+      opus: "claude-opus-5-6",
       sonnet: "claude-sonnet-5-5",
     });
   });
 
-  it("move the default to the 5.6 rows in a build that names them all", () => {
+  it("moves Sonnet to 5.6 in a build that names them all", () => {
     expect(shipped(ALL)).toEqual({
       recommended: "claude-opus-5-6",
       opus: "claude-opus-5-6",

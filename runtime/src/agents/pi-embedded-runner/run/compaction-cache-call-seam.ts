@@ -1,6 +1,10 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AgentCompactionConfig } from "../../../config/types.agent-defaults.js";
 import {
+  isFailedRestartResumeMessage,
+  redactFailedRestartResumeMessageForNonOwner,
+} from "../../../sessions/owner-failure-redaction.js";
+import {
   appendCompactionHistoryReachLine,
   estimateCompactionCacheCallInstructionTokens,
   renderCompactionCacheCallInstruction,
@@ -65,6 +69,31 @@ export function findEntryIdForMessage(entries: readonly unknown[], message: Agen
 }
 
 /**
+ * Whether the active post-compaction branch holds a failed restart-resume entry with raw error detail. Live
+ * cache-call compaction yields to the separate compactor so raw error details never enter a compaction summary.
+ */
+function branchHasFailedRestartResumeDetail(entries: readonly unknown[]): boolean {
+  let startIndex = 0;
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    if (readRecord(entries[i])?.type === "compaction") {
+      startIndex = i + 1;
+      break;
+    }
+  }
+  for (let i = startIndex; i < entries.length; i += 1) {
+    const entry = readRecord(entries[i]);
+    if (entry?.type !== "message") {
+      continue;
+    }
+    const message = entry.message;
+    if (isFailedRestartResumeMessage(message) && redactFailedRestartResumeMessageForNonOwner(message) !== message) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Whether the attempt ended because the provider refused its request as too
  * long: the case run.ts recovers by compacting (its overflow branch), read the
  * same way. A prompt error is read alone; otherwise the last reply's error.
@@ -121,11 +150,20 @@ export async function runAttemptCompactionCacheCall(params: {
    * though it may be undefined, so a caller cannot leave it out by accident.
    */
   sessionKey: string | undefined;
+  /** The auth profile id of the account serving the turn, recorded on the compaction usage row. */
+  authProfileId?: string;
   /** Told true for the length of the call, so the attempt's own observers leave the one-off request alone. */
   setCallInFlight: (inFlight: boolean) => void;
 }): Promise<CompactionCacheCallCheckpoint | undefined> {
   const model = { provider: params.agent.state.model.provider, id: params.agent.state.model.id };
   const api = params.agent.state.model.api;
+  if (branchHasFailedRestartResumeDetail(params.readBranch())) {
+    log.info(
+      `evt=compaction_cache_call_skipped reason=restart_resume_detail api=${api} runId=${params.runId} ` +
+        `model=${model.provider}/${model.id}`,
+    );
+    return undefined;
+  }
   if (hasOperatorSummarySettings(params.compaction)) {
     log.info(
       `evt=compaction_cache_call_skipped reason=operator_settings api=${api} runId=${params.runId} ` +
@@ -149,6 +187,7 @@ export async function runAttemptCompactionCacheCall(params: {
       wholeRequestOptions: transport.wholeRequestOptions,
       signal: params.signal,
       ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
+      ...(params.authProfileId ? { authProfileId: params.authProfileId } : {}),
     });
     log.info(
       `evt=compaction_cache_call_transport transport=${transport.name} outcome=${result.ok ? "summary" : result.reason} ` +

@@ -154,6 +154,8 @@ export type AgentCommandOpts = {
   allowCatalogModelOverride?: boolean;
   /** In-process HTTP bridge authority for the reserved passthrough principal. */
   allowPassthroughSession?: boolean;
+  /** In-process durable `session-input` queue dispatch marker. */
+  sessionInputDispatch?: true;
   /** Group/spawn metadata for subagent policy inheritance and routing context. */
   groupId?: SpawnedRunMetadata["groupId"];
   groupChannel?: SpawnedRunMetadata["groupChannel"];
@@ -164,6 +166,13 @@ export type AgentCommandOpts = {
   /** The caller reads the reply aloud in the channel its message came from: a notice for the chat waits for the chat's next written reply. */
   replyIsSpoken?: boolean;
   abortSignal?: AbortSignal;
+  /**
+   * In-process only. Aborting while this queued turn waits before starting withdraws it from the lane
+   * (`CommandLaneWithdrawnError`) so the input queue takes its message back (`given-back-turn.ts`).
+   */
+  withdrawSignal?: AbortSignal;
+  /** In-process only. Fires synchronously the moment the turn commits to running, past every withdrawal point. */
+  onTurnStarted?: () => void;
   /**
    * When the run is aborted before it produced any reply text, remove the
    * turn's own transcript artefacts (its typed input entry and the empty

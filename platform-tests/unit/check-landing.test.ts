@@ -300,6 +300,225 @@ describe("check-landing", () => {
     expect(withoutChromium).toContain("runner image: default\n");
   }, 120_000);
 
+  describe("--only filtering and --shard partitioning", () => {
+    const extractSection = (out: string, headerPrefix: string): string[] => {
+      const lines = out.split("\n");
+      const start = lines.findIndex((line) => line.startsWith(headerPrefix));
+      if (start === -1) return [];
+      const items: string[] = [];
+      for (let i = start + 1; i < lines.length; i++) {
+        if (!lines[i]!.startsWith("  ")) break;
+        items.push(lines[i]!.slice(2));
+      }
+      return items;
+    };
+
+    it("filters dry-run steps with --only=core and --only=runtime-whole", async () => {
+      const coreOut = await plan("--only=core", "runtime/src/browser/locate/read.runtime.ts");
+      expect(coreOut).toContain("boundaries: pnpm --dir runtime check:boundaries");
+      expect(coreOut).toContain(DTS);
+      expect(coreOut).toContain("lint (1):");
+      expect(coreOut).not.toContain("runtime whole-tree tests");
+      expect(coreOut).not.toContain("platform whole-tree tests");
+      expect(coreOut).toContain("runner image: default\n");
+
+      const rtOut = await plan("--only=runtime-whole", "runtime/src/browser/locate/read.runtime.ts");
+      expect(rtOut).not.toContain("boundaries:");
+      expect(rtOut).not.toContain(DTS);
+      expect(rtOut).not.toContain("lint (");
+      expect(rtOut).toContain("runtime whole-tree tests (");
+      expect(rtOut).not.toContain("platform whole-tree tests");
+    }, 120_000);
+
+    it("partitions whole-tree tests into disjoint round-robin shards and marks only browser shards", async () => {
+      const target = "runtime/src/agents/tools/host-app/supervisor.ts";
+      const fullOut = await plan(target);
+      const fullRuntime = extractSection(fullOut, "runtime whole-tree tests (");
+      const fullPlatform = extractSection(fullOut, "platform whole-tree tests (");
+      expect(fullRuntime.length).toBeGreaterThan(4);
+      expect(fullRuntime).toContain("src/agents/tools/host-site.content-origin.chromium.test.ts");
+
+      const shardOutputs = await Promise.all(
+        [1, 2, 3, 4].map((idx) => plan(`--shard=${idx}/4`, target)),
+      );
+      const seenRuntime: string[] = [];
+      const seenPlatform: string[] = [];
+      let browserShards = 0;
+      for (const out of shardOutputs) {
+        const rt = extractSection(out, "runtime whole-tree tests (");
+        const pt = extractSection(out, "platform whole-tree tests (");
+        seenRuntime.push(...rt);
+        seenPlatform.push(...pt);
+        const hasChromium = [...rt, ...pt].some((f) => /\.chromium\.test\.tsx?$/.test(f));
+        expect(out).toContain(`runner image: ${hasChromium ? "browser" : "default"}\n`);
+        if (hasChromium) browserShards += 1;
+      }
+      expect(browserShards).toBeGreaterThan(0);
+      expect(browserShards).toBeLessThan(4);
+      expect(seenRuntime.length).toBe(fullRuntime.length);
+      expect(new Set(seenRuntime).size).toBe(fullRuntime.length);
+      expect(seenRuntime.toSorted()).toEqual(fullRuntime.toSorted());
+      expect(seenPlatform.toSorted()).toEqual(fullPlatform.toSorted());
+    }, 240_000);
+
+    it("refuses invalid --only and --shard arguments", async () => {
+      await expect(plan("--only=bogus", "AGENTS.md")).rejects.toThrow(/unknown --only step/);
+      await expect(plan("--shard=0/2", "AGENTS.md")).rejects.toThrow(/1 <= i <= n/);
+      await expect(plan("--shard=3/2", "AGENTS.md")).rejects.toThrow(/1 <= i <= n/);
+      await expect(
+        execFileAsync("bash", [SCRIPT, "--only=core", "--shard=1/2", "AGENTS.md"], {
+          cwd: ROOT,
+          encoding: "utf8",
+          env: { ...process.env, CHECK_LANDING_LOCKED: "1" },
+        }),
+      ).rejects.toThrow(/--shard applies only to runtime-whole or platform-whole/);
+    });
+  });
+
+  describe("batched vitest execution and worker/heap caps", () => {
+    const withVitestFixture = async (
+      fn: (ctx: {
+        run: (
+          args: string[],
+          extraEnv?: Record<string, string | undefined>,
+        ) => Promise<{ status: number; out: string; calls: string[] }>;
+      }) => Promise<void>,
+    ): Promise<void> => {
+      const tmp = mkdtempSync(join(tmpdir(), "check-landing-batch-"));
+      try {
+        mkdirSync(join(tmp, "scripts"), { recursive: true });
+        mkdirSync(join(tmp, "runtime/src"), { recursive: true });
+        mkdirSync(join(tmp, "platform-tests"), { recursive: true });
+        mkdirSync(join(tmp, "bin"), { recursive: true });
+
+        copyFileSync(SCRIPT, join(tmp, "scripts/check-landing.sh"));
+        copyFileSync(resolve(ROOT, "scripts/lane-scope.py"), join(tmp, "scripts/lane-scope.py"));
+        writeFileSync(
+          join(tmp, "scripts/test-all.sh"),
+          'RUNTIME_REACH="runtime/**"\nTESTS_REACH="platform-tests/**,runtime/src/**"\n',
+        );
+        writeFileSync(join(tmp, "runtime/.oxlintrc.json"), '{"ignorePatterns": []}\n');
+        for (let i = 1; i <= 4; i++) {
+          writeFileSync(join(tmp, `runtime/src/sample-${i}.test.ts`), `export const n = ${i};\n`);
+        }
+        writeFileSync(join(tmp, "platform-tests/.gitkeep"), "");
+        writeFileSync(join(tmp, ".gitignore"), "runtime/dist/\n.local/\n");
+
+        const git = (...args: string[]): string =>
+          execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+            cwd: tmp,
+            encoding: "utf8",
+          }).trim();
+        git("init", "-q");
+        git("add", "-A");
+        git("commit", "-qm", "fixture");
+
+        const fakePnpm = join(tmp, "bin", "pnpm");
+        writeFileSync(
+          fakePnpm,
+          [
+            "#!/usr/bin/env bash",
+            'echo "NODE_OPTIONS=${NODE_OPTIONS:-} | $*" >> "$CALLS_LOG"',
+            'if [ -n "${FAIL_ON_TEST:-}" ]; then',
+            '  for arg in "$@"; do',
+            '    if [ "$arg" = "$FAIL_ON_TEST" ]; then',
+            '      echo " FAIL $arg"',
+            "      exit 1",
+            "    fi",
+            "  done",
+            "fi",
+            "exit 0",
+          ].join("\n") + "\n",
+        );
+        chmodSync(fakePnpm, 0o755);
+
+        const callsLog = join(tmp, "calls.log");
+        const run = async (
+          args: string[],
+          extraEnv: Record<string, string | undefined> = {},
+        ): Promise<{ status: number; out: string; calls: string[] }> => {
+          writeFileSync(callsLog, "");
+          const env: NodeJS.ProcessEnv = {
+            ...process.env,
+            CHECK_LANDING_LOCKED: "1",
+            CALLS_LOG: callsLog,
+            PATH: `${join(tmp, "bin")}:${process.env.PATH ?? ""}`,
+          };
+          delete env.NODE_OPTIONS;
+          for (const [k, v] of Object.entries(extraEnv)) {
+            if (v === undefined) delete env[k];
+            else env[k] = v;
+          }
+          try {
+            const { stdout, stderr } = await execFileAsync("bash", [join(tmp, "scripts/check-landing.sh"), ...args], {
+              cwd: tmp,
+              encoding: "utf8",
+              env,
+              maxBuffer: 16 * 1024 * 1024,
+            });
+            return {
+              status: 0,
+              out: `${stdout}${stderr}`,
+              calls: readFileSync(callsLog, "utf8").trim().split("\n").filter(Boolean),
+            };
+          } catch (error) {
+            const e = error as { code?: number; stdout?: string; stderr?: string };
+            return {
+              status: e.code ?? 1,
+              out: `${e.stdout ?? ""}${e.stderr ?? ""}`,
+              calls: readFileSync(callsLog, "utf8").trim().split("\n").filter(Boolean),
+            };
+          }
+        };
+
+        await fn({ run });
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+    };
+
+    it("splits large vitest lists into batches with worker and Node heap caps", async () => {
+      await withVitestFixture(async ({ run }) => {
+        // 4 changed test files + RUNTIME_PINS (install.test.ts) = 5 files -> 3 batches of 2, 2, 1.
+        const files = [1, 2, 3, 4].map((i) => `runtime/src/sample-${i}.test.ts`);
+        const res = await run(["--only=runtime-whole", ...files], {
+          CHECK_LANDING_VITEST_BATCH_SIZE: "2",
+          CHECK_LANDING_VITEST_MAX_WORKERS: "2",
+          CHECK_LANDING_NODE_MAX_OLD_SPACE_MB: "2048",
+        });
+        expect(res.status).toBe(0);
+        expect(res.calls).toHaveLength(3);
+        expect(res.out).toContain("batch 1/3 (2 files) PASS");
+        expect(res.out).toContain("batch 2/3 (2 files) PASS");
+        expect(res.out).toContain("batch 3/3 (1 files) PASS");
+        expect(res.out).toContain("(5 files in 3 batches)");
+        for (const call of res.calls) {
+          expect(call).toContain("NODE_OPTIONS=--max-old-space-size=2048");
+          expect(call).toContain("--maxWorkers=2");
+        }
+        const ranFiles = res.calls.flatMap((line) => line.match(/src\/sample-\d+\.test\.ts/g) ?? []);
+        expect(ranFiles.toSorted()).toEqual([1, 2, 3, 4].map((i) => `src/sample-${i}.test.ts`));
+
+        // Setting batch size to 0 disables batching and runs all 5 files in one invocation.
+        const unbatched = await run(["--only=runtime-whole", ...files], {
+          CHECK_LANDING_VITEST_BATCH_SIZE: "0",
+        });
+        expect(unbatched.status).toBe(0);
+        expect(unbatched.calls).toHaveLength(1);
+
+        // A failing batch prints its failure and fails the whole step.
+        const failing = await run(["--only=runtime-whole", ...files], {
+          CHECK_LANDING_VITEST_BATCH_SIZE: "2",
+          FAIL_ON_TEST: "src/sample-3.test.ts",
+        });
+        expect(failing.status).toBe(1);
+        expect(failing.out).toContain("batch 2/3 (2 files) FAIL");
+        expect(failing.out).toContain("FAIL src/sample-3.test.ts");
+        expect(failing.out).toContain("check-landing: FAILED: runtime-whole-tree");
+      });
+    });
+  });
+
   describe("plugin-sdk-dts reuse under RUN_ON_DIST_TREE", () => {
     const withFixture = async (
       fn: (ctx: {

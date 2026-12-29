@@ -40,3 +40,19 @@ export function storedProfileBill(
   const plan = provider && normalizeProviderIdForAuth(provider) === normalizeProviderIdForAuth(own) ? provider : own;
   return curatedProviderBilling(plan)?.overage === "none" ? "cannot_bill" : "may_bill";
 }
+
+export type PlanOverageRisk = "charges" | "unknown";
+
+/**
+ * Whether a stored plan account reading "In your plan" can still charge extra beyond the plan:
+ * - `"charges"` when the catalogue marks per-token overage (`overage: "per-token"`);
+ * - `"unknown"` when `storedProfileBill` says `"may_bill"` and the catalogue declares no `overage` for that plan;
+ * - `undefined` once the account's own answer is known, its billing phrase already bills, or `overage` is `"none"`.
+ */
+export function storedProfilePlanOverage(store: AuthProfileStore, profileId: string): PlanOverageRisk | undefined {
+  if (storedProfileBill(store, profileId) !== "may_bill") {
+    return undefined;
+  }
+  const ownProvider = store.profiles?.[profileId]?.provider ?? "";
+  return curatedProviderBilling(ownProvider)?.overage === "per-token" ? "charges" : "unknown";
+}

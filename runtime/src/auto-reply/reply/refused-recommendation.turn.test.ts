@@ -259,7 +259,7 @@ describe("a turn on the recommended model its connection refuses", () => {
    * This build's catalogue with a newer Anthropic model recommended in front of the one it recommends now. With
    * `named`, the name an operator types for that model (`opus`) moves to the newer one too.
    */
-  function recommendNewest(named = false, startsAt?: string): void {
+  function recommendNewest(named = false, startsAt?: string, viaDefaultFrom = false): void {
     const { catalogueSourceDir, readCatalogueSources, buildCatalogueSnapshot, replaceCatalogue } = modules.holder;
     const { index, files } = readCatalogueSources(catalogueSourceDir());
     const file = structuredClone(files.get("anthropic")) as { models: Array<Record<string, unknown>> };
@@ -268,14 +268,21 @@ describe("a turn on the recommended model its connection refuses", () => {
       throw new Error("the recommended Anthropic row is not in the source file");
     }
     // A row that took the default from another took its name too: in this file it holds it outright.
-    const { alias: ownName, harnessNames: _names, otherIds: _ids, defaultFrom: claim, ...row } = before;
+    const {
+      alias: ownName,
+      harnessNames: _names,
+      otherIds: _ids,
+      defaultFrom: claim,
+      recommended: _recommended,
+      ...row
+    } = before;
     const alias = (claim as { alias?: string } | undefined)?.alias ?? ownName;
     for (const each of file.models) {
       if (each.alias === alias) {
         delete each.alias;
       }
     }
-    if (!named) {
+    if (!named || viaDefaultFrom) {
       before.alias = alias;
     }
     // The new row alone claims the default, by the flag or by a build capability.
@@ -283,17 +290,28 @@ describe("a turn on the recommended model its connection refuses", () => {
       delete each.recommended;
       delete each.defaultFrom;
     }
+    if (viaDefaultFrom) {
+      before.recommended = true;
+    }
     // The latest of its peers, as the model recommended until now is.
     before.releasedAt = "2098-01-01";
     // An image's or a PDF's next model is the first in the file that serves it: the model recommended until now leads there.
     file.models.splice(file.models.indexOf(before), 1);
     file.models.unshift(before);
+    const newestPromotion = viaDefaultFrom
+      ? {
+          defaultFrom: {
+            requires: "default-model-fallback",
+            recommended: true,
+            ...(named && typeof alias === "string" ? { alias } : {}),
+          },
+        }
+      : { ...(named ? { alias } : {}), recommended: true };
     file.models.unshift({
       ...row,
       ...NEWEST,
-      ...(named ? { alias } : {}),
       ...(startsAt ? { effort: { ...(row.effort as object), default: startsAt } } : {}),
-      recommended: true,
+      ...newestPromotion,
       releasedAt: "2099-01-01",
     });
     const published = modules.format.buildPublishedCatalogue(index, new Map([...files, ["anthropic", file]]));
@@ -700,8 +718,9 @@ describe("a turn on the recommended model its connection refuses", () => {
   );
 
   describe("a new default beside an account that bills", () => {
-    // This build's own rows: the recommended one took the default from the row before it.
-    const HELD = BEFORE.row.defaultFromTaken?.recommended ?? "";
+    // A newer row taking the default from the shipped recommended row through `defaultFrom`.
+    const HELD = BEFORE.id;
+    const TAKEN = NEWEST.id;
     const PLAN = "router-test-key";
     const BILLS = "sk-ant-api03-test";
     /** A plan's account that lists `listed`, then a key, filled in that order: a new chat starts on the plan's. */
@@ -727,9 +746,15 @@ describe("a turn on the recommended model its connection refuses", () => {
     }
 
     beforeEach(() => {
+      recommendNewest(true, undefined, true);
       expect(HELD).not.toBe("");
-      modules.holder.replaceCatalogue(modules.holder.bundledCatalogue());
-      refusedModel = BEFORE.id;
+      const current = modules.holder
+        .currentCatalogue()
+        .providers.find((provider) => provider.id === "anthropic")
+        ?.models.find((row) => row.recommended);
+      expect(current?.id).toBe(TAKEN);
+      expect(current?.defaultFromTaken?.recommended).toBe(HELD);
+      refusedModel = TAKEN;
     });
 
     it(
@@ -752,10 +777,10 @@ describe("a turn on the recommended model its connection refuses", () => {
     ])(
       "stays on the plan's account when that refuses it, in the same turn and after: %s",
       async (_name, refused) => {
-        await installMixed([HELD, BEFORE.id]);
-        refusal = { ...refused, body: JSON.parse(JSON.stringify(refused.body).replaceAll(NEWEST.id, BEFORE.id)) };
+        await installMixed([HELD, TAKEN]);
+        refusal = refused;
         expect(await asked()).toEqual([
-          [BEFORE.id, PLAN],
+          [TAKEN, PLAN],
           [HELD, PLAN],
           [HELD, PLAN],
         ]);
@@ -764,12 +789,8 @@ describe("a turn on the recommended model its connection refuses", () => {
     );
 
     it.each<[string, string[], [string, string]]>([
-      ["the plan's account offers it", [HELD, BEFORE.id], [BEFORE.id, PLAN]],
-      [
-        "the plan's account offered neither, so the key served the one before",
-        ["claude-haiku-5-5"],
-        [BEFORE.id, BILLS],
-      ],
+      ["the plan's account offers it", [HELD, TAKEN], [TAKEN, PLAN]],
+      ["the plan's account offered neither, so the key served the one before", ["claude-haiku-5-5"], [TAKEN, BILLS]],
     ])(
       "is taken where nothing moves onto the bill: %s",
       async (_name, listed, expected) => {
@@ -784,7 +805,7 @@ describe("a turn on the recommended model its connection refuses", () => {
       async () => {
         const entry = [`${NAME}@anthropic:via:cliproxy:a1`];
         const k1 = "anthropic:via:cliproxy:k1";
-        const behind = routerAccount([HELD, BEFORE.id]) as AuthProfileCredential & { via: object };
+        const behind = routerAccount([HELD, TAKEN]) as AuthProfileCredential & { via: object };
         const router = {
           "cliproxy:default": ROUTER,
           "anthropic:via:cliproxy:a1": routerAccount([HELD]),
@@ -792,7 +813,7 @@ describe("a turn on the recommended model its connection refuses", () => {
         };
         // Both on a plan: the one that has the newer model answers.
         await install(router, entry, "fill");
-        expect((await say(`named-${installs}`)).asked).toEqual([`k1/${BEFORE.id}`]);
+        expect((await say(`named-${installs}`)).asked).toEqual([`k1/${TAKEN}`]);
         await install(router, entry, "fill");
         const store = modules.authStore.ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
         store.ownerBilling = {
@@ -811,8 +832,8 @@ describe("a turn on the recommended model its connection refuses", () => {
       "is still a person's to pick, whoever pays",
       async () => {
         await installMixed([HELD]);
-        await pick("picked-newest", BEFORE.id);
-        expect((await say("picked-newest")).asked).toEqual([BEFORE.id]);
+        await pick("picked-newest", TAKEN);
+        expect((await say("picked-newest")).asked).toEqual([TAKEN]);
         expect(sentWith.at(-1)).toBe(BILLS);
       },
       TURN_BUDGET_MS,
@@ -898,10 +919,10 @@ describe("a turn on the recommended model its connection refuses", () => {
       it.each(CASES.filter(({ path }) => path !== "side question"))(
         "stays on it when it refuses the new one: $name, $path",
         async ({ arrange, source, path }) => {
-          const chat = await onOwnAccount([HELD, BEFORE.id], arrange, source, path);
-          refusal = JSON.parse(JSON.stringify(NOT_FOUND).replaceAll(NEWEST.id, BEFORE.id));
+          const chat = await onOwnAccount([HELD, TAKEN], arrange, source, path);
+          refusal = NOT_FOUND;
           expect(await askedBy(path, chat)).toEqual([
-            [BEFORE.id, PLAN],
+            [TAKEN, PLAN],
             [HELD, PLAN],
           ]);
           expect(await askedBy(path, chat)).toEqual([[HELD, PLAN]]);
@@ -956,7 +977,7 @@ describe("a turn on the recommended model its connection refuses", () => {
         "goes back to the default when a person picks that by name: %s",
         async (_name, arrange, source) => {
           const chat = await onOwnAccount([HELD], arrange, source, "channel");
-          const { text, row } = await say(chat, "webchat", {}, `/model anthropic/${BEFORE.id}`);
+          const { text, row } = await say(chat, "webchat", {}, `/model anthropic/${TAKEN}`);
           expect(text).toContain("Model reset to default");
           expect(row?.modelOverride).toBeUndefined();
         },
@@ -968,7 +989,7 @@ describe("a turn on the recommended model its connection refuses", () => {
         async () => {
           const [, arrange, source] = OWN[1];
           const chat = await onOwnAccount([HELD], arrange, source, "job");
-          expect(await askedBy("job", chat)).toEqual([[BEFORE.id, BILLS]]);
+          expect(await askedBy("job", chat)).toEqual([[TAKEN, BILLS]]);
         },
         TURN_BUDGET_MS,
       );
@@ -976,8 +997,8 @@ describe("a turn on the recommended model its connection refuses", () => {
       it.each(OWN)(
         "moves to the new one where it offers it: %s",
         async (_name, arrange, source) => {
-          const chat = await onOwnAccount([HELD, BEFORE.id], arrange, source, "channel");
-          expect(await askedBy("channel", chat)).toEqual([[BEFORE.id, PLAN]]);
+          const chat = await onOwnAccount([HELD, TAKEN], arrange, source, "channel");
+          expect(await askedBy("channel", chat)).toEqual([[TAKEN, PLAN]]);
         },
         TURN_BUDGET_MS,
       );
@@ -1000,8 +1021,8 @@ describe("a turn on the recommended model its connection refuses", () => {
       other.accountPlace = { ...other.accountPlace, "anthropic:key": "not_routable" };
       modules.authStore.saveAuthProfileStore(other);
       expect(modules.images.listedImageModelConfig(cfg, agentDir).primary).toBe(`anthropic/${HELD}`);
-      await installMixed([HELD, BEFORE.id]);
-      expect(modules.images.listedImageModelConfig(cfg, agentDir).primary).toBe(BEFORE.ref);
+      await installMixed([HELD, TAKEN]);
+      expect(modules.images.listedImageModelConfig(cfg, agentDir).primary).toBe(`anthropic/${TAKEN}`);
     });
   });
 

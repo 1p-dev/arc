@@ -28,6 +28,9 @@ import { CHAT_SETTINGS_DAMAGED_REASON } from "../sessions/damaged-chat.js";
 import { shortenOwnerFailureIn } from "../sessions/owner-failure-text.js";
 import { isUnkeptPickRefusal } from "../sessions/picked-model-refused.js";
 import { createSharesHandlers } from "../sharing/rpc.js";
+import { sidebarChatPictureHandlers } from "../sidebar/chat-picture-rpc.js";
+import { sidebarChatRowHandlers } from "../sidebar/chat-row-rpc.js";
+import { sidebarUnreadHandlers } from "../sidebar/unread-summary-rpc.js";
 import { createTeamsHandlers } from "../teams/rpc.js";
 import { uiCardsHandlers } from "../ui-cards/index.js";
 import { isChatUiClient } from "../utils/message-channel.js";
@@ -379,6 +382,9 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...authRenewHandlers,
   ...sendHandlers,
   ...sidebarHandlers,
+  ...sidebarChatRowHandlers,
+  ...sidebarChatPictureHandlers,
+  ...sidebarUnreadHandlers,
   ...usageHandlers,
   ...agentHandlers,
   ...a2aHandlers,

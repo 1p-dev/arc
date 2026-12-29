@@ -3,31 +3,20 @@ import { useNavigate } from "react-router-dom";
 import { ExternalLink } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { TaskActivity, TaskActivityKind } from "@/gateway/jobsApi";
-
-function relativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const secs = Math.floor(diff / 1000);
-  if (secs < 60) return "just now";
-  const mins = Math.floor(secs / 60);
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
-}
+import { relativeTime } from "@/lib/relativeTime";
 
 const kindMeta: Record<TaskActivityKind, { label: string; color: string }> = {
   created: { label: "Created", color: "bg-muted text-muted-foreground" },
   plan_submitted: { label: "Plan submitted", color: "bg-info/20 text-info" },
-  plan_approved: { label: "Plan approved", color: "bg-success/20 text-success" },
-  plan_rejected: { label: "Plan rejected", color: "bg-destructive/20 text-destructive" },
-  claimed: { label: "Claimed", color: "bg-warning/20 text-warning" },
-  completed: { label: "Completed", color: "bg-success/20 text-success" },
-  failed: { label: "Failed", color: "bg-destructive/20 text-destructive" },
+  plan_approved: { label: "Plan approved", color: "bg-success/15 text-success" },
+  plan_rejected: { label: "Plan rejected", color: "bg-destructive/15 text-destructive" },
+  claimed: { label: "Claimed", color: "bg-warning/15 text-warning" },
+  completed: { label: "Completed", color: "bg-success/15 text-success" },
+  failed: { label: "Failed", color: "bg-destructive/15 text-destructive" },
   session_linked: { label: "Session linked", color: "bg-info/20 text-info" },
   log: { label: "Log", color: "bg-muted text-muted-foreground" },
-  retried: { label: "Retried", color: "bg-warning/20 text-warning" },
-  escalated: { label: "Escalated", color: "bg-destructive/20 text-destructive" },
+  retried: { label: "Retried", color: "bg-warning/15 text-warning" },
+  escalated: { label: "Escalated", color: "bg-destructive/15 text-destructive" },
 };
 
 const dotColor: Record<TaskActivityKind, string> = {

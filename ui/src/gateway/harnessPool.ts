@@ -42,12 +42,14 @@ export type HarnessPoolEntryState =
   | "signed-out"
   | "needs-ok"
   | "only-when-picked"
+  | "provider-switched-off"
   | "extension-not-installed";
 
 /** Read-only preview row for an account in an endpoint-routed harness's assigned pool. */
 export type HarnessReadyAccount = {
   profileId: string;
   provider: string;
+  served?: boolean;
   label?: string;
   planLabel?: string;
   via?: string;
@@ -56,6 +58,7 @@ export type HarnessReadyAccount = {
   phrase?: BillingPhrase;
   canBill?: boolean;
   state: HarnessPoolEntryState | "disabled-in-router" | "router-down" | "not-serving";
+  switchedOffProvider?: string;
   restingUntil?: number;
   reason?: string;
   missingExtensionHint?: string;
@@ -169,6 +172,7 @@ export type HarnessPoolView = {
   routingProfile?: string;
   /** Endpoint-routed: read-only preview of ready/status accounts in the assigned pool. */
   readyAccounts?: HarnessReadyAccount[];
+  poolHasOwnAccounts?: boolean;
   /** Machine-signed-in (Antigravity): paired Sidekick machines and their sign-in/quota/session counts. */
   machines?: HarnessSignedInMachine[];
   /** Machine-signed-in: default machine nodeId for new sessions. */

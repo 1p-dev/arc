@@ -138,18 +138,18 @@ describe("an account in the pool that one change lets serve", () => {
     {
       name: "is off in Arc",
       broken: { arcUse: { [PLAN]: off } },
-      says: "One that could is not used in Arc. To use it, turn on Use in Arc for it (Admin, Accounts).",
+      says: "One that could is not used in Arc. To use it, turn on Use in Arc for it (Admin, Accounts & Pools).",
       fixed: { arcUse: { [PLAN]: on } },
     },
     {
       name: "is turned off",
       broken: { operatorDisabled: { [PLAN]: { setAt: 1 } } },
-      says: "One that could is turned off. To use it, turn it back on (Admin, Accounts).",
+      says: "One that could is turned off. To use it, turn it back on (Admin, Accounts & Pools).",
     },
     {
       name: "is signed out",
       broken: { profiles: { ...PROFILES, [PLAN]: { ...signIn, access: "", refresh: "" } } },
-      says: "One that could is signed out. To use it, connect it again (Admin, Accounts).",
+      says: "One that could is signed out. To use it, connect it again (Admin, Accounts & Pools).",
     },
     {
       name: "is used only when picked",
@@ -160,7 +160,7 @@ describe("an account in the pool that one change lets serve", () => {
       name: "is not for agents",
       forAgent: true,
       broken: { agentUse: { [PLAN]: off } },
-      says: 'One that could is not for agents. To use it, switch on "Let my agents use it" for it (Admin, Accounts).',
+      says: 'One that could is not for agents. To use it, switch on "Let my agents use it" for it (Admin, Accounts & Pools).',
       fixed: { agentUse: { [PLAN]: on } },
     },
     {
@@ -168,7 +168,7 @@ describe("an account in the pool that one change lets serve", () => {
       entry: BILLED_GPT,
       account: KEY,
       broken: { accountPlace: { ...ALL_ON, [KEY]: "not_routable" } },
-      says: "One that could can bill and is not on for chat. To use it, switch Chat on for it in its Used for panel (Admin, Accounts).",
+      says: "One that could can bill and is not on for chat. To use it, switch Chat on for it in its Used for panel (Admin, Accounts & Pools).",
     },
     {
       name: "can't bill, and waits for Chat since it was corrected to be on a plan",
@@ -185,19 +185,19 @@ describe("an account in the pool that one change lets serve", () => {
         accountPlace: { ...ALL_ON, [PLAN]: "not_routable" },
         accountKindPlaces: { [PLAN]: { places: {}, harnessesWaitForChat: true } },
       },
-      says: "One that could is turned off and is off for Chat. To use it, turn it back on and switch Chat on for it in its Used for panel (Admin, Accounts).",
+      says: "One that could is turned off and is off for Chat. To use it, turn it back on and switch Chat on for it in its Used for panel (Admin, Accounts & Pools).",
     },
     {
       name: "is a plan's key that is off for Chat, for its vendor's model that bills",
       entry: "volcengine/doubao-seed-2.1-pro",
       account: PLAN_KEY,
       broken: { accountPlace: { ...ALL_ON, [PLAN_KEY]: "not_routable" } },
-      says: "One that could can bill and is not on for chat. To use it, switch Chat on for it in its Used for panel (Admin, Accounts).",
+      says: "One that could can bill and is not on for chat. To use it, switch Chat on for it in its Used for panel (Admin, Accounts & Pools).",
     },
     {
       name: "needs two changes",
       broken: { arcUse: { [PLAN]: off }, operatorDisabled: { [PLAN]: { setAt: 1 } } },
-      says: "One that could is not used in Arc and is turned off. To use it, turn on Use in Arc for it and turn it back on (Admin, Accounts).",
+      says: "One that could is not used in Arc and is turned off. To use it, turn on Use in Arc for it and turn it back on (Admin, Accounts & Pools).",
     },
   ])("$name", ({ entry = GPT, account = PLAN, forAgent, broken, says, fixed }) => {
     writeTeam([account]);
@@ -356,7 +356,7 @@ describe("a key whose last step of adding is open", () => {
       expect(
         claudeRow("cloud-ollama/deepseek-v4-pro", { ...open, operatorDisabled: { [id]: { setAt: 1 } } })?.reason,
       ).toContain(
-        "One that could is turned off and waits for your answer about its plan. To use it, turn it back on and answer in its window, with Chat switched on, by choosing “Use automatically” (Admin, Accounts).",
+        "One that could is turned off and waits for your answer about its plan. To use it, turn it back on and answer in its window, with Chat switched on, by choosing “Use automatically” (Admin, Accounts & Pools).",
       );
       await confirmAccountPlaces({
         profileId: id,
@@ -386,7 +386,7 @@ describe("a key whose last step of adding is open", () => {
       writeTeam([KEY]);
       const row = () => claudeRow(BILLED_GPT, ensureAuthProfileStore(agentDir));
       const says =
-        'To use it, click Allow on it, switch Chat on there and choose "Use automatically" (Admin, Accounts).';
+        'To use it, click Allow on it, switch Chat on there and choose "Use automatically" (Admin, Accounts & Pools).';
       expect(row()?.reason).toContain(says);
       await answer(agentDir);
       expect(row()?.eligible).toBe(true);

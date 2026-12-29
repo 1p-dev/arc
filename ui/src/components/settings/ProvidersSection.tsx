@@ -58,7 +58,13 @@ import { ProviderLogo } from "@/components/ProviderLogo";
 import { usageBarColor } from "@/components/UsageBar";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import { LimitResetMark } from "@/components/limit-resets/LimitResetMark";
-import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
+import {
+  billingPhraseFromWire,
+  switchOnBillLine,
+  switchOnWarningLine,
+  type BillingPhrase,
+  type SwitchOnBilling,
+} from "@/lib/billingPhrase";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { UpdateRoutingButton } from "@/components/settings/UpdateRoutingButton";
@@ -76,6 +82,7 @@ import {
   type AccountDependentsLeft,
   type ReferencesLeft,
 } from "@/gateway/disconnectReferences";
+import { meaningIndexUsesProvider } from "@/components/routing-list/copy";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
 import { ProvidersBillLine, type BillLineAccount } from "@/components/settings/used-for/ProvidersBillLine";
@@ -103,7 +110,9 @@ import {
 } from "@/components/settings/provider-add-trigger";
 import {
   accountPlan,
+  accountRowSubline,
   accountRowTag,
+  accountServiceKey,
   accountServiceLogoId,
   deriveLegacyOrderFromFlat,
   filterPoolAccounts,
@@ -190,7 +199,11 @@ import {
   type AccountUseSwitch,
   type AccountUsesView,
 } from "@/lib/accountUse";
-import { configEntryRunsWithoutKey, keylessProviderIdsFromAvailable } from "@/lib/keyless-config-provider";
+import {
+  configEntryRunsWithoutKey,
+  endpointLocationFromConfigEntry,
+  keylessProviderIdsFromAvailable,
+} from "@/lib/keyless-config-provider";
 import { parseProviderOfferKinds, ROUTING_KIND_LABELS, type ProviderOfferKind, type RoutingKind } from "@/lib/provider-kinds";
 import { accountCooldownDescription } from "@/lib/cooldown-copy";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
@@ -273,12 +286,18 @@ type ProviderInfo = {
    *  (kimi-code -> kimi), so the UI consumes an ANSWER and never re-derives it.
    *  Always present on every row kind; `false` is a real "on", not an absence. */
   providerSwitchedOff?: boolean;
+  /** What can bill once this switched-off row's provider is on (onboard.status). */
+  switchOnCanBill?: SwitchOnBilling;
+  /** True when turning this switched-off row's provider on ends the Player One free trial (onboard.status). */
+  switchOnEndsTrial?: boolean;
   id: string;
   provider: string;
   source: "profile" | "env" | "config";
   type?: string;
   /** config rows: the entry holds no key (a keyless local endpoint). */
   keyless?: true;
+  /** Keyless config rows: `"this machine"` or the endpoint's host name alone (onboard.status). */
+  endpointLocation?: string;
   preview?: string;
   account?: AccountProfile;
   /** Operator-defined name for this exact provider connection. */
@@ -581,6 +600,8 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
 type ProvidersSectionProps = {
   onProviderAdded?: () => void;
   embedded?: boolean;
+  /** Embedded on a surface of a card's own colour: its white cards would not show there, so they are rows between lines. */
+  flat?: boolean;
 };
 
 /**
@@ -602,6 +623,7 @@ export function ProvidersHeaderActions() {
 export function ProvidersSection({
   onProviderAdded,
   embedded = false,
+  flat = false,
 }: ProvidersSectionProps = {}) {
   useAssistDefinition(PROVIDERS_ASSIST_DEF, "tab");
   const gw = useGateway();
@@ -1034,6 +1056,7 @@ export function ProvidersSection({
           keyNeverUsed: rawKeyNeverUsed,
           headerChipMode: rawHeaderChipMode,
           providerDisplay: rawProviderDisplay,
+          endpointLocation: rawEndpointLocation,
           ...rest
         } = row;
         const via = parseVirtualVia(rawVia);
@@ -1053,6 +1076,10 @@ export function ProvidersSection({
         const extensionRetired = rawExtensionRetired === true;
         const headerChipMode = headerChipModeFromWire(rawHeaderChipMode);
         const providerDisplay = parseProviderUiMeta(rawProviderDisplay);
+        const endpointLocation =
+          typeof rawEndpointLocation === "string" && rawEndpointLocation.trim()
+            ? rawEndpointLocation.trim()
+            : undefined;
         // The card's kind comes from its own credential: two accounts of one
         // provider (an API key and a Claude Max sign-in) say different things.
         // A stored account carries the runtime's answer; a row it has none for
@@ -1078,6 +1105,7 @@ export function ProvidersSection({
           ...(rawKeyNeverUsed === true ? { keyNeverUsed: true } : {}),
           ...(headerChipMode ? { headerChipMode } : {}),
           ...(providerDisplay ? { providerDisplay } : {}),
+          ...(endpointLocation ? { endpointLocation } : {}),
         };
       });
       const statusAccountOrder = statusPayload.accountOrder ?? {};
@@ -1100,7 +1128,14 @@ export function ProvidersSection({
           if (!known.has(id) && entry && typeof entry === "object") {
             if (availableNonKeylessIds.has(id.toLowerCase())) continue;
             if (!configEntryRunsWithoutKey(id, entry, keylessProviderIds)) continue;
-            const row = { provider: id, source: "env" as const, type: "api_key", keyless: true as const };
+            const endpointLocation = endpointLocationFromConfigEntry(id, entry);
+            const row = {
+              provider: id,
+              source: "env" as const,
+              type: "api_key",
+              keyless: true as const,
+              ...(endpointLocation ? { endpointLocation } : {}),
+            };
             const accountKind = accountKindFor(row);
             list.push({ ...row, preview: "", id: `${id}:config`, ...(accountKind ? { accountKind } : {}) });
           }
@@ -1427,12 +1462,15 @@ export function ProvidersSection({
       : undefined;
     const usageObs = usagePlanObservationForRow(row, providerUsage?.providers);
     const machineComputer = machine ? computerOf(machine, machineUsage) : undefined;
+    const name = disambiguatedAccountNames[row.id] ?? accountName(row);
     const tag = accountRowTag(row, {
       routerLabel: routerNameFor(row),
       usagePlan: machine ? machineUsage?.plan : usageObs.plan,
       usagePlanObservedAt: machine ? (machine.planAt ?? machineUsage?.planObservedAt) : usageObs.observedAt,
       machineComputer,
     });
+    const accountKind = row.accountKind && !planUnanswered(row, usedFor[row.id]) ? row.accountKind : undefined;
+    const account = accountKind ? tag : accountRowSubline(name, tag);
     const surfaceClassName = row.providerSwitchedOff
       ? GROUP_SWITCHED_OFF_ROW_CLASSES
       : row.extensionStatus === "extension_not_installed" || isAccountNotUsedInArc(row.uses)
@@ -1441,11 +1479,11 @@ export function ProvidersSection({
     return {
       id: row.id,
       place: "routable" as const,
-      name: disambiguatedAccountNames[row.id] ?? accountName(row),
+      name,
       provider: accountServiceLogoId(row),
-      account: tag,
+      ...(account ? { account } : {}),
       accountWraps: true,
-      ...(row.accountKind && !planUnanswered(row, usedFor[row.id]) ? { accountKind: row.accountKind } : {}),
+      ...(accountKind ? { accountKind } : {}),
       ...(row.migratable ? { note: "Legacy env key" } : {}),
       ...(surfaceClassName ? { surfaceClassName } : {}),
       ...(poolsSupported && activePool
@@ -2034,7 +2072,15 @@ export function ProvidersSection({
   ].map((account) => {
     if (onlyByHarness(account.profileId)) return { ...account, rows: account.rows.filter((row) => row.harnessBills) };
     // `modelsOff` is Default Pool's view of a kind's list: it says nothing of an account only another pool has.
-    if (!defaultPool || defaultPool.accountOrder.includes(account.profileId)) return account;
+    if (!defaultPool || defaultPool.accountOrder.includes(account.profileId)) {
+      if (!meaningIndexUsesProvider(purposes.purposes?.purposes?.embedding?.lists, providerById.get(account.profileId)?.provider)) {
+        return account;
+      }
+      return {
+        ...account,
+        rows: account.rows.map((row) => (row.kind === "embedding" ? { ...row, modelsOff: undefined } : row)),
+      };
+    }
     return { ...account, rows: account.rows.map((row) => ({ ...row, modelsOff: undefined })) };
   });
   // Every active account on the page has the runtime's answer: a legacy key or a
@@ -2052,7 +2098,9 @@ export function ProvidersSection({
     // Chat's answer is the accounts' own; a keyless endpoint has no account and serves chat by itself.
     chatHasAutomaticAccount:
       !usedForComplete ||
-      providers.some((row) => row.keyless === true && row.extensionRetired !== true) ||
+      providers.some(
+        (row) => row.keyless === true && row.extensionRetired !== true && row.providerSwitchedOff !== true,
+      ) ||
       activeUsedForAnswers.some((answer) => answer.rows.some((row) => row.kind === "chat" && usedByItself(row))),
   });
 
@@ -3093,17 +3141,19 @@ export function ProvidersSection({
    * "Off" because by then it is simply true.
    */
   const handleToggleProvider = useCallback(
-    async (provider: string, nextEnabled: boolean) => {
-      const key = provider.toLowerCase();
+    async (p: ProviderInfo, nextEnabled: boolean) => {
+      const { provider } = p;
+      // The id the switch is saved under: an environment key's row shows its own spelling ("gemini" for "google").
+      const key = accountServiceKey(p);
       setSwitchingProvider(key);
       try {
-        const res = await gw.request("providers.setEnabled", { id: provider, enabled: nextEnabled });
+        const res = await gw.request("providers.setEnabled", { id: key, enabled: nextEnabled });
         if (!res.ok) throw new Error(res.error?.message ?? "request failed");
         // Optimistic: the runtime broadcasts config.changed, which re-runs
         // fetchProviders, but the switch should not lag a round trip.
         setProviders((prev) =>
           prev.map((row) =>
-            row.provider.toLowerCase() === key ? { ...row, providerSwitchedOff: !nextEnabled } : row,
+            accountServiceKey(row) === key ? { ...row, providerSwitchedOff: !nextEnabled } : row,
           ),
         );
         toast.success(
@@ -3330,19 +3380,26 @@ export function ProvidersSection({
         className="flex cursor-pointer flex-wrap items-center justify-end gap-2"
         onClick={() => openAccountWindow(p.id)}
       >
+        {providerSwitchedOff && switchOnWarningLine(p) ? (
+          <span className="max-w-full text-balance text-xs leading-snug text-muted-foreground sm:max-w-[20rem] sm:text-right">
+            {switchOnWarningLine(p)}
+          </span>
+        ) : null}
         {providerSwitchedOff ? (
-          <button
+          <Button
             type="button"
-            disabled={switchingProvider === p.provider.toLowerCase()}
+            variant="outline"
+            size="sm"
+            disabled={switchingProvider === accountServiceKey(p)}
             onClick={(e) => {
               e.stopPropagation();
-              void handleToggleProvider(p.provider, true);
+              void handleToggleProvider(p, true);
             }}
-            className="inline-flex h-8 items-center rounded-full bg-muted px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+            className="h-8 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-11"
             title={`You switched ${providerName} off. Nothing routes to it and its models cannot be chosen to run.`}
           >
             {`Switch ${providerName} on`}
-          </button>
+          </Button>
         ) : null}
 
         {statusBadge}
@@ -3610,6 +3667,9 @@ export function ProvidersSection({
           needsAddress: router.needsAddress === true,
           notUsedInArc: isAccountNotUsedInArc(router.uses),
           providerSwitchedOff: router.providerSwitchedOff === true,
+          switchOnCanBill: router.switchOnCanBill !== undefined,
+          switchOnEndsTrial: router.switchOnEndsTrial === true,
+          switchingOn: switchingProvider === accountServiceKey(router),
           operatorDisabled: Boolean(standingOperatorDisable(router)),
           unreachable: router.routerDown === true || accountIssues[router.id]?.reason === "unknown",
           ...(router.routerManagementHeldUntil !== undefined
@@ -3622,7 +3682,7 @@ export function ProvidersSection({
         };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- accountStatusOf reads current render state
-    [routerConnections, accountEntries, usedFor, accountIssues, syncingRouter, cooldowns, signedOutAccounts, nowMs],
+    [routerConnections, accountEntries, usedFor, accountIssues, syncingRouter, switchingProvider, cooldowns, signedOutAccounts, nowMs],
   );
   const detailProvider = detailProviderId ? (providers.find((row) => row.id === detailProviderId) ?? null) : null;
   const detailRouterInstanceId = detailProvider?.via?.connectionProfileId?.split(":")[0];
@@ -3765,8 +3825,10 @@ export function ProvidersSection({
       missingExtensionHint: p.missingExtensionHint,
       managedInLabel: p.via?.label,
       providerSwitchedOff,
-      switchingProvider: switchingProvider === p.provider.toLowerCase(),
-      onTurnProviderOn: providerSwitchedOff ? () => void handleToggleProvider(p.provider, true) : undefined,
+      switchingProvider: switchingProvider === accountServiceKey(p),
+      switchOnBillLine: switchOnBillLine(p),
+      switchOnEndsTrial: p.switchOnEndsTrial === true,
+      onTurnProviderOn: providerSwitchedOff ? () => void handleToggleProvider(p, true) : undefined,
       migratable: Boolean(p.migratable),
       migrating: migrating === p.id,
       onMigrate: p.migratable ? () => setMigrateAsk(p) : undefined,
@@ -3827,7 +3889,9 @@ export function ProvidersSection({
       onChooseUsedFor: stepOffered && !planUnanswered(p, answer) ? () => openStep(p) : undefined,
       removing: removing === p.id,
       poolName: poolsSupported && activePool ? activePool.name : undefined,
-      onRemoveFromPool: !isVia && poolsSupported && activePool ? () => openRemoveAsk(p.id) : undefined,
+      // The bill line's Show also opens accounts the open pool doesn't hold.
+      onRemoveFromPool:
+        !isVia && poolsSupported && activePool?.accountOrder.includes(p.id) ? () => openRemoveAsk(p.id) : undefined,
       onDisconnectClick: !isVia ? () => openDisconnectAsk(p.id) : undefined,
       disconnecting: removing === p.id,
     };
@@ -3853,6 +3917,7 @@ export function ProvidersSection({
             accountName: name,
             biller: providerName,
             nameOf: nameOfAccount,
+            meaningIndexUsesEmbedding: meaningIndexUsesProvider(purposes.purposes?.purposes?.embedding?.lists, p.provider),
             onSwitch:
               answer && answer.rows.length > 0
                 ? (kind: RoutingKind, place: AccountPlace, shown?: UsedForShownBilling) =>
@@ -3930,10 +3995,15 @@ export function ProvidersSection({
             if (target) void handleSyncRouter(target, { fromRow: true });
           }}
           onOpenSettings={(routerId) => openDetail(routerId)}
+          onSwitchOn={(routerId) => {
+            const target = routerConnections.find((r) => r.id === routerId);
+            if (target) void handleToggleProvider(target, true);
+          }}
           onFinishSetup={(routerId) => {
             const target = routerConnections.find((r) => r.id === routerId);
             if (target) openStep(target);
           }}
+          flat={flat}
         />
       ) : null}
 
@@ -4041,6 +4111,7 @@ export function ProvidersSection({
       ) : (
         <PoolEditor
           embedded={embedded}
+          flat={flat}
           poolsSupported={poolsSupported}
           pools={displayPools}
           activePool={activePool}

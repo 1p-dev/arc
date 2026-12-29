@@ -38,7 +38,7 @@ export function TurnOnAskBody({ ask }: { ask: TurnOnAsk }) {
   );
 }
 
-const DONE = "text-[hsl(var(--status-done))]";
+const DONE = "text-[hsl(var(--tone-success-fg))]";
 const QUIET = "text-muted-foreground";
 const ICONS: Record<TurnOnAskState, [LucideIcon, string]> = {
   yes: [Check, QUIET],

@@ -1,7 +1,7 @@
 {
   "name": "@1p-dev/feishu",
   "version": "2026.3.22",
-  "description": "Player One Feishu/Lark channel plugin (community maintained by @m1heng)",
+  "description": "Feishu/Lark channel for Arc (community maintained by @m1heng)",
   "type": "module",
   "dependencies": {
     "@larksuiteoapi/node-sdk": "^1.66.1",

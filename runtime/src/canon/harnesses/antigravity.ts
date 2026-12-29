@@ -17,7 +17,8 @@ const BUILDS = "https://storage.googleapis.com/antigravity-public/antigravity-cl
  * route to Google or Anthropic on an API key:
  * - `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-argon`, `gemini-4-hydrogen` and `gemini-3.8-flash` are the
  *   catalogue's Google rows of those models.
- * - `claude-opus-5-5` and `claude-sonnet-5-5` are the catalogue's Anthropic rows of those models.
+ * - `claude-opus-5-5` is the catalogue's Anthropic-on-Vertex row (still current), and `claude-sonnet-5-5` is
+ *   Anthropic's row of that model.
  * - The three Orchestrators have no row.
  * - `claude-sonnet-4-6` and `claude-opus-4-6-thinking`: the catalogue keeps no current row for either, only old ids it
  *   moves to the 5.5 models, so neither is read as those.
@@ -62,7 +63,7 @@ const OWN_MODELS = [
   {
     value: "claude-opus-5-5",
     name: "Claude Opus 5.5",
-    catalogue: "anthropic/claude-opus-5-5",
+    catalogue: "anthropic-vertex/claude-opus-5-5",
     levels: ["low", "medium", "high"],
   },
   {

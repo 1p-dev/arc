@@ -5,6 +5,7 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantMessage } from "@/components/assistant-ui/thread/AssistantMessage";
+import { STOPPED_BODY } from "@/components/assistant-ui/thread/stopped-words";
 import { convertToThreadMessages, mapRawChatMessages } from "@/lib/message-converter";
 import { resetSequencesForTest } from "@/lib/progress-line-motion";
 
@@ -29,8 +30,8 @@ vi.mock("@assistant-ui/react", () => ({
 }));
 
 vi.mock("@assistant-ui/store", () => ({
-  useAuiState: (selector: (state: { thread: { isRunning: boolean } }) => unknown) =>
-    selector({ thread: { isRunning: testState.threadIsRunning } }),
+  useAuiState: (selector: (state: { thread: { isRunning: boolean }; message: unknown }) => unknown) =>
+    selector({ thread: { isRunning: testState.threadIsRunning }, message: testState.message }),
 }));
 
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
@@ -176,6 +177,22 @@ describe("an assistant row with nothing in its body", () => {
     expect(screen.getByRole("button", { name: "Message actions" })).toBeInTheDocument();
     // A screen reader still hears whose row it is.
     expect(screen.getByText("Mai")).toHaveClass("sr-only");
+  });
+
+  it("marks the body of a stopped reply, and of no other, for the reader's place to be found in", () => {
+    // Each at a position of its own: the converter keeps what it made of a row by its position.
+    const row = (stopReason: string, seq: number) =>
+      convertToThreadMessages(
+        mapRawChatMessages([
+          { role: "assistant", content: [{ type: "text", text: "Half an answer" }], stopReason, __playerOne: { seq } },
+        ]),
+      )[0] as unknown as Record<string, unknown>;
+    for (const [stopReason, seq, marked] of [["aborted", 11, 1], ["error", 12, 0], ["stop", 13, 0]] as const) {
+      const { container, unmount } = renderRow(row(stopReason, seq));
+      expect(screen.getByText("Half an answer")).toBeInTheDocument();
+      expect(container.querySelectorAll(`[${STOPPED_BODY}]`)).toHaveLength(marked);
+      unmount();
+    }
   });
 
   it("keeps the whole card when the row has text, whatever steps it also took", () => {

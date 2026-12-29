@@ -14,8 +14,19 @@ export type SelfMove = {
   readonly held: boolean;
 };
 
+type SelfRemainder = {
+  readonly rem: number;
+  readonly held: boolean;
+};
+
 let moves: SelfMove[] = [];
 let clearing = false;
+const remainders = new Map<Element, SelfRemainder>();
+const remainderListeners = new Set<() => void>();
+
+function notifyRemainders(): void {
+  for (const listener of remainderListeners) listener();
+}
 
 /** A box outside any thread has nobody to take its note, and one older than the frame it was made in is wrong. */
 function clearSoon(): void {
@@ -32,14 +43,67 @@ function clearSoon(): void {
   });
 }
 
-/** Sets the box's height for this frame and notes the change. `held`: its top is kept where it is on screen. */
-export function writeOwnHeight(el: HTMLElement, height: string, held = false): void {
+/**
+ * Sets the box's height for this frame and notes the change. `held`: its top is kept where it is on screen.
+ * `exact`: the unrounded target height of a smooth curve, so a simultaneous row glide can absorb the whole-pixel
+ * rounding difference instead of stepping back by a pixel when the box snaps its last pixel before the rows do.
+ */
+export function writeOwnHeight(el: HTMLElement, height: string, held = false, exact?: number): void {
   const before = el.offsetHeight;
   el.style.height = height;
-  const px = el.offsetHeight - before;
-  if (px === 0) return;
-  moves.push({ el, px, held });
-  clearSoon();
+  const after = el.offsetHeight;
+  const px = after - before;
+  let remChanged = false;
+  if (exact !== undefined) {
+    const rem = after - exact;
+    const prev = remainders.get(el);
+    if (Math.abs(rem) < 1e-6) {
+      remChanged = remainders.delete(el);
+    } else if (!prev || Math.abs(prev.rem - rem) > 1e-6 || prev.held !== held) {
+      remainders.set(el, { rem, held });
+      remChanged = true;
+    }
+  }
+  if (px !== 0) {
+    moves.push({ el, px, held });
+    clearSoon();
+  } else if (remChanged) {
+    notifyRemainders();
+  }
+}
+
+/** Drops any recorded sub-pixel rounding remainder for `el` once its move ends or stops. */
+export function clearOwnRemainder(el: Element): void {
+  if (remainders.delete(el)) notifyRemainders();
+}
+
+/**
+ * Sub-pixel rounding difference of boxes currently moving inside `root` (`actual - exact`), signed the same way as
+ * `selfMoved`: adding it to a gliding row's offset before device-pixel rounding keeps the visible move on one curve.
+ */
+export function selfRemainder(root: Element, el: Element, pinned: boolean): number {
+  if (remainders.size === 0) return 0;
+  let rem = 0;
+  for (const [box, entry] of remainders) {
+    if (!box.isConnected) {
+      remainders.delete(box);
+      continue;
+    }
+    if (!root.contains(box)) continue;
+    const below = el === box || (el.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const lifts = pinned && !entry.held;
+    if (lifts && below) rem += entry.rem;
+    if (!lifts && !below) rem -= entry.rem;
+  }
+  return rem;
+}
+
+/** Calls `listener` when a box's rounding remainder updates without changing its integer height, or clears. */
+export function onSelfRemainder(listener: () => void): () => void {
+  remainderListeners.add(listener);
+  return () => {
+    remainderListeners.delete(listener);
+  };
 }
 
 const inside = (root: Element) => moves.filter((move) => root.contains(move.el));

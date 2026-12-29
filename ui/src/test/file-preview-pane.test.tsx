@@ -220,4 +220,90 @@ describe("FilePreviewPane", () => {
     expect(mocks.downloadNamedWorkspaceFile).toHaveBeenCalledWith("ws-1", "build/Dockerfile");
     expect(mocks.signedUrl).not.toHaveBeenCalled();
   });
+
+  it("defers loading a hidden audio file until it is first shown, then keeps it loaded when switched away", async () => {
+    const { rerender } = render(
+      <FilePreviewPane
+        target={{ workspaceId: "ws-1", path: "audio/take-1.wav" }}
+        mode="wide"
+        visible={false}
+        onClose={() => {}}
+        onOpenPath={() => {}}
+      />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mocks.signedUrl).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("file-viewer")).toBeNull();
+
+    // First time shown: signs the URL and mounts the viewer.
+    rerender(
+      <FilePreviewPane
+        target={{ workspaceId: "ws-1", path: "audio/take-1.wav" }}
+        mode="wide"
+        visible={true}
+        onClose={() => {}}
+        onOpenPath={() => {}}
+      />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mocks.signedUrl).toHaveBeenCalledTimes(1);
+    const viewer = screen.getByTestId("file-viewer");
+    expect(viewer.getAttribute("data-mime-type")).toBe("audio/wav");
+    const firstUrl = viewer.getAttribute("data-direct-url");
+    expect(firstUrl).toContain("take-1.wav");
+
+    // Switching away keeps the viewer mounted with no reload; switching back does not refetch either.
+    rerender(
+      <FilePreviewPane
+        target={{ workspaceId: "ws-1", path: "audio/take-1.wav" }}
+        mode="wide"
+        visible={false}
+        onClose={() => {}}
+        onOpenPath={() => {}}
+      />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId("file-viewer").getAttribute("data-direct-url")).toBe(firstUrl);
+    expect(mocks.signedUrl).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <FilePreviewPane
+        target={{ workspaceId: "ws-1", path: "audio/take-1.wav" }}
+        mode="wide"
+        visible={true}
+        onClose={() => {}}
+        onOpenPath={() => {}}
+      />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mocks.signedUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves non-audio hidden tabs loading as before", async () => {
+    render(
+      <FilePreviewPane
+        target={{ workspaceId: "ws-1", path: "docs/report.pdf" }}
+        mode="wide"
+        visible={false}
+        onClose={() => {}}
+        onOpenPath={() => {}}
+      />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mocks.signedUrl).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("file-viewer").getAttribute("data-mime-type")).toBe("application/pdf");
+  });
 });

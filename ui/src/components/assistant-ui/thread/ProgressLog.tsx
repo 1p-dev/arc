@@ -7,9 +7,10 @@
 // mono face since they are code. The CLI console keeps its panel in the
 // message body, so its row here carries no second copy.
 
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   AlertCircle,
+  ArrowUp,
   Ban,
   Brain,
   Check,
@@ -28,12 +29,21 @@ import remarkGfm from "remark-gfm";
 import { ChatHistoryOmissionNotice } from "@/components/chat/ChatHistoryOmissionNotice";
 import { TodoItems } from "@/components/chat/TodoItems";
 import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
+import { useSurfacePress } from "@/hooks/useSurfacePress";
+import { scrollerOf } from "@/lib/keep-in-place";
 import { isToolResultOmission } from "@/lib/tool-result-omission";
 import { parseToolsLoadResult } from "@/lib/tools-loaded";
 import type { ProgressEntry, ProgressToolRef } from "@/lib/progress-entries";
 import { cn } from "@/lib/utils";
 import { PROGRESS_HINT_LINE_CLASS, PROGRESS_HINT_SEPARATOR, splitProgressLabel } from "@/lib/progress-hints";
+import { ThreadScrollControllerContext } from "./contexts";
 import { AnimatedCollapse, CopyablePre } from "./disclosure";
+import {
+  PROGRESS_LOG_TOP_GAP_PX,
+  deriveProgressLogCloseScrollTarget,
+  deriveProgressLogScrollState,
+  type ProgressLogScrollState,
+} from "./progress-log-scroll";
 import { maskSecrets } from "./utils";
 
 export function ProgressLogToggle({
@@ -188,7 +198,9 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-const PRE = "rounded-md border border-border/60 bg-background/70 p-2 font-mono text-[12px] leading-relaxed text-foreground/90";
+// A filled well with no edge of its own: the log is the box. Its fill is the one a step's text has elsewhere in the
+// chat, so it can be told from the log in both themes. The clear border keeps its size as it was.
+const PRE = "rounded-md border border-transparent bg-muted p-2 font-mono text-[12px] leading-relaxed text-foreground/90";
 
 /** The agent's own to-do list as the step left it, with the rows a list in a reply has. */
 function OwnTodoDetail({ items }: { items: NonNullable<ProgressToolRef["ownTodos"]> }) {
@@ -258,63 +270,57 @@ function ToolDetail({ tool, status }: { tool: ProgressToolRef; status: ProgressE
  */
 function ToolRow({ entry }: { entry: ProgressEntry }) {
   const [open, setOpen] = useState(false);
-  // The detail slides: it mounts collapsed and opens on the next frame, and
-  // once opened it stays mounted so the slide shut can play.
-  const [slidOpen, setSlidOpen] = useState(false);
+  // Once opened, keep the detail mounted so the slide shut can play.
   const [everOpened, setEverOpened] = useState(false);
-  useEffect(() => {
-    if (!open) {
-      setSlidOpen(false);
-      return;
-    }
-    setEverOpened(true);
-    const frame = requestAnimationFrame(() => setSlidOpen(true));
-    return () => cancelAnimationFrame(frame);
-  }, [open]);
   const tool = entry.tool;
   const omission = tool && isToolResultOmission(tool.result);
   const openable = Boolean(tool);
+  const rowContent = (
+    <>
+      <Wrench className={cn(ROW_ICON, "text-muted-foreground/70")} aria-hidden="true" />
+      <EntryLabel entry={entry} className="min-w-0 truncate" />
+      {openable && (
+        // Right beside the words it opens, not at the row's far end.
+        <ChevronDown
+          className={cn(ROW_ICON, "text-muted-foreground/70 transition-transform", open && "rotate-180")}
+          aria-hidden="true"
+        />
+      )}
+      <span className="flex-1" />
+      {omission && (
+        <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-[hsl(var(--tone-warning-fg))]">
+          <FileWarning className="h-3 w-3" aria-hidden="true" />
+          result not displayed
+        </span>
+      )}
+      <StatusMark status={entry.status} refusal={entry.refusal} />
+    </>
+  );
   return (
     <div>
-      <button
-        type="button"
-        onClick={openable ? () => setOpen((value) => !value) : undefined}
-        aria-expanded={openable ? open : undefined}
-        disabled={!openable}
-        className={cn(
-          ROW,
-          "w-full text-left text-foreground/80",
-          openable ? "cursor-pointer hover:text-foreground" : "cursor-default",
-        )}
-      >
-        <Wrench className={cn(ROW_ICON, "text-muted-foreground/70")} aria-hidden="true" />
-        <EntryLabel entry={entry} className="min-w-0 truncate" />
-        {openable && (
-          // Right beside the words it opens, not at the row's far end.
-          <ChevronDown
-            className={cn(ROW_ICON, "text-muted-foreground/70 transition-transform", open && "rotate-180")}
-            aria-hidden="true"
-          />
-        )}
-        <span className="flex-1" />
-        {omission && (
-          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400">
-            <FileWarning className="h-3 w-3" aria-hidden="true" />
-            result not displayed
-          </span>
-        )}
-        <StatusMark status={entry.status} refusal={entry.refusal} />
-      </button>
+      {openable ? (
+        <button
+          type="button"
+          onClick={() => {
+            if (!open) setEverOpened(true);
+            setOpen((value) => !value);
+          }}
+          aria-expanded={open}
+          className={cn(ROW, "w-full cursor-pointer text-left text-foreground/80 hover:text-foreground")}
+        >
+          {rowContent}
+        </button>
+      ) : (
+        <div className={cn(ROW, "w-full text-left text-foreground/80")}>{rowContent}</div>
+      )}
       {entry.refusal?.reason && (
         <p data-tool-refusal-reason className="ml-5 -mt-0.5 pb-1 text-xs leading-snug text-muted-foreground break-words">
           {maskSecrets(entry.refusal.reason)}
         </p>
       )}
       {tool && everOpened && (
-        <AnimatedCollapse open={slidOpen}>
-          <div aria-hidden={!open} {...(open ? {} : { inert: "" })}>
-            {tool.ownTodos ? <OwnTodoDetail items={tool.ownTodos} /> : <ToolDetail tool={tool} status={entry.status} />}
-          </div>
+        <AnimatedCollapse open={open} slideOnMount>
+          {tool.ownTodos ? <OwnTodoDetail items={tool.ownTodos} /> : <ToolDetail tool={tool} status={entry.status} />}
         </AnimatedCollapse>
       )}
     </div>
@@ -326,6 +332,17 @@ export function ProgressLogRow({ entry }: { entry: ProgressEntry }) {
   if (entry.kind === "thinking") return <ThoughtRow entry={entry} />;
   if (entry.tool?.inlineDetail) return <ConsoleRow entry={entry} />;
   return <ToolRow entry={entry} />;
+}
+
+const INITIAL_SCROLL_STATE: ProgressLogScrollState = {
+  reserveArrowSlot: false,
+  showScrollTop: false,
+};
+
+function scrollTargetIntoScroller(scroller: HTMLElement, target: HTMLElement, topGapPx: number): void {
+  const viewportTop = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
+  const targetTop = target.getBoundingClientRect().top;
+  scroller.scrollTop = Math.max(0, Math.round(scroller.scrollTop + targetTop - viewportTop - topGapPx));
 }
 
 export function ProgressLog({
@@ -342,7 +359,7 @@ export function ProgressLog({
   entries: readonly ProgressEntry[];
   open: boolean;
   id: string;
-  /** The header closes the panel when this is given. */
+  /** The header and panel body close the panel when this is given. */
   onClose?: () => void;
   /**
    * What the run is doing beyond its last step, live: the line's transient
@@ -363,20 +380,147 @@ export function ProgressLog({
   /** Any reminders not attached to a step rule (trailing or from a 0-step turn). */
   trailingReminders?: ReactNode;
 }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  const headerButtonRef = useRef<HTMLButtonElement>(null);
+  const upButtonRef = useRef<HTMLButtonElement>(null);
+  const threadScroll = useContext(ThreadScrollControllerContext);
+
+  const [prevOpen, setPrevOpen] = useState(open);
+  const [holdClose, setHoldClose] = useState<false | "in-range">(false);
+  const [scrollState, setScrollState] = useState<ProgressLogScrollState>(INITIAL_SCROLL_STATE);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) setHoldClose(false);
+    else if (scrollState.showScrollTop) setScrollState((current) => ({ ...current, showScrollTop: false }));
+  }
+
+  const scrollElement = useCallback(
+    (target: HTMLElement, topGapPx: number) => {
+      if (threadScroll) {
+        threadScroll.scrollToElement(target, { topGapPx });
+        return;
+      }
+      const scroller = scrollerOf(target);
+      if (scroller) scrollTargetIntoScroller(scroller, target, topGapPx);
+    },
+    [threadScroll],
+  );
+
+  const handleClose = useCallback(() => {
+    if (!open || !onClose) return;
+    const panel = panelRef.current;
+    if (panel) {
+      const scroller = threadScroll?.getViewport() ?? scrollerOf(panel);
+      if (scroller) {
+        const isDocument = scroller === document.scrollingElement;
+        const viewportRect = scroller.getBoundingClientRect();
+        const viewportTop = isDocument ? 0 : viewportRect.top;
+        const viewportHeight = isDocument
+          ? window.innerHeight || scroller.clientHeight
+          : scroller.clientHeight || viewportRect.bottom - viewportRect.top;
+        const offset = threadScroll?.offsetOf(panel) ?? 0;
+        const panelTop = panel.getBoundingClientRect().top - offset;
+        const messageEl = panel.closest<HTMLElement>("[data-message-id]");
+        const messageTop =
+          messageEl && scroller.contains(messageEl) ? messageEl.getBoundingClientRect().top - offset : null;
+        const closeScroll = deriveProgressLogCloseScrollTarget({
+          panelTop,
+          messageTop,
+          viewportTop,
+          viewportHeight,
+        });
+        if (closeScroll) {
+          const targetEl = closeScroll.target === "message" && messageEl ? messageEl : panel;
+          scrollElement(targetEl, closeScroll.topGapPx);
+          setHoldClose("in-range");
+        } else if (threadScroll && !threadScroll.isFollowing()) {
+          setHoldClose("in-range");
+        } else {
+          setHoldClose(false);
+        }
+      }
+    }
+    onClose();
+  }, [open, onClose, threadScroll, scrollElement]);
+
+  // A click or tap anywhere on the open panel closes it; links, buttons,
+  // openable steps, scrollbars, selection drags and scroll swipes keep their
+  // own jobs (shared with ShowMoreClamp via useSurfacePress).
+  useSurfacePress({
+    surfaceRef: panelRef,
+    enabled: open && Boolean(onClose),
+    onPress: handleClose,
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const scroller = threadScroll?.getViewport() ?? scrollerOf(panel);
+    if (!scroller) return;
+    const isDocument = scroller === document.scrollingElement;
+
+    const update = () => {
+      const rows = rowsRef.current;
+      const offset = threadScroll?.offsetOf(panel) ?? 0;
+      const panelRect = panel.getBoundingClientRect();
+      const viewportRect = scroller.getBoundingClientRect();
+      const viewportTop = isDocument ? 0 : viewportRect.top;
+      const viewportHeight = isDocument
+        ? window.innerHeight || scroller.clientHeight
+        : scroller.clientHeight || viewportRect.bottom - viewportRect.top;
+      const next = deriveProgressLogScrollState({
+        viewportTop,
+        viewportHeight,
+        panelTop: panelRect.top - offset,
+        panelBottom: panelRect.bottom - offset,
+        rowsHeight: rows ? rows.getBoundingClientRect().height : 0,
+      });
+      setScrollState((current) =>
+        current.reserveArrowSlot === next.reserveArrowSlot && current.showScrollTop === next.showScrollTop
+          ? current
+          : next,
+      );
+    };
+
+    update();
+    const scrollTarget: EventTarget = isDocument ? window : scroller;
+    scrollTarget.addEventListener("scroll", update, { passive: true });
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(update);
+      if (rowsRef.current) ro.observe(rowsRef.current);
+      ro.observe(scroller);
+    }
+    return () => {
+      scrollTarget.removeEventListener("scroll", update);
+      ro?.disconnect();
+    };
+  }, [open, threadScroll]);
+
+  // Keep keyboard focus off the up-arrow once scrolling brings the top back into view.
+  useLayoutEffect(() => {
+    if (scrollState.showScrollTop) return;
+    const up = upButtonRef.current;
+    if (!up || up.ownerDocument.activeElement !== up) return;
+    if (headerButtonRef.current) headerButtonRef.current.focus({ preventScroll: true });
+    else up.blur();
+  }, [scrollState.showScrollTop]);
+
+  const scrollToPanelTop = useCallback(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    const up = upButtonRef.current;
+    if (up && up.ownerDocument.activeElement === up) {
+      if (headerButtonRef.current) headerButtonRef.current.focus({ preventScroll: true });
+      else up.blur();
+    }
+    scrollElement(panel, PROGRESS_LOG_TOP_GAP_PX);
+  }, [scrollElement]);
+
   const count = entries.length;
   const title = live ? "What's happening" : "What happened";
-  // The panel always slides: it mounts collapsed and opens on the next
-  // frame when asked to be open, and it stays mounted while closed so the
-  // slide shut can play. Closed, it is empty height and inert.
-  const [slidOpen, setSlidOpen] = useState(false);
-  useEffect(() => {
-    if (!open) {
-      setSlidOpen(false);
-      return;
-    }
-    const frame = requestAnimationFrame(() => setSlidOpen(true));
-    return () => cancelAnimationFrame(frame);
-  }, [open]);
   const header = (
     <>
       <History className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -402,22 +546,22 @@ export function ProgressLog({
   );
   const headerClass = "flex w-full items-center gap-2 border-b border-border/60 bg-muted/50 px-3 py-2 text-left text-xs font-medium";
   return (
-    <AnimatedCollapse open={slidOpen}>
+    <AnimatedCollapse open={open} slideOnMount hold={holdClose}>
       {/* The glow is an overlay ring 2 px outside the panel (search-border-glow),
           so the wrapper keeps 2 px of margin for it to show inside the slide. */}
       <div className={cn("m-0.5 mb-2 rounded-xl", live && "search-border-glow")} data-progress-log-live={live || undefined}>
         <div
+          ref={panelRef}
           id={id}
           role="region"
           aria-label={title}
-          aria-hidden={!open}
-          {...(open ? {} : { inert: "" })}
-          className="overflow-hidden rounded-xl border border-border/70 bg-muted/30 shadow-sm dark:bg-muted/20"
+          className="overflow-clip rounded-xl border border-border/70 bg-muted/30 shadow-sm dark:bg-muted/20"
         >
           {onClose ? (
             <button
+              ref={headerButtonRef}
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               aria-label={`Hide ${live ? "what's happening" : "what happened"}`}
               className={cn(headerClass, "cursor-pointer transition-colors hover:bg-muted/70")}
             >
@@ -427,23 +571,53 @@ export function ProgressLog({
             <div className={headerClass}>{header}</div>
           )}
           <div className="px-3 py-2 text-[13px]">
-            {entries.map((entry) => (
-              <Fragment key={entry.id}>
-                {rules?.get(entry.id)}
-                <ProgressLogRow entry={entry} />
-              </Fragment>
-            ))}
-            {trailingReminders}
-            {live && tail && (
-              // The run beyond its steps: "Thinking" before the first one,
-              // "Writing" while the answer streams (operator, 2026-09-06).
-              <p className={cn(ROW, "italic text-muted-foreground")} data-progress-tail={tail.id}>
-                <Loader2
-                  className={cn(ROW_ICON, "animate-spin motion-reduce:animate-none", tail.status === "failed" ? "text-destructive" : "text-muted-foreground/70")}
-                  aria-hidden="true"
-                />
-                <span className="min-w-0">{tail.label}</span>
-              </p>
+            <div ref={rowsRef} data-progress-log-rows>
+              {entries.map((entry) => (
+                <Fragment key={entry.id}>
+                  {rules?.get(entry.id)}
+                  <ProgressLogRow entry={entry} />
+                </Fragment>
+              ))}
+              {trailingReminders}
+              {live && tail && (
+                // The run beyond its steps: "Thinking" before the first one,
+                // "Writing" while the answer streams.
+                <p className={cn(ROW, "italic text-muted-foreground")} data-progress-tail={tail.id}>
+                  <Loader2
+                    className={cn(ROW_ICON, "animate-spin motion-reduce:animate-none", tail.status === "failed" ? "text-destructive" : "text-muted-foreground/70")}
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0">{tail.label}</span>
+                </p>
+              )}
+            </div>
+            {scrollState.reserveArrowSlot && (
+              // In-flow row below the last step so the button never covers the last
+              // row's words or status mark, sticky above the 38 px thread jump pills
+              // and composer without doubling mobile/squeezed viewport bottom padding.
+              <div
+                data-progress-log-scroll-top-slot
+                className="pointer-events-none sticky bottom-[var(--thread-sticky-bottom,2rem)] z-10 flex justify-end pt-2"
+              >
+                <button
+                  ref={upButtonRef}
+                  type="button"
+                  onClick={scrollToPanelTop}
+                  aria-label="Scroll to top of steps"
+                  title="Scroll to top of steps"
+                  aria-hidden={!scrollState.showScrollTop}
+                  tabIndex={scrollState.showScrollTop ? 0 : -1}
+                  className={cn(
+                    "inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[hsl(var(--button-border))] bg-card text-foreground shadow-raised hover:bg-[hsl(var(--button-hover))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                    "transition-[transform,opacity] duration-200 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1),cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-opacity",
+                    scrollState.showScrollTop
+                      ? "scale-100 opacity-100 translate-y-0 pointer-events-auto"
+                      : "scale-50 opacity-0 translate-y-1 pointer-events-none motion-reduce:scale-100 motion-reduce:translate-y-0",
+                  )}
+                >
+                  <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
             )}
           </div>
         </div>

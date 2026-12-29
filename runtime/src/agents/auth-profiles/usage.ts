@@ -21,7 +21,7 @@ import {
 } from "./model-cooldowns.js";
 import { logAuthProfileFailureStateChange } from "./state-observation.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
-import type { AuthProfileFailureReason, AuthProfileStore, ProfileUsageStats } from "./types.js";
+import type { AuthProfileFailureReason, AuthProfileStore, ProfileModelCooldown, ProfileUsageStats } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
 const authProfileUsageDeps = {
@@ -1556,13 +1556,62 @@ export async function clearProfileModelCooldown(params: {
     return true;
   };
 
+  let cleared = false;
   const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
-    updater: (freshStore) => clearOnStore(freshStore),
+    updater: (freshStore) => {
+      cleared = clearOnStore(freshStore);
+      return cleared;
+    },
   });
-  if (updated) {
+  if (updated && cleared) {
     params.store.usageStats = updated.usageStats;
     return;
   }
   clearOnStore(params.store);
+}
+
+/**
+ * Restore a previously recorded per-model cooldown entry verbatim when a failed probe must leave the stated time
+ * unchanged (never shortening, extending, or dropping `untilGiven`).
+ */
+export async function restoreProfileModelCooldown(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  modelId: string;
+  cooldown: ProfileModelCooldown;
+  now?: number;
+  agentDir?: string;
+}): Promise<void> {
+  const key = normalizeModelCooldownKey(params.modelId);
+  const now = params.now ?? Date.now();
+  if (!key || !Number.isFinite(params.cooldown.until) || params.cooldown.until <= now) {
+    return;
+  }
+  const restoreOnStore = (target: AuthProfileStore): boolean => {
+    if (!target.profiles[params.profileId]) {
+      return false;
+    }
+    const existing = target.usageStats?.[params.profileId];
+    const pruned = pruneModelCooldowns(existing?.modelCooldowns, now) ?? {};
+    pruned[key] = { ...params.cooldown };
+    updateUsageStatsEntry(target, params.profileId, (prev) => ({
+      ...prev,
+      modelCooldowns: pruneModelCooldowns(pruned, now),
+    }));
+    return true;
+  };
+  let restored = false;
+  const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({
+    agentDir: params.agentDir,
+    updater: (freshStore) => {
+      restored = restoreOnStore(freshStore);
+      return restored;
+    },
+  });
+  if (updated && restored) {
+    params.store.usageStats = updated.usageStats;
+    return;
+  }
+  restoreOnStore(params.store);
 }

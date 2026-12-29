@@ -92,8 +92,8 @@ describe("the conversation TODO store path", () => {
 });
 
 describe("todo.get", () => {
-  it("registers exactly one method", () => {
-    expect(Object.keys(todoHandlers)).toEqual(["todo.get"]);
+  it("registers exactly two methods", () => {
+    expect(Object.keys(todoHandlers)).toEqual(["todo.get", "todo.summary"]);
   });
 
   // verify-44: the code is the caller's to branch on and is unchanged; the

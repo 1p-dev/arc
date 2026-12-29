@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { ExpandingBody } from "@/components/ui/ExpandingBody";
 import {
   foldSkipReasonLabel,
   foldUnindexedFileLabel,
@@ -217,7 +218,7 @@ export function FoldUnindexedStrip({
         ) : null}
 
         {actionableFiles.length > 0 ? (
-          <div className="space-y-2">
+          <div>
             <Button
               size="sm"
               variant="ghost"
@@ -231,7 +232,7 @@ export function FoldUnindexedStrip({
               />
               {expanded ? "Hide the files" : `Show the files (${actionableFiles.length.toLocaleString()})`}
             </Button>
-            {expanded ? (
+            <ExpandingBody open={expanded} className="pt-2">
               <div className="overflow-x-auto">
                 <ul className="min-w-full space-y-1 text-xs">
                   {actionableFiles.slice(0, shown).map((file) => (
@@ -260,7 +261,7 @@ export function FoldUnindexedStrip({
                   </p>
                 ) : null}
               </div>
-            ) : null}
+            </ExpandingBody>
           </div>
         ) : null}
       </AlertDescription>

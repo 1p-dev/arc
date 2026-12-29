@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { scaleTestTimeout } from "../../test/helpers/timeout-scale.js";
 import { resolveGlobalLane, resolveSessionLane, turnClassForRun } from "../agents/pi-embedded-runner/lanes.js";
 import { STARTING_MESSAGES, type StartingMessage } from "../agents/pi-embedded-runner/operator-run.fixture.js";
 import { isOperatorRun } from "../agents/pi-embedded-runner/operator-run.js";
@@ -69,32 +70,48 @@ function turn(
   );
 }
 
+const WAIT_MS = scaleTestTimeout(5_000);
+
+/**
+ * Flush microtasks, immediates and a zero-delay timer: once a lane's drain
+ * spends >= PUMP_YIELD_BUDGET_MS (50 ms) under shard load, `repump` yields via
+ * `setTimeout(..., 0)`, which `setImmediate` alone outruns.
+ */
 async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i += 1) {
+  for (let i = 0; i < 3; i += 1) {
     await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
 }
 
-async function end(id: string): Promise<void> {
+async function waitForStartedCount(expected: number): Promise<void> {
+  await vi.waitFor(() => expect(started).toHaveLength(expected), { timeout: WAIT_MS, interval: 5 });
+}
+
+async function end(id: string, opts?: { expectStarted?: number }): Promise<void> {
   const ender = enders.get(id);
   if (!ender) {
     throw new Error(`${id} is not running`);
   }
   enders.delete(id);
   ender();
-  await settle();
+  if (opts?.expectStarted !== undefined) {
+    await waitForStartedCount(opts.expectStarted);
+  } else {
+    await settle();
+  }
 }
 
 const MANAGERS = 20;
 const manager = (i: number) => `agent:manager-${i}:main`;
 
-async function burst(): Promise<void> {
+async function burst(expectedStarted: number): Promise<void> {
   for (let i = 0; i < MANAGERS; i += 1) {
     turn(manager(i), `m${i}`);
   }
   // A second turn queued in a busy manager's own chat.
   turn(manager(0), "m0-second");
-  await settle();
+  await waitForStartedCount(expectedStarted);
 }
 
 beforeEach(() => {
@@ -126,7 +143,7 @@ describe("20 managers at width 12, the operator writing to several chats", () =>
     applyGatewayLaneConcurrency({
       agents: { defaults: { turnLimitMode: "lanes", maxConcurrent: 12, maxConcurrentTurns: 64 } },
     });
-    await burst();
+    await burst(12);
     expect(started).toHaveLength(12);
 
     turn("agent:main:main", "op-main", { operator: true });
@@ -134,7 +151,7 @@ describe("20 managers at width 12, the operator writing to several chats", () =>
     expect(started, "the operator's turn waits: the lane is full").not.toContain("op-main");
 
     // A manager ends: the next MANAGER in line takes the slot, not the operator.
-    await end("m5");
+    await end("m5", { expectStarted: 13 });
     expect(started.at(-1)).toBe("m12");
     expect(started).not.toContain("op-main");
   });
@@ -142,24 +159,27 @@ describe("20 managers at width 12, the operator writing to several chats", () =>
   it("makes the limit the only gate under the one limit, and runs requests marked operator ahead of every waiting manager, in their own order", async () => {
     applyGatewayLaneConcurrency({ agents: { defaults: { maxConcurrentTurns: 12 } } });
     expect(getTurnBudgetSnapshot()).toMatchObject({ mode: "global", budget: 12, reservedOperator: 0 });
-    await burst();
+    await burst(12);
     // Twelve managers run, eight wait for a slot: the limit, not a lane, decides.
     expect(started).toHaveLength(12);
-    expect(getTurnBudgetSnapshot().waiting).toHaveLength(8);
+    await vi.waitFor(() => expect(getTurnBudgetSnapshot().waiting).toHaveLength(8), { timeout: WAIT_MS, interval: 5 });
 
     // Two requests marked operator: they wait first in line, in their own
     // order, ahead of the eight managers.
     turn("agent:main:main", "op-main", { operator: true });
     turn("agent:arc-manager:main", "op-arc", { operator: true });
-    await settle();
-    expect(
-      getTurnBudgetSnapshot()
-        .waiting.slice(0, 2)
-        .map((w) => w.runId),
-    ).toEqual(["op-main", "op-arc"]);
-    await end("m5");
+    await vi.waitFor(
+      () =>
+        expect(
+          getTurnBudgetSnapshot()
+            .waiting.slice(0, 2)
+            .map((w) => w.runId),
+        ).toEqual(["op-main", "op-arc"]),
+      { timeout: WAIT_MS, interval: 5 },
+    );
+    await end("m5", { expectStarted: 13 });
     expect(started.at(-1)).toBe("op-main");
-    await end("m6");
+    await end("m6", { expectStarted: 14 });
     expect(started.at(-1)).toBe("op-arc");
     expect(started).not.toContain("m12");
 
@@ -167,15 +187,18 @@ describe("20 managers at width 12, the operator writing to several chats", () =>
     // the chat's own lane runs it before that queued turn.
     turn(manager(0), "op-m0", { operator: true });
     await settle();
-    await end("m0");
+    await end("m0", { expectStarted: 15 });
     // The freed slot goes to m12, the next waiting for a slot; then m0's lane
     // runs the operator's turn, not m0-second, and it waits first in line.
     expect(started.at(-1)).toBe("m12");
     expect(started).not.toContain("m0-second");
-    expect(getTurnBudgetSnapshot().waiting[0]).toMatchObject({ runId: "op-m0", operator: true });
-    await end("m7");
+    await vi.waitFor(
+      () => expect(getTurnBudgetSnapshot().waiting[0]).toMatchObject({ runId: "op-m0", operator: true }),
+      { timeout: WAIT_MS, interval: 5 },
+    );
+    await end("m7", { expectStarted: 16 });
     expect(started.at(-1)).toBe("op-m0");
-    await end("m8");
+    await end("m8", { expectStarted: 17 });
     expect(started.at(-1)).toBe("m13");
   });
 
@@ -184,7 +207,7 @@ describe("20 managers at width 12, the operator writing to several chats", () =>
     const { operator, teammate, contact } = STARTING_MESSAGES;
     const chat = "agent:main:main";
     turn(chat, "running");
-    await settle();
+    await waitForStartedCount(1);
     turn(chat, "agent-1", { message: teammate });
     turn(chat, "contact-1", { message: contact });
     turn(chat, "op-1", { message: operator });
@@ -192,20 +215,20 @@ describe("20 managers at width 12, the operator writing to several chats", () =>
     turn(chat, "op-2", { message: operator });
     await settle();
     expect(started).toEqual(["running"]);
-    for (const id of ["running", "op-1", "op-2", "agent-1", "contact-1"]) {
-      await end(id);
+    for (const [index, id] of ["running", "op-1", "op-2", "agent-1", "contact-1"].entries()) {
+      await end(id, { expectStarted: index + 2 });
     }
     expect(started).toEqual(["running", "op-1", "op-2", "agent-1", "contact-1", "agent-2"]);
   });
 
   it("puts the operator's message first in a full limit's queue, and never a contact's or a teammate's (#224b)", async () => {
     applyGatewayLaneConcurrency({ agents: { defaults: { maxConcurrentTurns: 12 } } });
-    await burst();
+    await burst(12);
     const { operator, teammate, contact } = STARTING_MESSAGES;
     turn("agent:arc-manager:main", "teammate-1", { message: teammate });
     turn("agent:main:whatsapp:direct:contact", "contact-1", { message: contact });
     turn("agent:main:main", "op-1", { message: operator });
-    await settle();
+    await vi.waitFor(() => expect(getTurnBudgetSnapshot().waiting).toHaveLength(11), { timeout: WAIT_MS, interval: 5 });
     const waiting = getTurnBudgetSnapshot().waiting.map((w) => w.runId);
     expect(waiting[0]).toBe("op-1");
     // The rest keep their order, behind the managers already waiting.
@@ -219,7 +242,7 @@ describe("20 managers at width 12, the operator writing to several chats", () =>
     turn("agent:b:main", "b");
     turn("agent:op1:main", "op1", { operator: true });
     turn("agent:op2:main", "op2", { operator: true });
-    await settle();
+    await waitForStartedCount(4);
     expect(getTurnBudgetSnapshot().executing.total).toBe(4);
 
     // A running turn calls another agent and waits for it (agents/tools/agent-step.ts:
@@ -237,16 +260,16 @@ describe("20 managers at width 12, the operator writing to several chats", () =>
         },
       ),
     );
-    await vi.waitFor(() => expect(childRan).toBe(true), { timeout: 2_000 });
+    await vi.waitFor(() => expect(childRan).toBe(true), { timeout: WAIT_MS });
     await child;
   });
 
   it("applies a changed limit on a hot reload, without a restart", async () => {
     applyGatewayLaneConcurrency({ agents: { defaults: { maxConcurrentTurns: 6 } } });
-    await burst();
+    await burst(6);
     expect(started).toHaveLength(6);
     applyGatewayLaneConcurrency({ agents: { defaults: { maxConcurrentTurns: 12 } } });
-    await settle();
+    await waitForStartedCount(12);
     expect(started).toHaveLength(12);
     // And the off switch, by config alone: "lanes" puts the main lane's width back. A narrower lane
     // never evicts what already entered it, so the turns that were waiting for
@@ -255,7 +278,7 @@ describe("20 managers at width 12, the operator writing to several chats", () =>
     applyGatewayLaneConcurrency({
       agents: { defaults: { turnLimitMode: "lanes", maxConcurrent: 12, maxConcurrentTurns: 64 } },
     });
-    await settle();
+    await waitForStartedCount(MANAGERS);
     expect(getTurnBudgetSnapshot()).toMatchObject({ mode: "lanes", reservedOperator: 0 });
     expect(started).toHaveLength(MANAGERS);
     // A turn that comes after it waits in the main lane again, twelve wide.

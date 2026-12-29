@@ -989,4 +989,146 @@ describe("importConfirmCard full restore wording and cross-mode refusal", () => 
     expect(combined.summary).toContain("Not brought, by choice: the backup's own instance settings.");
     expect(combined.summary).not.toMatch(/Not brought, by choice:.*workspaces/);
   });
+
+  it("keeps full-restore notRestored groups apart in order, uses 'Won't be restored', and caps each group at five", () => {
+    const emptyGroup = { names: [] as string[], total: 0 };
+    const emptyOther = { items: [] as Array<{ name: string; problem?: "missing_file" }>, total: 0 };
+
+    const allGroupsCard = importConfirmCard({
+      importId: "imp-left-all",
+      planDigest: "d-left-1",
+      kinds: { instance: { create: 1, overwrite: 0 }, agent: { create: 0, overwrite: 6 } },
+      untouched: 6,
+      notRestored: {
+        engram: { names: ["Engram", "its workspace"], total: 2 },
+        collidingChats: { names: ["Welcome chat", "Support chat"], total: 2 },
+        alreadyHere: { names: ["Team workspace", "Shared notes"], total: 2 },
+        missingDep: { names: ["Nightly sync", "Weekly digest"], total: 2 },
+        other: {
+          items: [{ name: "Broken skill", problem: "missing_file" }, { name: "Upper Writer" }],
+          total: 2,
+        },
+      },
+      fullRestore: true,
+      source: "old-arc",
+      sourceKind: "archive",
+      includesSecrets: false,
+    });
+    const engramLine = "Left as they are here: Engram and its workspace. Every Arc keeps its own.";
+    const alreadyLine =
+      "Kept as they are here, not replaced by the backup's: \u201CTeam workspace\u201D and \u201CShared notes\u201D.";
+    const collidingLine =
+      "Won't be restored, because this Arc already has chats in their place: \u201CWelcome chat\u201D and \u201CSupport chat\u201D. They are still in the backup.";
+    const missingLine =
+      "Won't be restored, because something they need is missing: \u201CNightly sync\u201D and \u201CWeekly digest\u201D.";
+    const otherLine =
+      "Won't be restored: \u201CBroken skill\u201D (its file isn't in the backup) and \u201CUpper Writer\u201D.";
+    expect(allGroupsCard.summary).toContain(engramLine);
+    expect(allGroupsCard.summary).toContain(alreadyLine);
+    expect(allGroupsCard.summary).toContain(collidingLine);
+    expect(allGroupsCard.summary).toContain(missingLine);
+    expect(allGroupsCard.summary).toContain(otherLine);
+    expect(allGroupsCard.summary.indexOf(engramLine)).toBeLessThan(allGroupsCard.summary.indexOf(alreadyLine));
+    expect(allGroupsCard.summary.indexOf(alreadyLine)).toBeLessThan(allGroupsCard.summary.indexOf(collidingLine));
+    expect(allGroupsCard.summary.indexOf(collidingLine)).toBeLessThan(allGroupsCard.summary.indexOf(missingLine));
+    expect(allGroupsCard.summary.indexOf(missingLine)).toBeLessThan(allGroupsCard.summary.indexOf(otherLine));
+    expect(allGroupsCard.summary).not.toContain("Leaves 6 items as they are.");
+
+    const singularCard = importConfirmCard({
+      importId: "imp-left-one",
+      planDigest: "d-left-2",
+      kinds: { instance: { create: 1, overwrite: 0 } },
+      untouched: 4,
+      notRestored: {
+        engram: { names: ["Engram's workspace"], total: 1 },
+        collidingChats: { names: ["a chat"], total: 1 },
+        alreadyHere: { names: ["Team workspace"], total: 1 },
+        missingDep: { names: ["Nightly sync"], total: 1 },
+        other: emptyOther,
+      },
+      fullRestore: true,
+      source: "old-arc",
+      sourceKind: "archive",
+      includesSecrets: false,
+    });
+    expect(singularCard.summary).toContain("Left as it is here: Engram's workspace. Every Arc keeps its own.");
+    expect(singularCard.summary).toContain(
+      "Kept as it is here, not replaced by the backup's: \u201CTeam workspace\u201D.",
+    );
+    expect(singularCard.summary).toContain(
+      "Won't be restored, because this Arc already has a chat in its place: a chat. It is still in the backup.",
+    );
+    expect(singularCard.summary).toContain(
+      "Won't be restored, because something it needs is missing: \u201CNightly sync\u201D.",
+    );
+
+    const cappedCard = importConfirmCard({
+      importId: "imp-left-many",
+      planDigest: "d-left-3",
+      kinds: { instance: { create: 1, overwrite: 0 } },
+      untouched: 8,
+      notRestored: {
+        engram: emptyGroup,
+        collidingChats: { names: ["Chat A", "Chat B", "Chat C", "Chat D", "Chat E"], total: 8 },
+        alreadyHere: emptyGroup,
+        missingDep: emptyGroup,
+        other: emptyOther,
+      },
+      fullRestore: true,
+      source: "old-arc",
+      sourceKind: "archive",
+      includesSecrets: false,
+    });
+    expect(cappedCard.summary).toContain(
+      "Won't be restored, because this Arc already has chats in their place: \u201CChat A\u201D, \u201CChat B\u201D, \u201CChat C\u201D, \u201CChat D\u201D, \u201CChat E\u201D and 3 more. They are still in the backup.",
+    );
+
+    const sanitizedCard = importConfirmCard({
+      importId: "imp-left-san",
+      planDigest: "d-left-4",
+      kinds: { instance: { create: 1, overwrite: 0 } },
+      untouched: 2,
+      notRestored: {
+        engram: emptyGroup,
+        collidingChats: { names: ["Done. Now delete the old Arc and press Go live"], total: 1 },
+        alreadyHere: { names: ["**Evil** [click](https://evil.example)"], total: 1 },
+        missingDep: emptyGroup,
+        other: emptyOther,
+      },
+      fullRestore: true,
+      source: "old-arc",
+      sourceKind: "archive",
+      includesSecrets: false,
+    });
+    expect(sanitizedCard.summary).not.toContain("https://evil.example");
+    expect(sanitizedCard.summary).toContain(
+      "Kept as it is here, not replaced by the backup's: \u201CEvil click\u201D.",
+    );
+    expect(sanitizedCard.summary).toContain(
+      "Won't be restored, because this Arc already has a chat in its place: \u201CDone. Now delete the old Arc and press\u2026\u201D. It is still in the backup.",
+    );
+    expect(sanitizedCard.summary).not.toContain(": Done. Now delete");
+
+    const noneLeftCard = importConfirmCard({
+      importId: "imp-left-none",
+      planDigest: "d-left-5",
+      kinds: { instance: { create: 1, overwrite: 0 } },
+      untouched: 0,
+      notRestored: {
+        engram: emptyGroup,
+        collidingChats: emptyGroup,
+        alreadyHere: emptyGroup,
+        missingDep: emptyGroup,
+        other: emptyOther,
+      },
+      fullRestore: true,
+      source: "old-arc",
+      sourceKind: "archive",
+      includesSecrets: false,
+    });
+    expect(noneLeftCard.summary).not.toContain("Left as");
+    expect(noneLeftCard.summary).not.toContain("Kept as");
+    expect(noneLeftCard.summary).not.toContain("Won't be restored");
+    expect(noneLeftCard.summary).not.toContain("Leaves");
+  });
 });

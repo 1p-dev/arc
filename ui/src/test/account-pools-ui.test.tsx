@@ -4,8 +4,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  accountRowSubline,
   accountRowTag,
   buildAccountFilterChips,
+  endpointLocationLabel,
   filterPoolAccounts,
   nextDefaultPoolName,
   orderAccountsForPool,
@@ -184,6 +186,62 @@ describe("pure account pool display & ordering helpers", () => {
       "Antigravity · via CLIProxyAPI · Google AI Pro",
     );
     expect(accountRowTag(VIA_CLAUDE)).not.toContain("via:cliproxy:a1");
+  });
+
+  it("formats keyless endpoint tags as Local on this machine, host name alone elsewhere, and no word when unknown", () => {
+    expect(
+      accountRowTag({
+        id: "local-llm:config",
+        provider: "local-llm",
+        keyless: true,
+        endpointLocation: "this machine",
+      }),
+    ).toBe("local-llm · Local");
+    expect(
+      accountRowTag({
+        id: "team-llm:config",
+        provider: "team-llm",
+        keyless: true,
+        endpointLocation: "llm.example.com",
+      }),
+    ).toBe("team-llm · llm.example.com");
+    expect(
+      accountRowTag({
+        id: "unknown-llm:config",
+        provider: "unknown-llm",
+        keyless: true,
+      }),
+    ).toBe("unknown-llm");
+    expect(
+      accountRowTag({
+        id: "google-vertex:config",
+        provider: "google-vertex",
+        keyless: true,
+      }),
+    ).toBe("Google Vertex");
+    // Defensive guard against malformed values (full URLs, paths, credentials, named ports).
+    expect(endpointLocationLabel("this machine")).toBe("Local");
+    expect(endpointLocationLabel("llm.example.com")).toBe("llm.example.com");
+    expect(endpointLocationLabel("[2001:db8::1]")).toBe("[2001:db8::1]");
+    expect(endpointLocationLabel("https://llm.example.com/v1")).toBeUndefined();
+    expect(endpointLocationLabel("user:pass@llm.example.com")).toBeUndefined();
+    expect(endpointLocationLabel("llm.example.com:secret")).toBeUndefined();
+    expect(endpointLocationLabel("llm.example.com/v1")).toBeUndefined();
+  });
+
+  it("omits a duplicate second line (case and spaces aside) and keeps one that adds more", () => {
+    // Same text
+    expect(accountRowSubline("relay-box", "relay-box")).toBeUndefined();
+    expect(accountRowSubline("Google Vertex", "Google Vertex")).toBeUndefined();
+    // Different text (adds location, provider, or transport)
+    expect(accountRowSubline("harbor-llm", "harbor-llm · llm.harbor.example")).toBe("harbor-llm · llm.harbor.example");
+    expect(accountRowSubline("Office Box", "relay-box")).toBe("relay-box");
+    expect(accountRowSubline("Claude", "Claude · Direct")).toBe("Claude · Direct");
+    // Only a difference in case (and spaces)
+    expect(accountRowSubline("Relay-Box", "relay-box")).toBeUndefined();
+    expect(accountRowSubline("google vertex", "Google Vertex")).toBeUndefined();
+    expect(accountRowSubline("  Google   Vertex ", "Google Vertex")).toBeUndefined();
+    expect(accountRowSubline("LM Box", "lmbox")).toBeUndefined();
   });
 
   it("orders Default Pool flat and interleaves direct and via accounts freely without group snapping", () => {
@@ -744,5 +802,213 @@ describe("Admin Accounts & Pools UI", () => {
     fireEvent.click(container.querySelector('[data-pool-tab="pool-2"]')!);
     await waitFor(() => expect(container.querySelector('[data-empty-custom-pool="pool-2"]')).not.toBeNull());
     expect(container.textContent).toContain("Pool #2 has no accounts yet");
+  });
+
+  it("shows Local on this machine, host name elsewhere (on and off), no word when unknown, and never opens the router Address section", async () => {
+    const keylessRows = [
+      {
+        id: "local-llm:config",
+        provider: "local-llm",
+        source: "config",
+        type: "api_key",
+        keyless: true as const,
+        endpointLocation: "this machine",
+        providerSwitchedOff: false,
+      },
+      {
+        id: "team-llm:config",
+        provider: "team-llm",
+        source: "config",
+        type: "api_key",
+        keyless: true as const,
+        endpointLocation: "llm.example.com",
+        providerSwitchedOff: false,
+      },
+      {
+        id: "off-llm:config",
+        provider: "off-llm",
+        source: "config",
+        type: "api_key",
+        keyless: true as const,
+        endpointLocation: "off.example.com",
+        providerSwitchedOff: true,
+      },
+      {
+        id: "unknown-llm:config",
+        provider: "unknown-llm",
+        source: "config",
+        type: "api_key",
+        keyless: true as const,
+        providerSwitchedOff: false,
+      },
+      {
+        id: "google-vertex:config",
+        provider: "google-vertex",
+        source: "config",
+        type: "api_key",
+        keyless: true as const,
+        providerSwitchedOff: false,
+      },
+    ];
+
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") return { ok: true, payload: { providers: keylessRows } };
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            pools: [
+              {
+                id: "default",
+                name: "Default Pool",
+                isDefault: true,
+                accountOrder: keylessRows.map((row) => row.id),
+                strategy: { kind: "auto" },
+                allowedHarnesses: ["arc"],
+                revision: 1,
+                createdAt: 1,
+                updatedAt: 1,
+              },
+            ],
+          },
+        };
+      }
+      if (method === "routing.profiles.list") return { ok: true, payload: { profiles: [] } };
+      return { ok: false, error: { message: "unknown" } };
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <ProvidersSection />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(container.querySelector('[data-routing-row="team-llm:config"]')).not.toBeNull());
+
+    const rowText = (id: string) => container.querySelector(`[data-routing-row="${id}"]`)?.textContent ?? "";
+    expect(rowText("local-llm:config")).toContain("local-llm · Local");
+    expect(rowText("team-llm:config")).toContain("team-llm · llm.example.com");
+    expect(rowText("team-llm:config")).not.toContain("Local");
+    expect(rowText("off-llm:config")).toContain("off-llm · off.example.com");
+    expect(rowText("off-llm:config")).not.toContain("Local");
+    expect(rowText("unknown-llm:config")).not.toContain("Local");
+    expect(rowText("unknown-llm:config")).not.toContain(" · ");
+    expect(rowText("google-vertex:config")).toContain("Google Vertex");
+    expect(rowText("google-vertex:config")).not.toContain("Local");
+    expect(rowText("google-vertex:config")).not.toContain(" · ");
+
+    // Opening the account window on a remote keyless custom endpoint must NOT open the router Address section.
+    const remoteRow = container.querySelector('[data-routing-row="team-llm:config"]') as HTMLElement;
+    fireEvent.click(within(remoteRow).getByRole("button", { name: /: details$/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("No key (a keyless endpoint)")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Address")).toBeNull();
+    expect(within(dialog).queryByText("Not set")).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: /address/i })).toBeNull();
+    expect(dialog.querySelector("[data-needs-address-notice]")).toBeNull();
+  });
+
+  it("leaves out the second line when it repeats the first (case and spaces aside) and keeps it when it says more", async () => {
+    const rows = [
+      {
+        id: "relay-box:config",
+        provider: "relay-box",
+        source: "config",
+        type: "api_key",
+        keyless: true as const,
+      },
+      {
+        id: "google-vertex:config",
+        provider: "google-vertex",
+        source: "config",
+        type: "api_key",
+        keyless: true as const,
+      },
+      {
+        id: "harbor-llm:config",
+        provider: "harbor-llm",
+        source: "config",
+        type: "api_key",
+        keyless: true as const,
+        endpointLocation: "llm.harbor.example",
+      },
+      {
+        id: "office-box:config",
+        provider: "studio-box",
+        customName: "Office Box",
+        source: "config",
+        type: "api_key",
+        keyless: true as const,
+      },
+      {
+        id: "cased-box:config",
+        provider: "atelier-box",
+        customName: "Atelier-Box",
+        source: "config",
+        type: "api_key",
+        keyless: true as const,
+      },
+      {
+        id: "spaced-box:config",
+        provider: "lmbox",
+        customName: "LM Box",
+        source: "config",
+        type: "api_key",
+        keyless: true as const,
+      },
+    ];
+
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") return { ok: true, payload: { providers: rows } };
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            pools: [
+              {
+                id: "default",
+                name: "Default Pool",
+                isDefault: true,
+                accountOrder: rows.map((row) => row.id),
+                strategy: { kind: "auto" },
+                allowedHarnesses: ["arc"],
+                revision: 1,
+                createdAt: 1,
+                updatedAt: 1,
+              },
+            ],
+          },
+        };
+      }
+      if (method === "routing.profiles.list") return { ok: true, payload: { profiles: [] } };
+      return { ok: false, error: { message: "unknown" } };
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <ProvidersSection />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(container.querySelector('[data-routing-row="relay-box:config"]')).not.toBeNull());
+
+    const rowLines = (id: string) =>
+      [...container.querySelectorAll(`[data-routing-row="${id}"] [role="button"][aria-label$=": details"] p`)].map(
+        (el) => (el.textContent ?? "").trim(),
+      );
+
+    // Same: second line omitted
+    expect(rowLines("relay-box:config")).toEqual(["relay-box"]);
+    expect(rowLines("google-vertex:config")).toEqual(["Google Vertex"]);
+    // Different: second line stays
+    expect(rowLines("harbor-llm:config")).toEqual(["harbor-llm", "harbor-llm · llm.harbor.example"]);
+    expect(rowLines("office-box:config")).toEqual(["Office Box", "studio-box"]);
+    // Only a difference in case (or spaces): second line omitted
+    expect(rowLines("cased-box:config")).toEqual(["Atelier-Box"]);
+    expect(rowLines("spaced-box:config")).toEqual(["LM Box"]);
   });
 });

@@ -123,6 +123,7 @@ describe("runAttemptCompactionCacheCall", () => {
       answer?: () => AssistantMessage;
       entries?: (messages: AgentMessage[]) => unknown[];
       sessionKey?: string;
+      authProfileId?: string;
     } = {},
   ) {
     const messages = [
@@ -183,6 +184,7 @@ describe("runAttemptCompactionCacheCall", () => {
         signal: new AbortController().signal,
         runId: "run-1",
         sessionKey: options.sessionKey,
+        ...(options.authProfileId ? { authProfileId: options.authProfileId } : {}),
         setCallInFlight: (inFlight) => flag.push(inFlight),
       });
     return { call, flag, streamFunction, inFlightDuringCall: () => inFlightDuringCall };
@@ -203,12 +205,17 @@ describe("runAttemptCompactionCacheCall", () => {
     const reports: SystemUsageReport[] = [];
     setSystemUsageSink((report) => reports.push(report));
     try {
-      const { call } = setup({ sessionKey: "agent:main:aa:chat" });
+      const { call } = setup({ sessionKey: "agent:main:aa:chat", authProfileId: "anthropic:work" });
 
       const checkpoint = await call();
 
       expect(reports).toMatchObject([
-        { purpose: "compaction", sessionKey: "agent:main:aa:chat", cacheReadTokens: 69_000 },
+        {
+          purpose: "compaction",
+          sessionKey: "agent:main:aa:chat",
+          accountProfileId: "anthropic:work",
+          cacheReadTokens: 69_000,
+        },
       ]);
       expect(checkpoint?.usage).toEqual({ input: 100, output: 50, cacheRead: 69_000, cacheWrite: 0 });
     } finally {

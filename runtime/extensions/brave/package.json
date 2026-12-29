@@ -2,7 +2,7 @@
   "name": "@1p-dev/brave-plugin",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One Brave plugin",
+  "description": "Brave plugin for Arc",
   "type": "module",
   "player-one": {
     "extensions": [

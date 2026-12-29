@@ -348,6 +348,30 @@ function isDuplicateVoiceInterruptionEntry(meta: SystemEntryMeta): boolean {
   return meta.type === "system-notice" && meta.data?.source === "voice" && meta.data?.event === "interrupted";
 }
 
+function isPlanUsageNoticeMeta(meta: SystemEntryMeta): boolean {
+  return meta.type === "usage-notice" && typeof meta.data?.planId === "string";
+}
+
+/** Whether a persisted system entry is a Player One AI plan usage notice (including rows written before `cardOnly`). */
+export function isPlanUsageNoticeMessage(message: unknown): boolean {
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return false;
+  }
+  const raw = message as Record<string, unknown>;
+  const marker = raw.__playerOne;
+  const markerSystem =
+    marker && typeof marker === "object" && !Array.isArray(marker)
+      ? (marker as { system?: unknown }).system
+      : undefined;
+  for (const candidate of [raw.playerOneSystem, raw[LEGACY_TRANSCRIPT_KEYS.system], markerSystem]) {
+    const meta = normalizeSystemEntryMeta(candidate);
+    if (meta && isPlanUsageNoticeMeta(meta)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function applySystemMessageExplanations(messages: AgentMessage[], removeMarkers: boolean): AgentMessage[] {
   let explainNext = true;
   let touched = false;
@@ -431,7 +455,7 @@ export function prepareSystemMessagesForModel(messages: AgentMessage[]): AgentMe
     // result and is told the answer as a turn of its own (private-repo/1p/plans/exec-approvals/
     // agent-permission-modes.md, decision 9 and section 9). A share join request
     // (private-repo/1p/plans/shared-documents/ D6) and the reason a contact's message failed are never its business.
-    if (isDuplicateVoiceInterruptionEntry(meta) || isCardOnlySystemEntry(message)) {
+    if (isDuplicateVoiceInterruptionEntry(meta) || isCardOnlySystemEntry(message) || isPlanUsageNoticeMeta(meta)) {
       continue;
     }
     converted.push(convertSystemMessage(message, meta));

@@ -2,6 +2,7 @@ import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { COUNT_CIRCLE_FILL } from "@/lib/count-circle-tone";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { INBOX_BADGE_FILL, type InboxBadge } from "@/components/inbox-unified/inbox-badge";
 import { useInboxSourcesOptional } from "@/components/inbox-unified/inbox-sources-context";
@@ -99,7 +100,7 @@ function rowBadgeOf(node: NavNode, counts: Record<string, number> | undefined, i
     return inbox ? { text: inbox.text, fill: INBOX_BADGE_FILL[inbox.tone], words: inbox.words } : null;
   }
   const count = node.badge ? counts?.[node.badge] ?? 0 : 0;
-  return count > 0 ? { text: String(count), fill: "bg-primary text-primary-foreground" } : null;
+  return count > 0 ? { text: String(count), fill: COUNT_CIRCLE_FILL } : null;
 }
 
 export default function NavMenu({
@@ -280,7 +281,7 @@ export default function NavMenu({
             </span>
             {badge && (
               // The run count on an opaque fill (ruling 4: no
-              // translucent tint under text), the primary tone the
+              // translucent tint under text), the soft count circle the
               // corner's running-jobs count wears (B67).
               // The Inbox's is the corner's tray icon's badge (inbox-badge.ts: one way to show each fact).
               <span

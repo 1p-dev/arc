@@ -9,6 +9,7 @@
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
 import { hasFixedProjects } from "../projects/store.js";
 import { normalizeAgentId } from "../routing/session-key.js";
+import { canonicalAgentTargets } from "./agent-target-id.js";
 import { getApplier } from "./apply.js";
 import type { EntityDiff, ImportResolution } from "./import-types.js";
 import { parseDepId, type ManifestEntity } from "./manifest.js";
@@ -75,7 +76,8 @@ function assertImportableAgents(
   const engramWorkspaces = applied.filter((item) => engramKeys.has(`${item.type}:${item.id}`));
   // Asked by the backup's own id, as the import does: the preview may call one here that has another id.
   const isHere = (workspace: EntityDiff) => getApplier("workspace").exists(workspace.id);
-  const fixed = agents.filter((agent) => hasFixedProjects("agent", agent.id));
+  const agentTargets = canonicalAgentTargets(entities);
+  const fixed = agents.filter((agent) => hasFixedProjects("agent", agentTargets[`agent:${agent.id}`] ?? agent.id));
   const held = agents.filter(
     (agent) =>
       normalizeAgentId(agent.id) === ENGRAM_AGENT_ID || (fixed.includes(agent) && agent.action !== "collision"),

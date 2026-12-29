@@ -293,6 +293,20 @@ describe("WaitingForResetNotice", () => {
     expect(screen.getByRole("status")).toHaveTextContent(`Waiting for the account to reset at ${expectedClock}`);
   });
 
+  it("says that no model can answer, and when Arc tries again, when no reset is known", () => {
+    const now = new Date(2026, 11, 20, 12, 15, 0).getTime();
+    const nextTry = new Date(2026, 11, 20, 12, 20, 0).getTime();
+
+    render(<WaitingForResetNotice outage until={new Date(nextTry).toISOString()} now={now} />);
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      `No model can answer this chat right now. Arc tries again at ${formatAvailabilityUntil(nextTry)}`,
+    );
+    expect(screen.getByRole("status")).not.toHaveTextContent("to reset");
+    expect(screen.getByRole("button", { name: "Switch model" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run now" })).toBeInTheDocument();
+  });
+
   it("names the day when the reset falls on a later day", () => {
     const now = new Date(2026, 11, 20, 12, 15, 0).getTime();
     const tomorrowReset = new Date(2026, 11, 21, 16, 3, 0).getTime();
@@ -340,6 +354,30 @@ describe("WaitingForResetNotice", () => {
     const notice = screen.getByRole("status");
     expect(notice).toHaveTextContent(`Waiting for D1 to reset tomorrow at ${expectedClock}`);
     expect(notice.textContent).not.toMatch(/in \d+ minutes?/i);
+  });
+
+  it("shows the outage wording and omits Switch model when hideSwitchModel is set", () => {
+    const now = new Date(2026, 11, 28, 8, 0, 0).getTime();
+    const nextTry = new Date(2026, 11, 28, 8, 20, 0).getTime();
+    const expectedClock = formatAvailabilityUntil(nextTry);
+    const onRunNow = vi.fn();
+
+    render(
+      <WaitingForResetNotice
+        until={new Date(nextTry).toISOString()}
+        outage
+        hideSwitchModel
+        now={now}
+        onRunNow={onRunNow}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      `No model can answer this chat right now. Arc tries again at ${expectedClock}`,
+    );
+    expect(screen.queryByRole("button", { name: "Switch model" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Run now" }));
+    expect(onRunNow).toHaveBeenCalledTimes(1);
   });
 });
 

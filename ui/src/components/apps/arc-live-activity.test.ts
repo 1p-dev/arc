@@ -702,4 +702,24 @@ describe("the Activity tab in the whole app", () => {
     expect(rule(css, "act-f-line")).toMatch(/display: flex;.*height: 24px;/);
     expect(rule(css, "act-f-title")).toContain("white-space: nowrap;");
   });
+
+  it("renders review waits in plain words without exposing session keys", () => {
+    runArcLiveScripts(PAGE_SCRIPTS);
+    const model = (
+      window as unknown as {
+        ArcLiveActivityModel: {
+          waitsOnWords: (w: unknown, index: unknown, titles: Map<string, string>, now: number) => string;
+        };
+      }
+    ).ArcLiveActivityModel;
+    const index = {
+      sessions: new Map([[WORKER, { sessionKey: WORKER, label: "Ada", agentId: "ada" }]]),
+      names: new Map([["ada", "Ada"]]),
+    };
+    expect(model.waitsOnWords({ kind: "review", ref: WORKER }, index, new Map(), NOW)).toBe("Waiting on review by Ada");
+    expect(model.waitsOnWords({ kind: "review", ref: "agent:robin:acp:1" }, null, new Map(), NOW)).toBe(
+      "Waiting on review by robin",
+    );
+    expect(model.waitsOnWords({ kind: "review", ref: "" }, null, new Map(), NOW)).toBe("Waiting on a review");
+  });
 });

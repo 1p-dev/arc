@@ -15,6 +15,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  collapsePickerProviderRows,
   collapseProviderRows,
   isSubscriptionServed,
   providerRow,
@@ -156,13 +157,21 @@ describe("collapsing onboard.status rows", () => {
     expect(collapseProviderRows([offKey, offOauth]).get("xai")?.type).toBe("oauth");
   });
 
-  it("keeps a placed account switched off in Arc over an only-when-picked API key", () => {
+  // Real runtime wire shape (`runtime/src/agents/auth-profiles/routability.ts`
+  // `profileRoutabilityOfKind` -> `onboard-status.ts` `routabilityFields` ->
+  // `onboard-account-use.ts` `withAccountUses`): an account switched off in Arc
+  // always arrives with `routable: false` and `uses.arc.allowed: false`, while
+  // keeping its stored `place`. `collapseProviderRows` deliberately keeps an
+  // on-in-Arc key ahead of an off-in-Arc plan for its non-picker callers
+  // (AlsoUsedAutomatically, ModelRoutingEditor) so active chat switches never
+  // read "Subscription" next to a pay-per-use key.
+  it("keeps an on-in-Arc only-when-picked key ahead of an off-in-Arc plan for non-picker callers", () => {
     const offPlacedPlan: Row = {
       provider: "xai",
       source: "profile",
       type: "oauth",
       place: "routable",
-      routable: true,
+      routable: false,
       uses: { arc: { allowed: false } },
     };
     const keptOutKey: Row = {
@@ -173,10 +182,9 @@ describe("collapsing onboard.status rows", () => {
       routable: false,
       uses: { arc: { allowed: true } },
     };
-    expect(collapseProviderRows([offPlacedPlan, keptOutKey]).get("xai")?.type).toBe("oauth");
-    expect(collapseProviderRows([keptOutKey, offPlacedPlan]).get("xai")?.type).toBe("oauth");
+    expect(collapseProviderRows([offPlacedPlan, keptOutKey]).get("xai")?.type).toBe("api_key");
+    expect(collapseProviderRows([keptOutKey, offPlacedPlan]).get("xai")?.type).toBe("api_key");
 
-    // Once the API key is itself placed for chat and usable in Arc, it takes over.
     const placedActiveKey: Row = {
       ...keptOutKey,
       place: "routable",
@@ -188,6 +196,120 @@ describe("collapsing onboard.status rows", () => {
   it("survives an absent provider list", () => {
     expect(collapseProviderRows(undefined).size).toBe(0);
     expect(providerRow(collapseProviderRows(null), "anthropic")).toBeUndefined();
+  });
+});
+
+describe("collapsing onboard.status rows for the model pickers", () => {
+  // Real wire rows from `profileRoutabilityOfKind` (`routability.ts:1217-1240`),
+  // `routabilityFields` (`onboard-status.ts:115-139`) and `withAccountUses`
+  // (`onboard-account-use.ts:37-65`): every off-in-Arc row carries `routable: false`.
+  const OFF_PLACED_PLAN: Row = {
+    provider: "xai",
+    source: "profile",
+    type: "oauth",
+    place: "routable",
+    routable: false,
+    uses: { arc: { allowed: false } },
+  };
+  const OFF_NEVER_PLACED_PLAN: Row = {
+    provider: "xai",
+    source: "profile",
+    type: "oauth",
+    routable: false,
+    uses: { arc: { allowed: false } },
+  };
+  const ACTIVE_PLAN: Row = {
+    provider: "xai",
+    source: "profile",
+    type: "oauth",
+    place: "routable",
+    routable: true,
+    uses: { arc: { allowed: true } },
+  };
+  const KEPT_OUT_KEY: Row = {
+    provider: "xai",
+    source: "profile",
+    type: "api_key",
+    place: "not_routable",
+    routable: false,
+    uses: { arc: { allowed: true } },
+  };
+  const PLACED_ACTIVE_KEY: Row = {
+    provider: "xai",
+    source: "profile",
+    type: "api_key",
+    place: "routable",
+    routable: true,
+    uses: { arc: { allowed: true } },
+  };
+  const OFF_KEPT_OUT_KEY: Row = {
+    provider: "xai",
+    source: "profile",
+    type: "api_key",
+    place: "not_routable",
+    routable: false,
+    uses: { arc: { allowed: false } },
+  };
+  // Disabled upstream / switched off by provider (`routability.ts:1226-1233`):
+  // `routable: false`, but `uses.arc.allowed` stays `true`.
+  const PROVIDER_OFF_PLAN: Row = {
+    provider: "xai",
+    source: "profile",
+    type: "oauth",
+    place: "routable",
+    routable: false,
+    uses: { arc: { allowed: true } },
+  };
+
+  it("keeps a placed plan switched off in Arc over an only-when-picked API key regardless of row order", () => {
+    expect(collapsePickerProviderRows([OFF_PLACED_PLAN, KEPT_OUT_KEY]).get("xai")?.type).toBe("oauth");
+    expect(collapsePickerProviderRows([KEPT_OUT_KEY, OFF_PLACED_PLAN]).get("xai")?.type).toBe("oauth");
+  });
+
+  it("keeps a never-placed plan switched off in Arc over an only-when-picked API key", () => {
+    expect(collapsePickerProviderRows([OFF_NEVER_PLACED_PLAN, KEPT_OUT_KEY]).get("xai")?.type).toBe("oauth");
+    expect(collapsePickerProviderRows([KEPT_OUT_KEY, OFF_NEVER_PLACED_PLAN]).get("xai")?.type).toBe("oauth");
+  });
+
+  it("lets a placed active API key beat an off-in-Arc plan (placed or never placed)", () => {
+    expect(collapsePickerProviderRows([OFF_PLACED_PLAN, PLACED_ACTIVE_KEY]).get("xai")?.type).toBe("api_key");
+    expect(collapsePickerProviderRows([PLACED_ACTIVE_KEY, OFF_PLACED_PLAN]).get("xai")?.type).toBe("api_key");
+    expect(collapsePickerProviderRows([OFF_NEVER_PLACED_PLAN, PLACED_ACTIVE_KEY]).get("xai")?.type).toBe("api_key");
+    expect(collapsePickerProviderRows([PLACED_ACTIVE_KEY, OFF_NEVER_PLACED_PLAN]).get("xai")?.type).toBe("api_key");
+  });
+
+  it("keeps an active plan over an only-when-picked API key", () => {
+    expect(collapsePickerProviderRows([ACTIVE_PLAN, KEPT_OUT_KEY]).get("xai")?.type).toBe("oauth");
+    expect(collapsePickerProviderRows([KEPT_OUT_KEY, ACTIVE_PLAN]).get("xai")?.type).toBe("oauth");
+  });
+
+  it("keeps the placed plan when both plan and key are off in Arc", () => {
+    expect(collapsePickerProviderRows([OFF_PLACED_PLAN, OFF_KEPT_OUT_KEY]).get("xai")?.type).toBe("oauth");
+    expect(collapsePickerProviderRows([OFF_KEPT_OUT_KEY, OFF_PLACED_PLAN]).get("xai")?.type).toBe("oauth");
+  });
+
+  it("handles an account switched off by its provider (routable: false, not off in Arc)", () => {
+    // Active placed key always wins over a provider-switched-off plan.
+    expect(collapsePickerProviderRows([PROVIDER_OFF_PLAN, PLACED_ACTIVE_KEY]).get("xai")?.type).toBe("api_key");
+    expect(collapsePickerProviderRows([PLACED_ACTIVE_KEY, PROVIDER_OFF_PLAN]).get("xai")?.type).toBe("api_key");
+    // Beside an only-when-picked key, the placed plan stays selected without claiming Off in Arc.
+    expect(collapsePickerProviderRows([PROVIDER_OFF_PLAN, KEPT_OUT_KEY]).get("xai")?.type).toBe("oauth");
+    expect(collapsePickerProviderRows([KEPT_OUT_KEY, PROVIDER_OFF_PLAN]).get("xai")?.type).toBe("oauth");
+    expect(collapsePickerProviderRows([PROVIDER_OFF_PLAN, KEPT_OUT_KEY]).get("xai")?.uses?.arc?.allowed).toBe(true);
+    // Beside an off-in-Arc placed plan, the on-in-Arc provider-switched-off row wins so Off in Arc is not shown.
+    expect(collapsePickerProviderRows([OFF_PLACED_PLAN, PROVIDER_OFF_PLAN]).get("xai")?.uses?.arc?.allowed).toBe(true);
+  });
+
+  it("never lets an env row displace a stored profile row, even when the profile is off in Arc", () => {
+    const xaiEnv: Row = { provider: "xai", source: "env" };
+    expect(collapsePickerProviderRows([OFF_PLACED_PLAN, xaiEnv]).get("xai")?.source).toBe("profile");
+    expect(collapsePickerProviderRows([xaiEnv, OFF_PLACED_PLAN]).get("xai")?.source).toBe("profile");
+    expect(collapsePickerProviderRows([xaiEnv]).get("xai")).toEqual(xaiEnv);
+  });
+
+  it("survives an absent provider list", () => {
+    expect(collapsePickerProviderRows(undefined).size).toBe(0);
+    expect(providerRow(collapsePickerProviderRows(null), "xai")).toBeUndefined();
   });
 });
 

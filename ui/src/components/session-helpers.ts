@@ -1,18 +1,12 @@
 import type { SessionRow as SessionRowData } from "@/monitors/hooks";
+import { timeAgo } from "@/lib/relativeTime";
 
 export const NEW_CHAT_TITLE = "New Chat";
 
 const RAW_AGENT_SESSION_KEY = /^agent:[^:\s]+:.+/;
 
 export function formatAge(ms: number): string {
-  const sec = Math.floor(ms / 1000);
-  if (sec < 60) return "just now";
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m ago`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  const days = Math.floor(hr / 24);
-  return `${days}d ago`;
+  return timeAgo(ms);
 }
 
 /** Strip bracketed prefixes like `[Mon 2026-02-23 01:39 GMT+1]` or

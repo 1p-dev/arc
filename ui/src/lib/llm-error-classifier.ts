@@ -37,6 +37,9 @@ export type ModelFailureAttempt = {
   status?: number;
   code?: string;
   until?: number;
+  drainCause?: string;
+  messageHeld?: boolean;
+  nothingRan?: boolean;
 };
 
 export type ModelFailureSummary = {
@@ -163,6 +166,9 @@ export function parseTerminalModelFailure(value: unknown): TerminalModelFailureP
       ...(typeof attempt.status === "number" && { status: attempt.status }),
       ...(typeof attempt.code === "string" && { code: attempt.code }),
       ...(typeof attempt.until === "number" && Number.isFinite(attempt.until) && { until: attempt.until }),
+      ...(typeof attempt.drainCause === "string" && { drainCause: attempt.drainCause }),
+      ...(typeof attempt.messageHeld === "boolean" && { messageHeld: attempt.messageHeld }),
+      ...(typeof attempt.nothingRan === "boolean" && { nothingRan: attempt.nothingRan }),
     });
   }
   const availableProviders = Array.isArray(value.availableProviders)

@@ -592,7 +592,7 @@ export default function Contacts() {
             : error;
           return (
             <div className="rounded-lg border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-4 py-3 flex items-start gap-3">
-              <span className="inline-flex w-5 h-5 rounded-full bg-[hsl(var(--status-warn)/0.15)] items-center justify-center text-[hsl(var(--status-warn))] text-xs font-bold shrink-0 mt-0.5">!</span>
+              <span className="inline-flex w-5 h-5 rounded-full bg-[hsl(var(--status-warn)/0.15)] items-center justify-center text-[hsl(var(--tone-warning-fg))] text-xs font-bold shrink-0 mt-0.5">!</span>
               <div className="flex-1 min-w-0">
                 <div className="text-sm font-semibold text-foreground">{title}</div>
                 <div className="text-xs text-muted-foreground mt-0.5">{detail}</div>
@@ -750,7 +750,7 @@ export default function Contacts() {
         open={!!editingContact}
         onOpenChange={(open) => { if (!open) setEditingContactId(null); }}
       >
-        <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto">
+        <SheetContent side="right" scrolls className="w-full sm:max-w-2xl">
           {editingContact && (
             <ContactEditor
               // A merge opens the kept contact in the same sheet: a fresh editor, not the merged one's drafts.
@@ -1551,7 +1551,8 @@ function ContactEditor({
                 <p className="text-xs text-muted-foreground">One emoji, shown beside the agent&rsquo;s name. Leave it empty for none.</p>
               </div>
             ) : null}
-            <div className="grid grid-cols-2 gap-3">
+            {/* Under each other on a phone, where half the card is too narrow for the switch's words. */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5">
                 <Label htmlFor="contact-kind">Kind</Label>
                 <Select value={kind} onValueChange={(v) => setKind(v as ContactKind)} disabled={operatorCard}>
@@ -1566,8 +1567,8 @@ function ContactEditor({
                 </Select>
               </div>
               <div className="grid gap-1.5">
-                <Label className="invisible">Primary</Label>
-                <div className="h-10 flex items-center gap-2 px-3 rounded-md border border-input bg-background">
+                <Label className="invisible hidden sm:block">Primary</Label>
+                <div className="flex min-h-10 items-center gap-2 rounded-md border border-input bg-background px-3 py-1.5">
                   <Switch
                     id="contact-primary"
                     checked={isPrimary}
@@ -1813,7 +1814,7 @@ function SelfRegisteredChannelRow({
         <span
           className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
             avail.available
-              ? "bg-[hsl(var(--status-done))/0.12] text-[hsl(var(--status-done))]"
+              ? "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--tone-success-fg))]"
               : "bg-muted text-muted-foreground"
           }`}
         >
@@ -1835,7 +1836,7 @@ function SelfRegisteredChannelRow({
         )}
       </div>
       {result && (
-        <p className={`text-xs ${result.ok ? "text-[hsl(var(--status-done))]" : "text-destructive"}`}>
+        <p className={`text-xs ${result.ok ? "text-[hsl(var(--tone-success-fg))]" : "text-destructive"}`}>
           {result.ok ? "Test sent" : `Test failed: ${result.availabilityReason || result.error || "send_failed"}`}
         </p>
       )}
@@ -1957,7 +1958,7 @@ function ChannelEditor({
         {operatorCard && !isNew && !isEffectivelyVerified && (
           <span
             data-testid={`channel-unverified-${draft.id}`}
-            className="inline-flex items-center gap-1 text-[11px] font-medium text-[hsl(var(--status-warn))]"
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-[hsl(var(--tone-warning-fg))]"
           >
             <AlertTriangle className="w-3 h-3" aria-hidden="true" />
             Not verified
@@ -2046,7 +2047,7 @@ function ChannelEditor({
       {testResult && (
         <p
           data-testid={`channel-test-result-${draft.id}`}
-          className={`text-xs ${testResult.ok ? "text-[hsl(var(--status-done))]" : "text-destructive"}`}
+          className={`text-xs ${testResult.ok ? "text-[hsl(var(--tone-success-fg))]" : "text-destructive"}`}
         >
           {testResult.ok
             ? "Test sent"

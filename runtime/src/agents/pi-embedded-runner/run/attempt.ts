@@ -152,6 +152,7 @@ import { turnOriginIsOperator } from "../../pins/turn-origin-is-operator.js";
 import { resolveSoundReach } from "../../played-sound.js";
 import { readAgentJailStatus } from "../../policy/local-resource-principal.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
+import { agentTypeLineEntry, readAgentTypeForChat, recordedAgentType } from "../../prompt/agent-type-line.js";
 import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
 import { resolveProviderCapabilities } from "../../provider-capabilities.js";
@@ -275,6 +276,8 @@ import {
   resolveAttemptSystemPrompt,
   resolveAttemptUserPrompt,
   shouldLoadAttemptPromptImages,
+  withoutFailedRestartResumeDetails,
+  withoutNonSandboxedAccountFailoverEntries,
 } from "./attempt-prompt-isolation.js";
 import {
   assembleAttemptContextEngine,
@@ -1163,9 +1166,14 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
      * re-seed or a mid-run write puts back.
      */
     dropOperatorDeviceEntries?: boolean;
+    redactRestartResumeFailures?: boolean;
+    dropNonSandboxedAccountFailovers?: boolean;
   },
 ): StreamFn {
   const dropOperatorDeviceEntries = options?.dropOperatorDeviceEntries === true;
+  const redactRestartResumeFailures = options?.redactRestartResumeFailures === true || dropOperatorDeviceEntries;
+  const dropNonSandboxedAccountFailovers =
+    options?.dropNonSandboxedAccountFailovers === true || dropOperatorDeviceEntries;
   return (model, context, streamOptions) => {
     const ctx = context as unknown as { messages?: unknown };
     const rawMessages = ctx?.messages;
@@ -1176,9 +1184,15 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
     // history the attempt started from was converted when it loaded. Convert it here, before the merge below:
     // merged first, its text joined the person's message unlabelled ("[system] ... claude-opus-5-5." read straight
     // into the ask, steering round 19), and the call sent a shape the next turn's replay of it does not.
+    const withoutHidden = dropOperatorDeviceEntries ? withoutOperatorDeviceEntries(rawMessages) : rawMessages;
+    const withoutRestartRawErrors = redactRestartResumeFailures
+      ? withoutFailedRestartResumeDetails(withoutHidden)
+      : withoutHidden;
     const messages = prepareSystemMessagesForModel(
       neutraliseLegacyUserPromptResponseMarkers(
-        dropOperatorDeviceEntries ? withoutOperatorDeviceEntries(rawMessages) : rawMessages,
+        dropNonSandboxedAccountFailovers
+          ? withoutNonSandboxedAccountFailoverEntries(withoutRestartRawErrors)
+          : withoutRestartRawErrors,
       ),
     );
     // This turn's model-only tail stays a message of its own whatever merges:
@@ -2358,6 +2372,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     const sessionStoreEntry = params.sessionKey
       ? getSessionEntry(resolveStorePath(params.config?.session?.store, { agentId: sessionAgentId }), params.sessionKey)
       : undefined;
+    // The agent's type now, and the one this chat was last told: a change
+    // between the two is one line ahead of this turn's input, written below.
+    const agentTypeNow = readAgentTypeForChat(sessionAgentId, params.config);
+    const agentTypeRecorded = recordedAgentType(sessionStoreEntry, params.sessionId);
+    let agentTypeTold = agentTypeRecorded ?? agentTypeNow;
     const sessionLoadedToolNames = (sessionStoreEntry as { loadedTools?: string[] } | undefined)?.loadedTools ?? [];
     // The session's compaction settings, read once for the whole attempt: the
     // turn, the compactor and the compaction call all take them from here.
@@ -3629,7 +3648,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         activeSession.agent.streamFunction,
         allowedToolNames,
         transcriptPolicy,
-        { dropOperatorDeviceEntries: sidekickEntriesHidden },
+        {
+          dropOperatorDeviceEntries: sidekickEntriesHidden,
+          redactRestartResumeFailures: sidekickEntriesHidden || Boolean(sandbox?.enabled),
+          dropNonSandboxedAccountFailovers: sidekickEntriesHidden || Boolean(sandbox?.enabled),
+        },
       );
       // The stamp is gated on this run being the delivery, because that is what
       // it writes: the run's own record onto pi's copy of the run input. A
@@ -3913,6 +3936,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           messages: resolveAttemptHistoryForTurn({
             messages: activeSession.messages,
             sidekickEntriesHidden,
+            sandboxed: Boolean(sandbox?.enabled),
           }),
           modelApi: params.model.api,
           modelId: params.modelId,
@@ -4757,6 +4781,27 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               agent: activeSession.agent,
               warn: (message) => log.warn(message),
             });
+            // First, that the agent's type changed since this chat last ran.
+            // The record moves on only once the chat has the line, so a write
+            // that failed is tried again at the next turn.
+            const agentTypeLine = agentTypeLineEntry({
+              current: agentTypeNow,
+              recorded: agentTypeRecorded,
+              recordedAt: sessionStoreEntry?.systemPromptReport?.generatedAt,
+              transcriptMessages: transcriptContextMessages,
+            });
+            const agentTypeLinesWritten = persistAttemptTranscriptSystemEntries({
+              agentId: sessionAgentId,
+              entries: agentTypeLine ? [agentTypeLine] : undefined,
+              resumeFailedTurn: params.resumeFailedTurn,
+              runId: params.runId,
+              sessionManager,
+              agent: activeSession.agent,
+              warn: (message) => log.warn(message),
+            });
+            if (agentTypeNow && (!agentTypeLine || agentTypeLinesWritten > 0)) {
+              agentTypeTold = agentTypeNow;
+            }
             // Deliver system-provided request context as a HIDDEN entry immediately
             // before the turn. Go through the
             // LIVE session -- NOT appendSystemEntry, which opens a second
@@ -5081,6 +5126,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           const sidekickHistoryHidden = attemptHistoryHidesEntries({
             messages: activeSession.messages,
             sidekickEntriesHidden,
+            sandboxed: Boolean(sandbox?.enabled),
           });
           const compactOnlyCall = params.compactOnly
             ? decideCompactOnlyCall({
@@ -5122,6 +5168,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 signal: runAbortController.signal,
                 runId: params.runId,
                 sessionKey: params.sessionKey,
+                ...(params.authProfileId ? { authProfileId: params.authProfileId } : {}),
                 setCallInFlight: (inFlight) => {
                   compactionCacheCallInFlight = inFlight;
                 },
@@ -5429,7 +5476,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         sessionIdUsed,
         bootstrapPromptWarningSignaturesSeen: bootstrapPromptWarning.warningSignaturesSeen,
         bootstrapPromptWarningSignature: bootstrapPromptWarning.signature,
-        systemPromptReport,
+        systemPromptReport: { ...systemPromptReport, ...(agentTypeTold ? { agentType: agentTypeTold } : {}) },
         messagesSnapshot,
         assistantTexts,
         toolMetas: toolMetasNormalized,

@@ -355,7 +355,7 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
         "cliproxy:via:cliproxy:a1": makeVirtualAccount({
           provider: "cliproxy",
           prefix: "a1",
-          servedModels: ["gpt-6.3-astra(high)", "claude-opus-5-5", "gpt-6.3-astra", "gpt-6.2-astra"],
+          servedModels: ["gpt-6.3-astra(high)", "claude-opus-5-6", "gpt-6.3-astra", "gpt-6.2-astra"],
         }),
         "openai-codex:via:cliproxy:a6": makeVirtualAccount({
           provider: "openai-codex",
@@ -374,7 +374,7 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
     const cliproxyRows = autoModelRowsForProvider("cliproxy").map((r) => r.id);
     expect(cliproxyRows).not.toContain("gpt-6.3-astra(high)");
     expect(cliproxyRows).not.toContain("gpt-6.3-astra");
-    expect(cliproxyRows).toContain("claude-opus-5-5");
+    expect(cliproxyRows).toContain("claude-opus-5-6");
     expect(cliproxyRows).toContain("gpt-6.2-astra");
 
     // Virtual accounts under openai-codex must NOT re-inject gpt-6.3-astra after curatedAutoModelRows skipped it.
@@ -420,7 +420,7 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
     expect(allRefs).not.toContain("openai-codex/gpt-6.3-astra");
     expect(allRefs).not.toContain("google-antigravity/gpt-6.3-astra-high");
     expect(allRefs).toContain("cliproxy/gpt-6.2-astra");
-    expect(allRefs).toContain("cliproxy/claude-opus-5-5");
+    expect(allRefs).toContain("cliproxy/claude-opus-5-6");
   });
 
   it("skips manualOnly cliproxy rows in router automatic lists and pick-by-need, while hand picks still work", async () => {

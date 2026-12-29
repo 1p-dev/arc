@@ -9,9 +9,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { replyFooterModel } from "@/lib/reply-model";
 import { cn } from "@/lib/utils";
 import { chatDebug } from "@/lib/chat-debug";
-import { MessagePrimitive, useMessage } from "@assistant-ui/react";
+import { MessagePrimitive } from "@assistant-ui/react";
 import { TeamChatMessageCard } from "@/components/chat/TeamChatMessageCard";
-import type { MessageState } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { A2aCopyBoxCard } from "@/components/chat/A2aCopyBoxCard";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
@@ -26,6 +25,8 @@ import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import { EasedChange } from "@/components/chat/EasedChange";
 import { GLIDE_BODY } from "./glide-units";
+import { STOPPED_BODY } from "./stopped-words";
+import { useRowMessage, type RowMessage } from "./row-message";
 import { ReplyRoom } from "./ReplyRoom";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
@@ -81,7 +82,7 @@ import {
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { TeamChatSegment } from "@/components/team-view/TeamChatSegment";
 
-function useMessageSegments(message: MessageState) {
+function useMessageSegments(message: RowMessage) {
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
   const currentReplyId = useContext(CurrentReplyContext);
   // The reply the thread is producing is "running": the current reply as the
@@ -132,7 +133,7 @@ function useLinger(flag: boolean, ms: number): boolean {
 }
 
 export const AssistantMessage = memo(function AssistantMessage() {
-  const message = useMessage();
+  const message = useRowMessage();
   const squeezed = useContext(CompactLayoutContext);
   // Room for the avatar outside the reading column; without it the in-row
   // header (the phone layout) serves at every window size, so nothing sits
@@ -538,13 +539,15 @@ export const AssistantMessage = memo(function AssistantMessage() {
         <MessagePrimitive.Root className="group relative flex-1 min-w-0">
           {/* The log opens beside the avatar, in the line's place: the line's
               box folds away and the panel takes the column (operator,
-              2026-09-06). */}
-          <div className={cn("flex gap-2", logOpen ? "items-start" : "items-center")}>
+              2026-09-06). Keep `items-start` even while closed so the 32 px
+              avatar never vertically centres onto a collapsing ProgressLog;
+              the 30 px slot's 1 px top margin centres it on the avatar. */}
+          <div className="flex items-start gap-2">
             {!squeezed && renderSenderAvatar(outboard ? "md:hidden" : "")}
             <div className="min-w-0 flex-1">
               <div
                 data-progress-slot={logOpen ? "folded" : "open"}
-                className={cn("relative", logOpen ? "h-0 overflow-hidden" : "h-[30px]")}
+                className={cn("relative", logOpen ? "h-0 overflow-hidden" : "mt-px h-[30px]")}
               >
                 {lineMounted && (
                   <ProgressLine
@@ -788,7 +791,10 @@ export const AssistantMessage = memo(function AssistantMessage() {
           // be read BEFORE the text it qualifies, not after it.
           <FailedAttemptNotice stopped={failedAttempt.reason === "aborted"} />
         )}
-        <div {...{ [GLIDE_BODY]: "" }} className={`text-foreground pb-3 text-base${failedAttempt ? " opacity-70" : ""}`}>
+        <div
+          {...{ [GLIDE_BODY]: "", ...(failedAttempt?.reason === "aborted" ? { [STOPPED_BODY]: "" } : {}) }}
+          className={`text-foreground pb-3 text-base${failedAttempt ? " opacity-70" : ""}`}
+        >
           {visibleSegments.map((seg) => (
             // One malformed card must not take the chat down with it. Card args
             // are unvalidated model output off a persisted tool call, so a render

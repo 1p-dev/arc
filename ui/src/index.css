@@ -1,4 +1,5 @@
 @import "./styles/figma-tokens.css";
+@import "./styles/sidekick-window.css";
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -124,16 +125,20 @@
     --shadow-floating: 0 3px 16px rgb(0 0 0 / 0.1), 0 0 40px rgb(0 0 0 / 0.08);
 
     /* Tones (private-repo/1p/plans/ui-cards/decisions/2026-oct/01-scope-and-standard.md 65): the hue a notice's accent bar
-     * takes, and the shade its icon takes on a surface. The shades are the
-     * cards' tone text (ui-cards/styles/tokens.css, ruling 59): the 700 of each
-     * status hue in light, the 400 in dark. Danger's hue is red-500 in both
-     * themes, because --destructive darkens to a deep red in the dark one. */
+     * takes, and the shade its icon and status words take on a surface or tint.
+     * The shades follow the cards' tone text (ui-cards/styles/tokens.css, ruling 59):
+     * the 700 of each status hue in light (warning nudged two points deeper so
+     * amber words clear 4.5:1 on 12-15% tints over the off-white page too),
+     * and 400 in dark with danger lifted to #FF8A8A (0 100% 77%) so red words
+     * keep a true warning red while clearing 4.5:1 on 10-16% dark tints.
+     * Danger's hue is red-500 in both themes, because --destructive lifts to
+     * red-400 in the dark one. */
     --tone-info: var(--status-running);        /* blue-500                 */
     --tone-info-fg: 224.3 76.3% 48%;           /* blue-700 #1D4ED8         */
     --tone-success: var(--status-done);        /* emerald-500              */
     --tone-success-fg: 162.9 93.5% 24.3%;      /* emerald-700 #047857      */
     --tone-warning: var(--status-warn);        /* amber-500                */
-    --tone-warning-fg: 26 90.5% 37.1%;         /* amber-700 #B45309        */
+    --tone-warning-fg: 26 90.5% 35%;           /* amber-700+ #A94E08       */
     --tone-danger: 0 84.2% 60.2%;              /* red-500 #EF4444          */
     --tone-danger-fg: 0 73.7% 41.8%;           /* red-700 #B91C1C          */
 
@@ -297,7 +302,7 @@
     --tone-info-fg: 213.1 93.9% 67.8%;         /* blue-400 #60A5FA         */
     --tone-success-fg: 158.1 64.4% 51.6%;      /* emerald-400 #34D399      */
     --tone-warning-fg: 43.3 96.4% 56.3%;       /* amber-400 #FBBF24        */
-    --tone-danger-fg: 0 90.6% 70.8%;           /* red-400 #F87171          */
+    --tone-danger-fg: 0 100% 77%;              /* #FF8A8A                  */
     --popover: 60 1% 19%;                      /* #30302F surface          */
     --popover-foreground: 45 10% 92%;
     --primary: 45 10% 92%;                     /* #EDECE9 near-white       */
@@ -582,6 +587,18 @@
   .notice-accent {
     box-shadow: inset 3px 0 0 hsl(var(--notice-tone)), var(--notice-shadow);
   }
+}
+
+/*
+ * Notices in a row stand 12 px apart, matching the notice surface's own thread
+ * rhythm, while keeping space-y-4 against replies, operator messages and folded
+ * agent runs. Placed outside @layer so it wins over Tailwind's .space-y-4.
+ */
+[data-notice-row] > .notice-thread {
+  margin-block: 0;
+}
+.space-y-4 > :is([data-notice-row], .notice-thread) + :is([data-notice-row], .notice-thread) {
+  margin-top: 12px;
 }
 
 /*
@@ -1585,39 +1602,6 @@
   }
 }
 
-/* Thin floating scrollbar that fades when idle */
-.scrollbar-thin {
-  overflow: overlay;
-  /* The global `* { scrollbar-width: thin }` caps every scrollbar to thin on
-     Chrome 121+/Firefox (the standard property is honoured and the
-     ::-webkit-scrollbar width is then ignored). Override to `auto` here so the
-     chat/text viewport gets a comfortably wide, grabbable bar while the rest of
-     the app stays thin. A persistent (not transparent-until-hover) thumb makes
-     the width actually visible. The webkit block is a fallback for older engines. */
-  scrollbar-width: auto;
-  scrollbar-color: hsl(var(--muted-foreground) / 0.4) transparent;
-  transition: scrollbar-color 0.3s;
-}
-.scrollbar-thin:hover {
-  scrollbar-color: hsl(var(--muted-foreground) / 0.6) transparent;
-}
-.scrollbar-thin::-webkit-scrollbar {
-  width: 12px;
-  height: 12px;
-  background: transparent;
-}
-.scrollbar-thin::-webkit-scrollbar-thumb {
-  background: hsl(var(--muted-foreground) / 0.4);
-  border-radius: 6px;
-  transition: background 0.3s;
-}
-.scrollbar-thin:hover::-webkit-scrollbar-thumb {
-  background: hsl(var(--muted-foreground) / 0.6);
-}
-.scrollbar-thin::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--muted-foreground) / 0.8);
-}
-
 /* Stable scrollbar -- reserves gutter space so content doesn't jump */
 .scrollbar-overlay {
   overflow-y: auto;
@@ -1906,6 +1890,11 @@
 [data-radix-popper-content-wrapper]:has(> [data-state="open"]) {
   background-color: hsl(var(--popover));
   animation: popup-fill-hold 200ms linear;
+}
+/* A tooltip never says "open": Radix has two states of its own for it. Its entrance asks for "open" as well and so
+   never runs, which is why the fill needs no holding off here. */
+[data-radix-popper-content-wrapper]:has(> :is([data-state="delayed-open"], [data-state="instant-open"])) {
+  background-color: hsl(var(--popover));
 }
 /* Popups that open from the shell's floating row (data-header-popover: the
    corner's widgets, the bell, the sidebar's project row; lib/header-popover.ts)
@@ -3015,6 +3004,44 @@ html[data-presentation="sidebar"] {
   font-size: 0.875em;
 }
 
+/* A native <details> that slides open and shut as ui/collapsible.tsx does,
+   and keeps what the element brings: its role, its keys and the browser's
+   search inside it. It clips only while it moves. A browser that cannot
+   animate to its content's height opens it at once, as before. Nested
+   @supports keeps autoprefixer from trying to prefix ::details-content as a
+   property declaration. */
+@supports (interpolate-size: allow-keywords) {
+  @supports selector(::details-content) {
+    @media (prefers-reduced-motion: no-preference) {
+      .details-slides {
+        interpolate-size: allow-keywords;
+      }
+      .details-slides::details-content {
+        display: flow-root;
+        block-size: 0;
+        overflow: clip;
+        transition: block-size 160ms ease-in, content-visibility 160ms allow-discrete;
+      }
+      .details-slides[open]::details-content {
+        block-size: auto;
+        overflow: visible;
+        transition: none;
+        animation: details-open 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+    }
+  }
+}
+@keyframes details-open {
+  from {
+    block-size: 0;
+    overflow: clip;
+  }
+  to {
+    block-size: auto;
+    overflow: clip;
+  }
+}
+
 /* The chat input: its text, with a leading that moves with it (text-base pins
    24px), so a line of Large text is not cramped and Small sits as low as it
    did. Its frame, buttons and the controls beside it keep their sizes. */
@@ -3051,4 +3078,14 @@ html[data-page-hidden] *::before,
 html[data-page-hidden] *::after {
   animation: none !important;
   transition: none !important;
+}
+
+/* While the floating sidebar is watching for the pointer to leave (dwell on
+   the icon or unheld float before the close grace starts), out-of-process tab
+   iframes swallow pointer exit without firing pointerout on the parent
+   document. Lower iframes out of pointer hit-testing only during that watch
+   window; the very first move off the float arms the 150 ms close timer and
+   lifts this attribute immediately so clicks and typing inside the frame work. */
+html[data-sidebar-peek-shield] iframe {
+  pointer-events: none !important;
 }

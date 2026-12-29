@@ -15,7 +15,7 @@ import { SafeModeBanner } from "./system-resources/SafeModeBanner";
 import Sidebar from "./sidebar/Sidebar";
 import AdminSidebar from "./sidebar/AdminSidebar";
 import { isAdminPath } from "@/lib/admin-routes";
-import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
+import { SidebarCollapseProvider, useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { InboxSourcesProvider } from "@/components/inbox-unified/InboxSources";
 import { InboxPanelHost } from "@/components/inbox-unified/InboxSurfaces";
 import { PhoneInboxRouteFallback } from "@/components/inbox-unified/PhoneInboxRouteFallback";
@@ -31,6 +31,7 @@ import { ChatAgentFilter } from "./search/ChatAgentFilter";
 import { ShellSearch } from "./shell/ShellSearch";
 import { useShellSearch } from "./shell/useShellSearch";
 import { ShellCorner } from "./shell/ShellCorner";
+import { ShellListProvider } from "./shell/shell-list";
 import { MAIN_CONTENT_ID, SkipToContent } from "./shell/SkipToContent";
 import { usePhoneShellRow } from "./shell/usePhoneShellRow";
 import { isFullCornerRoute } from "./shell/useShellCorner";
@@ -136,9 +137,27 @@ export default function Layout() {
   // the home page.
   return (
     <>
-      {compact ? <CompactLayout /> : <AppShellLayout />}
+      {compact ? <CompactLayout /> : <ShellListProvider><AppShellWithCollapse /></ShellListProvider>}
       <ModelNewsModal />
     </>
+  );
+}
+
+function AppShellWithCollapse() {
+  const location = useLocation();
+  const isMobile = useIsMobile();
+  const { projectsReadFailed } = useProject();
+  // A chat this browser last saw with its tabs open floats the sidebar and shrinks the status corner from the first
+  // paint, not once the chat is drawn after the agent list (SidebarCollapseProvider's previewExpected). A phone's
+  // sidebar is a drawer, never held.
+  const previewExpected = useMemo(
+    () => !isMobile && !projectsReadFailed && chatShowsTabsAtFirstPaint(location.pathname),
+    [isMobile, projectsReadFailed, location.pathname],
+  );
+  return (
+    <SidebarCollapseProvider previewExpected={previewExpected}>
+      <AppShellLayout />
+    </SidebarCollapseProvider>
   );
 }
 
@@ -156,15 +175,12 @@ function AppShellLayout() {
     finishSidebarNavigation();
   }, [location.key]);
   const isMobile = useIsMobile();
+  const desktopWindow = Boolean(usePresentation().desktop);
   const offlineReadingMode = useOfflineReadingMode();
-  // Tabs beside the chat: the corner is the bell alone (private-repo/1p/plans/panels/ ruling 9).
-  const panelsOpen = usePanelsOpen();
-  // A chat this browser last saw with its tabs open floats the sidebar from the first paint, not once the chat is
-  // drawn after the agent list (SidebarCollapseProvider's previewExpected). A phone's sidebar is a drawer, never held.
-  const previewExpected = useMemo(
-    () => !isMobile && chatShowsTabsAtFirstPaint(location.pathname),
-    [isMobile, location.pathname],
-  );
+  const { previewActive } = useSidebarCollapse();
+  // Tabs beside the chat: the corner is the bell alone. `previewActive`
+  // holds from the first paint of a chat this browser last saw with tabs, before the chat itself mounts.
+  const panelsOpen = usePanelsOpen() || previewActive;
 
   const agents = useAgentList();
   const {
@@ -381,8 +397,7 @@ function AppShellLayout() {
   if (isMobile) {
     const hasPhoneCorner = !(isAdminSurface || offlineReadingMode);
     return (
-      <SidebarCollapseProvider previewExpected={previewExpected}>
-        <InboxSourcesProvider>
+      <InboxSourcesProvider>
         <PhoneInboxRouteFallback hasPhoneSheet={phoneTopRow && hasPhoneCorner} />
         <PhoneShell
           corner={hasPhoneCorner ? (
@@ -398,13 +413,11 @@ function AppShellLayout() {
           {searchStrip}
           {main}
         </PhoneShell>
-        </InboxSourcesProvider>
-      </SidebarCollapseProvider>
+      </InboxSourcesProvider>
     );
   }
 
   return (
-    <SidebarCollapseProvider previewExpected={previewExpected}>
     <InboxSourcesProvider>
     <SiteAssistSidebarFloat />
     <InboxPanelHost />
@@ -452,6 +465,13 @@ function AppShellLayout() {
               and the search pill's track reads it (private-repo/1p/plans/ui-shell/, Phase 1). */}
           <div data-shell-page-column className="flex-1 flex flex-col min-w-0 relative">
         {searchStrip}
+        {desktopWindow ? (
+          <div
+            data-sidekick-drag=""
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-[var(--sidekick-titlebar-h,48px)]"
+          />
+        ) : null}
         {/* The floating search pill (private-repo/1p/plans/ui-shell/, Phase 1, B6): the
             new-chat page's launcher. A zero-height row of the column, so it
             never changes <main>'s size; the pill hangs off it. Wide screens
@@ -503,7 +523,7 @@ function AppShellLayout() {
               <ShellCorner
                 activeJobs={stats.runsActive}
                 scheduledTasks={stats.scheduledTasksEnabled}
-                {...(shellSearch.showPill ? {} : { onSearch: shellSearch.openSearch })}
+                {...(shellSearch.showPill && shellSearch.pillFits ? {} : { onSearch: shellSearch.openSearch })}
               />
             </div>
           </div>
@@ -513,6 +533,5 @@ function AppShellLayout() {
         </div>
       </div>
     </InboxSourcesProvider>
-    </SidebarCollapseProvider>
   );
 }

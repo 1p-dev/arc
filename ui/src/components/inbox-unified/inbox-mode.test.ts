@@ -19,15 +19,130 @@ const MODES = [
   mode("mode_desk", "Desk"),
 ];
 
+const MODES_WITH_AWAY = [
+  mode("current", "Current", true),
+  mode("work", "Work", true),
+  mode("home", "Home", true),
+  mode("travelling", "Travelling", true),
+  mode("away", "Away", true),
+  mode("sleep", "Sleep", true),
+  mode("mode_desk", "Desk"),
+];
+
+const MODES_WITH_CUSTOM_AWAY = [
+  ...MODES,
+  mode("mode_custom_away", "Away", false),
+];
+
 afterEach(() => localStorage.clear());
 
-describe("the Inbox's two-way mode switch", () => {
-  it("reads Desk | Sleep with Desk on when the operator's custom Desk mode is active", () => {
+describe("the Inbox's mode switch", () => {
+  it("reads Desk | Sleep with Desk on when no Away mode exists", () => {
     const model = modeSwitchModel({ active: active("mode_desk", "Desk"), modes: MODES });
     expect(model.day).toEqual({ modeId: "mode_desk", label: "Desk" });
+    expect(model.away).toBeNull();
     expect(model.sleep).toEqual({ modeId: "sleep", label: "Sleep" });
     expect(model.selected).toBe("day");
     expect(model.others.map((o) => o.label)).toEqual(["Current", "Work", "Home", "Travelling"]);
+  });
+
+  it("reads Desk | Away | Sleep when built-in Away exists and omits Away from others", () => {
+    const model = modeSwitchModel({ active: active("mode_desk", "Desk"), modes: MODES_WITH_AWAY });
+    expect(model.day).toEqual({ modeId: "mode_desk", label: "Desk" });
+    expect(model.away).toEqual({ modeId: "away", label: "Away" });
+    expect(model.sleep).toEqual({ modeId: "sleep", label: "Sleep" });
+    expect(model.selected).toBe("day");
+    expect(model.others.map((o) => o.label)).toEqual(["Current", "Work", "Home", "Travelling"]);
+  });
+
+  it("keeps the day mode while Away is on, from previousModeId or browser memory", () => {
+    const fromPrevious = modeSwitchModel({
+      active: active("away", "Away", "mode_desk"),
+      modes: MODES_WITH_AWAY,
+    });
+    expect(fromPrevious.day).toEqual({ modeId: "mode_desk", label: "Desk" });
+    expect(fromPrevious.selected).toBe("away");
+
+    const fromRemembered = modeSwitchModel({
+      active: active("away", "Away"),
+      modes: MODES_WITH_AWAY,
+      rememberedDayModeId: "mode_desk",
+    });
+    expect(fromRemembered.day).toEqual({ modeId: "mode_desk", label: "Desk" });
+    expect(fromRemembered.selected).toBe("away");
+  });
+
+  it("never makes Away the day mode when moving between Away and Sleep", () => {
+    // Switching Away -> Sleep carries previousModeId = "away": must still show Desk, not Away.
+    const sleepAfterAway = modeSwitchModel({
+      active: active("sleep", "Sleep", "away"),
+      modes: MODES_WITH_AWAY,
+      rememberedDayModeId: "mode_desk",
+    });
+    expect(sleepAfterAway.day).toEqual({ modeId: "mode_desk", label: "Desk" });
+    expect(sleepAfterAway.selected).toBe("sleep");
+
+    // Without remembered day mode, falls back to Current, never Away.
+    const sleepAfterAwayNoMemory = modeSwitchModel({
+      active: active("sleep", "Sleep", "away"),
+      modes: MODES_WITH_AWAY,
+    });
+    expect(sleepAfterAwayNoMemory.day).toEqual({ modeId: "current", label: "Current" });
+    expect(sleepAfterAwayNoMemory.selected).toBe("sleep");
+
+    // Switching Sleep -> Away carries previousModeId = "sleep": must still show Desk.
+    const awayAfterSleep = modeSwitchModel({
+      active: active("away", "Away", "sleep"),
+      modes: MODES_WITH_AWAY,
+      rememberedDayModeId: "mode_desk",
+    });
+    expect(awayAfterSleep.day).toEqual({ modeId: "mode_desk", label: "Desk" });
+    expect(awayAfterSleep.selected).toBe("away");
+
+    // A stale remembered day mode pointing at Away is ignored.
+    const staleRemembered = modeSwitchModel({
+      active: active("sleep", "Sleep"),
+      modes: MODES_WITH_AWAY,
+      rememberedDayModeId: "away",
+    });
+    expect(staleRemembered.day).toEqual({ modeId: "current", label: "Current" });
+  });
+
+  it("uses a customer's own mode named Away (any case) as-is and never makes it the day mode", () => {
+    const deskOn = modeSwitchModel({ active: active("mode_desk", "Desk"), modes: MODES_WITH_CUSTOM_AWAY });
+    expect(deskOn.away).toEqual({ modeId: "mode_custom_away", label: "Away" });
+    expect(deskOn.others.map((o) => o.modeId)).not.toContain("mode_custom_away");
+
+    const customAwayOn = modeSwitchModel({
+      active: active("mode_custom_away", "Away"),
+      modes: MODES_WITH_CUSTOM_AWAY,
+      rememberedDayModeId: "mode_desk",
+    });
+    expect(customAwayOn.day).toEqual({ modeId: "mode_desk", label: "Desk" });
+    expect(customAwayOn.selected).toBe("away");
+
+    const sleepAfterCustomAway = modeSwitchModel({
+      active: active("sleep", "Sleep", "mode_custom_away"),
+      modes: MODES_WITH_CUSTOM_AWAY,
+      rememberedDayModeId: "mode_desk",
+    });
+    expect(sleepAfterCustomAway.day).toEqual({ modeId: "mode_desk", label: "Desk" });
+    expect(sleepAfterCustomAway.selected).toBe("sleep");
+
+    // Stale browser memory pointing to a custom Away id is also ignored.
+    const staleCustomAway = modeSwitchModel({
+      active: active("sleep", "Sleep"),
+      modes: MODES_WITH_CUSTOM_AWAY,
+      rememberedDayModeId: "mode_custom_away",
+    });
+    expect(staleCustomAway.day).toEqual({ modeId: "current", label: "Current" });
+
+    // Case-insensitive match keeps the customer's own capitalisation.
+    const lowerCustom = [...MODES, mode("mode_lower_away", "away", false)];
+    expect(modeSwitchModel({ active: active("mode_desk", "Desk"), modes: lowerCustom }).away).toEqual({
+      modeId: "mode_lower_away",
+      label: "away",
+    });
   });
 
   it("keeps the mode Sleep was switched from as the day segment while Sleep is on", () => {
@@ -49,15 +164,26 @@ describe("the Inbox's two-way mode switch", () => {
     expect(model.selected).toBe("day");
   });
 
-  it("hard-codes no names: a customer's own Sleep name is used", () => {
-    const renamed = MODES.map((m) => (m.id === "sleep" ? { ...m, name: "Night" } : m));
-    expect(modeSwitchModel({ active: null, modes: renamed }).sleep.label).toBe("Night");
+  it("hard-codes no names: a customer's own Sleep and built-in Away names are used", () => {
+    const renamed = MODES_WITH_AWAY.map((m) =>
+      m.id === "sleep" ? { ...m, name: "Night" } : m.id === "away" ? { ...m, name: "Out" } : m,
+    );
+    const model = modeSwitchModel({ active: null, modes: renamed });
+    expect(model.sleep.label).toBe("Night");
+    expect(model.away).toEqual({ modeId: "away", label: "Out" });
   });
 
-  it("remembers only non-Sleep modes", () => {
-    rememberDayMode("sleep");
+  it("remembers only day modes, never Sleep or Away (built-in or custom)", () => {
+    rememberDayMode("sleep", MODES_WITH_AWAY);
     expect(readRememberedDayMode()).toBeNull();
-    rememberDayMode("mode_desk");
+    rememberDayMode("away", MODES_WITH_AWAY);
+    expect(readRememberedDayMode()).toBeNull();
+    rememberDayMode("mode_custom_away", MODES_WITH_CUSTOM_AWAY);
+    expect(readRememberedDayMode()).toBeNull();
+    rememberDayMode("mode_desk", MODES_WITH_CUSTOM_AWAY);
+    expect(localStorage.getItem(LAST_DAY_MODE_KEY)).toBe("mode_desk");
+    // Switching to Away afterwards must not overwrite Desk.
+    rememberDayMode("mode_custom_away", MODES_WITH_CUSTOM_AWAY);
     expect(localStorage.getItem(LAST_DAY_MODE_KEY)).toBe("mode_desk");
   });
 });

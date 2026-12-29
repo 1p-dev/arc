@@ -85,7 +85,7 @@ async function recordModelNewsSeen(gateway: GatewayClient, revision: number): Pr
  * at once and records the revision on the gateway; a failed write leaves the
  * news to show again on the next visit, never lost.
  */
-export function useUnseenModelNews(): { news: ModelNews | null; markSeen: () => void } {
+export function useUnseenModelNews(enabled = true): { news: ModelNews | null; markSeen: () => void } {
   const gateway = useGateway();
   const { status } = useGatewayStatus();
   const { pathname } = useLocation();
@@ -94,6 +94,8 @@ export function useUnseenModelNews(): { news: ModelNews | null; markSeen: () => 
   // once, or the check could read the prefs before the seen write lands.
   const showing = useRef(false);
   showing.current = news !== null;
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
   // When the last check went out, so a page change checks again only after
   // NEWS_RECHECK_MS. A check is not cancelled by a page change, or news found
   // just as the operator moved on would wait for the next check.
@@ -109,9 +111,10 @@ export function useUnseenModelNews(): { news: ModelNews | null; markSeen: () => 
   // Checked when the gateway connects and again on a later page change, so a
   // revision the catalogue refreshes to while the app is open shows on the
   // next page the operator opens (operator, 2026-09-26: "i would expect it to
-  // show - maybe next time i went to a new page"). Not while the news is open.
+  // show - maybe next time i went to a new page"). Not while the news is open,
+  // and not before first-run setup has finished on a pre-onboarding bypass route.
   useEffect(() => {
-    if (status !== "connected") {
+    if (!enabled || status !== "connected") {
       lastCheck.current = 0;
       return;
     }
@@ -121,13 +124,13 @@ export function useUnseenModelNews(): { news: ModelNews | null; markSeen: () => 
     lastCheck.current = now;
     readUnseenModelNews(gateway).then(
       (next) => {
-        if (mounted.current && next) setNews(next);
+        if (mounted.current && enabledRef.current && next) setNews(next);
       },
       () => {
         // Nothing to show is the safe reading of a failed check.
       },
     );
-  }, [gateway, status, pathname]);
+  }, [enabled, gateway, status, pathname]);
 
   // Seen on another tab or device: the gateway echoes the write to every client.
   const revision = news?.revision;

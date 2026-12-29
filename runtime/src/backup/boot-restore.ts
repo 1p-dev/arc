@@ -103,6 +103,8 @@ export interface ApplyPendingRestoreOptions {
   openDatabase?: (database: RowDumpDatabase) => Promise<DatabaseSync>;
   /** Clears the markers of migrations introduced after a release (default: the runner's). */
   clearMarkers?: (db: DatabaseSync, release: string) => Promise<string[]>;
+  /** Clears and re-runs `orchestration.db` one-time migrations introduced after a release. */
+  clearOrchestrationMarkers?: (db: DatabaseSync, release: string) => Promise<string[]>;
   /** Called after each step; a test throws here to stand in for a crash. */
   afterStep?: (index: number, step: PendingRestoreStep) => void;
   now?: () => Date;
@@ -391,8 +393,30 @@ async function runStep(
       return;
     }
     case "clearMigrationMarkers": {
-      const db = await database("1p.db");
-      outcome.clearedMigrations = await (options.clearMarkers ?? defaultClearMarkers)(db, step.introducedAfter);
+      const errors: unknown[] = [];
+      try {
+        const db = await database("1p.db");
+        const playerOneCleared = await (options.clearMarkers ?? defaultClearMarkers)(db, step.introducedAfter);
+        outcome.clearedMigrations.push(...playerOneCleared);
+      } catch (error) {
+        errors.push(error);
+      }
+      try {
+        const orchestrationDb = await database("orchestration.db");
+        const orchestrationCleared = await (options.clearOrchestrationMarkers ?? defaultClearOrchestrationMarkers)(
+          orchestrationDb,
+          step.introducedAfter,
+        );
+        outcome.clearedMigrations.push(...orchestrationCleared);
+      } catch (error) {
+        errors.push(error);
+      }
+      if (errors.length === 1) {
+        throw errors[0];
+      }
+      if (errors.length > 1) {
+        throw new Error(errors.map((error) => (error instanceof Error ? error.message : String(error))).join("; "));
+      }
       return;
     }
   }
@@ -614,6 +638,11 @@ async function defaultOpenDatabase(database: RowDumpDatabase): Promise<DatabaseS
 async function defaultClearMarkers(db: DatabaseSync, release: string): Promise<string[]> {
   const { clearPlayerOneMigrationMarkersIntroducedAfter } = await import("../migrations/index.js");
   return clearPlayerOneMigrationMarkersIntroducedAfter(db, release);
+}
+
+async function defaultClearOrchestrationMarkers(db: DatabaseSync, release: string): Promise<string[]> {
+  const { reapplyOrchestrationMigrationsIntroducedAfter } = await import("../player-one-db/orchestration-schema.js");
+  return reapplyOrchestrationMigrationsIntroducedAfter(db, release);
 }
 
 async function defaultMergeConfig(staged: Record<string, unknown>, keys: readonly string[]): Promise<void> {

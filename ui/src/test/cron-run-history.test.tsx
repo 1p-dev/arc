@@ -8,9 +8,9 @@
  * job's page at that run.
  */
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import CronRunHistory from "@/components/cron/CronRunHistory";
 import type { CronRunLogEntry } from "@/components/cron/cron-utils";
@@ -87,6 +87,53 @@ describe("CronRunHistory on a job's page", () => {
     expect(marked?.className).toContain("inset_0_0_0_1.5px");
     expect(within(marked as HTMLElement).getByRole("button", { name: "Done" })).toHaveAttribute("aria-expanded", "true");
     await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
+  });
+
+  describe("a link to a run, followed on the job's own page", () => {
+    const target = NOW - 5 * 60_000;
+    const loadRuns = vi.fn(async () => ({
+      entries: [entry(NOW - 60_000), entry(target, { summary: "The one we want" })],
+      total: 2,
+      hasMore: false,
+    }));
+
+    /** Stands in for the browser's list of what is moving; jsdom has none. */
+    function moving(animations: () => { finished: Promise<unknown> }[]) {
+      Object.defineProperty(Element.prototype, "getAnimations", { configurable: true, value: animations });
+    }
+    afterEach(() => {
+      delete (Element.prototype as { getAnimations?: unknown }).getAnimations;
+    });
+
+    async function follow() {
+      const page = (highlightTs?: number) => <CronRunHistory jobId="job-one" loadRuns={loadRuns} highlightTs={highlightTs} now={NOW} />;
+      const { rerender } = render(page(), { wrapper: MemoryRouter });
+      await screen.findAllByRole("button", { name: "Done" });
+      vi.mocked(Element.prototype.scrollIntoView).mockClear();
+      rerender(page(target));
+      const row = document.querySelector<HTMLElement>(`[data-run-ts="${target}"]`)!;
+      expect(within(row).getByRole("button", { name: "Done" })).toHaveAttribute("aria-expanded", "true");
+      return row;
+    }
+
+    it("scrolls to it once its details have finished sliding open", async () => {
+      let land = () => {};
+      const finished = new Promise<void>((resolve) => (land = resolve));
+      moving(() => [{ finished }]);
+      const row = await follow();
+      await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+      expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+      land();
+      await waitFor(() => expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toEqual([row]));
+      expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: "center" });
+    });
+
+    it("scrolls to it in the next frame when nothing moves", async () => {
+      moving(() => []);
+      const row = await follow();
+      await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+      expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toEqual([row]);
+    });
   });
 
   it("filters by status through the dropdown's value", async () => {

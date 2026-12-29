@@ -268,7 +268,7 @@ export function AppVoiceCaptureBar({
       role="dialog"
       aria-label="Voice capture"
       data-app-voice-capture=""
-      className="absolute inset-x-0 bottom-3 z-20 mx-auto flex max-w-[680px] flex-col gap-2 rounded-2xl border border-border bg-card/98 px-4 py-3 text-sm text-foreground shadow-[var(--shadow-floating)] backdrop-blur-sm"
+      className="absolute inset-x-0 bottom-3 z-20 mx-auto flex max-w-[680px] flex-col gap-2 rounded-2xl border border-border bg-card/[0.98] px-4 py-3 text-sm text-foreground shadow-[var(--shadow-floating)] backdrop-blur-sm"
     >
       <div className="flex flex-wrap items-center gap-2.5">
         <span
@@ -366,7 +366,7 @@ export function AppVoiceCaptureBar({
       </div>
 
       {mode === "dictate" && dictatedText ? (
-        <p className="rounded-lg border border-border/70 bg-background/70 px-3 py-1.5 text-xs text-foreground">
+        <p className="border-t border-[hsl(var(--divider))] pt-2 text-xs text-foreground">
           {dictatedText}
         </p>
       ) : null}

@@ -12,6 +12,7 @@
  * idempotency key is the dropped delivery's, so a retried drop says it once.
  */
 
+import type { AgentRunWorkKind } from "../../infra/agent-run-work.js";
 import { RUN_RESULT_SYSTEM_ENTRY_TYPE } from "../../run-notice/notice.js";
 import { failureTextForChat } from "../run-failure-for-chat.js";
 import type { DeliverSessionInputParams, QueuedSessionInput } from "./types.js";
@@ -40,13 +41,29 @@ function teammateSenderOf(item: QueuedSessionInput) {
   return { record, sender, which };
 }
 
+function stoppedPartwayPhrase(work: AgentRunWorkKind): string {
+  switch (work) {
+    case "tool":
+      return "after running a tool";
+    case "answer":
+      return "after part of an answer was written";
+    case "unobservable":
+      return "after starting";
+  }
+}
+
 /** The session to tell and the input to deliver to it, or null when the dropped item has no teammate sender. */
-export function senderNoticeFor(item: QueuedSessionInput, attempts: number): DeliverSessionInputParams | null {
+export function senderNoticeFor(
+  item: QueuedSessionInput,
+  attempts: number,
+  opts?: { stoppedPartway?: AgentRunWorkKind },
+): DeliverSessionInputParams | null {
   const from = teammateSenderOf(item);
   if (!from) {
     return null;
   }
   const { record, sender, which } = from;
+  const stoppedPartway = opts?.stoppedPartway;
   // A trusted contact's chat is told that the message was not delivered, and nothing of the chat it was for.
   if (record.fromContact) {
     return {
@@ -56,8 +73,14 @@ export function senderNoticeFor(item: QueuedSessionInput, attempts: number): Del
         kind: "system",
         type: SENDER_NOTICE_ENTRY_TYPE,
         severity: "warn",
-        text: "The message to the operator was not delivered. It can be sent again when the person asks.",
-        data: { source: "session-input", ...(record.replyId ? { replyId: record.replyId } : {}) },
+        text: stoppedPartway
+          ? "The reply to the operator stopped partway and will not be repeated automatically. Check before sending it again."
+          : "The message to the operator was not delivered. It can be sent again when the person asks.",
+        data: {
+          source: "session-input",
+          ...(record.replyId ? { replyId: record.replyId } : {}),
+          ...(stoppedPartway ? { stoppedPartway } : {}),
+        },
       },
     };
   }
@@ -69,16 +92,21 @@ export function senderNoticeFor(item: QueuedSessionInput, attempts: number): Del
       kind: "system",
       type: SENDER_NOTICE_ENTRY_TYPE,
       severity: "warn",
-      text:
-        `Your message ${which} to ${record.toAgentId} (session ${item.sessionKey}) was not delivered: ` +
-        `its turn failed ${attempts} time${attempts === 1 ? "" : "s"} and the message was dropped` +
-        `${why ? ` (last error: ${why})` : ""}. Send it again if it is still needed.`,
+      text: stoppedPartway
+        ? `Your message ${which} to ${record.toAgentId} (session ${item.sessionKey}) started a turn, but it stopped partway ` +
+          `${stoppedPartwayPhrase(stoppedPartway)}${why ? ` (error: ${why})` : ""}. ` +
+          "Arc will not run it again by itself because part of the work may already be done. " +
+          "Check that chat before sending a follow-up."
+        : `Your message ${which} to ${record.toAgentId} (session ${item.sessionKey}) was not delivered: ` +
+          `its turn failed ${attempts} time${attempts === 1 ? "" : "s"} and the message was dropped` +
+          `${why ? ` (last error: ${why})` : ""}. Send it again if it is still needed.`,
       data: {
         source: "session-input",
         deliveryId: item.deliveryId,
         toSessionKey: item.sessionKey,
         toAgentId: record.toAgentId,
         ...(record.replyId ? { replyId: record.replyId } : {}),
+        ...(stoppedPartway ? { stoppedPartway } : {}),
         attempts,
       },
     },
@@ -182,6 +210,7 @@ export function runNoticeFailureLeadNotice(params: {
   attempts: number;
   leadSessionKey?: string;
   sessionLabel?: string;
+  stoppedPartway?: AgentRunWorkKind;
 }): DeliverSessionInputParams | null {
   const { item, attempts } = params;
   const input = item.payload.input;
@@ -222,18 +251,23 @@ export function runNoticeFailureLeadNotice(params: {
       ...(input.scheduledJobs?.length ? { scheduledJobs: [...input.scheduledJobs] } : {}),
       ...(input.scheduledJobMakers ? { scheduledJobMakers: input.scheduledJobMakers } : {}),
       severity: "warn",
-      text:
-        `A run notice for ${who} (session ${item.sessionKey}) could not be delivered` +
-        `${facts.length ? ` (${facts.join(", ")})` : ""}: its turn failed ${attempts} ` +
-        `time${attempts === 1 ? "" : "s"} and the notice was dropped` +
-        `${why ? ` (last error: ${why})` : ""}.` +
-        `${logPath ? ` Run log: ${logPath}.` : ""} Check the run log and wake or replace the session.`,
+      text: params.stoppedPartway
+        ? `A run notice for ${who} (session ${item.sessionKey}) started a turn` +
+          `${facts.length ? ` (${facts.join(", ")})` : ""}, but it stopped partway ${stoppedPartwayPhrase(params.stoppedPartway)}` +
+          `${why ? ` (error: ${why})` : ""}. Arc will not run it again by itself.` +
+          `${logPath ? ` Run log: ${logPath}.` : ""} Check the session before waking or replacing it.`
+        : `A run notice for ${who} (session ${item.sessionKey}) could not be delivered` +
+          `${facts.length ? ` (${facts.join(", ")})` : ""}: its turn failed ${attempts} ` +
+          `time${attempts === 1 ? "" : "s"} and the notice was dropped` +
+          `${why ? ` (last error: ${why})` : ""}.` +
+          `${logPath ? ` Run log: ${logPath}.` : ""} Check the run log and wake or replace the session.`,
       data: {
         source: "run-notice",
         deliveryId: item.deliveryId,
         targetSessionKey: item.sessionKey,
         ...(endpointId ? { endpointId } : {}),
         ...(status ? { status } : {}),
+        ...(params.stoppedPartway ? { stoppedPartway: params.stoppedPartway } : {}),
         attempts,
       },
     },

@@ -36,7 +36,7 @@ const SHOTS = [
   ["phone", "open", "&layout=phone"],
 ];
 const VIEWPORT = { desktop: [1280, 800], phone: [390, 844] };
-const CARD = '[data-sidebar-user-row] [aria-haspopup="dialog"]';
+const CARD = '[data-app-rail-card] [aria-haspopup="dialog"]';
 
 /** Runs in the page: what the open panel shows. */
 function read() {

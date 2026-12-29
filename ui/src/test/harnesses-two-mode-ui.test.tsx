@@ -407,6 +407,179 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     expect(screen.getByText("Choose a pool for Claude Code")).toBeInTheDocument();
   });
 
+  it("says the account pools could not be read, not that the pool was deleted, when the pool store is unavailable", async () => {
+    const namedPoolId = "pool-studio-example-1";
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get") {
+        return {
+          ok: true,
+          payload: {
+            ...ENDPOINT_VIEW,
+            harness: String(params?.harness ?? "claude"),
+            poolId: namedPoolId,
+            poolName: namedPoolId,
+            readyAccounts: [],
+            list: [],
+          },
+        };
+      }
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            storeUnavailable: true,
+            pools: [
+              { id: "default", name: "Default Pool", isDefault: true, accountOrder: ["anthropic:work"], strategy: { kind: "inherit" }, accountCount: 1 },
+            ],
+          },
+        };
+      }
+      if (method === "routing.profiles.list") return { ok: true, payload: { profiles: [] } };
+      if (method === "onboard.status") return { ok: true, payload: { providers: [] } };
+      return { ok: true, payload: {} };
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>
+        <AdminHarnesses />
+      </MemoryRouter>,
+    );
+
+    const notice = await waitFor(() => {
+      const el = container.querySelector("[data-harness-pools-unavailable]");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(notice.textContent).toContain("couldn’t be read");
+    expect(container.querySelector("[data-harness-dangling-pool]")).toBeNull();
+    expect(container.textContent).not.toMatch(/was deleted|Assigned pool deleted|no longer exists/i);
+    expect(container.textContent).not.toContain(namedPoolId);
+    expect(container.querySelector("[data-harness-pool-select]")).toBeNull();
+    expect(container.querySelector("[data-harness-pool-unavailable-value]")?.textContent).toContain("Pool not loaded");
+    const manageLink = container.querySelector("[data-harness-manage-pool-link]") as HTMLAnchorElement | null;
+    expect(manageLink?.getAttribute("href")).toBe("/admin/accounts");
+  });
+
+  it("keeps a named pool's accounts visible without naming Default Pool or leaking the raw pool id while pools.list is loading", async () => {
+    const namedPoolId = "pool-studio-example-1";
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get") {
+        return {
+          ok: true,
+          payload: {
+            ...ENDPOINT_VIEW,
+            harness: String(params?.harness ?? "claude"),
+            poolId: namedPoolId,
+            poolName: "Studio Pool",
+          },
+        };
+      }
+      if (method === "pools.list") {
+        return await new Promise(() => {});
+      }
+      if (method === "routing.profiles.list") return { ok: true, payload: { profiles: [] } };
+      if (method === "onboard.status") return { ok: true, payload: { providers: [] } };
+      return { ok: true, payload: {} };
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>
+        <AdminHarnesses />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Claude Work");
+    expect(container.querySelector("[data-harness-pool-unavailable-value]")?.textContent).toContain("Pool not loaded");
+    expect(container.querySelector("[data-harness-pool-select]")).toBeNull();
+    expect(container.querySelector("[data-harness-ready-accounts] h3")?.textContent).toBe("Accounts in this pool");
+    expect(container.querySelector("[data-harness-ready-accounts] ul")?.getAttribute("aria-label")).toBe("Accounts in this pool");
+    expect(container.textContent).not.toContain("Default Pool");
+    expect(container.textContent).not.toContain(namedPoolId);
+    expect(container.querySelector("[data-harness-dangling-pool]")).toBeNull();
+    expect(container.querySelector("[data-harness-pools-unavailable]")).toBeNull();
+  });
+
+  it("keeps a named pool's accounts visible without naming Default Pool or leaking the raw pool id when pools.list fails", async () => {
+    const namedPoolId = "pool-studio-example-1";
+    let poolsCalls = 0;
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get") {
+        return {
+          ok: true,
+          payload: {
+            ...ENDPOINT_VIEW,
+            harness: String(params?.harness ?? "claude"),
+            poolId: namedPoolId,
+            poolName: "Studio Pool",
+          },
+        };
+      }
+      if (method === "pools.list") {
+        poolsCalls += 1;
+        return { ok: false, error: { code: "UNAVAILABLE", message: "pool store read failed" } };
+      }
+      if (method === "routing.profiles.list") return { ok: true, payload: { profiles: [] } };
+      if (method === "onboard.status") return { ok: true, payload: { providers: [] } };
+      return { ok: true, payload: {} };
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>
+        <AdminHarnesses />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Claude Work");
+    await waitFor(() => expect(poolsCalls).toBeGreaterThan(0));
+    await waitFor(() => {
+      expect(container.querySelector("[data-harness-pool-unavailable-value]")?.textContent).toContain("Pool not loaded");
+    });
+    expect(container.querySelector("[data-harness-pool-select]")).toBeNull();
+    expect(container.querySelector("[data-harness-ready-accounts] h3")?.textContent).toBe("Accounts in this pool");
+    expect(container.querySelector("[data-harness-ready-accounts] ul")?.getAttribute("aria-label")).toBe("Accounts in this pool");
+    expect(container.textContent).not.toContain("Default Pool");
+    expect(container.textContent).not.toContain(namedPoolId);
+    expect(container.querySelector("[data-harness-dangling-pool]")).toBeNull();
+    expect(container.querySelector("[data-harness-pools-unavailable]")).toBeNull();
+  });
+
+  it("keeps a harness bound to Default Pool unchanged while pools.list is loading or fails", async () => {
+    for (const mode of ["loading", "failed"] as const) {
+      cleanup();
+      forgetHarnessPools();
+      let poolsCalls = 0;
+      state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+        if (method === "harnesses.pool.get") {
+          return { ok: true, payload: { ...ENDPOINT_VIEW, harness: String(params?.harness ?? "claude") } };
+        }
+        if (method === "pools.list") {
+          poolsCalls += 1;
+          if (mode === "loading") return await new Promise(() => {});
+          return { ok: false, error: { code: "UNAVAILABLE", message: "pool store read failed" } };
+        }
+        if (method === "routing.profiles.list") return { ok: true, payload: { profiles: [] } };
+        if (method === "onboard.status") return { ok: true, payload: { providers: [] } };
+        return { ok: true, payload: {} };
+      });
+
+      const { container } = render(
+        <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>
+          <AdminHarnesses />
+        </MemoryRouter>,
+      );
+
+      await screen.findByText("Claude Work");
+      if (mode === "failed") {
+        await waitFor(() => expect(poolsCalls).toBeGreaterThan(0));
+      }
+      expect(container.querySelector("[data-harness-pool-select]")?.textContent).toContain("Default Pool");
+      expect(container.querySelector("[data-harness-pool-unavailable-value]")).toBeNull();
+      expect(container.querySelector("[data-harness-ready-accounts] h3")?.textContent).toBe("Accounts in Default Pool");
+      expect(container.querySelector("[data-harness-ready-accounts] ul")?.getAttribute("aria-label")).toBe("Accounts in Default Pool");
+    }
+  });
+
   const renderAntigravity = (quotaHold: HarnessPoolView["quotaHold"]) => {
     const view = { ...ANTIGRAVITY_VIEW, quotaHold };
     state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
@@ -468,5 +641,276 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     await screen.findByText("Claude Work");
     expect(screen.queryByRole("heading", { name: "Quota hold" })).toBeNull();
     expect(document.querySelector("[data-harness-quota-hold-row]")).toBeNull();
+  });
+
+  it("shows provider switched off notice, 0 ready of 1, and red badge when a harness's provider is switched off", async () => {
+    const offView: HarnessPoolView = {
+      ...ENDPOINT_VIEW,
+      harness: "codex",
+      scope: "harness:codex",
+      poolId: "codex-pool",
+      poolName: "Codex Pool",
+      routingProfile: "codex",
+      profile: "codex",
+      readyAccounts: [
+        {
+          profileId: "openai-codex:work",
+          provider: "openai-codex",
+          label: "Work ChatGPT",
+          planLabel: "ChatGPT Pro",
+          phrase: "in_your_plan",
+          state: "provider-switched-off",
+        },
+      ],
+    };
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "harnesses.pool.get") return { ok: true, payload: offView };
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            pools: [
+              { id: "codex-pool", name: "Codex Pool", isDefault: false, accountOrder: ["openai-codex:work"], strategy: { kind: "inherit" }, accountCount: 1, readyCount: 0 },
+            ],
+          },
+        };
+      }
+      if (method === "routing.profiles.list") {
+        return { ok: true, payload: { profiles: [{ id: "codex", label: "Codex", models: ["openai-codex/gpt-6"], onLimit: "fallover", usedBy: { harnessAgents: [], agents: [], rules: [], default: false } }] } };
+      }
+      if (method === "onboard.status") return { ok: true, payload: { providers: [] } };
+      return { ok: true, payload: {} };
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses/codex"]}>
+        <AdminHarnesses />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Work ChatGPT");
+    expect(container.querySelector('[data-testid="harness-pool-header"]')?.textContent).toContain("0 ready of 1");
+    const notice = container.querySelector("[data-harness-provider-switched-off-notice]") as HTMLElement | null;
+    expect(notice).not.toBeNull();
+    expect(notice?.textContent).toContain(
+      "ChatGPT is switched off, so requests to it are refused. Switch it on in Accounts & Pools.",
+    );
+    const link = within(notice!).getByRole("link", { name: "Accounts & Pools" });
+    expect(link).toHaveAttribute("href", "/admin/accounts?pool=codex-pool");
+    expect(container.querySelector('[data-provider-switched-off="openai-codex:work"]')?.textContent).toContain(
+      "Provider switched off",
+    );
+    expect(container.textContent).toContain("In your plan");
+  });
+
+  it("counts a mixed pool on the harness's own accounts, with no top warning while one is ready or resting", async () => {
+    // Mixed pool: Codex's own provider off beside a ready Claude sign-in -> 0 ready of 1, warning on top, box says 0 ready, both rows stay.
+    forgetHarnessPools();
+    const codexOwnOffOtherReadyView: HarnessPoolView = {
+      ...ENDPOINT_VIEW,
+      harness: "codex",
+      scope: "harness:codex",
+      poolId: "shared-pool",
+      poolName: "Shared Pool",
+      poolHasOwnAccounts: true,
+      readyAccounts: [
+        {
+          profileId: "openai-codex:work",
+          provider: "openai-codex",
+          label: "Work ChatGPT",
+          planLabel: "ChatGPT Pro",
+          phrase: "in_your_plan",
+          state: "provider-switched-off",
+          served: true,
+        },
+        {
+          profileId: "anthropic:work",
+          provider: "anthropic",
+          label: "Work Claude",
+          planLabel: "Claude Max",
+          phrase: "in_your_plan",
+          state: "ready",
+          served: false,
+        },
+      ],
+    };
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "harnesses.pool.get") return { ok: true, payload: codexOwnOffOtherReadyView };
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            pools: [
+              { id: "shared-pool", name: "Shared Pool", isDefault: false, accountOrder: ["openai-codex:work", "anthropic:work"], strategy: { kind: "inherit" }, accountCount: 2, readyCount: 1 },
+              { id: "other-pool", name: "Other Pool", isDefault: false, accountOrder: ["openai:a", "openai:b", "openai:c"], strategy: { kind: "inherit" }, accountCount: 3, readyCount: 3 },
+            ],
+          },
+        };
+      }
+      if (method === "routing.profiles.list") {
+        return { ok: true, payload: { profiles: [{ id: "codex", label: "Codex", models: ["openai-codex/gpt-6"], onLimit: "fallover", usedBy: { harnessAgents: [], agents: [], rules: [], default: false } }] } };
+      }
+      if (method === "onboard.status") return { ok: true, payload: { providers: [] } };
+      return { ok: true, payload: {} };
+    });
+
+    const ownOff = render(
+      <MemoryRouter initialEntries={["/admin/harnesses/codex"]}>
+        <AdminHarnesses />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Work Claude");
+    expect(ownOff.container.querySelector('[data-testid="harness-pool-header"]')?.textContent).toContain("0 ready of 1");
+    const trigger = ownOff.container.querySelector("[data-harness-pool-select]") as HTMLButtonElement | null;
+    expect(trigger?.textContent).toContain("0 ready");
+    expect(trigger?.textContent).not.toContain("1 ready");
+    fireEvent.click(trigger!);
+    expect((await screen.findByRole("option", { name: /Shared Pool/ })).textContent).toContain("None ready");
+    expect(screen.getByRole("option", { name: /Other Pool/ }).textContent).toContain("3 ready");
+    const notice = ownOff.container.querySelector("[data-harness-provider-switched-off-notice]") as HTMLElement | null;
+    expect(notice).not.toBeNull();
+    expect(notice?.textContent).toContain("ChatGPT is switched off");
+    expect(ownOff.container.querySelector('[data-provider-switched-off="openai-codex:work"]')?.textContent).toContain(
+      "Provider switched off",
+    );
+    expect(ownOff.container.querySelector('[data-harness-preview-account="anthropic:work"]')).not.toBeNull();
+    ownOff.unmount();
+
+    // Mixed pool: 1 ready own account + 1 off own account (e.g. via switched-off router) -> 1 ready of 2, NO warning notice on top, only row 2 marked.
+    forgetHarnessPools();
+    const mixedOwnOffView: HarnessPoolView = {
+      ...ENDPOINT_VIEW,
+      harness: "codex",
+      scope: "harness:codex",
+      poolId: "codex-pool",
+      poolName: "Codex Pool",
+      poolHasOwnAccounts: true,
+      readyAccounts: [
+        {
+          profileId: "openai-codex:work",
+          provider: "openai-codex",
+          label: "Work ChatGPT",
+          planLabel: "ChatGPT Pro",
+          phrase: "in_your_plan",
+          state: "ready",
+          served: true,
+        },
+        {
+          profileId: "openai-codex:via:cliproxy:a1",
+          provider: "openai-codex",
+          label: "Router ChatGPT",
+          planLabel: "ChatGPT Pro",
+          phrase: "in_your_plan",
+          state: "provider-switched-off",
+          switchedOffProvider: "cliproxy",
+          served: true,
+        },
+      ],
+    };
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "harnesses.pool.get") return { ok: true, payload: mixedOwnOffView };
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            pools: [
+              { id: "codex-pool", name: "Codex Pool", isDefault: false, accountOrder: ["openai-codex:work", "openai-codex:via:cliproxy:a1"], strategy: { kind: "inherit" }, accountCount: 2, readyCount: 1 },
+            ],
+          },
+        };
+      }
+      if (method === "routing.profiles.list") {
+        return { ok: true, payload: { profiles: [{ id: "codex", label: "Codex", models: ["openai-codex/gpt-6"], onLimit: "fallover", usedBy: { harnessAgents: [], agents: [], rules: [], default: false } }] } };
+      }
+      if (method === "onboard.status") return { ok: true, payload: { providers: [] } };
+      return { ok: true, payload: {} };
+    });
+
+    const oneOff = render(
+      <MemoryRouter initialEntries={["/admin/harnesses/codex"]}>
+        <AdminHarnesses />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Router ChatGPT");
+    expect(oneOff.container.querySelector('[data-testid="harness-pool-header"]')?.textContent).toContain("1 ready of 2");
+    expect(oneOff.container.querySelector("[data-harness-provider-switched-off-notice]")).toBeNull();
+    expect(oneOff.container.querySelector('[data-provider-switched-off="openai-codex:via:cliproxy:a1"]')?.textContent).toContain(
+      "Provider switched off",
+    );
+    oneOff.unmount();
+
+    // Own accounts all resting (cooling) beside another provider's switched-off account: reads as cooling and must not name the other provider.
+    forgetHarnessPools();
+    const restingOwnOtherOffView: HarnessPoolView = {
+      ...ENDPOINT_VIEW,
+      harness: "codex",
+      scope: "harness:codex",
+      poolId: "shared-pool",
+      poolName: "Shared Pool",
+      poolHasOwnAccounts: true,
+      readyAccounts: [
+        {
+          profileId: "openai-codex:work",
+          provider: "openai-codex",
+          label: "Work ChatGPT",
+          planLabel: "ChatGPT Pro",
+          phrase: "in_your_plan",
+          state: "cooling",
+          restingUntil: ENDPOINT_VIEW.now + 2 * 60 * 60 * 1000,
+          reason: "5h-limit",
+          served: true,
+        },
+        {
+          profileId: "anthropic:work",
+          provider: "anthropic",
+          label: "Work Claude",
+          planLabel: "Claude Max",
+          phrase: "in_your_plan",
+          state: "provider-switched-off",
+          served: false,
+        },
+      ],
+    };
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "harnesses.pool.get") return { ok: true, payload: restingOwnOtherOffView };
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            pools: [
+              { id: "shared-pool", name: "Shared Pool", isDefault: false, accountOrder: ["openai-codex:work", "anthropic:work"], strategy: { kind: "inherit" }, accountCount: 2, readyCount: 1 },
+            ],
+          },
+        };
+      }
+      if (method === "routing.profiles.list") {
+        return { ok: true, payload: { profiles: [{ id: "codex", label: "Codex", models: ["openai-codex/gpt-6"], onLimit: "fallover", usedBy: { harnessAgents: [], agents: [], rules: [], default: false } }] } };
+      }
+      if (method === "onboard.status") return { ok: true, payload: { providers: [] } };
+      return { ok: true, payload: {} };
+    });
+
+    const resting = render(
+      <MemoryRouter initialEntries={["/admin/harnesses/codex"]}>
+        <AdminHarnesses />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Work Claude");
+    expect(resting.container.querySelector('[data-testid="harness-pool-header"]')?.textContent).toContain(
+      "0 ready, 1 cooling of 1",
+    );
+    expect(resting.container.querySelector("[data-harness-provider-switched-off-notice]")).toBeNull();
+    expect(resting.container.textContent).not.toContain("Claude is switched off");
+    expect(resting.container.querySelector("[data-harness-pool-select]")?.textContent).toContain("0 ready");
+    expect(resting.container.querySelector('[data-harness-preview-account="openai-codex:work"]')).not.toBeNull();
+    expect(resting.container.querySelector('[data-harness-preview-account="anthropic:work"]')).not.toBeNull();
+    resting.unmount();
   });
 });

@@ -4,16 +4,17 @@
  * Every queued input used to get three attempts, 1 s and 5 s apart. On 6 Dec 2026 a router key rotation left every
  * Claude account failing for about two minutes, and teammate messages sent in that window were dropped after six
  * seconds, with nobody told. A turn whose every model failed for a reason that passes with time (a limit, an
- * overload, a refused key someone is fixing, no usable account) now waits for minutes, bounded three ways:
+ * overload, a refused key someone is fixing, no usable account) is now kept and tried again slowly:
  *
- * - a backoff: 5 s, 15 s, 30 s, 60 s, then every 120 s;
- * - a window: no retry once the input is 10 minutes old (it still gets the ordinary three attempts first);
- * - a cap: 12 attempts at most, whatever the window says.
+ * - a backoff: 5 s, 15 s, 30 s, 60 s, then every 5 minutes until the input is an hour old, then every 15;
+ * - a window: no retry once the input is 24 hours old (it still gets the ordinary three attempts first).
  *
  * Any other failure (a refused conversation, a missing model, a broken payload) keeps the ordinary three attempts.
  * The reason is the terminal failure's own code, carried from the run (`agent.wait`'s `failoverReason`), never
  * read from its words.
  */
+
+import type { AgentRunWorkKind } from "../../infra/agent-run-work.js";
 
 /** The failover reasons that pass with time, so a queued input waits them out. */
 const OUTAGE_FAILOVER_REASONS: ReadonlySet<string> = new Set([
@@ -23,27 +24,31 @@ const OUTAGE_FAILOVER_REASONS: ReadonlySet<string> = new Set([
   "auth",
   "auth_permanent",
   "no_usable_account",
+  "model_unavailable_on_account",
   "unknown",
 ]);
 
-export const OUTAGE_RETRY_WINDOW_MS = 10 * 60_000;
-export const OUTAGE_MAX_ATTEMPTS = 12;
+export const OUTAGE_RETRY_WINDOW_MS = 24 * 60 * 60_000;
+export const SHORT_OUTAGE_WAIT = { windowMs: 10 * 60_000, maxAttempts: 12 };
+/** Above what the window allows with a pull forward at every debounce (24 h / 15 s = 5,760). */
+export const OUTAGE_MAX_ATTEMPTS = 6_000;
+/** `cooldown_until` of a row that waits out an outage: parked as for an account's reset, with no reset known. */
+export const OUTAGE_WAIT_NO_RESET = 0;
 const OUTAGE_RETRY_DELAYS_MS = [5_000, 15_000, 30_000, 60_000] as const;
-const OUTAGE_RETRY_STEADY_MS = 120_000;
 /** A pulled-forward retry spends one of the head's attempts; at most one per this long, however many rows arrive. */
 export const OUTAGE_PULL_FORWARD_DEBOUNCE_MS = 15_000;
 
 export type OutageRetryPolicy = {
   windowMs: number;
   maxAttempts: number;
-  delayMs: (attempts: number) => number;
+  delayMs: (attempts: number, ageMs: number) => number;
   pullForwardDebounceMs: number;
 };
 
 export const DEFAULT_OUTAGE_RETRY_POLICY: OutageRetryPolicy = {
   windowMs: OUTAGE_RETRY_WINDOW_MS,
   maxAttempts: OUTAGE_MAX_ATTEMPTS,
-  delayMs: (attempts) => OUTAGE_RETRY_DELAYS_MS[attempts - 1] ?? OUTAGE_RETRY_STEADY_MS,
+  delayMs: (attempts, ageMs) => OUTAGE_RETRY_DELAYS_MS[attempts - 1] ?? (ageMs < 60 * 60_000 ? 5 : 15) * 60_000,
   pullForwardDebounceMs: OUTAGE_PULL_FORWARD_DEBOUNCE_MS,
 };
 
@@ -70,6 +75,24 @@ export class SessionInputTurnFailedError extends Error {
   }
 }
 
+/**
+ * A queued turn that failed AFTER a tool call, visible assistant output, or
+ * unobservable external execution had already started: the queue must settle
+ * it without repeating it and tell the person or sending agent that it stopped
+ * partway.
+ */
+export class SessionInputTurnStoppedPartwayError extends Error {
+  readonly work: AgentRunWorkKind;
+  readonly senderAlreadyTold: boolean;
+
+  constructor(message: string, work: AgentRunWorkKind, opts?: { senderAlreadyTold?: boolean }) {
+    super(message);
+    this.name = "SessionInputTurnStoppedPartwayError";
+    this.work = work;
+    this.senderAlreadyTold = opts?.senderAlreadyTold === true;
+  }
+}
+
 /** True when the turn ended in a known-reset account cooldown wait (T-1210). */
 export function readCooldownWaitResetAtFromError(error: unknown, now: number): number | undefined {
   if (
@@ -84,10 +107,11 @@ export function readCooldownWaitResetAtFromError(error: unknown, now: number): n
 }
 
 /** True when the turn failed because no model could serve it, for a reason that passes with time. */
-export function isModelOutageFailure(error: unknown): boolean {
+export function isModelOutageFailure(error: unknown, shortWait?: boolean): boolean {
   return (
     error instanceof SessionInputTurnFailedError &&
     error.failoverReason !== undefined &&
+    !(shortWait && error.failoverReason === "model_unavailable_on_account") &&
     OUTAGE_FAILOVER_REASONS.has(error.failoverReason)
   );
 }
@@ -111,7 +135,7 @@ export function outageRetryAt(params: {
   if (now >= windowEnd && attempts >= params.ordinaryMaxAttempts) {
     return null;
   }
-  const next = now + Math.max(1, policy.delayMs(attempts));
+  const next = now + Math.max(1, policy.delayMs(attempts, now - createdAt));
   // The last try lands on the window's end rather than past it.
   return now < windowEnd ? Math.min(next, windowEnd) : next;
 }

@@ -1,12 +1,19 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Value } from "@sinclair/typebox/value";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OnboardStatus } from "../../../agents/auth-profiles/onboard-status.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../../../agents/auth-profiles/store.js";
 import { emitCatalogChanged } from "../../../agents/providers/events.js";
+import { createImport, updateImportStatus } from "../../../backup/registry.js";
+import { patchRestoreState } from "../../../backup/restore-state.js";
 import { noteConfigSourcesChanged } from "../../../config/config-source-key.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
 import { ADMIN_SCOPE, READ_SCOPE, WRITE_SCOPE } from "../../method-scopes.js";
 import { SnapshotSchema } from "../../protocol/schema/snapshot.js";
 import {
+  findPendingPreAccountRestoreImportId,
   invalidateHelloOnboardingCache,
   resolveHelloOnboardingSnapshot,
   scheduleHelloAccountProfileBackfill,
@@ -163,6 +170,119 @@ describe("resolveHelloOnboardingSnapshot", () => {
     });
     expect(readOnboardStatus).toHaveBeenCalledTimes(6);
   });
+
+  it("grants canRestoreBeforeAccount and pendingRestoreImportId only to signed-in admins with no credentials", async () => {
+    const adminParams = {
+      role: "operator",
+      scopes: [ADMIN_SCOPE, READ_SCOPE, WRITE_SCOPE],
+      deviceId: "dev-owner-1",
+      isAppSession: false,
+      isLocalRuntimeCapability: false,
+    };
+
+    expect(
+      await resolveHelloOnboardingSnapshot(adminParams, {
+        hasCredentials: () => false,
+        isOnboarded: () => false,
+        isAdminDevice: (id) => id === "dev-owner-1",
+        findPendingRestoreImportId: () => "imp-held-1",
+      }),
+    ).toEqual({
+      hasCredentials: false,
+      onboarded: false,
+      canRestoreBeforeAccount: true,
+      pendingRestoreImportId: "imp-held-1",
+    });
+
+    // Already has an account (or hosted trial/plan): never offers pre-account restore.
+    expect(
+      await resolveHelloOnboardingSnapshot(adminParams, {
+        hasCredentials: () => true,
+        isOnboarded: () => false,
+        isAdminDevice: () => true,
+        findPendingRestoreImportId: () => "imp-held-1",
+      }),
+    ).toEqual({ hasCredentials: true, onboarded: false });
+
+    // Non-owner user (not admin): gets nothing new.
+    expect(
+      await resolveHelloOnboardingSnapshot(adminParams, {
+        hasCredentials: () => false,
+        isOnboarded: () => false,
+        isAdminDevice: () => false,
+        findPendingRestoreImportId: () => "imp-held-1",
+      }),
+    ).toEqual({ hasCredentials: false, onboarded: false });
+
+    // Missing admin scope, platform caller, or CLI connection: gets nothing new.
+    for (const restricted of [
+      { ...adminParams, scopes: [READ_SCOPE, WRITE_SCOPE] },
+      { ...adminParams, isPlatformCaller: true },
+      { ...adminParams, isPlatformToken: true },
+      { ...adminParams, isLocalHostOperator: true },
+    ]) {
+      expect(
+        await resolveHelloOnboardingSnapshot(restricted, {
+          hasCredentials: () => false,
+          isOnboarded: () => false,
+          isAdminDevice: () => true,
+          findPendingRestoreImportId: () => "imp-held-1",
+        }),
+      ).toEqual({ hasCredentials: false, onboarded: false });
+    }
+  });
+
+  it("finds a pending pre-account restore only while awaiting restart or holding unreleased items", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "hello-onboarding-restore-"));
+    try {
+      setOrchestrationDbPathForTests(join(tmp, "orchestration.db"));
+      expect(findPendingPreAccountRestoreImportId()).toBeUndefined();
+
+      // Applied restore with zero held items does not hijack `/` forever.
+      const emptyHold = createImport("impempty1", "admin-1");
+      updateImportStatus(emptyHold.id, "applied");
+      patchRestoreState(emptyHold.id, {
+        phase: "done",
+        hold: { importId: emptyHold.id, createdAt: "2026-12-25T17:00:00.000Z", items: [], releasedAt: null },
+      });
+      expect(findPendingPreAccountRestoreImportId()).toBeUndefined();
+
+      // Applied restore with an unreleased hold surfaces its import id.
+      const held = createImport("impheld1", "admin-1");
+      updateImportStatus(held.id, "applied");
+      patchRestoreState(held.id, {
+        phase: "done",
+        hold: {
+          importId: held.id,
+          createdAt: "2026-12-25T17:01:00.000Z",
+          items: [{ kind: "scheduledTask", id: "task-1", name: "Morning digest" }],
+          releasedAt: null,
+        },
+      });
+      expect(findPendingPreAccountRestoreImportId()).toBe(held.id);
+
+      // A restore awaiting restart surfaces even before any hold is reconciled.
+      const restarting = createImport("imprestart1", "admin-1");
+      updateImportStatus(restarting.id, "awaiting_restart");
+      expect(findPendingPreAccountRestoreImportId()).toBe(restarting.id);
+
+      // Once awaiting_restart moves to cancelled and Go live releases the hold, nothing surfaces.
+      updateImportStatus(restarting.id, "cancelled");
+      patchRestoreState(held.id, {
+        hold: {
+          importId: held.id,
+          createdAt: "2026-12-25T17:01:00.000Z",
+          items: [{ kind: "scheduledTask", id: "task-1", name: "Morning digest" }],
+          releasedAt: "2026-12-25T17:02:00.000Z",
+        },
+      });
+      expect(findPendingPreAccountRestoreImportId()).toBeUndefined();
+    } finally {
+      closeOrchestrationDb();
+      setOrchestrationDbPathForTests(null);
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("scheduleHelloAccountProfileBackfill", () => {
@@ -248,6 +368,17 @@ describe("SnapshotSchema onboarding field", () => {
       Value.Check(SnapshotSchema, {
         ...baseSnapshot,
         onboarding: { hasCredentials: true, onboarded: true },
+      }),
+    ).toBe(true);
+    expect(
+      Value.Check(SnapshotSchema, {
+        ...baseSnapshot,
+        onboarding: {
+          hasCredentials: false,
+          onboarded: false,
+          canRestoreBeforeAccount: true,
+          pendingRestoreImportId: "imp-123",
+        },
       }),
     ).toBe(true);
   });

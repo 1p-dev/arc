@@ -319,7 +319,7 @@ export function createSessionsListTool(opts?: {
         rows.push(row);
       }
 
-      const nonOwnerReader = opts?.sandboxed === true || outsideTurn || opts?.senderIsOwner === false;
+      const nonOwnerReader = outsideTurn || opts?.senderIsOwner === false;
       await attachRecentMessages({
         targets: historyTargets,
         messageLimit,

@@ -291,7 +291,8 @@ export function resolveCallRoute(question: CallRouteQuestion, deps: CallRouteDep
     };
     return { ...route, answer: answerOf(steps, refusal), refusal };
   }
-  if (!speech.model) {
+  // A realtime call speaks with its realtime model, and the voice service reads no speech model for its cues.
+  if (!speech.model && !realtime) {
     const refusal = {
       code: "voice_no_speaking_model",
       message: speech.unfit

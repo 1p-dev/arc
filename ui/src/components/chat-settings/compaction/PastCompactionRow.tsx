@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { CompactionReportBody } from "@/components/chat/CompactionReportPanel";
 import { MODEL_ROW_HOVER_FILL } from "@/components/model-row-surface";
+import { ExpandingBody } from "@/components/ui/ExpandingBody";
 import { compactionTurnLabel, type CompactionReportRow } from "@/lib/compaction-report-rows";
 import { compactionStarterText } from "@/lib/compaction-starter";
 import { formatExactTokens } from "@/lib/exact-tokens";
@@ -34,7 +35,8 @@ export function PastCompactionRow({ row, now }: { row: CompactionReportRow; now:
         className={cn(
           "flex w-full min-w-0 items-start gap-3 px-5 py-3 text-left transition-colors focus-visible:outline-offset-[-2px]",
           // The first and last rows follow the surface's corners, so their fill never squares them off.
-          "[li:first-child>&]:rounded-t-xl [li:last-child>&:last-child]:rounded-b-xl",
+          "[li:first-child>&]:rounded-t-xl",
+          !open && "[li:last-child>&]:rounded-b-xl",
           // The house's row hover. Not its focus fill: a row pressed open keeps focus, and would stay filled as if
           // still hovered; the keyboard's ring says where focus is.
           MODEL_ROW_HOVER_FILL,
@@ -66,7 +68,7 @@ export function PastCompactionRow({ row, now }: { row: CompactionReportRow; now:
           ) : null}
         </span>
       </button>
-      {open && (
+      <ExpandingBody open={open}>
         <div id={panelId} className="pb-4 pl-12 pr-5">
           <CompactionReportBody
             completion={row.sizes ? { reduction: row.sizes } : undefined}
@@ -79,7 +81,7 @@ export function PastCompactionRow({ row, now }: { row: CompactionReportRow; now:
             }}
           />
         </div>
-      )}
+      </ExpandingBody>
     </li>
   );
 }

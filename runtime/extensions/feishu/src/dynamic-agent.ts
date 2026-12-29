@@ -70,7 +70,9 @@ export async function maybeCreateDynamicAgent(params: {
       ],
     };
 
-    await runtime.config.writeConfigFile(updatedCfg);
+    await runtime.config.writeConfigFile(updatedCfg, {
+      writerLabel: "extension/feishu.dynamic-agent-bind",
+    });
     return { created: true, updatedCfg, agentId };
   }
 
@@ -109,7 +111,10 @@ export async function maybeCreateDynamicAgent(params: {
   };
 
   // Write updated config using PluginRuntime API
-  await runtime.config.writeConfigFile(updatedCfg, { agentFileReviveIds: [agentId] });
+  await runtime.config.writeConfigFile(updatedCfg, {
+    agentFileReviveIds: [agentId],
+    writerLabel: "extension/feishu.dynamic-agent-create",
+  });
   // Settle the newly registered agent's stored record like every other registration path
   // (clears stale predecessor tool overrides / own-MCP servers and records its profile row).
   await settleNewAgentRecord(agentId);

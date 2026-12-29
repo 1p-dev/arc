@@ -277,8 +277,23 @@ describe("routing.eligibleHarnesses", () => {
       }),
     ).toBe(`Antigravity CLI runs only the models on its own list, and ${catalogued} is not on it.`);
     // A harness's own model goes by the harness's name for it, and one nobody has a name for by its ref.
-    expect(await reasonFor("claude", "antigravity/gemini-4-neon")).toBe(
-      "Claude Code cannot run Antigravity CLI's fixed-login model Gemini 4 Neon.",
+    expect(await reasonFor("claude", "antigravity/gemini-4-neon")).toBe("Gemini 4 Neon runs only in Antigravity CLI.");
+    expect(await reasonFor("arc", "antigravity/gemini-4-neon")).toBe("Gemini 4 Neon runs only in Antigravity CLI.");
+    expect(
+      await reasonFor("claude", "antigravity/gemini-4-neon", loopbackToolClient, {
+        requestedFrom: ownerSession,
+        requestedRunId: ownerRun,
+      }),
+    ).toBe("antigravity/gemini-4-neon runs only in Antigravity CLI.");
+    // The routing rule editor (no agentId) gets the same sentence without "Nothing was started."
+    const ruleRes = await callHandler({ entry: "antigravity/gemini-4-neon" }, operatorClient);
+    expect(ruleRes.ok).toBe(true);
+    const ruleHarnesses = (ruleRes.payload as { harnesses: Array<{ harness: string; reason?: string }> }).harnesses;
+    expect(ruleHarnesses.find((row) => row.harness === "claude")?.reason).toBe(
+      "Gemini 4 Neon runs only in Antigravity CLI.",
+    );
+    expect(ruleHarnesses.find((row) => row.harness === "arc")?.reason).toBe(
+      "Gemini 4 Neon runs only in Antigravity CLI.",
     );
     expect(await reasonFor("antigravity", "acme/widget-9")).toContain("and acme/widget-9 is not on it.");
   });

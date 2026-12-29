@@ -50,7 +50,7 @@ function packedFilesRule(
   found: ItemsHere,
   entities: readonly PlannedEntity[],
   placed: ReadonlyMap<string, PlacedFolder>,
-  folderHere: { inUse: boolean; agentStays: boolean },
+  folderHere: { inUse: boolean; agentStays: boolean; emptied: boolean },
 ): PlannedEntity["workspaceFiles"] {
   if (agent.operation === "create" && folderHere.agentStays) {
     return "missing";
@@ -65,7 +65,7 @@ function packedFilesRule(
     return undefined;
   }
   if (agent.operation === "create") {
-    return folderHere.inUse && !found.emptied.has(agent.sourceKey) ? "missing" : undefined;
+    return folderHere.inUse && !folderHere.emptied ? "missing" : undefined;
   }
   return items.length > 0 ? "definition" : undefined;
 }
@@ -89,11 +89,32 @@ export function withPlacements(
       const place = item.type === "memorySystem" && item.operation === "keep" ? placed.get(item.sourceKey) : undefined;
       return place !== undefined && isSamePath(place.folder, folder);
     })?.targetId;
+  /** An agent counts as coming into its emptied old folder only when placed there and not into a kept workspace. */
+  const isEmptiedHere = (entity: PlannedEntity, folder: string | undefined): boolean => {
+    if (!found.emptied.has(entity.sourceKey)) {
+      return false;
+    }
+    if (entity.type !== "agent") {
+      return true;
+    }
+    const ownFolder = found.agentWorkspaces.get(entity.sourceKey)?.ownFolder;
+    if (!folder || !ownFolder || !isSamePath(folder, ownFolder)) {
+      return false;
+    }
+    return !entities.some((other) => {
+      if (other.type !== "workspace" || other.operation !== "keep") {
+        return false;
+      }
+      const otherFolder = placed.get(other.sourceKey)?.folder;
+      return otherFolder !== undefined && isSamePath(otherFolder, folder);
+    });
+  };
   return entities.map((entity) => {
     if (!isWritten(entity)) {
       return entity;
     }
     const { folder, replaces } = placed.get(entity.sourceKey) ?? {};
+    const emptied = isEmptiedHere(entity, folder);
     const leaves = foldersLeftAlone(entity, all, placed, inUse);
     const sameFolder =
       entity.type === "agent" && folder
@@ -102,7 +123,7 @@ export function withPlacements(
     const othersThatStay = sameFolder.flatMap(({ type, id }) =>
       type === "agent" && !written.has(`agent:${id}`) ? [id] : [],
     );
-    const use = { inUse: sameFolder.length > 0, agentStays: othersThatStay.length > 0 };
+    const use = { inUse: sameFolder.length > 0, agentStays: othersThatStay.length > 0, emptied };
     const workspaceFiles = entity.type === "agent" ? packedFilesRule(entity, found, entities, placed, use) : undefined;
     const sharedWith = workspaceFiles === "missing" || leaves.includes("") ? [] : othersThatStay;
     // One that is overwritten too brings its own files, and the review names the others then (`sharedWith`).
@@ -119,7 +140,7 @@ export function withPlacements(
       ...(heldBy ? { heldBy } : {}),
       ...(replaces ? { replaces } : {}),
       ...(workspaceFiles ? { workspaceFiles } : {}),
-      ...(found.emptied.has(entity.sourceKey) ? { onlyMissing: true as const } : {}),
+      ...(emptied ? { onlyMissing: true as const } : {}),
       ...(sharedWith.length > 0 ? { sharedWith } : {}),
       ...(agentsStay.length > 0 ? { agentsStay } : {}),
       ...(entity.type === "agent" && hereByKey[entity.sourceKey] ? { agentHere: true as const } : {}),

@@ -102,7 +102,16 @@ export function A2aPairCard({
         {/* The same card every other surface draws, so the agent a notice is
             about looks the same in a chat as it does on the Connections page.
             Absent on an older entry, which renders as it always did. */}
-        {profile ? <ShareCard card={profile} direction={direction} compact className="mt-1.5" /> : null}
+        {/* No box of its own in the notice, but its size is as it was, clear edge and padding included, so the row's
+            height is too. It is moved left by that edge and padding (11px), so the face stands under the title. */}
+        {profile ? (
+          <ShareCard
+            card={profile}
+            direction={direction}
+            compact
+            className="-ml-[11px] mr-[11px] mt-1.5 border-transparent bg-transparent"
+          />
+        ) : null}
         {text ? <NoticeText className="whitespace-pre-wrap text-muted-foreground">{text}</NoticeText> : null}
         <Link
           to={target}

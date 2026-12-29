@@ -16,21 +16,15 @@
 import { isFixtureProvider } from "../canon/fixture-providers.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { AMAZON_BEDROCK_PROVIDER_ID, isBedrockConverseApi } from "./amazon-bedrock-region.js";
+import { isBedrockConverseApi } from "./amazon-bedrock-region.js";
 import { parsePinnedModelOverride } from "./auth-profiles/payer-affinity.js";
 import { sessionAccountSource } from "./auth-profiles/place-session-account.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
+import { HOST_CLOUD_PROVIDERS } from "./host-cloud-credentials.js";
 import { pinnedChoiceNeedsSignIn } from "./model-auth.js";
 import { normalizeProviderId } from "./provider-id.js";
 import { DEFAULT_ACCOUNT_POOL_ID, isHardPoolFenceId, readAccountPool } from "./routing/pools-store.js";
 import { keylessProviderServesChat } from "./routing/router.js";
-
-/** Providers that use the host's own cloud login, whatever address their entry points at. */
-const HOST_CLOUD_PROVIDERS: ReadonlySet<string> = new Set([
-  AMAZON_BEDROCK_PROVIDER_ID,
-  "google-vertex",
-  "anthropic-vertex",
-]);
 
 /** A model a local Ollama passes on to Ollama Cloud, by its tag: `kimi-k2.7-code:cloud`, `gpt-oss:120b-cloud`. */
 const OLLAMA_CLOUD_TAG = /:(?:[^:/]*-)?cloud$/iu;

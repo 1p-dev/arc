@@ -321,7 +321,10 @@ export default function AudioPlayer({
   };
 
   return (
-    <div ref={playerDivRef} className="relative flex flex-col gap-6 w-full max-w-4xl px-12 py-10">
+    <div
+      ref={playerDivRef}
+      className="relative flex flex-col gap-6 w-full max-w-4xl px-12 py-10 [container-name:audio-player] [container-type:inline-size]"
+    >
       {/* Waveform + ripple canvas + flash overlay */}
       <div ref={waveWrapRef} className="relative w-full" style={{ height: 288 }}>
         {/* Out of sight once failed: a file can fail after its wave is drawn, and the message takes the wave's place. */}
@@ -361,16 +364,16 @@ export default function AudioPlayer({
         </span>
       </div>
 
-      {/* Controls: left spacer | play centre | speed + volume right */}
-      <div className="flex items-center">
-        <div className="flex-1" />
+      {/* Controls: stacked and centred when narrow; left spacer | play centre | speed + volume right when wide */}
+      <div className="flex flex-col items-center gap-3 [@container_audio-player_(min-width:36rem)]:flex-row [@container_audio-player_(min-width:36rem)]:gap-0">
+        <div className="hidden [@container_audio-player_(min-width:36rem)]:block [@container_audio-player_(min-width:36rem)]:flex-1" />
 
         <div className="flex items-center justify-center">
           <button
             type="button"
             onClick={togglePlay}
             disabled={!ready}
-            className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow hover:bg-primary/90 transition-colors cursor-pointer disabled:opacity-40"
+            className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow hover:bg-primary/90 transition-colors cursor-pointer disabled:pointer-events-none disabled:opacity-40"
           >
             {playing
               ? <svg viewBox="0 0 24 24" fill="currentColor" style={{ width: 20, height: 20 }}><rect x="3" y="2" width="7" height="20" rx="1.5" /><rect x="14" y="2" width="7" height="20" rx="1.5" /></svg>
@@ -379,23 +382,26 @@ export default function AudioPlayer({
           </button>
         </div>
 
-        <div className="flex-1 flex items-center justify-end gap-2">
+        <div className="flex items-center justify-center gap-2 [@container_audio-player_(min-width:36rem)]:flex-1 [@container_audio-player_(min-width:36rem)]:justify-end">
           <button
             type="button"
             onClick={cycleSpeed}
             disabled={!ready}
-            className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 h-10 text-sm font-medium text-foreground shadow-sm hover:bg-accent transition-colors cursor-pointer disabled:opacity-40"
+            className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 h-10 text-sm font-medium text-foreground shadow-sm hover:bg-accent transition-colors cursor-pointer disabled:pointer-events-none disabled:opacity-40"
           >
             <CircleGauge className="h-4 w-4 text-muted-foreground" />
             {speed === 1 ? "1×" : `${speed}×`}
           </button>
 
-          <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 h-10 shadow-sm">
+          <div
+            data-disabled={ready ? undefined : ""}
+            className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 h-10 shadow-sm data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+          >
             <button
               type="button"
               onClick={toggleMute}
               disabled={!ready}
-              className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-40"
+              className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
             >
               {muted || volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
             </button>

@@ -1,9 +1,17 @@
+import { randomUUID } from "node:crypto";
+import os from "node:os";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const DISCORD_THREAD_CLOSE_STORE_PATH = path.join(
+  os.tmpdir(),
+  `player-one-discord-thread-close-sessions-${randomUUID()}.json`,
+);
 
 const hoisted = vi.hoisted(() => {
   const listSessionKeysMatching = vi.fn();
   const updateSessionStoreKeys = vi.fn();
-  const resolveStorePath = vi.fn(() => "/tmp/player-one-sessions.json");
+  const resolveStorePath = vi.fn();
   return { listSessionKeysMatching, updateSessionStoreKeys, resolveStorePath };
 });
 
@@ -78,7 +86,7 @@ describe("closeDiscordThreadSessions", () => {
     hoisted.listSessionKeysMatching.mockClear();
     hoisted.updateSessionStoreKeys.mockClear();
     hoisted.resolveStorePath.mockClear();
-    hoisted.resolveStorePath.mockReturnValue("/tmp/player-one-sessions.json");
+    hoisted.resolveStorePath.mockReturnValue(DISCORD_THREAD_CLOSE_STORE_PATH);
   });
 
   it("resets updatedAt to 0 for sessions whose key contains the threadId", async () => {

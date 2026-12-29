@@ -38,6 +38,7 @@ import { resolveChatActivitySnapshot } from "./server-methods/chat.js";
 import { sessionsHandlers } from "./server-methods/sessions.js";
 import type { GatewayRequestContext } from "./server-methods/types.js";
 import {
+  clearSessionCooldownWait,
   registerSessionCooldownWakeHandler,
   resetSessionCooldownWakesForTests,
   scheduleSessionCooldownWake,
@@ -310,6 +311,61 @@ describe("cooldown wait model-switch release, activity state, and session status
       expect(updatedEntry?.waiting).toBeUndefined();
       expect(updatedEntry?.status).not.toBe("killed");
       expect(updatedEntry?.status).not.toBe("waiting");
+    },
+  );
+
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "says that no model can answer while a message waits out an outage, and sends it at once on a routable model",
+    async () => {
+      // No account's reset is known here: only the queue's row waits.
+      await clearSessionCooldownWait(SESSION);
+      const store = createSessionInputQueueStore(getPlayerOneDb());
+      let modelsAway = true;
+      const service = createSessionInputDeliveryService({
+        store,
+        hasPersisted: () => false,
+        trySteer: () => false,
+        runTurn: async () => {
+          if (modelsAway) {
+            throw new SessionInputTurnFailedError("No account serves the model", "model_unavailable_on_account");
+          }
+        },
+        appendFailureNotice: async () => {},
+        logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+        pollMs: 60_000,
+        outageRetry: { delayMs: () => FUTURE_OFFSET_MS },
+      });
+      activeService = service;
+      service.start();
+      setGatewayComposerQueueService({
+        ...service,
+        removeComposerItem: async (params) => service.removeComposerItem(params),
+        notifySessionTurnEnded: () => {},
+      });
+      const waiting = service.deliver({
+        sessionKey: SESSION,
+        idempotencyKey: "teammate:outage-1",
+        steerMode: "defer",
+        input: { kind: "user", text: "Teammate update" },
+      });
+      await service.drainNow();
+      await service.waitForIdle();
+
+      const ctx = createContext([]);
+      const { activity } = await resolveChatActivitySnapshot(SESSION, ctx, { ownerVisibility: true });
+      expect(activity).toMatchObject({
+        state: "waiting_for_reset",
+        active: false,
+        cooldownWait: { queuedCount: 1, outage: true },
+      });
+      // No account is named: none is known to be the cause.
+      expect(activity.cooldownWait).not.toHaveProperty("account");
+
+      modelsAway = false;
+      await callSessionsPatch({ key: SESSION, model: "anthropic/claude-fable-5-2" }, ctx);
+      await service.drainNow();
+      await service.waitForIdle();
+      expect(store.get(waiting.deliveryId)).toBeUndefined();
     },
   );
 });

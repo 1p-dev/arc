@@ -18,6 +18,7 @@ import {
   recordProfileModelCooldown,
 } from "../auth-profiles.js";
 import { noteAccountResting } from "../auth-profiles/account-rest.js";
+import { isNoLimitReason } from "../auth-profiles/model-cooldowns.js";
 import { markProfileUsageCooldown } from "../auth-profiles/usage.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import { describeFailoverError, providerRefusalCode } from "../failover-error.js";
@@ -37,12 +38,8 @@ import {
   type VirtualAccountFailureTrace,
 } from "../providers/virtual-account-adapter.js";
 import { isCooldownWorthyRateLimitClassification, resolveAuthProfileFailureReason } from "./failure-signal.js";
-import { noteGenuineProviderRateLimitAsync } from "./on-failure.js";
-import {
-  classifyClientKeyRouterFailure,
-  isClientKeyRouterProvider,
-  parseRouterRetryAfterSeconds,
-} from "./router-model-cooldown.js";
+import { noteGenuineProviderRateLimitAsync, restAccountIfFullAsync } from "./on-failure.js";
+import { classifyClientKeyRouterFailure, isClientKeyRouterProvider } from "./router-model-cooldown.js";
 
 export type ProviderAccountFailureVerdict = {
   /** Canonical failover classification used by presentation and model fallback. */
@@ -123,6 +120,7 @@ const reporterDeps = {
   markProfileUsageCooldown,
   recordProfileModelCooldown,
   noteGenuineProviderRateLimitAsync,
+  restAccountIfFullAsync,
 };
 
 /**
@@ -143,6 +141,7 @@ export const providerAccountFailureTesting = {
     reporterDeps.recordProfileModelCooldown = overrides?.recordProfileModelCooldown ?? recordProfileModelCooldown;
     reporterDeps.noteGenuineProviderRateLimitAsync =
       overrides?.noteGenuineProviderRateLimitAsync ?? noteGenuineProviderRateLimitAsync;
+    reporterDeps.restAccountIfFullAsync = overrides?.restAccountIfFullAsync ?? restAccountIfFullAsync;
   },
 };
 
@@ -416,6 +415,15 @@ async function recordProviderAccountFailure(
                 // Fail-open bookkeeping; rotation still proceeds.
               });
           }
+          if (
+            !isNoLimitReason(classified.reason) &&
+            (!params.allowedBenchReasons || params.allowedBenchReasons.has("rate_limit"))
+          ) {
+            const { provider, store, agentDir, cfg } = params;
+            await reporterDeps.restAccountIfFullAsync({ provider, profileId, store, now, agentDir, cfg }).catch(() => {
+              // Fail-open bookkeeping: the refused model rests either way.
+            });
+          }
           return {
             failoverReason: "rate_limit",
             profileFailureReason: null,
@@ -533,9 +541,7 @@ async function recordProviderAccountFailure(
               profileId,
               modelId: routerClass.modelId,
               until: routerClass.retryAt,
-              ...(parseRouterRetryAfterSeconds(wireErr.headers, wireErr.message ?? "", now) !== undefined
-                ? { untilGiven: true }
-                : {}),
+              ...(routerClass.untilGiven ? { untilGiven: true } : {}),
               reason: routerClass.reason,
               traceId: options?.failureTrace?.traceId,
               upstreamError: routerClass.upstreamError,

@@ -1,16 +1,31 @@
 /** Per-folder pagination for the sidebar's folder tree. */
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { isUnreadOnlySidebarFilter, sidebarChatsListFilter, sidebarFilterScopeKey, type SidebarFilter } from "@/lib/sidebarFilter";
 import { sidebarRowVisibility, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_HIDDEN_AGENTS, SIDEBAR_HIDDEN_KEY_FRAGMENTS } from "@/lib/sidebarSessions";
 import { GatewayContext } from "@/gateway/store";
 import { chatFolderKey, chatFolderRef, type ChatFolderRef } from "@/hooks/useChatFolders";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { type FolderPageStatus } from "@/components/sidebar/recent-chats/FolderTree";
-import { SIDEBAR_PAGE, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarReadPatch, type SidebarSession, markSidebarRowsRead, markSidebarRowsReadInScope, patchSidebarRowsTitle, rowToSidebarSession, sidebarReadPatchFromIndexEvent, sidebarTitlePatchFromIndexEvent } from "./session-rows";
+import { SIDEBAR_PAGE, type SidebarChatCursor, type SessionIndexListRow, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarReadPatch, type SidebarSession, markSidebarRowsRead, markSidebarRowsReadInScope, mergeUniqueSidebarSessions, patchSidebarRowsTitle, rowToSidebarSession, sidebarProjectPatchFromIndexEvent, sidebarReadPatchFromIndexEvent, sidebarTitlePatchFromIndexEvent } from "./session-rows";
+import { readRowsUpTo } from "./sidebar-list-reads";
+import { placeSidebarFolderRow, placeSidebarRow, rowsBelowHead } from "./sidebar-row-patch";
 export type SidebarFolderPage = FolderPageStatus & {
   sessions: SidebarSession[];
   nextCursor: SidebarChatCursor | null;
 };
+/** What this hook offers the one that hears the messages (`useSidebarSessions`): the rows of every page loaded here. */
+export interface SidebarFolderRows {
+  held(sessionKey: string): SidebarSession | undefined;
+  /** Puts a row read again in its place in each folder that holds it, and names those folders. */
+  place(fresh: SidebarSession): string[];
+  remove(sessionKey: string): void;
+  /** Reads every loaded row again, but for the first pages that a whole list read brings along. False when some could not be read. */
+  refresh(): Promise<boolean>;
+}
+
+/** How long after a refusal a folder may be asked again: while it is in view it asks as soon as it may. */
+export const FOLDER_RETRY_MS = 5_000;
+
 export const EMPTY_SIDEBAR_FOLDER_PAGES: Record<string, SidebarFolderPage> = {};
 
 export function useSidebarFolderPages({
@@ -25,6 +40,7 @@ export function useSidebarFolderPages({
   prefetchedPages,
   prefetching,
   prefetchFolders,
+  rowsRef,
 }: {
   agents: { id: string }[];
   filterAgentId: string | null | undefined;
@@ -37,6 +53,8 @@ export function useSidebarFolderPages({
   prefetchedPages: Readonly<Record<string, SidebarFolderPageSeed>>;
   prefetching: boolean;
   prefetchFolders: readonly ChatFolderRef[];
+  /** Filled with this hook's rows. */
+  rowsRef?: MutableRefObject<SidebarFolderRows | null>;
 }) {
   const gw = useContext(GatewayContext);
   const filterScopeKey = sidebarFilterScopeKey(filter);
@@ -77,16 +95,11 @@ export function useSidebarFolderPages({
     const nextPages = { ...pagesRef.current };
     for (const [folderId, seed] of entries) {
       const current = nextPages[folderId];
-      const preserveTail = current?.loaded && current.sessions.length > SIDEBAR_PAGE;
-      const sessions = preserveTail
-        ? [
-            ...seed.sessions,
-            ...current.sessions
-              .slice(SIDEBAR_PAGE)
-              .filter((row) => !seed.sessions.some((head) => head.key === row.key)),
-          ]
-        : seed.sessions;
-      const nextCursor = preserveTail ? current.nextCursor : seed.nextCursor;
+      const below = current?.loaded && current.sessions.length > SIDEBAR_PAGE
+        ? rowsBelowHead(seed.sessions, seed.nextCursor, current.sessions)
+        : [];
+      const sessions = [...seed.sessions, ...below];
+      const nextCursor = below.length > 0 ? current.nextCursor : seed.nextCursor;
       nextPages[folderId] = {
         sessions,
         nextCursor,
@@ -101,13 +114,32 @@ export function useSidebarFolderPages({
       : state);
   }, [prefetchedPages, scopeKey]);
 
-  const requestPage = useCallback((folderId: string, append: boolean) => {
+  const folderOf = useCallback((folderId: string): ChatFolderRef | null => {
     const parsedFolder = chatFolderRef(folderId);
-    const folder = allProjectFolders
-      ? parsedFolder
-      : parsedFolder
-        ? parsedFolder.projectId === projectId ? parsedFolder : null
-        : { projectId, folderId };
+    if (allProjectFolders) return parsedFolder;
+    if (!parsedFolder) return { projectId, folderId };
+    return parsedFolder.projectId === projectId ? parsedFolder : null;
+  }, [allProjectFolders, projectId]);
+  const listRequest = useCallback((folder: ChatFolderRef) => ({
+    ...(filterAgentId ? { agentId: filterAgentId } : {}),
+    projectId,
+    allProjects,
+    allProjectFolders,
+    folder,
+    ...sidebarChatsListFilter(filter),
+    excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
+    excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
+    allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
+  }), [allProjectFolders, allProjects, filterAgentId, filterScopeKey, projectId]);
+  const toRows = useCallback((rows: SessionIndexListRow[]) => {
+    const { kinds, participated } = sidebarChatsListFilter(filter);
+    return rows
+      .filter((row) => sidebarRowVisibility(kinds, participated)(row.sessionKey, row.agentId, row.chatKind))
+      .map((row) => rowToSidebarSession(row, { sortByOperator: participated === true }));
+  }, [filterScopeKey]);
+
+  const requestPage = useCallback((folderId: string, append: boolean) => {
+    const folder = folderOf(folderId);
     const current = pagesRef.current[folderId];
     if (
       !folder
@@ -135,33 +167,18 @@ export function useSidebarFolderPages({
       ? { ...state, pages: { ...state.pages, [folderId]: loadingPage } }
       : state);
 
-    const agentScope = filterAgentId ? { agentId: filterAgentId } : {};
     void gw.request("sidebar.chats.list", {
-      ...agentScope,
-      projectId,
-      allProjects,
-      allProjectFolders,
-      folder,
-      ...sidebarChatsListFilter(filter),
+      ...listRequest(folder),
       limit: SIDEBAR_PAGE,
       cursor: cursor ?? undefined,
-      excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
-      excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
-      allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
-    }).then((response) => {
-      if (
-        !response.ok
-        || !response.payload
-        || activeScopeKeyRef.current !== requestScope
-      ) {
-        return;
+    }).then(async (response) => {
+      if (activeScopeKeyRef.current !== requestScope) return;
+      if (!response.ok || !response.payload) {
+        await new Promise((resolve) => setTimeout(resolve, FOLDER_RETRY_MS));
+        throw new Error("The folder's chats could not be read.");
       }
       const payload = response.payload as SidebarChatPagePayload;
-      const listFilter = sidebarChatsListFilter(filter);
-      const sortByOperator = listFilter.participated === true;
-      const added = (payload.sessions ?? [])
-        .filter((row) => sidebarRowVisibility(listFilter.kinds, listFilter.participated)(row.sessionKey, row.agentId, row.chatKind))
-        .map((row) => rowToSidebarSession(row, { sortByOperator }));
+      const added = toRows(payload.sessions ?? []);
       const previousRows = append ? (pagesRef.current[folderId]?.sessions ?? []) : [];
       const known = new Set(previousRows.map((row) => row.key));
       const nextCursor = payload.nextCursor ?? null;
@@ -187,19 +204,70 @@ export function useSidebarFolderPages({
         ? { ...state, pages: { ...state.pages, [folderId]: failedPage } }
         : state);
     });
-  }, [
-    filterAgentId,
-    gw,
-    hasAgents,
-    allProjectFolders,
-    allProjects,
-    projectId,
-    prefetchFolderSet,
-    prefetching,
-    scopeKey,
-    scopeReady,
-    filterScopeKey,
-  ]);
+  }, [folderOf, gw, hasAgents, listRequest, prefetchFolderSet, prefetching, scopeKey, scopeReady, toRows]);
+
+  const commitPages = useCallback((next: Record<string, SidebarFolderPage>) => {
+    pagesRef.current = next;
+    setScopedPages((state) => state.scopeKey === scopeKey ? { ...state, pages: next } : state);
+  }, [scopeKey]);
+  // What changed on screen while a folder is read again, in order: its answer may be older, so it is all done again on
+  // that answer. Null while none is read.
+  const sinceReadRef = useRef<Array<(rows: SidebarSession[]) => SidebarSession[]> | null>(null);
+  const alsoOnAnswer = useCallback((change: (rows: SidebarSession[]) => SidebarSession[]) => {
+    sinceReadRef.current?.push(change);
+  }, []);
+  const placeRow = useCallback((fresh: SidebarSession): string[] => {
+    alsoOnAnswer((rows) => {
+      const existing = rows.find((row) => row.key === fresh.key);
+      const leftProject = existing !== undefined && Boolean(fresh.projectId) && existing.projectId !== fresh.projectId;
+      return placeSidebarRow(rows, fresh, leftProject);
+    });
+    const result = placeSidebarFolderRow(pagesRef.current, fresh);
+    if (result.held) commitPages(result.pages);
+    return Object.keys(result.pages)
+      .filter((folderId) => result.pages[folderId].sessions.some((row) => row.key === fresh.key));
+  }, [alsoOnAnswer, commitPages]);
+  const refreshRef = useRef(0);
+  const refresh = useCallback(async () => {
+    const id = ++refreshRef.current;
+    const current = () => refreshRef.current === id && activeScopeKeyRef.current === scopeKey;
+    const stale = Object.entries(pagesRef.current)
+      .filter(([folderId, page]) => page.loaded && (page.sessions.length > SIDEBAR_PAGE || !prefetchFolderSet.has(folderId)))
+      .map(([folderId]) => folderId);
+    let done = true;
+    sinceReadRef.current = null;
+    // One folder after the other: somebody may have opened many.
+    for (const folderId of stale) {
+      const folder = folderOf(folderId);
+      if (!folder) continue;
+      sinceReadRef.current = [];
+      const wanted = () => current() ? Math.max(1, pagesRef.current[folderId]?.sessions.length ?? 0) : 0;
+      const read = await readRowsUpTo(gw, listRequest(folder), undefined, wanted).catch(() => null);
+      // A newer refresh has taken over, or the view has changed.
+      if (!current()) return true;
+      const changes = sinceReadRef.current ?? [];
+      sinceReadRef.current = null;
+      const page = pagesRef.current[folderId];
+      if (!read) done = false;
+      if (!read || !page) continue;
+      const sessions = changes.reduce((rows, change) => change(rows), mergeUniqueSidebarSessions(toRows(read.rows)));
+      commitPages({
+        ...pagesRef.current,
+        [folderId]: { ...page, sessions, nextCursor: read.nextCursor, hasMore: read.nextCursor !== null },
+      });
+    }
+    return done;
+  }, [commitPages, folderOf, gw, listRequest, prefetchFolderSet, scopeKey, toRows]);
+  if (rowsRef) {
+    rowsRef.current = {
+      held: (sessionKey) => Object.values(pagesRef.current)
+        .flatMap((page) => page.sessions)
+        .find((row) => row.key === sessionKey),
+      place: placeRow,
+      remove: (sessionKey) => removeLocal([sessionKey]),
+      refresh,
+    };
+  }
 
   const ensureFolder = useCallback(
     (folderId: string) => requestPage(folderId, false),
@@ -210,6 +278,7 @@ export function useSidebarFolderPages({
     [requestPage],
   );
   const markReadLocal = useCallback((sessionKey: string) => {
+    alsoOnAnswer((rows) => markSidebarRowsRead(rows, sessionKey, unreadOnly));
     const currentPages = pagesRef.current;
     let changed = false;
     const nextPages: Record<string, SidebarFolderPage> = {};
@@ -225,12 +294,13 @@ export function useSidebarFolderPages({
     setScopedPages((state) => state.scopeKey === scopeKey
       ? { ...state, pages: nextPages }
       : state);
-  }, [scopeKey, unreadOnly]);
+  }, [alsoOnAnswer, scopeKey, unreadOnly]);
   const markReadFromEvent = useCallback((patch: SidebarReadPatch) => {
     if ("sessionKey" in patch) {
       markReadLocal(patch.sessionKey);
       return;
     }
+    alsoOnAnswer((rows) => markSidebarRowsReadInScope(rows, patch.scope));
     let changed = false;
     const nextPages: Record<string, SidebarFolderPage> = {};
     for (const [folderId, page] of Object.entries(pagesRef.current)) {
@@ -241,8 +311,9 @@ export function useSidebarFolderPages({
     if (!changed) return;
     pagesRef.current = nextPages;
     setScopedPages((state) => state.scopeKey === scopeKey ? { ...state, pages: nextPages } : state);
-  }, [markReadLocal, scopeKey]);
+  }, [alsoOnAnswer, markReadLocal, scopeKey]);
   const patchTitleLocal = useCallback((sessionKey: string, title: string | null) => {
+    alsoOnAnswer((rows) => patchSidebarRowsTitle(rows, sessionKey, title));
     const currentPages = pagesRef.current;
     let changed = false;
     const nextPages: Record<string, SidebarFolderPage> = {};
@@ -256,7 +327,26 @@ export function useSidebarFolderPages({
     setScopedPages((state) => state.scopeKey === scopeKey
       ? { ...state, pages: nextPages }
       : state);
-  }, [scopeKey]);
+  }, [alsoOnAnswer, scopeKey]);
+
+  const removeMovedLocal = useCallback((sessionKey: string, nextProjectId: string) => {
+    alsoOnAnswer((rows) => rows.filter((row) => !(row.key === sessionKey && row.projectId !== nextProjectId)));
+    let changed = false;
+    const nextPages = Object.fromEntries(
+      Object.entries(pagesRef.current).map(([folderId, page]) => {
+        const sessions = page.sessions.filter(
+          (row) => !(row.key === sessionKey && row.projectId !== nextProjectId),
+        );
+        if (sessions.length !== page.sessions.length) changed = true;
+        return [folderId, sessions.length === page.sessions.length ? page : { ...page, sessions }];
+      }),
+    );
+    if (!changed) return;
+    pagesRef.current = nextPages;
+    setScopedPages((state) => state.scopeKey === scopeKey
+      ? { ...state, pages: nextPages }
+      : state);
+  }, [alsoOnAnswer, scopeKey]);
 
   // A loaded folder page is never refetched within its scope, so a rename made
   // anywhere (this client, the chat header, an agent, another browser) has to
@@ -268,25 +358,30 @@ export function useSidebarFolderPages({
     // is read here too, and the loaded folder rows would otherwise stay marked.
     const readPatch = sidebarReadPatchFromIndexEvent(event);
     if (readPatch) markReadFromEvent(readPatch);
-  }, [patchTitleLocal, markReadFromEvent]));
+    // Likewise a move to another project: folders belong to one project, so the
+    // chat leaves its old folder page immediately.
+    const projectPatch = sidebarProjectPatchFromIndexEvent(event);
+    if (projectPatch) removeMovedLocal(projectPatch.sessionKey, projectPatch.projectId);
+  }, [patchTitleLocal, markReadFromEvent, removeMovedLocal]));
 
   const removeLocal = useCallback((sessionKeys: Iterable<string>) => {
     const removed = new Set(sessionKeys);
     if (removed.size === 0) return;
+    alsoOnAnswer((rows) => rows.filter((row) => !removed.has(row.key)));
+    let changed = false;
     const nextPages = Object.fromEntries(
-      Object.entries(pagesRef.current).map(([folderId, page]) => [
-        folderId,
-        {
-          ...page,
-          sessions: page.sessions.filter((row) => !removed.has(row.key)),
-        },
-      ]),
+      Object.entries(pagesRef.current).map(([folderId, page]) => {
+        const sessions = page.sessions.filter((row) => !removed.has(row.key));
+        if (sessions.length !== page.sessions.length) changed = true;
+        return [folderId, sessions.length === page.sessions.length ? page : { ...page, sessions }];
+      }),
     );
+    if (!changed) return;
     pagesRef.current = nextPages;
     setScopedPages((state) => state.scopeKey === scopeKey
       ? { ...state, pages: nextPages }
       : state);
-  }, [scopeKey]);
+  }, [alsoOnAnswer, scopeKey]);
 
   const folderSessions = useMemo(
     () => Object.values(pages).flatMap((page) => page.sessions),

@@ -436,7 +436,7 @@ describe("applyManagerRuntimeControls Claude Code effort from profile chain entr
       providers: {
         "1p-provider": {
           api: "anthropic-messages",
-          models: [{ id: "claude-sonnet-5-5" }, { id: "claude-opus-5-5" }],
+          models: [{ id: "claude-sonnet-5-5" }, { id: "claude-opus-5-6" }],
         },
       },
     },
@@ -549,10 +549,10 @@ describe("applyManagerRuntimeControls Claude Code effort from profile chain entr
 
   it("sends max without clamping to high on a configured anthropic-messages Claude row", async () => {
     const sent = await applyClaudeRouted({
-      main: "claude-opus-5-5",
+      main: "claude-opus-5-6",
       provider: "1p-provider",
       profile: "claude-code",
-      ruleChain: ["1p-provider/claude-opus-5-5[max]"],
+      ruleChain: ["1p-provider/claude-opus-5-6[max]"],
     });
     expect(sent.find((entry) => entry.key === "thought_level")?.value).toBe("max");
   });

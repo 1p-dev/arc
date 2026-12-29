@@ -20,10 +20,11 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REQUIRED_SYSTEM_AGENT_IDS, SYSTEM_AGENT_TAG } from "../agents/policy/system-agents.js";
 import {
+  ensureOrchestrationSchema,
   MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
   MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
+  migrateAddColumnChecked,
 } from "./orchestration-schema.js";
-import { migrateAddColumnChecked } from "./orchestration-schema.js";
 import { closeOrchestrationDb, getOrchestrationDb, setOrchestrationDbPathForTests } from "./orchestration-store.js";
 
 const require = createRequire(import.meta.url);
@@ -201,6 +202,7 @@ describe("orchestration schema: a fresh store", () => {
     );
     expect(keys).toEqual([
       "agent_tags_seeded",
+      "built_in_away_mode_migrated",
       "flowdown_schema_version",
       "sleep_mode_urgent_no_ring_migrated",
       "store_version",
@@ -765,5 +767,177 @@ describe("orchestration schema: repairs at every open", () => {
     db.prepare("UPDATE contact_modes SET routing = ? WHERE contactId = 'c_stock' AND id = 'sleep'").run(oldStockSleep);
     db = reopen();
     expect(readRouting("c_stock").urgent).toEqual({ channels: ["push", "telegram"], strategy: "all-at-once" });
+  });
+
+  it("migrateBuiltInAwayMode adds built-in Away once for seeded installs, skips existing Away (any case), is idempotent, and leaves other modes and active mode untouched", () => {
+    const t0 = "2026-12-01T00:00:00.000Z";
+    const deskRouting = JSON.stringify({
+      urgent: { channels: ["push", "in-app"], strategy: "all-at-once" },
+      normal: { channels: ["in-app"], strategy: "all-at-once" },
+      low: { channels: ["in-app"], strategy: "all-at-once" },
+    });
+    const customAwayRouting = JSON.stringify({
+      urgent: { channels: ["telegram"], strategy: "all-at-once" },
+      normal: { channels: ["push"], strategy: "best-one" },
+      low: { channels: [], strategy: "all-at-once" },
+    });
+
+    // Case 1: Existing seeded primary operator without any Away mode gets built-in Away,
+    // while Desk, Sleep, active mode, and a teammate contact stay untouched.
+    const tmpA = mkdtempSync(join(tmpdir(), "orch-away-add-"));
+    try {
+      const dbPath = join(tmpA, "orchestration.db");
+      const openDb = () => {
+        const conn = new Sqlite(dbPath);
+        ensureOrchestrationSchema(conn);
+        return conn;
+      };
+      let db = openDb();
+      db.prepare("DELETE FROM meta WHERE key = 'built_in_away_mode_migrated'").run();
+      db.prepare(
+        `INSERT INTO contacts (id, workspaceId, listId, displayName, kind, isPrimary, metadata, createdAt, updatedAt)
+         VALUES ('op_1', 'default', 'list_main', 'Operator', 'operator', 1, NULL, ?, ?)`,
+      ).run(t0, t0);
+      db.prepare(
+        `INSERT INTO contacts (id, workspaceId, listId, displayName, kind, isPrimary, metadata, createdAt, updatedAt)
+         VALUES ('mate_1', 'default', 'list_main', 'Teammate', 'person', 0, NULL, ?, ?)`,
+      ).run(t0, t0);
+      const insertMode = db.prepare(
+        `INSERT INTO contact_modes (id, contactId, name, builtIn, routing, instructions, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      insertMode.run("mode_desk", "op_1", "Desk", 0, deskRouting, "At the desk", t0, t0);
+      insertMode.run("mode_mate", "mate_1", "Focus", 0, deskRouting, "", t0, t0);
+      db.prepare(
+        `INSERT INTO contact_active_modes (contactId, modeId, modeName, setBy, setAt, updatedAt)
+         VALUES ('op_1', 'mode_desk', 'Desk', ?, ?, ?)`,
+      ).run(JSON.stringify({ kind: "operator" }), t0, t0);
+      db.close();
+
+      db = openDb();
+      const opModes = db
+        .prepare(
+          "SELECT id, name, builtIn, routing, instructions FROM contact_modes WHERE contactId = 'op_1' ORDER BY id",
+        )
+        .all() as Array<{ id: string; name: string; builtIn: number; routing: string; instructions: string }>;
+      expect(opModes.map((m) => m.id)).toEqual(["away", "mode_desk"]);
+      const awayRow = opModes.find((m) => m.id === "away")!;
+      expect(awayRow.name).toBe("Away");
+      expect(awayRow.builtIn).toBe(1);
+      expect(awayRow.instructions).toBe("");
+      expect(JSON.parse(awayRow.routing)).toEqual({
+        urgent: { channels: ["push", "telegram", "in-app"], strategy: "all-at-once" },
+        normal: { channels: ["push", "in-app"], strategy: "all-at-once" },
+        low: { channels: ["in-app"], strategy: "all-at-once" },
+      });
+      // Desk mode and active mode are completely untouched.
+      const deskRow = opModes.find((m) => m.id === "mode_desk")!;
+      expect(deskRow.routing).toBe(deskRouting);
+      expect(deskRow.instructions).toBe("At the desk");
+      const activeRow = db
+        .prepare("SELECT modeId, modeName FROM contact_active_modes WHERE contactId = 'op_1'")
+        .get() as { modeId: string; modeName: string };
+      expect(activeRow).toEqual({ modeId: "mode_desk", modeName: "Desk" });
+      // Non-operator teammate never receives built-in Away.
+      const mateModes = db.prepare("SELECT id FROM contact_modes WHERE contactId = 'mate_1'").all() as Array<{
+        id: string;
+      }>;
+      expect(mateModes.map((m) => m.id)).toEqual(["mode_mate"]);
+
+      // Running a second time (even if the meta marker is absent) is a safe no-op.
+      db.prepare("DELETE FROM meta WHERE key = 'built_in_away_mode_migrated'").run();
+      db.close();
+      db = openDb();
+      const afterSecond = db
+        .prepare("SELECT id FROM contact_modes WHERE contactId = 'op_1' ORDER BY id")
+        .all() as Array<{ id: string }>;
+      expect(afterSecond.map((m) => m.id)).toEqual(["away", "mode_desk"]);
+
+      // Deleting Away after migration and reopening does not resurrect it.
+      db.prepare("DELETE FROM contact_modes WHERE contactId = 'op_1' AND id = 'away'").run();
+      db.close();
+      db = openDb();
+      const afterDelete = db
+        .prepare("SELECT id FROM contact_modes WHERE contactId = 'op_1' ORDER BY id")
+        .all() as Array<{ id: string }>;
+      expect(afterDelete.map((m) => m.id)).toEqual(["mode_desk"]);
+      db.close();
+    } finally {
+      rmSync(tmpA, { recursive: true, force: true });
+    }
+
+    // Case 2: Existing install that already has a custom mode named "Away" (any capitals or surrounding spaces) keeps its own.
+    for (const existingName of ["Away", "away", "AWAY", "  aWaY  "]) {
+      const tmpB = mkdtempSync(join(tmpdir(), "orch-away-existing-"));
+      try {
+        const dbPath = join(tmpB, "orchestration.db");
+        const openDb = () => {
+          const conn = new Sqlite(dbPath);
+          ensureOrchestrationSchema(conn);
+          return conn;
+        };
+        let db = openDb();
+        db.prepare("DELETE FROM meta WHERE key = 'built_in_away_mode_migrated'").run();
+        db.prepare(
+          `INSERT INTO contacts (id, workspaceId, listId, displayName, kind, isPrimary, metadata, createdAt, updatedAt)
+           VALUES ('op_1', 'default', 'list_main', 'Operator', 'operator', 1, NULL, ?, ?)`,
+        ).run(t0, t0);
+        db.prepare(
+          `INSERT INTO contact_modes (id, contactId, name, builtIn, routing, instructions, createdAt, updatedAt)
+           VALUES ('mode_custom_away', 'op_1', ?, 0, ?, 'My custom away', ?, ?)`,
+        ).run(existingName, customAwayRouting, t0, t0);
+        db.prepare(
+          `INSERT INTO contact_active_modes (contactId, modeId, modeName, setBy, setAt, updatedAt)
+           VALUES ('op_1', 'mode_custom_away', ?, ?, ?, ?)`,
+        ).run(existingName, JSON.stringify({ kind: "operator" }), t0, t0);
+        db.close();
+
+        db = openDb();
+        const modes = db
+          .prepare("SELECT id, name, builtIn, routing, instructions FROM contact_modes WHERE contactId = 'op_1'")
+          .all() as Array<{ id: string; name: string; builtIn: number; routing: string; instructions: string }>;
+        expect(modes).toEqual([
+          {
+            id: "mode_custom_away",
+            name: existingName,
+            builtIn: 0,
+            routing: customAwayRouting,
+            instructions: "My custom away",
+          },
+        ]);
+        const active = db
+          .prepare("SELECT modeId, modeName FROM contact_active_modes WHERE contactId = 'op_1'")
+          .get() as { modeId: string; modeName: string };
+        expect(active).toEqual({ modeId: "mode_custom_away", modeName: existingName });
+        db.close();
+      } finally {
+        rmSync(tmpB, { recursive: true, force: true });
+      }
+    }
+
+    // Case 3: Unseeded primary operator (no modes yet) is left empty so seeding inserts all six modes later.
+    const tmpC = mkdtempSync(join(tmpdir(), "orch-away-unseeded-"));
+    try {
+      const dbPath = join(tmpC, "orchestration.db");
+      const openDb = () => {
+        const conn = new Sqlite(dbPath);
+        ensureOrchestrationSchema(conn);
+        return conn;
+      };
+      let db = openDb();
+      db.prepare("DELETE FROM meta WHERE key = 'built_in_away_mode_migrated'").run();
+      db.prepare(
+        `INSERT INTO contacts (id, workspaceId, listId, displayName, kind, isPrimary, metadata, createdAt, updatedAt)
+         VALUES ('op_1', 'default', 'list_main', 'Operator', 'operator', 1, NULL, ?, ?)`,
+      ).run(t0, t0);
+      db.close();
+
+      db = openDb();
+      const modes = db.prepare("SELECT id FROM contact_modes WHERE contactId = 'op_1'").all();
+      expect(modes).toEqual([]);
+      db.close();
+    } finally {
+      rmSync(tmpC, { recursive: true, force: true });
+    }
   });
 });

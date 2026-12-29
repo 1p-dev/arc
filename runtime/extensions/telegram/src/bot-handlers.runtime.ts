@@ -332,18 +332,63 @@ export const registerTelegramHandlers = ({
       storePath,
       sessionKey,
     });
+    const stripTelegramModelProfileSuffix = (raw?: string): string => {
+      const trimmed = (raw ?? "").trim();
+      if (!trimmed || !trimmed.includes("@")) {
+        return trimmed;
+      }
+      const stripSuffix = (value: string): string => {
+        let cursor = value.startsWith("@") ? 1 : 0;
+        while (cursor < value.length) {
+          const at = value.indexOf("@", cursor);
+          if (at <= 0 || at >= value.length - 1) {
+            break;
+          }
+          if (value[at - 1] === "/") {
+            const nextSlash = value.indexOf("/", at + 1);
+            if (nextSlash > at + 1 && !value.slice(at + 1, nextSlash).includes(":")) {
+              cursor = nextSlash + 1;
+              continue;
+            }
+          }
+          if (/^\d{8}(?:@|$)/.test(value.slice(at + 1))) {
+            cursor = at + 9;
+            continue;
+          }
+          const before = value.slice(0, at).trim();
+          if (before && !before.endsWith("/")) {
+            return before;
+          }
+          break;
+        }
+        return value;
+      };
+      const bracketMatch =
+        /^([\s\S]*?)(\s*\[\s*(?:(?:default|off|minimal|low|medium|high|xhigh|max|adaptive)(?:\s*,\s*harness\s*=\s*(?:auto|arc|claude|codex|kimi|opencode|copilot|antigravity))?|harness\s*=\s*(?:auto|arc|claude|codex|kimi|opencode|copilot|antigravity)(?:\s*,\s*(?:default|off|minimal|low|medium|high|xhigh|max|adaptive))?)\s*\])$/i.exec(
+          trimmed,
+        );
+      if (bracketMatch) {
+        const base = bracketMatch[1].trim();
+        const strippedBase = stripSuffix(base);
+        if (strippedBase !== base) {
+          return `${strippedBase}${bracketMatch[2].trim()}`;
+        }
+      }
+      return stripSuffix(trimmed);
+    };
     if (storedOverride) {
+      const strippedModel = stripTelegramModelProfileSuffix(storedOverride.model);
       return {
         agentId: route.agentId,
         sessionEntry: entry,
         sessionKey,
         sessionId: entry?.sessionId,
         runtimeCfg,
-        model: storedOverride.provider ? `${storedOverride.provider}/${storedOverride.model}` : storedOverride.model,
+        model: storedOverride.provider ? `${storedOverride.provider}/${strippedModel}` : strippedModel,
       };
     }
     const provider = entry?.modelProvider?.trim();
-    const model = entry?.model?.trim();
+    const model = stripTelegramModelProfileSuffix(entry?.model ?? "");
     if (provider && model) {
       return {
         agentId: route.agentId,
@@ -355,13 +400,14 @@ export const registerTelegramHandlers = ({
       };
     }
     const modelCfg = runtimeCfg.agents?.defaults?.model;
+    const configuredModel = typeof modelCfg === "string" ? modelCfg : modelCfg?.primary;
     return {
       agentId: route.agentId,
       sessionEntry: entry,
       sessionKey,
       sessionId: entry?.sessionId,
       runtimeCfg,
-      model: typeof modelCfg === "string" ? modelCfg : modelCfg?.primary,
+      model: configuredModel ? stripTelegramModelProfileSuffix(configuredModel) : undefined,
     };
   };
 
@@ -1502,8 +1548,10 @@ export const registerTelegramHandlers = ({
             sessionEntry: currentSessionState.sessionEntry,
             accountChat: {
               forOwner: isChannelOwnerSender(telegramSender({ cfg: runtimeCfg, chatId, senderId })),
+              sessionKey: currentSessionState.sessionKey,
               // `isGroup` leaves channels out here; the account shows in a private chat alone.
               isGroup: callbackMessage.chat.type !== "private",
+              chatType: currentSessionState.sessionEntry?.chatType,
             },
           });
           await editMessageWithButtons(text, buttons);
@@ -1610,7 +1658,9 @@ export const registerTelegramHandlers = ({
       if (migration.migrated) {
         runtime.log?.(warn(`[telegram] Migrating group config from ${oldChatId} to ${newChatId}`));
         migrateTelegramGroupConfig({ cfg, accountId, oldChatId, newChatId });
-        await writeConfigFile(currentConfig);
+        await writeConfigFile(currentConfig, {
+          writerLabel: "extension/telegram.group-migrate",
+        });
         runtime.log?.(warn(`[telegram] Group config migrated and saved successfully`));
       } else if (migration.skippedExisting) {
         runtime.log?.(warn(`[telegram] Group config already exists for ${newChatId}; leaving ${oldChatId} unchanged`));

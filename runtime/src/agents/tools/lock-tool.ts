@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { loadConfig } from "../../config/config.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import type { LockBoardEntry } from "../../locks/board.js";
 import { lockNow } from "../../locks/service-state.js";
@@ -15,6 +16,7 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readArcTeamEntryFromStore } from "../../sessions/arc-team-store.js";
 import { readArcTeamPlace } from "../../sessions/arc-team.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
+import { checkStoppedSessionLockRelease } from "../subagent-control.js";
 import { jsonResult, ToolInputError } from "./common.js";
 import { toolErrorResult } from "./registry/tool-result.js";
 
@@ -33,7 +35,7 @@ const ACTIONS = ["claim", "wait", "release", "status", "break"] as const;
 
 const DESCRIPTION =
   "Locks across this installation on things only one session may use at a time (a test runner, a deploy target, a file one writer edits at a time), or a few at once (a machine's seats: kind shared). " +
-  "claim takes it now or says who holds it; wait takes it now or queues and wakes you when granted; release frees it or leaves the queue; status shows holders and queue; break (operator only) releases a holder with a reason. " +
+  "claim takes it now or says who holds it; wait takes it now or queues and wakes you when granted; release frees your own claim or leaves the queue, or with claim_id frees the claim of a stopped session below you; status shows holders and queue; break (operator only) releases a holder with a reason. " +
   "Pass a reason and the shortest ttl_minutes that covers the job, and release immediately when done; expired claims notify you via on_expire.";
 
 /** The tool's arguments, which a coding harness's `lock` on the Player One MCP narrows (`mcp-server/tools/session-arc.ts`). */
@@ -81,7 +83,13 @@ export const LockInput = Type.Object(
       description:
         "How you are told it timed out: wake (default) takes your next turn, interrupt joins a running one. Grants always steer a running turn or wake an idle one.",
     }),
-    claim_id: Type.Optional(Type.String({ maxLength: 64, description: "break: only this claim, from status." })),
+    claim_id: Type.Optional(
+      Type.String({
+        maxLength: 64,
+        description:
+          "break: only this claim, from status. release: the claim of a stopped session below you, from status or the stop's result.",
+      }),
+    ),
   },
   { additionalProperties: false },
 );
@@ -89,11 +97,16 @@ export const LockInput = Type.Object(
 export type LockToolContext = {
   sessionKey?: string;
   sandboxed?: boolean;
+  runId?: string;
   senderIsOwner?: boolean;
 };
 
 const NOT_OPERATOR =
   "break is the operator's: this turn does not carry the operator's authority. Ask the operator, or wait for the holder's claim to time out.";
+const NOT_ABOVE_HOLDER =
+  "Only a session above the holder can release its lock, once the holder is stopped. Ask its manager or the operator, or wait for the claim to time out.";
+const HOLDER_NOT_STOPPED =
+  "The holder isn't stopped, or its run hasn't ended yet. Stop it first, or wait for the claim to time out.";
 const SANDBOXED = "lock is not available to a sandboxed session.";
 
 function minutesLeft(at: number): number {
@@ -203,9 +216,45 @@ export function createLockTool(ctx: LockToolContext) {
           ...boardForModel(outcome.board, ownKey),
         });
       }
+      const claimId =
+        typeof params.claim_id === "string" && params.claim_id.trim() ? params.claim_id.trim() : undefined;
       if (action === "release") {
         const resource = resourceOf(params);
-        const outcome = await releaseLock(ownKey, resource);
+        if (claimId) {
+          const board = await lockStatus(resource);
+          const target = board.find((entry) => entry.id === claimId);
+          if (!target) {
+            return jsonResult({ status: "not-held", resource, ...boardForModel(board, ownKey) });
+          }
+          if (target.sessionKey !== ownKey) {
+            const checkTarget = () =>
+              checkStoppedSessionLockRelease({
+                cfg: loadConfig(),
+                callerSessionKey: ownKey,
+                targetSessionKey: target.sessionKey,
+                sandboxed: ctx.sandboxed,
+                runId: ctx.runId,
+                senderIsOwner: ctx.senderIsOwner,
+              });
+            let check = checkTarget();
+            const outcome =
+              check === "ok"
+                ? await releaseLock(target.sessionKey, resource, {
+                    claimId,
+                    heldOnly: true,
+                    canRelease: () => (check = checkTarget()) === "ok",
+                  })
+                : undefined;
+            if (!outcome || outcome.status === "refused") {
+              return toolErrorResult(
+                check === "forbidden" ? "lock_not_above_holder" : "lock_holder_active",
+                check === "forbidden" ? NOT_ABOVE_HOLDER : HOLDER_NOT_STOPPED,
+              );
+            }
+            return jsonResult({ status: outcome.status, resource, ...boardForModel(outcome.board, ownKey) });
+          }
+        }
+        const outcome = await releaseLock(ownKey, resource, claimId ? { claimId } : undefined);
         return jsonResult({ status: outcome.status, resource, ...boardForModel(outcome.board, ownKey) });
       }
       if (action === "break") {
@@ -217,8 +266,6 @@ export function createLockTool(ctx: LockToolContext) {
         if (isLockRefusal(reason)) {
           throw new ToolInputError(reason.error);
         }
-        const claimId =
-          typeof params.claim_id === "string" && params.claim_id.trim() ? params.claim_id.trim() : undefined;
         const outcome = await breakLock({ resource, reason, ...(claimId ? { claimId } : {}) });
         return jsonResult({
           status: outcome.status,

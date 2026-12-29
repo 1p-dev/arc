@@ -26,7 +26,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Cap any stale far-future cooldown timestamp (e.g. a 285-year one-off window) to 31 days. */
 const PLAYER_ONE_PLAN_MAX_REST_MS = 31 * DAY_MS;
 
-function isPlayerOnePlanUsedUpRestReason(reason: string | undefined): boolean {
+export function isPlayerOnePlanUsedUpRestReason(reason: string | undefined): boolean {
   if (isProviderStatedUsageWindowReason(reason)) {
     return true;
   }

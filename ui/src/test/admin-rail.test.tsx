@@ -208,6 +208,78 @@ describe("the Admin rail", () => {
     }
   });
 
+  it("leaves the caret in the field while the pointer goes over the quick menu's rows and away", async () => {
+    vi.useFakeTimers();
+    const field = document.createElement("input");
+    try {
+      renderMenu("/admin/accounts");
+      document.body.append(field);
+      field.focus();
+      const memory = screen.getByRole("link", { name: "Memory" });
+      fireEvent.pointerEnter(memory);
+      await act(async () => {
+        vi.advanceTimersByTime(PEEK_OPEN_MS);
+      });
+      const menu = screen.getByRole("menu");
+      const hub = within(menu).getByRole("menuitem", { name: "Memory" });
+      const engram = within(menu).getByRole("menuitem", { name: "Engram" });
+      fireEvent.pointerLeave(memory);
+      fireEvent.pointerEnter(menu);
+      fireEvent.pointerMove(hub);
+      expect(document.activeElement).toBe(field);
+      fireEvent.pointerLeave(hub);
+      expect(document.activeElement).toBe(field);
+      fireEvent.pointerMove(engram);
+      expect(document.activeElement).toBe(field);
+      fireEvent.pointerLeave(engram);
+      expect(document.activeElement).toBe(field);
+      expect(fireEvent.mouseDown(menu)).toBe(false);
+      expect(hub).toHaveClass("hover:bg-accent", "hover:text-accent-foreground");
+      expect(engram).toHaveClass("hover:bg-accent", "hover:text-accent-foreground");
+      fireEvent.pointerLeave(menu);
+      await act(async () => {
+        vi.advanceTimersByTime(PEEK_CLOSE_MS);
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(0);
+      });
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(document.activeElement).toBe(field);
+    } finally {
+      field.remove();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps keyboard focus in the quick menu when opened from the keyboard", async () => {
+    vi.useFakeTimers();
+    try {
+      renderMenu("/admin/accounts");
+      const providers = screen.getByRole("link", { name: "AI Providers" });
+      providers.focus();
+      fireEvent.keyDown(providers, { key: "ArrowDown" });
+      await act(async () => {
+        vi.advanceTimersByTime(0);
+      });
+      const menu = screen.getByRole("menu");
+      expect(menu).toContainElement(document.activeElement as HTMLElement);
+      const voice = within(menu).getByRole("menuitem", { name: "Voice" });
+      fireEvent.pointerMove(voice);
+      expect(document.activeElement).toBe(voice);
+      fireEvent.pointerLeave(voice);
+      expect(document.activeElement).toBe(menu);
+      expect(fireEvent.mouseDown(menu)).toBe(true);
+      fireEvent.keyDown(menu, { key: "Escape" });
+      await act(async () => {
+        vi.advanceTimersByTime(0);
+      });
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(document.activeElement).toBe(providers);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("ignores a touch resting on the icon: a tap is a click", async () => {
     vi.useFakeTimers();
     try {

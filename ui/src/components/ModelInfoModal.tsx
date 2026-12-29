@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Info, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
+import { QuietScroller } from "@/components/QuietScroller";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { ModelCapabilityBadges, describeModelCapabilities } from "@/components/ModelCapabilityBadges";
 import { displayModelName, formatReleaseDate, resolveProviderFamily } from "@/components/modelProviders";
@@ -17,7 +18,8 @@ import { ExtraUsageRow } from "@/components/ExtraUsageRow";
 import { UsageBar } from "@/components/UsageBar";
 import type { AccountKind } from "@/lib/accountKind";
 import { formatPoolPlanLabel } from "@/lib/accountPoolDisplay";
-import { availabilityToneClasses } from "@/lib/modelAvailability";
+import { availabilityToneClasses, isModelSwitchedOff } from "@/lib/modelAvailability";
+import { hasPoolPlacedRefusal } from "@/lib/pickerProviderState";
 import { useGateway } from "@/gateway/hooks";
 import type {
   GlobalGradeName,
@@ -255,10 +257,12 @@ function ModelGradesBlock({
   grades,
   provider,
   subscription,
+  hideCost = false,
 }: {
   grades: ModelGrades;
   provider: string;
   subscription?: boolean;
+  hideCost?: boolean;
 }) {
   const sources = useRankingSources();
   const global = grades.global;
@@ -286,8 +290,9 @@ function ModelGradesBlock({
     : [];
   const providerTiles: GradeTile[] = onProvider
     ? (() => {
-        const cost =
-          subscription === true
+        const cost = hideCost
+          ? null
+          : subscription === true
             ? // "Included" is an account kind (provided with Player One), never a cost.
               { value: "In your plan", note: "drawn from your plan" }
             : onProvider.cost === undefined
@@ -297,9 +302,11 @@ function ModelGradesBlock({
                 : { value: String(onProvider.cost), note: "from its list price" };
         return [
           { key: "power", label: "Power", value: String(onProvider.power), outOf: true, note: "at its default effort" },
-          { key: "cost", label: "Cost", value: cost.value, outOf: /^\d+$/.test(cost.value), note: cost.note },
+          ...(cost
+            ? [{ key: "cost", label: "Cost", value: cost.value, outOf: /^\d+$/.test(cost.value), note: cost.note }]
+            : []),
           { key: "speed", label: "Speed", value: String(onProvider.speed), outOf: true, note: "at its quickest setting" },
-          ...(onProvider.relativeCost !== undefined
+          ...(!hideCost && onProvider.relativeCost !== undefined
             ? [
                 {
                   key: "relative-cost",
@@ -371,6 +378,7 @@ export function ModelInfoModal({
   model,
   subscription: subscriptionProp,
   accountKind,
+  offInArc = false,
   onClose,
   container,
 }: {
@@ -384,6 +392,8 @@ export function ModelInfoModal({
    *  or "Included"), read by the caller off the same row (accountKindFor in
    *  lib/providerAccountKind); shown beside the provider's name. */
   accountKind?: AccountKind;
+  /** True when the picker group's placed account is switched off in Arc. */
+  offInArc?: boolean;
   onClose: () => void;
   /**
    * Where to portal the modal. The page body by default. Pass the open sheet's
@@ -395,7 +405,12 @@ export function ModelInfoModal({
   container?: Element | null;
 }) {
   const meta = model;
-  const subscription = subscriptionProp ?? accountKind === "subscription";
+  const switchedOff = isModelSwitchedOff(model);
+  const rowOffInArc = offInArc && !model.servedBy && (hasPoolPlacedRefusal(model) || switchedOff);
+  const rowRefusedWithoutPlaced =
+    offInArc && !model.servedBy && Boolean(model.servingRefusal) && !hasPoolPlacedRefusal(model);
+  const hideCost = rowOffInArc || rowRefusedWithoutPlaced;
+  const subscription = !hideCost && (subscriptionProp ?? accountKind === "subscription");
   const routing = useRoutingApi();
   // Both the Ignored lookup below and setModelIgnored use this one value, so
   // the read and the write cannot disagree. Idempotent per #491: a model id
@@ -434,7 +449,7 @@ export function ModelInfoModal({
   const details = describeModelCapabilities({
     capabilities: model.capabilities,
     recommended: model.recommended,
-    accountKind,
+    accountKind: hideCost ? undefined : accountKind,
   });
 
   useEffect(() => {
@@ -506,7 +521,7 @@ export function ModelInfoModal({
         className="relative flex w-full max-w-lg max-h-[85vh] flex-col overflow-hidden bg-card border border-border rounded-xl shadow-xl animate-in fade-in zoom-in-95 duration-150"
       >
         <div className="flex shrink-0 items-center gap-2 px-5 py-3.5 border-b border-border bg-card">
-          <span className="inline-flex w-7 h-7 rounded-full bg-brand-icon/12 items-center justify-center">
+          <span className="inline-flex w-7 h-7 rounded-full bg-brand-icon/[0.12] items-center justify-center">
             <Info className="w-4 h-4 text-brand-icon" strokeWidth={2.25} />
           </span>
           <span id={titleId} className="text-[15px] font-bold text-foreground flex-1 truncate">
@@ -523,10 +538,11 @@ export function ModelInfoModal({
           </button>
         </div>
 
-        <div
+        <QuietScroller
           ref={scrollRef}
           onScroll={syncContentBelowFooter}
-          className="min-h-0 flex-1 overflow-y-auto p-5 space-y-4"
+          frameClassName="flex-auto"
+          className="overflow-y-auto p-5 space-y-4"
         >
           <div className="flex items-center gap-1.5 flex-wrap">
             <ModelCapabilityBadges capabilities={model.capabilities} recommended={model.recommended} />
@@ -541,6 +557,15 @@ export function ModelInfoModal({
             <dd className="flex flex-wrap items-center gap-1.5 text-foreground" data-model-info-provider>
               {resolveProviderFamily(model.provider).label}
               <AccountKindLabel kind={accountKind} />
+              {rowOffInArc && (
+                <span
+                  data-model-info-off-in-arc
+                  title="The placed account for this group is switched off in Arc. Turn it back on in Admin → Accounts & Pools."
+                  className={`shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-md ${availabilityToneClasses("intent")}`}
+                >
+                  Off in Arc
+                </span>
+              )}
             </dd>
             <dt className="text-muted-foreground">Context window</dt>
             <dd className="text-foreground">
@@ -558,8 +583,29 @@ export function ModelInfoModal({
             )}
           </dl>
 
+          {(rowOffInArc || rowRefusedWithoutPlaced) && (
+            <div
+              data-model-info-status
+              className="space-y-1 rounded-lg border border-border bg-muted/30 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground"
+            >
+              {rowOffInArc ? (
+                <>
+                  {switchedOff && <p>{model.verdict?.explanation?.trim() || "Switched off for chat."}</p>}
+                  <p>Off in Arc. Switch it on in Accounts to use it.</p>
+                </>
+              ) : (
+                <p>{model.servingRefusal?.message}</p>
+              )}
+            </div>
+          )}
+
           {model.grades && (
-            <ModelGradesBlock grades={model.grades} provider={model.provider} subscription={subscription} />
+            <ModelGradesBlock
+              grades={model.grades}
+              provider={model.provider}
+              subscription={subscription}
+              hideCost={hideCost}
+            />
           )}
 
           {meta?.description && (
@@ -578,7 +624,7 @@ export function ModelInfoModal({
           )}
 
           <ProviderUsageMeters provider={model.provider} />
-        </div>
+        </QuietScroller>
         {/* Held at the modal's bottom edge so it stays reachable however far
             the body scrolls -- the usage meters made this modal long enough
             that the control was scrolling out of sight. It is a flex row of

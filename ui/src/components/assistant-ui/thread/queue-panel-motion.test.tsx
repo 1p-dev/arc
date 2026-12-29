@@ -1,12 +1,15 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useEasedHeight } from "./queue-panel-motion";
+import { selfRemainder } from "@/lib/self-moving-height";
+import { useEasedHeight, useQueueFrame } from "./queue-panel-motion";
 
-const motion = vi.hoisted(() => ({ tweens: [] as { from: number; to: number; stop: () => void; onUpdate: (value: number) => void }[] }));
+const motion = vi.hoisted(() => ({
+  tweens: [] as { from: number; to: number; delay?: number; stop: () => void; onUpdate: (value: number) => void }[],
+}));
 vi.mock("@/components/ui-cards/components/motion", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/ui-cards/components/motion")>()),
-  tween: (from: number, to: number, options: { onUpdate: (value: number) => void }) => {
-    const move = { from, to, stop: vi.fn(), onUpdate: options.onUpdate };
+  tween: (from: number, to: number, options: { delay?: number; onUpdate: (value: number) => void }) => {
+    const move = { from, to, delay: options.delay, stop: vi.fn(), onUpdate: options.onUpdate };
     motion.tweens.push(move);
     return move;
   },
@@ -46,17 +49,63 @@ describe("useEasedHeight", () => {
     expect(boxWhenRead[0]).toBe("56px");
   });
 
-  it("keeps the last row for a moment under reduced motion, until a joining message's bubble is drawn", () => {
-    vi.useFakeTimers();
+  it("closes immediately under reduced motion once the queue empties", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
     vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
       return Number(this.dataset.rows ?? 0) * 28;
     });
     const { rerender, getByTestId } = render(<Panel rows={["a"]} />);
     rerender(<Panel rows={[]} />);
-    expect(getByTestId("box").style.height).toBe("28px");
-    act(() => void vi.advanceTimersByTime(50));
     expect(getByTestId("box").style.height).toBe("0px");
+    expect(motion.tweens).toHaveLength(0);
+  });
+
+  it("defers a shrinking tween to the frame's ResizeObserver with no fixed delay, and cancels if interrupted", () => {
+    const callbacks: Array<() => void> = [];
+    const disconnect = vi.fn();
+    class FakeResizeObserver {
+      callback: () => void;
+      constructor(cb: () => void) {
+        this.callback = cb;
+      }
+      observe() {
+        callbacks.push(this.callback);
+      }
+      unobserve() {}
+      disconnect() {
+        disconnect();
+      }
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.rows === undefined ? Number.parseFloat(this.style.height) || 0 : Number(this.dataset.rows) * 28;
+    });
+
+    const { rerender, getByTestId, unmount } = render(<Panel rows={["a"]} />);
+    rerender(<Panel rows={[]} />);
+    // Held at its drawn height until the frame's ResizeObserver runs alongside row-glide.
+    expect(getByTestId("box").style.height).toBe("28px");
+    expect(motion.tweens).toHaveLength(0);
+    expect(callbacks).toHaveLength(1);
+
+    act(() => callbacks[0]!());
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(motion.tweens).toHaveLength(1);
+    expect(motion.tweens[0]).toMatchObject({ from: 28, to: 0, delay: undefined });
+
+    // Fractional tween updates record a sub-pixel remainder that clears when the tween stops.
+    act(() => motion.tweens[0]!.onUpdate(0.39));
+    expect(selfRemainder(document.body, getByTestId("box"), true)).toBeCloseTo(-0.39, 6);
+
+    // Interrupted before a second shrink's observer fires: clears remainder and disconnects without starting a stale tween.
+    rerender(<Panel rows={["a", "b"]} />);
+    expect(selfRemainder(document.body, getByTestId("box"), true)).toBe(0);
+    act(() => motion.tweens[1]!.onUpdate(56));
+    rerender(<Panel rows={["a"]} />);
+    expect(callbacks).toHaveLength(2);
+    unmount();
+    act(() => callbacks[1]!());
+    expect(motion.tweens).toHaveLength(2);
   });
 
   it("goes on with a move when the same rows come again, and starts a new one for another height", () => {
@@ -77,5 +126,21 @@ describe("useEasedHeight", () => {
     expect(motion.tweens.map(({ from, to }) => [from, to])).toEqual([[0, 28], [13, 56]]);
     unmount();
     expect(motion.tweens[1].stop).toHaveBeenCalledTimes(1);
+  });
+});
+
+function FrameProbe({ count }: { count: number }) {
+  const { framedCount, closing } = useQueueFrame(count);
+  return <div data-testid="frame" data-count={framedCount} data-closing={String(closing)} />;
+}
+
+describe("useQueueFrame", () => {
+  it("drops the queue frame immediately under reduced motion", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+    const { rerender, getByTestId } = render(<FrameProbe count={1} />);
+    expect(getByTestId("frame")).toHaveAttribute("data-count", "1");
+    rerender(<FrameProbe count={0} />);
+    expect(getByTestId("frame")).toHaveAttribute("data-count", "0");
+    expect(getByTestId("frame")).toHaveAttribute("data-closing", "false");
   });
 });

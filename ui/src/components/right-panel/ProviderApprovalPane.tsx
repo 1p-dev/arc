@@ -20,9 +20,9 @@ interface ProviderApprovalPaneProps {
 }
 
 const CHECK_STYLE: Record<ProviderApprovalCheck["severity"], string> = {
-  pass: "text-[hsl(var(--status-done))]",
-  warn: "text-[hsl(var(--status-warn))]",
-  block: "text-rose-700",
+  pass: "text-[hsl(var(--tone-success-fg))]",
+  warn: "text-[hsl(var(--tone-warning-fg))]",
+  block: "text-[hsl(var(--tone-danger-fg))]",
 };
 
 export default function ProviderApprovalPane({ providerId, onClose }: ProviderApprovalPaneProps) {
@@ -113,7 +113,7 @@ export default function ProviderApprovalPane({ providerId, onClose }: ProviderAp
             Loading provider approval...
           </div>
         ) : error ? (
-          <div className="rounded-xl border border-rose-500/30 bg-rose-500/8 px-3 py-2 text-sm text-rose-700">
+          <div className="rounded-xl border border-rose-500/30 bg-rose-500/[0.08] px-3 py-2 text-sm text-[hsl(var(--tone-danger-fg))]">
             {error}
           </div>
         ) : approval && provider ? (
@@ -224,9 +224,9 @@ export default function ProviderApprovalPane({ providerId, onClose }: ProviderAp
 }
 
 function CheckIcon({ severity }: { severity: ProviderApprovalCheck["severity"] }) {
-  if (severity === "pass") return <CheckCircle2 className="mt-0.5 h-4 w-4 text-[hsl(var(--status-done))]" />;
-  if (severity === "warn") return <AlertTriangle className="mt-0.5 h-4 w-4 text-[hsl(var(--status-warn))]" />;
-  return <XCircle className="mt-0.5 h-4 w-4 text-rose-600" />;
+  if (severity === "pass") return <CheckCircle2 className="mt-0.5 h-4 w-4 text-[hsl(var(--tone-success-fg))]" />;
+  if (severity === "warn") return <AlertTriangle className="mt-0.5 h-4 w-4 text-[hsl(var(--tone-warning-fg))]" />;
+  return <XCircle className="mt-0.5 h-4 w-4 text-[hsl(var(--tone-danger-fg))]" />;
 }
 
 function ApprovalInfo({ label, values, empty }: { label: string; values: string[]; empty: string }) {

@@ -30,6 +30,29 @@ function prefersReducedMotion(): boolean {
     : false;
 }
 
+export function AutoSendSendingPill({
+  onCancel,
+  testId = "dictation-sending-countdown",
+  title = "Tap to cancel auto send and keep your text",
+}: { onCancel: () => void; testId?: string; title?: string }) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={onCancel}
+      aria-label="Cancel auto send"
+      title={title}
+      className="pointer-events-auto flex items-center gap-1.5 whitespace-nowrap rounded-full bg-sidebar-primary px-2.5 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-sidebar-primary/80"
+    >
+      <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-primary [corner-shape:round] motion-reduce:animate-none" aria-hidden="true" />
+      <span role="status" aria-live="polite" className="inline-flex items-center gap-1.5">
+        <span>Sending…</span>
+        <span className="text-[11px] text-muted-foreground">Tap to cancel</span>
+      </span>
+    </button>
+  );
+}
+
 export interface DictationVuPillProps {
   phase: LiveDictationPhase;
   session: LiveDictationSessionInfo | null;
@@ -166,69 +189,67 @@ export function DictationVuPill({
       </button>
 
       {autoSendCountdownActive ? (
-        <button
-          type="button"
-          data-testid="dictation-sending-countdown"
-          onClick={onCancelAutoSend ?? onStop}
-          aria-label="Cancel auto send"
-          title="Tap to cancel auto send and keep your text"
-          className="flex items-center gap-1.5 rounded-full bg-sidebar-primary px-2.5 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-sidebar-primary/80"
-        >
-          <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-primary [corner-shape:round] motion-reduce:animate-none" aria-hidden="true" />
-          <span>Sending…</span>
-          <span className="text-[11px] text-muted-foreground">Tap to cancel</span>
-        </button>
-      ) : (
-        <ComposerActionTooltip
-          icon={continueListeningActive ? <Repeat2 className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-          title={continueListeningActive ? "Listening (Continue listening)" : "Dictating"}
-          description={tooltipDescription}
-        >
-          <div
-            className="flex items-center gap-1.5 px-0.5 text-foreground"
-            role="status"
-            aria-live="polite"
-            aria-label={tooltipDescription}
-            title={tooltipDescription}
+        <AutoSendSendingPill onCancel={onCancelAutoSend ?? onStop} />
+      ) : null}
+      <div className={cn("relative", autoSendCountdownActive && "hidden")}>
+        {!autoSendCountdownActive ? (
+          <ComposerActionTooltip
+            icon={continueListeningActive ? <Repeat2 className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            title={continueListeningActive ? "Listening (Continue listening)" : "Dictating"}
+            description={tooltipDescription}
           >
-            <span
-              data-testid="dictation-live-dot"
-              className={cn(
-                "h-1.5 w-1.5 shrink-0 rounded-full bg-destructive [corner-shape:round]",
-                phase === "connecting" && "animate-pulse motion-reduce:animate-none",
-              )}
-              aria-hidden="true"
-            />
-            {continueListeningActive ? (
-              <>
-                <Repeat2
-                  data-testid="dictation-loop-indicator"
-                  className="h-3 w-3 shrink-0 text-muted-foreground"
-                  aria-label="Continue listening active"
-                />
-                <span
-                  data-testid="dictation-listening-label"
-                  className="text-xs font-medium leading-none text-foreground"
-                >
-                  Listening
-                </span>
-              </>
-            ) : null}
-            <canvas
-              ref={canvasRef}
-              data-testid="dictation-vu-canvas"
-              style={{ width: canvasWidth, height: maxBarPx }}
-              className="block shrink-0 text-destructive"
-              aria-hidden="true"
-            />
-          </div>
-        </ComposerActionTooltip>
-      )}
+            <span className="absolute inset-0" />
+          </ComposerActionTooltip>
+        ) : null}
+        <div
+          className="flex items-center gap-1.5 px-0.5 text-foreground"
+          role={autoSendCountdownActive ? undefined : "status"}
+          aria-live={autoSendCountdownActive ? undefined : "polite"}
+          aria-hidden={autoSendCountdownActive || undefined}
+          aria-label={tooltipDescription}
+          title={tooltipDescription}
+        >
+          {!autoSendCountdownActive ? (
+            <>
+              <span
+                data-testid="dictation-live-dot"
+                className={cn(
+                  "h-1.5 w-1.5 shrink-0 rounded-full bg-destructive [corner-shape:round]",
+                  phase === "connecting" && "animate-pulse motion-reduce:animate-none",
+                )}
+                aria-hidden="true"
+              />
+              {continueListeningActive ? (
+                <>
+                  <Repeat2
+                    data-testid="dictation-loop-indicator"
+                    className="h-3 w-3 shrink-0 text-muted-foreground"
+                    aria-label="Continue listening active"
+                  />
+                  <span
+                    data-testid="dictation-listening-label"
+                    className="text-xs font-medium leading-none text-foreground"
+                  >
+                    Listening
+                  </span>
+                </>
+              ) : null}
+            </>
+          ) : null}
+          <canvas
+            ref={canvasRef}
+            data-testid="dictation-vu-canvas"
+            style={{ width: canvasWidth, height: maxBarPx }}
+            className="block shrink-0 text-destructive"
+            aria-hidden="true"
+          />
+        </div>
+      </div>
 
       <button
         type="button"
         onClick={onStop}
-        disabled={phase === "stopping"}
+        disabled={phase === "stopping" && !autoSendCountdownActive}
         aria-label="Stop dictating"
         title="Stop dictating (keeps text)"
         className={cn(

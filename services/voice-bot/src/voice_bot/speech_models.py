@@ -29,6 +29,17 @@ OPENAI_STT_SERVER_VAD = frozenset({"gpt-transcribe"})
 # since 1.16.0 (#12).
 OPENAI_REALTIME = "gpt-realtime-2.1"
 
+# What speaks a call's OpenAI replies and connection cues, whatever speech
+# model the session names: OpenAI shuts its speech endpoint's models
+# (gpt-4o-mini-tts, tts-1, tts-1-hd) down on 6 January 2027, and names this one,
+# on the Realtime API, as the replacement for all three.
+OPENAI_REPLY_TTS = "gpt-realtime-2.1-mini"
+
+# The speech endpoint's voices the Realtime API does not have, each with the
+# one that speaks in its place. OpenAI names no replacements, so these are our
+# choice; it recommends marin and cedar for quality.
+OPENAI_REPLACED_VOICES = {"fable": "ballad", "nova": "marin", "onyx": "cedar"}
+
 
 def openai_stt_model(requested: str | None) -> str:
     """The transcription model for a chained OpenAI call: the session's, when a server-VAD session takes it."""
@@ -44,6 +55,12 @@ def openai_realtime_input_transcription_model(requested: str | None) -> str:
     transcription default.
     """
     return requested if requested in OPENAI_STT_SERVER_VAD else OPENAI_STT
+
+
+def openai_reply_voice(requested: str | None) -> str:
+    """The voice that speaks an OpenAI reply: the session's, or the one in place of a voice OpenAI ended."""
+    voice = (requested or "alloy").strip().lower()
+    return OPENAI_REPLACED_VOICES.get(voice, voice)
 
 
 def openai_realtime_model(requested: str | None) -> str:

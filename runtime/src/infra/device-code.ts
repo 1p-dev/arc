@@ -53,6 +53,13 @@ export const DEVICE_CODE_CONFIRMATION_DIGITS = 6;
 export const DEVICE_CODE_PLATFORMS = ["windows", "macos", "linux", "browser", "ios", "android"] as const;
 export type DeviceCodePlatform = (typeof DEVICE_CODE_PLATFORMS)[number];
 
+/** The desktop companion platforms, which listen on a loopback port. */
+export const DEVICE_CODE_DESKTOP_PLATFORMS: readonly DeviceCodePlatform[] = ["windows", "macos", "linux"];
+
+export function isDesktopPlatform(platform: DeviceCodePlatform): boolean {
+  return DEVICE_CODE_DESKTOP_PLATFORMS.includes(platform);
+}
+
 /** The platforms that are a phone app, which is the only thing the app's address is for. */
 export const DEVICE_CODE_PHONE_PLATFORMS: readonly DeviceCodePlatform[] = ["ios", "android"];
 
@@ -218,7 +225,8 @@ export function deviceCodeGrantFor(params: {
   if (!url) {
     return [...NODE_ONLY_GRANT];
   }
-  const toACompanion = isLoopbackUrl(url) && !landsOnInstance(url, params.ownOrigin);
+  const toACompanion =
+    isDesktopPlatform(params.platform) && isLoopbackUrl(url) && !landsOnInstance(url, params.ownOrigin);
   const toTheExtension = params.platform === "browser" && isSelfReturnRedirect(params.redirectUri, params.ownOrigin);
   const toThePhoneApp = isPhonePlatform(params.platform) && isAppRedirect(params.redirectUri);
   return toACompanion || toTheExtension || toThePhoneApp ? [...DEVICE_CODE_MINTS] : [...NODE_ONLY_GRANT];

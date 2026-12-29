@@ -143,6 +143,43 @@ describe("parseTerminalModelFailure", () => {
     expect(parsed?.resetAt).toBe(resetAt);
     expect(parsed?.attempts[0]?.until).toBe(resetAt);
   });
+
+  it("preserves drain refusal facts on attempts and ignores non-boolean values", () => {
+    const parsed = parseTerminalModelFailure({
+      reason: "gateway_restarting",
+      title: "Arc is stopping",
+      message: "It can't take new messages right now. Send it again when Arc is running.",
+      action: { label: "Back to the chat", path: "/" },
+      attempts: [
+        {
+          provider: "sample-provider",
+          model: "sample-model",
+          error: "Gateway is draining",
+          reason: "gateway_restarting",
+          drainCause: "stop",
+          messageHeld: false,
+          nothingRan: true,
+        },
+        {
+          provider: "sample-provider",
+          model: "sample-model",
+          error: "Gateway is draining",
+          reason: "gateway_restarting",
+          drainCause: 42,
+          messageHeld: "no",
+          nothingRan: "yes",
+        },
+      ],
+    });
+    expect(parsed?.attempts[0]).toMatchObject({
+      drainCause: "stop",
+      messageHeld: false,
+      nothingRan: true,
+    });
+    expect(parsed?.attempts[1]?.drainCause).toBeUndefined();
+    expect(parsed?.attempts[1]?.messageHeld).toBeUndefined();
+    expect(parsed?.attempts[1]?.nothingRan).toBeUndefined();
+  });
 });
 
 describe("classifyLLMError — transcript corruption", () => {

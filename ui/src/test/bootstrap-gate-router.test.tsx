@@ -21,6 +21,7 @@ import { BrowserRouter, MemoryRouter, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BootstrapGate, isBootstrapBypassPath } from "@/components/setup/BootstrapGate";
+import { useBootstrapOnboarded } from "@/contexts/BootstrapOnboardedContext";
 import { GatewayContext } from "@/gateway/store";
 
 const mocks = vi.hoisted(() => ({
@@ -165,18 +166,38 @@ describe("BootstrapGate bypass routes and explicit kickoff retry (T-1208)", () =
     "/admin/backups",
     "/admin/backups/restore",
   ])("passes %s through BootstrapGate during onboarding without mounting BootstrapChat or calling kickoff", async (route) => {
+    function OnboardedProbe() {
+      return <div data-testid="app" data-onboarded={String(useBootstrapOnboarded())}>app</div>;
+    }
     const { gw } = renderInAppRouter(
       <BootstrapGate>
-        <div data-testid="app">app</div>
+        <OnboardedProbe />
       </BootstrapGate>,
       false,
       { initialEntries: [route] },
     );
 
-    expect(await screen.findByTestId("app")).toBeInTheDocument();
+    const app = await screen.findByTestId("app");
+    expect(app).toHaveAttribute("data-onboarded", "false");
     expect(screen.queryByTestId("bootstrap-chat")).not.toBeInTheDocument();
     await waitFor(() => expect(gw.request).toHaveBeenCalledWith("onboarding.status", {}));
+    expect(app).toHaveAttribute("data-onboarded", "false");
     expect(gw.request.mock.calls.map(([method]) => method)).not.toContain("onboarding.kickoff");
+  });
+
+  it("reports onboarded=true on bypass routes once the server confirms onboarding is complete", async () => {
+    function OnboardedProbe() {
+      return <div data-testid="app" data-onboarded={String(useBootstrapOnboarded())}>app</div>;
+    }
+    renderInAppRouter(
+      <BootstrapGate>
+        <OnboardedProbe />
+      </BootstrapGate>,
+      true,
+      { initialEntries: ["/admin/backups/restore"] },
+    );
+
+    await waitFor(() => expect(screen.getByTestId("app")).toHaveAttribute("data-onboarded", "true"));
   });
 
   it("still blocks non-bypass admin routes during onboarding", async () => {

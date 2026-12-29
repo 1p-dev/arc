@@ -12,7 +12,7 @@ export interface SidebarPageRowMenuProps {
 }
 
 /**
- * Right-click context menu for an own configurable page row in the sidebar:
+ * Right-click context menu for an own configurable page row in Compact Sidebar:
  * Edit page, Hide from sidebar, and Delete page (which opens DeletePageAlertDialog).
  */
 export function SidebarPageRowMenu({

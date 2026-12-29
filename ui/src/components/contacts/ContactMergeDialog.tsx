@@ -184,7 +184,7 @@ export function ContactMergeDialog({
                   autoComplete="off"
                 />
               </div>
-              <ul className="max-h-72 overflow-y-auto rounded-md border border-border divide-y divide-border" aria-label="Contacts to merge into" aria-busy={searching}>
+              <ul className="max-h-72 overflow-y-auto border-y border-[hsl(var(--divider))] divide-y divide-[hsl(var(--divider))]" aria-label="Contacts to merge into" aria-busy={searching}>
                 {candidates.length === 0 ? (
                   <li className="px-3 py-2 text-xs text-muted-foreground">
                     {searching ? "Searching…" : "No other contact matches."}
@@ -194,7 +194,7 @@ export function ContactMergeDialog({
                     <button
                       type="button"
                       onClick={() => setTarget(row)}
-                      className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted"
+                      className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted focus-visible:outline-offset-[-2px]"
                       data-merge-candidate={row.id}
                     >
                       <ContactFace contact={row} className="h-7 w-7 shrink-0 rounded-full object-cover" />

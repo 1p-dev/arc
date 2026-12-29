@@ -52,9 +52,11 @@ export function pageIdFromSidebarNavKey(key: string): string | null {
 
 // Last pages snapshot so a remounted sidebar draws its own page rows immediately while refreshing.
 let lastSidebarPages: AppPage[] = [];
+let lastSidebarPagesRead = false;
 
 export function resetSidebarPagesSnapshotForTests(): void {
   lastSidebarPages = [];
+  lastSidebarPagesRead = false;
 }
 
 /**
@@ -66,19 +68,29 @@ export function useSidebarPages() {
   const { status } = useGatewayStatus();
   const { enabled, allProjects, scopeProjectId } = useProject();
   const [pages, setPages] = useState<AppPage[]>(lastSidebarPages);
+  /** The pages have been asked for and answered, if only with a refusal. */
+  const [pagesRead, setPagesRead] = useState(lastSidebarPagesRead);
 
   useEffect(() => {
     if (status !== "connected") return;
     let current = true;
+    const done = () => {
+      lastSidebarPagesRead = true;
+      setPagesRead(true);
+    };
     const read = () => {
       gateway.request(APPS_PAGES_LIST, {}).then(
         (res) => {
-          if (!current || !res.ok) return;
-          lastSidebarPages = readAppPages(res.payload);
-          setPages(lastSidebarPages);
+          if (!current) return;
+          if (res.ok) {
+            lastSidebarPages = readAppPages(res.payload);
+            setPages(lastSidebarPages);
+          }
+          done();
         },
         () => {
-          /* keep existing menu rows; the next change or reconnect reads again */
+          // Keep existing menu rows; the next change or reconnect reads again.
+          if (current) done();
         },
       );
     };
@@ -127,5 +139,5 @@ export function useSidebarPages() {
     [gateway],
   );
 
-  return { pages, pagesById, nodes, updatePage, deletePage };
+  return { pages, pagesById, nodes, pagesRead, updatePage, deletePage };
 }

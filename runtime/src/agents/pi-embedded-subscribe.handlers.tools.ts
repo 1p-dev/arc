@@ -3,6 +3,7 @@ import { toolCallOnlyReads } from "../canon/tool-call-only-reads.js";
 import { resolveGenericPluginHookRunner } from "../engram/runtime-policy.js";
 import { appendSystemEntry } from "../gateway/system-entry.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
+import { noteAgentRunWorkStarted } from "../infra/agent-run-work.js";
 import {
   buildExecApprovalPendingReplyPayload,
   buildExecApprovalUnavailableReplyPayload,
@@ -379,6 +380,7 @@ export async function handleToolExecutionStart(
   evt: AgentEvent & { toolName: string; toolCallId: string; args: unknown },
 ) {
   noteTurnActed(ctx.params.runId);
+  noteAgentRunWorkStarted(ctx.params.runId, "tool");
   // Flush pending block replies to preserve message boundaries before tool execution.
   ctx.flushBlockReplyBuffer();
   if (ctx.params.onBlockReplyFlush) {

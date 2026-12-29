@@ -23,7 +23,7 @@ vi.mock("../agents/model-catalog.js", async (importOriginal) => ({
   loadModelCatalog: async () => CATALOG,
 }));
 
-import { handleModelsCommand } from "./reply/commands-models.js";
+import { buildModelsProviderData, formatModelsAvailableHeader, handleModelsCommand } from "./reply/commands-models.js";
 import { buildCommandTestParams } from "./reply/commands.test-harness.js";
 import { parseInlineDirectives } from "./reply/directive-handling.js";
 import { applyInlineDirectiveOverrides } from "./reply/get-reply-directives-apply.js";
@@ -44,7 +44,16 @@ const WORK_CREDENTIAL = PLAN
   ? { type: "oauth", access: "test-access", refresh: "test-refresh" } // secret-scan-ok: test fixture
   : { type: "api_key", key: "test-key-9876543210" }; // secret-scan-ok: test fixture
 
-type Asked = { owner: boolean; isGroup?: boolean; channel?: string; sessionKey?: string; chatType?: "group" };
+type Asked = {
+  owner: boolean;
+  cfg?: PlayerOneConfig;
+  isGroup?: boolean;
+  channel?: string;
+  sessionKey?: string;
+  chatType?: "group";
+  modelOverride?: string;
+  runtimeModel?: string;
+};
 
 const OWNER_ALONE: Asked[] = [
   { owner: true, channel: "discord" },
@@ -70,7 +79,13 @@ function useAccounts(profiles: Record<string, Record<string, unknown>>) {
 }
 
 function sessionEntryOf(asked: Asked): SessionEntry {
-  return { sessionId: "sid-1", updatedAt: 1, ...(asked.chatType ? { chatType: asked.chatType } : {}) };
+  return {
+    sessionId: "sid-1",
+    updatedAt: 1,
+    ...(asked.chatType ? { chatType: asked.chatType } : {}),
+    ...(asked.modelOverride ? { providerOverride: "anthropic", modelOverride: asked.modelOverride } : {}),
+    ...(asked.runtimeModel ? { modelProvider: "anthropic", model: asked.runtimeModel } : {}),
+  };
 }
 
 beforeEach(() => {
@@ -94,7 +109,8 @@ function expectNoAccount(text: string, line: string) {
 describe("/models <provider>: who sees the account", () => {
   async function models(asked: Asked, command = "/models anthropic"): Promise<string> {
     const channel = asked.channel ?? "discord";
-    const params = buildCommandTestParams(command, CFG, { Provider: channel, Surface: channel });
+    const cfg = asked.cfg ?? CFG;
+    const params = buildCommandTestParams(command, cfg, { Provider: channel, Surface: channel });
     const result = await handleModelsCommand(
       {
         ...params,
@@ -137,15 +153,99 @@ describe("/models <provider>: who sees the account", () => {
     useAccounts({});
     expect(await models({ owner: true, isGroup: true })).not.toContain("🔑");
   });
+
+  it("hides the account in a sandboxed chat even for the owner, including Telegram headers", async () => {
+    const sandboxAllCfg = {
+      ...CFG,
+      agents: {
+        defaults: { sandbox: { mode: "all" } },
+        list: [{ id: "main", default: true, agentDir: AGENT_DIR }],
+      },
+    } as unknown as PlayerOneConfig;
+    const text = await models({ owner: true, channel: "webchat", cfg: sandboxAllCfg });
+    expectNoAccount(text, WEB_CHAT_LINE);
+    expect(text).toMatch(new RegExp(`^Models \\(anthropic · 🔑 ${WORK_SIGN_IN}\\) — showing`));
+
+    const sandboxNonMainCfg = {
+      ...CFG,
+      agents: {
+        defaults: { sandbox: { mode: "non-main" } },
+        list: [{ id: "main", default: true, agentDir: AGENT_DIR }],
+      },
+    } as unknown as PlayerOneConfig;
+    const ownerMainHeader = formatModelsAvailableHeader({
+      provider: "anthropic",
+      total: 2,
+      cfg: sandboxNonMainCfg,
+      agentDir: AGENT_DIR,
+      sessionEntry: sessionEntryOf({ owner: true }),
+      accountChat: { forOwner: true, sessionKey: "agent:main:main" },
+    });
+    expect(ownerMainHeader).toContain("work@example.com");
+
+    const sandboxedDmHeader = formatModelsAvailableHeader({
+      provider: "anthropic",
+      total: 2,
+      cfg: sandboxNonMainCfg,
+      agentDir: AGENT_DIR,
+      sessionEntry: sessionEntryOf({ owner: true }),
+      accountChat: { forOwner: true, sessionKey: "agent:main:telegram:dm:123" },
+    });
+    expectNoAccount(sandboxedDmHeader, WEB_CHAT_LINE);
+
+    // Without session identity or explicit sandbox flag, header fails closed.
+    const unknownSessionHeader = formatModelsAvailableHeader({
+      provider: "anthropic",
+      total: 2,
+      cfg: CFG,
+      agentDir: AGENT_DIR,
+      accountChat: { forOwner: true },
+    });
+    expectNoAccount(unknownSessionHeader, WEB_CHAT_LINE);
+  });
+
+  it("omits trailing account selectors from configured model lists in /models and /model status", async () => {
+    const cfgWithPinnedModels = {
+      ...CFG,
+      agents: {
+        defaults: {
+          models: {
+            "anthropic/claude-sonnet-4-6@anthropic:team/alice@example.com": {},
+            "openai/@cf/openai/gpt-oss-20b@openai:team/bob@example.com": {},
+          },
+        },
+        list: [{ id: "main", default: true, agentDir: AGENT_DIR }],
+      },
+    } as unknown as PlayerOneConfig;
+
+    const providerData = await buildModelsProviderData(cfgWithPinnedModels, "main");
+    expect([...(providerData.byProvider.get("anthropic") ?? [])]).toContain("claude-sonnet-4-6");
+    expect([...(providerData.byProvider.get("openai") ?? [])]).toContain("@cf/openai/gpt-oss-20b");
+    for (const modelSet of providerData.byProvider.values()) {
+      for (const id of modelSet) {
+        expect(id).not.toContain("team/alice");
+        expect(id).not.toContain("team/bob");
+      }
+    }
+
+    const modelsText = await models({ owner: false, cfg: cfgWithPinnedModels }, "/models openai");
+    expect(modelsText).toContain("- openai/@cf/openai/gpt-oss-20b");
+    expect(modelsText).not.toContain("team/bob");
+    expect(modelsText).not.toContain("example.com");
+  });
 });
 
 describe("/model status: who sees the accounts", () => {
-  async function modelStatus(asked: Asked): Promise<string> {
+  async function modelDirective(
+    asked: Asked,
+    rawCommand = "/model status",
+    modelArg = "claude-sonnet-4-6",
+  ): Promise<string> {
     const sessionKey = asked.sessionKey ?? "agent:main:main";
     const sessionEntry = sessionEntryOf(asked);
     const result = await applyInlineDirectiveOverrides({
       ctx: { Surface: asked.channel ?? "discord", Provider: asked.channel ?? "discord" },
-      cfg: CFG,
+      cfg: asked.cfg ?? CFG,
       agentId: "main",
       agentDir: AGENT_DIR,
       agentCfg: {},
@@ -156,8 +256,8 @@ describe("/model status: who sees the accounts", () => {
       isGroup: asked.isGroup ?? false,
       allowTextCommands: true,
       command: { isAuthorizedSender: true, senderIsOwner: asked.owner } as never,
-      directives: parseInlineDirectives("/model status"),
-      messageProviderKey: "discord",
+      directives: parseInlineDirectives(rawCommand),
+      messageProviderKey: asked.channel ?? "discord",
       elevatedEnabled: false,
       elevatedAllowed: false,
       elevatedFailures: [],
@@ -165,7 +265,7 @@ describe("/model status: who sees the accounts", () => {
       defaultModel: "claude-sonnet-4-6",
       aliasIndex: { byAlias: new Map(), byKey: new Map() },
       provider: "anthropic",
-      model: "claude-sonnet-4-6",
+      model: modelArg,
       modelState: {
         allowedModelKeys: new Set(CATALOG.map((entry) => `${entry.provider}/${entry.id}`)),
         allowedModelCatalog: CATALOG,
@@ -181,6 +281,10 @@ describe("/model status: who sees the accounts", () => {
     });
     const reply = result.kind === "reply" ? result.reply : undefined;
     return (Array.isArray(reply) ? reply[0]?.text : reply?.text) ?? "";
+  }
+
+  async function modelStatus(asked: Asked): Promise<string> {
+    return modelDirective(asked, "/model status");
   }
 
   it("shows the owner every account in a direct chat on a channel and in web chat", async () => {
@@ -216,5 +320,87 @@ describe("/model status: who sees the accounts", () => {
     const text = await modelStatus({ owner: true, isGroup: true });
     expect(text).toContain("auth: missing");
     expect(text).not.toContain("🔑");
+  });
+
+  it("hides accounts and strips trailing account selectors in sandboxed /model directives while keeping owner direct-chat details", async () => {
+    const sandboxCfg = {
+      ...CFG,
+      agents: {
+        defaults: { sandbox: { mode: "all" } },
+        list: [{ id: "main", default: true, agentDir: AGENT_DIR }],
+      },
+    } as unknown as PlayerOneConfig;
+
+    const statusText = await modelDirective(
+      {
+        owner: true,
+        channel: "webchat",
+        cfg: sandboxCfg,
+        modelOverride: "claude-sonnet-4-6@anthropic:work",
+        runtimeModel: "claude-sonnet-4-6@anthropic:work",
+      },
+      "/model status",
+      "claude-sonnet-4-6@anthropic:work",
+    );
+    expectNoAccount(statusText, WEB_CHAT_LINE);
+    expect(statusText).toContain("Current: anthropic/claude-sonnet-4-6\n");
+    expect(statusText).not.toContain("@anthropic:work");
+    expect(statusText).not.toContain("Auth file:");
+
+    const summaryText = await modelDirective(
+      {
+        owner: true,
+        channel: "webchat",
+        cfg: sandboxCfg,
+        modelOverride: "claude-sonnet-4-6@anthropic:work",
+        runtimeModel: "claude-sonnet-4-6@anthropic:work",
+      },
+      "/model",
+      "claude-sonnet-4-6@anthropic:work",
+    );
+    expect(summaryText).toContain("Current: anthropic/claude-sonnet-4-6\n");
+    expect(summaryText).not.toContain("@anthropic:work");
+
+    const sandboxSwitchText = await modelDirective(
+      { owner: true, channel: "webchat", cfg: sandboxCfg },
+      "/model anthropic/claude-sonnet-4-6@anthropic:work",
+    );
+    expect(sandboxSwitchText).toContain("anthropic/claude-sonnet-4-6");
+    expect(sandboxSwitchText).not.toContain("Auth profile set to");
+    expect(sandboxSwitchText).not.toContain("anthropic:work");
+
+    const ownerSwitchText = await modelDirective(
+      { owner: true, channel: "webchat" },
+      "/model anthropic/claude-sonnet-4-6@anthropic:work",
+    );
+    expect(ownerSwitchText).toContain("Auth profile set to anthropic:work.");
+
+    const cfgWithPinnedAllowlist = {
+      ...CFG,
+      agents: {
+        defaults: {
+          models: {
+            "anthropic/claude-sonnet-4-6@anthropic:team/alice@example.com": {},
+            "openai/gpt-5.4@openai:team/bob@example.com": {},
+          },
+        },
+        list: [{ id: "main", default: true, agentDir: AGENT_DIR }],
+      },
+    } as unknown as PlayerOneConfig;
+    const pinnedStatusText = await modelDirective(
+      {
+        owner: false,
+        cfg: cfgWithPinnedAllowlist,
+        modelOverride: "claude-sonnet-4-6@anthropic:team/alice@example.com",
+        runtimeModel: "claude-sonnet-4-6@anthropic:team/alice@example.com",
+      },
+      "/model status",
+      "claude-sonnet-4-6@anthropic:team/alice@example.com",
+    );
+    expect(pinnedStatusText).toContain("Current: anthropic/claude-sonnet-4-6\n");
+    expect(pinnedStatusText).toContain("  • anthropic/claude-sonnet-4-6");
+    expect(pinnedStatusText).toContain("  • openai/gpt-5.4");
+    expect(pinnedStatusText).not.toContain("team/alice");
+    expect(pinnedStatusText).not.toContain("team/bob");
   });
 });

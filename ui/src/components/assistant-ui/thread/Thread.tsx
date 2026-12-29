@@ -2,7 +2,8 @@
 // states, the message list, and the composer + voice orb. Wires the message
 // callbacks and streaming flags into context for the message components.
 
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from "react";
+import type { BlankChatDraftSnapshot } from "@/lib/blank-chat-project-switch";
 import { ThreadPrimitive, ComposerPrimitive } from "@assistant-ui/react";
 import { chatDebug } from "@/lib/chat-debug";
 import { useAuiState } from "@assistant-ui/store";
@@ -17,6 +18,8 @@ import { useThreadReveal } from "./useThreadReveal";
 import { CompactionDivider } from "@/components/chat/CompactionDivider";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
+import { usePresentation } from "@/contexts/PresentationContext";
+import { useSidebarLayoutValue } from "@/hooks/useSidebarLayoutValue";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSurface } from "@/hooks/use-surface";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
@@ -43,13 +46,16 @@ import { cardActionSession, CardActionSessionContext, CompactLayoutContext, Hidd
   ENTRY_SHEET_COLUMN_CLASS,
   ENTRY_SHEET_PAGE_COLUMN_CLASS,
   OutboardAvatarsContext,
+  ThreadScrollControllerContext,
   hasOutboardAvatarRoom,
   offeredTranscriptActions,
+  type ThreadScrollController,
 } from "./contexts";
 import { findWaitingCard } from "./waiting-card";
 import { MIN_HOME_NOTICE_ROOM_PX, useRoomAboveTranscript } from "./home-notices-slot";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
+import { QueuedMessagesPanel } from "./queued-messages";
 import { ChatControlsDock } from "./ChatControlsDock";
 import { ChatControlsDockContext, useRoomForChatStrip, type ChatControlsPlacement } from "./chat-controls-placement";
 import { LiveTelephoneCallBanner } from "@/components/chat/TelephoneCallCard";
@@ -352,6 +358,14 @@ interface ThreadProps {
   historyLoadingStartedAt?: number;
   /** Content rendered below the composer when centered (e.g. a chat-history link). */
   centerFooter?: ReactNode;
+  /** Left-hand line below the composer while the thread is still blank (e.g. new-chat project picker). */
+  composerBelowLeading?: ReactNode;
+  /** Monotonic key bumped when the new-chat project line switches projects, so live text and attachments stay. */
+  composerDraftSwitchKey?: number;
+  /** Carry-over snapshot for text and files when an agent-fallback remount occurs on a project-line switch. */
+  composerDraftCarryOverRef?: MutableRefObject<BlankChatDraftSnapshot | null>;
+  /** Getter registered by the mounted composer so the page can snapshot live text and attachments before remount. */
+  composerLiveDraftRef?: MutableRefObject<(() => BlankChatDraftSnapshot) | null>;
   /** The page's footnote to the composer, drawn on the right of the row below
    *  it and only while centered (the new-chat page's "LLM only"). */
   composerFootnote?: ReactNode;
@@ -721,6 +735,10 @@ const Thread = ({
   historyLoading,
   historyLoadingStartedAt,
   centerFooter,
+  composerBelowLeading,
+  composerDraftSwitchKey,
+  composerDraftCarryOverRef,
+  composerLiveDraftRef,
   composerFootnote,
   hiddenSystemNotices,
   onVoiceCall,
@@ -745,6 +763,7 @@ const Thread = ({
   entryAlign = "center",
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden, hidden: sidebarOff } = useSidebarCollapse();
+  const sidebarLayout = useSidebarLayoutValue();
   const isMobile = useIsMobile();
   const { sidekickPanel } = useSurface();
   // This is the same focus signal Layout uses to slide the mobile tab bar out.
@@ -794,7 +813,7 @@ const Thread = ({
   // threadRevealed comes from useThreadReveal below (after its inputs exist).
 
   const agentIsRemote = useChatAgentIsRemote();
-  const { sessionKey: runtimeSessionKey, agentName: composerAgentId } = useChatComposer();
+  const { sessionKey: runtimeSessionKey, agentName: composerAgentId, queuedCount, inboxEntry } = useChatComposer();
   // Memoise callbacks object so the context value is stable across renders.
   // The individual callbacks may change, but the context ref only updates
   // when they actually do -- avoiding message component remounts.
@@ -1014,7 +1033,9 @@ const Thread = ({
   // Kept once a wait has shown, so its line can close.
   const [hadCooldownWait, setHadCooldownWait] = useState(hasCooldownWait);
   if (hasCooldownWait && !hadCooldownWait) setHadCooldownWait(true);
-  const hasAboveComposerSlot = !readOnly && (aboveComposer != null || hasCooldownWait || hadCooldownWait);
+  const hasAboveComposerSlot = !readOnly
+    ? aboveComposer != null || hasCooldownWait || hadCooldownWait
+    : inboxEntry === true && (hasCooldownWait || hadCooldownWait);
   const aboveComposerRef = useRef<HTMLDivElement>(null);
   // The scroll lock: true while there are <= SCROLL_LOCK_PX of content hidden
   // below the visible viewport (i.e. the operator is within that many px of the
@@ -1051,6 +1072,22 @@ const Thread = ({
   useLayoutEffect(() => {
     landing.observeRun(threadIsRunning, threadRevealed);
   }, [landing, threadIsRunning, threadRevealed]);
+  // The scrollTop the follow below or a hold (lib/keep-in-place.ts) just set
+  // to hold the anchor. Its own scroll event arrives a frame later, often after
+  // a second wave of reflow (the identity rows swapping when the column's width
+  // changes); capturing the anchor there would take the shifted position as the
+  // reader's, and re-arming follow there would yank a held reply to the bottom.
+  // Opening and closing the tabs beside the chat lost the reader's place this
+  // way.
+  const ownScrollTopRef = useRef<number | null>(null);
+  // Marks a scrollTop the thread set to hold an anchor as its own. A move that changed nothing fires no event, so
+  // the mark lasts one frame at most.
+  const markOwnScrollTop = useCallback((top: number) => {
+    ownScrollTopRef.current = top;
+    requestAnimationFrame(() => {
+      if (ownScrollTopRef.current === top) ownScrollTopRef.current = null;
+    });
+  }, []);
   // A tab switch in a card holds its track on screen (lib/keep-in-place.ts). The thread offers that hold for its
   // viewport: a one-frame skip of the follow below, and room under the last message when the card is last and the
   // switch shrank the range (reply-start-hold.ts). The room goes as it leaves the view and with the next message.
@@ -1063,13 +1100,17 @@ const Thread = ({
     if (!el || !spacer) return;
     const bottom = createBottomSpacer(spacer);
     bottomSpacerRef.current = bottom;
-    const off = registerScrollerHold(el, { skipFollow: followSkip.set, extendBottom: bottom.extend });
+    const off = registerScrollerHold(el, {
+      skipFollow: followSkip.set,
+      extendBottom: bottom.extend,
+      markOwnScroll: markOwnScrollTop,
+    });
     return () => {
       off();
       bottom.collapse();
       bottomSpacerRef.current = null;
     };
-  }, [followSkip]);
+  }, [followSkip, markOwnScrollTop]);
   // The next message removes the room. A last row that came back under an older id, as older entries of its reply
   // came in above, is not a next message: the room may be the one the prepend hold just made (makePrependRoom), and
   // this effect runs after that hold in the same commit. Nor is the running reply's placeholder taking a fresh id.
@@ -1113,21 +1154,6 @@ const Thread = ({
     }
     anchorReader(el);
   }, [anchorReader]);
-  // The scrollTop the follow below just set to hold the anchor. Its own scroll
-  // event arrives a frame later, often after a second wave of reflow (the
-  // identity rows swapping when the column's width changes); capturing the
-  // anchor there would take the shifted position as the reader's, and that
-  // shift would never be corrected. Opening and closing the tabs beside the
-  // chat lost the reader's place this way (operator, 2026-10-13).
-  const ownScrollTopRef = useRef<number | null>(null);
-  // Marks a scrollTop the thread set to hold an anchor as its own. A move that changed nothing fires no event, so
-  // the mark lasts one frame at most.
-  const markOwnScrollTop = useCallback((top: number) => {
-    ownScrollTopRef.current = top;
-    requestAnimationFrame(() => {
-      if (ownScrollTopRef.current === top) ownScrollTopRef.current = null;
-    });
-  }, []);
   const threadRevealedRef = useRef(threadRevealed);
   threadRevealedRef.current = threadRevealed;
   // A card that draws from its placeholder just after the chat shows is part of opening it, and is placed at once.
@@ -1308,16 +1334,17 @@ const Thread = ({
         ownScrollTopRef.current = null;
         return;
       }
+      const own = ownScrollTopRef.current;
+      ownScrollTopRef.current = null;
+      const isOwnScroll = own !== null && Math.abs(top - own) <= 1;
       if (top < lastTop - 1 && !shrank && dist() > 2 && userIntent()) lockReleasedRef.current = true;
-      else if (dist() <= 2) lockReleasedRef.current = false; // back at bottom -> re-arm
+      else if (dist() <= 2 && !isOwnScroll) lockReleasedRef.current = false; // back at bottom -> re-arm
       lastTop = top;
       lastHeight = height;
       recompute();
       // The follow has just let go: the reader's anchor is taken with every row in its place.
       if (!stickToBottomRef.current) glideRef.current?.rest();
-      const own = ownScrollTopRef.current;
-      ownScrollTopRef.current = null;
-      if (!stickToBottomRef.current && !(own !== null && Math.abs(top - own) <= 1)) followReader(el);
+      if (!stickToBottomRef.current && !isOwnScroll) followReader(el);
     };
     const onScroll = () => {
       // A reader away from the end has no row drawn away from its place.
@@ -1424,6 +1451,39 @@ const Thread = ({
     });
   }, [latestAssistantMessageId]);
 
+  const scrollToElement = useCallback(
+    (target: HTMLElement, { topGapPx }: { topGapPx?: number } = {}) => {
+      const el = viewportRef.current;
+      if (!el || !el.contains(target)) return;
+      landing.end();
+      topHoldRef.current = false;
+      glideRef.current?.rest();
+      const viewportRect = el.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      lockReleasedRef.current = true;
+      stickToBottomRef.current = false;
+      el.scrollTop = getThreadMessageScrollTop({
+        currentScrollTop: el.scrollTop,
+        viewportTop: viewportRect.top,
+        messageTop: targetRect.top,
+        topGapPx,
+      });
+      markOwnScrollTop(el.scrollTop);
+      anchorReader(el);
+    },
+    [landing, markOwnScrollTop, anchorReader],
+  );
+
+  const threadScrollController = useMemo<ThreadScrollController>(
+    () => ({
+      scrollToElement,
+      isFollowing: () => stickToBottomRef.current,
+      getViewport: () => viewportRef.current,
+      offsetOf: (el: Element) => glideRef.current?.offsetOf(el) ?? 0,
+    }),
+    [scrollToElement],
+  );
+
   // The streaming follow. assistant-ui's autoScroll only re-pins within 1px of
   // the bottom, so a fast reply outruns it and strands you short. While the lock
   // is engaged (stickToBottomRef -- within SCROLL_LOCK_PX of the bottom), re-pin
@@ -1492,6 +1552,8 @@ const Thread = ({
         if (following) glide?.land();
         return;
       }
+      // As content grows, trim only the off-screen tail of any bottom spacer so real rows replace temporary room.
+      if (seenHeight !== null && height > seenHeight + 1) bottomSpacerRef.current?.trim(el);
       if (stickToBottomRef.current) {
         if (grown && threadRevealedRef.current && !landing.active && holdsReplyStart(el, grown)) {
           lockReleasedRef.current = true;
@@ -1711,19 +1773,17 @@ const Thread = ({
   // under the floating chrome (the mock's .thread: 64px of top padding; the
   // phone has its lane or its band instead). The top-left cluster is the floating
   // row's chat controls pill (B34): 10px down, as the search pill and the
-  // corner are, and 16px in while the sidebar is pinned (the mock's
-  // .chat-controls, which wins over B34's 12px under B32); right
-  // of the one sidebar icon (12px in, 30px wide, an 8px gap: the mock's 50px)
-  // once the sidebar is hidden or peeking (`hidden` covers both) or a wide
-  // preview has its room, because that icon then stands at the page's top
-  // left. The Sidekick panel has its own header and no icon.
+  // corner are, and 16px in (the mock's .chat-controls, which wins over B34's
+  // 12px under B32), the chat list hidden or not: the sidebar icon stands on
+  // the app rail, and comes over the page only beside tabs, below.
   // Beside tabs (squeezed) the chat is a narrow column, too narrow for floating controls to clear its content: the
   // controls stand centred in a band of their own in flow, as tall as the tabs band (the pages' header strip,
   // --subtab-height plus its 1px border), so the transcript starts under them and both sides line up, as on a phone
   // (private-repo/1p/plans/panels/ ruling 24; the 2026-10-13 shell live check, S6, found them over a card at rest).
   const squeezedBand = !!squeezed && !isMobile && !sidekickPanel && !centered && (topLeft != null || topRight != null);
+  const desktopWindow = Boolean(usePresentation().desktop);
   const floatingCorners = !isMobile && !sidekickPanel && !centered && !squeezedBand && (topLeft != null || topRight != null);
-  const topLeftClearsSidebarIcon = !isMobile && !sidekickPanel && (sidebarOff || sidebarHidden);
+  const topLeftClearsSidebarIcon = !isMobile && !sidekickPanel && sidebarLayout === "compact" && (sidebarOff || sidebarHidden);
   // The composer's column, by composer.tsx's own rule: edge to edge (flat) on a phone, beside tabs, in the sidebar-
   // hidden embed and in the side panel once its chat has started; otherwise the centred 795px column. An Inbox entry
   // stays in its own column on desktop even when preview tabs hide the sidebar behind the Inbox modal.
@@ -1755,6 +1815,7 @@ const Thread = ({
     <HomeNoticesSlotContext.Provider value={noticeRoom >= MIN_HOME_NOTICE_ROOM_PX ? homeNoticesSlot : null}>
     <LatestTodoCallsContext.Provider value={latestTodoCallKeys}>
     <CurrentReplyContext.Provider value={latestAssistantMessageId}>
+    <ThreadScrollControllerContext.Provider value={threadScrollController}>
     <HiddenSystemNoticesContext.Provider value={hiddenSystemNotices ?? NO_HIDDEN_NOTICES}>
     <CardActionSessionContext.Provider
       value={cardActionSession({
@@ -1793,6 +1854,7 @@ const Thread = ({
         // band's height, so it covers nothing either.
         <div
           data-thread-corner-band
+          data-sidekick-drag={desktopWindow ? "" : undefined}
           className={cn(
             "pointer-events-none relative z-[60] flex h-[calc(var(--subtab-height)+1px)] shrink-0 items-center justify-center gap-2 px-3",
             // The corner (its bell and the tabs' toggle) floats over this column's top right when the tabs are on the
@@ -1800,7 +1862,11 @@ const Thread = ({
             tabsSide === "left" && "pr-[calc(var(--shell-corner-w,44px)+8px)]",
           )}
         >
-          {topLeft != null && <div data-thread-top-left className="flex items-center gap-2">{topLeft}</div>}
+          {topLeft != null && (
+            <div data-thread-top-left data-sidekick-no-drag={desktopWindow ? "" : undefined} className="flex items-center gap-2">
+              {topLeft}
+            </div>
+          )}
           {topRight != null && <div className="absolute right-3 flex items-center gap-2">{topRight}</div>}
         </div>
       ) : cornerBand ? (
@@ -1826,10 +1892,11 @@ const Thread = ({
             // button inside (pointer-events-auto) is clickable.
             <div
               data-thread-top-left
+              data-sidekick-no-drag={desktopWindow ? "" : undefined}
               className={cn(
                 "pointer-events-none absolute top-2.5",
                 // Beside tabs the chat is a narrow column: its controls sit at the column's centre, clear of the
-                // sidebar icon (private-repo/1p/plans/panels/, operator 2026-10-13).
+                // sidebar icon. In Compact Sidebar with the sidebar hidden, move right of the top-left toggle icon.
                 squeezed ? "left-1/2 -translate-x-1/2" : topLeftClearsSidebarIcon ? "left-[50px]" : "left-4",
                 "z-[60] flex items-center gap-2",
               )}
@@ -1847,6 +1914,13 @@ const Thread = ({
       <div
         ref={transcriptRegionRef}
         data-chat-transcript-region
+        data-chat-top-fade={
+          desktopWindow && !centered && !isMobile && !sidekickPanel
+            ? squeezedBand
+              ? "squeezed"
+              : "full"
+            : undefined
+        }
         className={cn(
           "relative flex min-h-0 min-w-0 flex-col",
           !centered && "flex-1",
@@ -1938,6 +2012,10 @@ const Thread = ({
                   : entrySheet && entryAlign === "left"
                     ? "pl-10 pr-6 py-4"
                     : "p-4",
+            // Sticky controls inside a message panel (such as ProgressLog's up-arrow)
+            // stick relative to the viewport's inner padding box: clear the 38 px
+            // jump-pill band without doubling the mobile/squeezed `pb-12` padding.
+            isMobile || squeezed ? "[--thread-sticky-bottom:0.25rem]" : "[--thread-sticky-bottom:2rem]",
             // The clear band under the floating corners (see floatingCorners).
             floatingCorners && "pt-16",
             // While an opened chat settles, nothing in the transcript shows:
@@ -2078,7 +2156,7 @@ const Thread = ({
             )}
             aria-hidden={openedChatPending}
           >
-            {aboveComposer}
+            {!readOnly ? aboveComposer : null}
             <ChatWaitingForResetLine />
           </div>
         )}
@@ -2101,11 +2179,20 @@ const Thread = ({
           />
         ) : null}
         {readOnly ? (
-          readOnlyNotice === null ? null : (
-            <div className="mx-auto w-full max-w-[795px] px-3 pb-3 text-center text-xs text-muted-foreground" role="note">
-              {readOnlyNotice ?? "This Engram sleep session is read-only."}
-            </div>
-          )
+          <>
+            {inboxEntry === true && queuedCount > 0 ? (
+              <div className={cn(composerColumnClass, "mb-2")}>
+                <div className="overflow-hidden rounded-2xl border border-border">
+                  <QueuedMessagesPanel compact={compact} insideComposerFrame />
+                </div>
+              </div>
+            ) : null}
+            {readOnlyNotice === null ? null : (
+              <div className="mx-auto w-full max-w-[795px] px-3 pb-3 text-center text-xs text-muted-foreground" role="note">
+                {readOnlyNotice ?? "This Engram sleep session is read-only."}
+              </div>
+            )}
+          </>
         ) : (
           // The wrapper hugs the composer and is what the phone's ribbon band is
           // positioned against: `bottom: calc(100% - 64px)` there reads as "the
@@ -2127,7 +2214,7 @@ const Thread = ({
                 <VoiceSetupCard need={voiceSetupNeed} onDone={() => setVoiceSetupNeed(null)} />
               </div>
             )}
-            <Composer extra={composerExtra} footnote={centered ? composerFootnote : undefined} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} hideModelControls={hideModelControls || damagedChat !== null} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey && !hideQuickActions} keyboardOpen={keyboardOpen} />
+            <Composer extra={composerExtra} belowLeading={messageCount === 0 && !voiceSessionKey ? composerBelowLeading : undefined} footnote={centered ? composerFootnote : undefined} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} hideModelControls={hideModelControls || damagedChat !== null} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey && !hideQuickActions} keyboardOpen={keyboardOpen} draftSwitchKey={composerDraftSwitchKey} draftCarryOverRef={composerDraftCarryOverRef} liveDraftRef={composerLiveDraftRef} />
           </div>
         )}
         {/* The strip's place beside the input's right edge, laid over the composer's column (or the read-only note's,
@@ -2183,6 +2270,7 @@ const Thread = ({
     </WaitingCardContext.Provider>
     </CardActionSessionContext.Provider>
     </HiddenSystemNoticesContext.Provider>
+    </ThreadScrollControllerContext.Provider>
     </CurrentReplyContext.Provider>
     </LatestTodoCallsContext.Provider>
     </HomeNoticesSlotContext.Provider>

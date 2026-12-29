@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { normalizeOptionalSecretInput } from "../utils/normalize-secret-input.js";
+import { AMAZON_BEDROCK_PROVIDER_ID } from "./amazon-bedrock-region.js";
 import { hasAnthropicVertexAvailableAuth } from "./anthropic-vertex-provider.js";
 import { GCP_VERTEX_CREDENTIALS_MARKER } from "./model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
@@ -20,6 +21,13 @@ import { normalizeProviderIdForAuth } from "./provider-id.js";
  * (model-auth.ts `hasBedrockHostAuth`), and need no marker here.
  */
 export type HostCloudCredential = { apiKey: string; source: string };
+
+/** Providers that use the host's own cloud login, whatever address their entry points at. */
+export const HOST_CLOUD_PROVIDERS: ReadonlySet<string> = new Set([
+  AMAZON_BEDROCK_PROVIDER_ID,
+  "google-vertex",
+  "anthropic-vertex",
+]);
 
 function hasGoogleVertexAdc(env: NodeJS.ProcessEnv): boolean {
   const explicitCredentialsPath = normalizeOptionalSecretInput(env.GOOGLE_APPLICATION_CREDENTIALS);

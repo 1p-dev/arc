@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SWITCH_ON_ENDS_TRIAL } from "@/lib/billingPhrase";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { formatTimeUntil } from "@/lib/duration";
 import { cn } from "@/lib/utils";
@@ -67,6 +68,10 @@ export interface AccountDetailActions {
   managedInLabel?: string;
   providerSwitchedOff?: boolean;
   switchingProvider?: boolean;
+  /** What the notice says when switching the provider back on can add to a bill (`switchOnBillLine`). */
+  switchOnBillLine?: string;
+  /** True when switching the provider back on ends the Player One free trial (`switchOnEndsTrial`). */
+  switchOnEndsTrial?: boolean;
   onTurnProviderOn?: () => void;
   /** Legacy env credential migration. */
   migratable?: boolean;
@@ -510,6 +515,8 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
             <Notice tone="warning" compact>
               <NoticeText>
                 You switched {actions.providerName} off. Nothing routes to it and its models cannot be chosen to run.
+                {actions.switchOnBillLine ? ` ${actions.switchOnBillLine}` : ""}
+                {actions.switchOnEndsTrial ? ` ${SWITCH_ON_ENDS_TRIAL}` : ""}
               </NoticeText>
               <NoticeText>
                 <button
@@ -612,14 +619,14 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
               className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-1.5 text-xs"
             >
               {actions.refreshMsg.ok ? (
-                <Check className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-done))]" aria-hidden="true" />
+                <Check className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--tone-success-fg))]" aria-hidden="true" />
               ) : (
                 <X className="h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
               )}
               <span
                 className={cn(
                   "min-w-0 flex-1",
-                  actions.refreshMsg.ok ? "text-[hsl(var(--status-done))]" : "text-destructive",
+                  actions.refreshMsg.ok ? "text-[hsl(var(--tone-success-fg))]" : "text-destructive",
                 )}
               >
                 {actions.refreshMsg.text}
@@ -651,8 +658,8 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
                 </div>
               ) : test.status === "ok" ? (
                 <div className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-done))]" aria-hidden="true" />
-                  <span className={`${ACCOUNT_TEST_RESULT_LINE_CLASSES} text-[hsl(var(--status-done))]`} title={test.line}>
+                  <Check className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--tone-success-fg))]" aria-hidden="true" />
+                  <span className={`${ACCOUNT_TEST_RESULT_LINE_CLASSES} text-[hsl(var(--tone-success-fg))]`} title={test.line}>
                     {test.line}
                   </span>
                 </div>

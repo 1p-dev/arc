@@ -5,20 +5,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { tween } from "@/components/ui-cards/components/motion";
 import { placesAtOnce } from "@/lib/motion-pace";
-import { writeOwnHeight } from "@/lib/self-moving-height";
+import { clearOwnRemainder, writeOwnHeight } from "@/lib/self-moving-height";
 import { moveLeft } from "./glide-spring";
 
 /** The whole of the glide's curve; 95% of the way is about 240 ms (glide-spring.ts). */
 const MOVE_S = 0.4;
-/**
- * A queued message joins the chat as its row leaves the queue. The bubble lifts the chat and the closing queue lowers it,
- * so the two run on one curve and start together, or the chat would sink before it rises. The bubble's first move is
- * drawn two frames after the queue has changed.
- */
-const CLOSE_AFTER_S = 2 / 60;
 const CLOSED_MS = 440;
-/** The same two frames where nothing is eased: a joining message's row stays until its bubble is drawn. */
-const CLOSED_AT_ONCE_MS = 34;
 
 /**
  * `inner`'s height, eased on `box` whenever `content` changes it. `closed` says that nothing is left to show. A panel
@@ -49,30 +41,60 @@ export function useEasedHeight(content: unknown, empty: boolean) {
     moving.current = null;
     const rest = () => {
       moving.current = null;
+      clearOwnRemainder(el);
       height.current = to;
       el.style.height = empty ? "0px" : "auto";
       if (empty) setClosed(true);
     };
-    if (from === null || from === to || document.hidden || (placesAtOnce() && !empty)) {
+    if (from === null || from === to || document.hidden || placesAtOnce()) {
       rest();
       return;
     }
-    if (placesAtOnce()) {
-      const timer = window.setTimeout(rest, CLOSED_AT_ONCE_MS);
-      moving.current = { to, empty, stop: () => window.clearTimeout(timer) };
+    const startTween = () => {
+      const move = tween(from, to, {
+        duration: MOVE_S,
+        ease: (part) => (part >= 1 ? 1 : 1 - moveLeft(part * MOVE_S)),
+        onUpdate: (value) => {
+          height.current = Math.round(value);
+          writeOwnHeight(el, `${height.current}px`, false, value);
+        },
+        onComplete: rest,
+      });
+      return () => {
+        clearOwnRemainder(el);
+        move.stop();
+      };
+    };
+    // A joining message's row leaves the queue in the same commit its bubble mounts (AgentRuntimeProvider.tsx), and
+    // row-glide starts moving the thread from this frame's ResizeObserver callback (first step on the next animation
+    // frame). Starting a shrink from a ResizeObserver in the same frame gives both curves the same start time and first
+    // frame, regardless of when the commit ran.
+    if (to < from && typeof ResizeObserver !== "undefined") {
+      let active = true;
+      let stopTween: (() => void) | null = null;
+      const ro = new ResizeObserver(() => {
+        ro.disconnect();
+        if (!active) return;
+        if (document.hidden || placesAtOnce()) {
+          rest();
+          return;
+        }
+        stopTween = startTween();
+      });
+      ro.observe(el);
+      moving.current = {
+        to,
+        empty,
+        stop: () => {
+          active = false;
+          ro.disconnect();
+          stopTween?.();
+        },
+      };
       return;
     }
-    const move = tween(from, to, {
-      duration: MOVE_S,
-      delay: empty ? CLOSE_AFTER_S : 0,
-      ease: (part) => (part >= 1 ? 1 : 1 - moveLeft(part * MOVE_S)),
-      onUpdate: (value) => {
-        height.current = Math.round(value);
-        writeOwnHeight(el, `${height.current}px`);
-      },
-      onComplete: rest,
-    });
-    moving.current = { to, empty, stop: () => move.stop() };
+    const stopTween = startTween();
+    moving.current = { to, empty, stop: stopTween };
   }, [content, empty]);
 
   useLayoutEffect(
@@ -92,12 +114,18 @@ export function useEasedHeight(content: unknown, empty: boolean) {
  */
 export function useQueueFrame(count: number): { framedCount: number; closing: boolean } {
   const [last, setLast] = useState(count);
+  const instant = count === 0 && last > 0 && placesAtOnce();
   if (count > 0 && last !== count) setLast(count);
+  else if (instant) setLast(0);
   useEffect(() => {
     if (count > 0 || last === 0) return;
-    const timer = window.setTimeout(() => setLast(0), placesAtOnce() ? CLOSED_AT_ONCE_MS : CLOSED_MS);
+    if (placesAtOnce()) {
+      setLast(0);
+      return;
+    }
+    const timer = window.setTimeout(() => setLast(0), CLOSED_MS);
     return () => window.clearTimeout(timer);
   }, [count, last]);
-  const closing = count === 0 && last > 0;
+  const closing = count === 0 && last > 0 && !instant;
   return { framedCount: closing ? last : count, closing };
 }

@@ -142,7 +142,12 @@ describe("AddTabDialog", () => {
     );
 
     // Existing items are disabled and keep their origin beside "On this page"
-    const dashboardOption = screen.getByRole("option", { name: /Dashboard/ });
+    const boardOption = screen.getByRole("option", { name: /Board/ });
+    expect(boardOption).toHaveAttribute("aria-disabled", "true");
+    expect(boardOption).toHaveAttribute("data-disabled", "true");
+    expect(boardOption).toHaveTextContent("Arc's page · On this page");
+
+    const dashboardOption = screen.getByRole("option", { name: /Running/ });
     expect(dashboardOption).toHaveAttribute("aria-disabled", "true");
     expect(dashboardOption).toHaveAttribute("data-disabled", "true");
     expect(dashboardOption).toHaveTextContent("Arc's page · On this page");

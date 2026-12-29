@@ -1,4 +1,5 @@
 import {
+  curatedInheritedDisabledRow,
   curatedProviderIds,
   curatedRowIdForSpelling,
   curatedRowsForProvider,
@@ -102,11 +103,13 @@ function findCuratedRow(
  * Live `RouterCatalogueLookup` backed directly by the signed curated catalogue
  * (`player-one/plugin-sdk/curated-models`), with zero copied model metadata.
  */
-export function createCuratedRouterCatalogueLookup(): RouterCatalogueLookup {
+export function createCuratedRouterCatalogueLookup(includeInheritedDisabled = false): RouterCatalogueLookup {
+  const find = (provider: string, id: string, opts?: { followSupersession?: boolean }) => {
+    const row = includeInheritedDisabled ? curatedInheritedDisabledRow(`${provider.trim()}/${id.trim()}`) : undefined;
+    return findCuratedRow(provider, id, opts) ?? (row ? toRouterCanonicalRow(row) : undefined);
+  };
   return {
-    findRow(provider, id, opts) {
-      return findCuratedRow(provider, id, opts);
-    },
+    findRow: find,
     findByBareId(id, opts) {
       const available = new Set(curatedProviderIds().map((provider) => provider.toLowerCase()));
       const hits: RouterCanonicalModelRow[] = [];
@@ -114,7 +117,7 @@ export function createCuratedRouterCatalogueLookup(): RouterCatalogueLookup {
         if (!available.has(provider)) {
           continue;
         }
-        const hit = findCuratedRow(provider, id, opts);
+        const hit = find(provider, id, opts);
         if (hit) {
           hits.push(hit);
         }

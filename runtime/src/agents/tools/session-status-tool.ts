@@ -24,14 +24,17 @@ import {
   parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../../routing/session-key.js";
+import { resolvePoolOfSessionRow } from "../../sessions/model-pool-refusal.js";
 import { resolvePreferredSessionKeyForSessionIdMatches } from "../../sessions/session-id-resolution.js";
 import { resolveAgentDir } from "../agent-scope.js";
 import { readRunAnswerTarget, type RunAnswerFacts } from "../answer-target-of-run.js";
 import { ensureAuthProfileStore } from "../auth-profiles.js";
 import { formatUserTime, resolveUserTimeFormat } from "../date-time.js";
-import { resolveModelAuthLabel } from "../model-auth-label.js";
+import { resolveModelAuthLabel, resolveModelAuthProfileId } from "../model-auth-label.js";
 import { normalizeProviderId, resolveDefaultModelForAgent } from "../model-selection.js";
 import { operatorTimeZoneForTurn } from "../prompt/operator-section.js";
+import { payingPoolIdOf } from "../routing/session-pool-rule.js";
+import { sessionSandboxedOrUnknown } from "../sandbox/runtime-status.js";
 import type { AnyAgentTool } from "./common.js";
 import { readStringParam } from "./common.js";
 import { unknownSandboxedAccount, withSandboxedProfileIds } from "./sandboxed-profile-ids.js";
@@ -402,13 +405,30 @@ export function createSessionStatusTool(opts?: {
       const userTime = formatUserTime(new Date(), timeZone, userTimeFormat);
       const timeLine = userTime ? `🕒 Time: ${userTime} (${timeZone})` : `🕒 Time zone: ${timeZone}`;
 
+      // Judged by the chat the tool is called from, where the answer goes, never by the chat it looks up.
+      const callingKey = opts?.agentSessionKey ?? effectiveRequesterKey;
+      const callingStore = resolveStorePath(cfg.session?.store, { agentId: requesterAgentId });
+      const callingEntry = getManySessionEntries(callingStore, [callingKey]).get(callingKey);
+      const answerTarget = readRunAnswerTarget(opts?.runAnswer, callingKey);
+      const hideAccount = shouldHideAccount({
+        forOwner:
+          opts?.sandboxed !== true &&
+          !outsideTurn &&
+          !sessionSandboxedOrUnknown({ cfg, sessionKey: callingKey, sessionId: callingEntry?.sessionId }) &&
+          (Boolean(opts?.runId) || opts?.senderIsOwner !== false) &&
+          (!answerTarget || answerReachesOwnerAlone(cfg, answerTarget)),
+        sessionKey: callingKey,
+        isGroup: Boolean(opts?.agentGroupId),
+        chatType: callingEntry?.chatType,
+      });
+
       const harnessStatus = await buildHarnessStatusCard({
         cfg,
         sessionKey: resolved.key,
         sessionEntry: resolved.entry,
         timeLine,
         timeZone,
-        hideAccount: opts?.sandboxed === true || outsideTurn,
+        hideAccount,
       });
       if (harnessStatus) {
         return {
@@ -421,38 +441,26 @@ export function createSessionStatusTool(opts?: {
           },
         };
       }
-
-      // Judged by the chat the tool is called from, where the answer goes, never by the chat it looks up.
-      const callingKey = opts?.agentSessionKey ?? effectiveRequesterKey;
-      const callingStore = resolveStorePath(cfg.session?.store, { agentId: requesterAgentId });
-      const answerTarget = readRunAnswerTarget(opts?.runAnswer, callingKey);
-      const hideAccount = shouldHideAccount({
-        forOwner:
-          opts?.sandboxed !== true &&
-          !outsideTurn &&
-          (Boolean(opts?.runId) || opts?.senderIsOwner !== false) &&
-          (!answerTarget || answerReachesOwnerAlone(cfg, answerTarget)),
-        sessionKey: callingKey,
-        isGroup: Boolean(opts?.agentGroupId),
-        chatType: getManySessionEntries(callingStore, [callingKey]).get(callingKey)?.chatType,
-      });
       const agentDir = resolveAgentDir(cfg, agentId);
       const providerForCard = resolved.entry.providerOverride?.trim() || configured?.provider;
-      const profileOverride = resolved.entry.authProfileOverride?.trim() || undefined;
+      const chatAccount = {
+        provider: providerForCard,
+        cfg,
+        sessionEntry: resolved.entry,
+        agentDir,
+        poolId: payingPoolIdOf(resolvePoolOfSessionRow({ entry: resolved.entry, sessionKey: resolved.key, agentId })),
+      };
+      const cardProfileId = resolveModelAuthProfileId(chatAccount);
       let usageProvider = providerForCard ? resolveUsageProviderId(providerForCard) : undefined;
       if (!usageProvider && providerForCard) {
         try {
           const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
           const targetProvider = normalizeProviderId(providerForCard);
-          const candidateCreds = profileOverride
-            ? [store.profiles[profileOverride]]
-            : Object.values(store.profiles ?? {});
-          const hasMeteredVia = candidateCreds.some(
-            (cred) =>
-              isMeteredVirtualAccountCredential(cred, { config: cfg }) &&
-              normalizeProviderId(cred.provider) === targetProvider,
-          );
-          if (hasMeteredVia) {
+          const cred = cardProfileId ? store.profiles[cardProfileId] : undefined;
+          if (
+            isMeteredVirtualAccountCredential(cred, { config: cfg }) &&
+            normalizeProviderId(cred.provider) === targetProvider
+          ) {
             usageProvider = targetProvider;
           }
         } catch {
@@ -468,9 +476,8 @@ export function createSessionStatusTool(opts?: {
             agentDir,
           });
           const snapshot =
-            (profileOverride
-              ? usageSummary.providers.find((entry) => entry.profileId === profileOverride)
-              : undefined) ?? usageSummary.providers.find((entry) => entry.provider === usageProvider);
+            usageSummary.providers.find((entry) => entry.profileId && entry.profileId === cardProfileId) ??
+            usageSummary.providers.find((entry) => entry.provider === usageProvider && !entry.profileId);
           if (snapshot) {
             const formatted = formatUsageWindowSummary(snapshot, {
               now: Date.now(),
@@ -515,13 +522,7 @@ export function createSessionStatusTool(opts?: {
         typeof agentDefaults.model === "object" && agentDefaults.model
           ? { ...agentDefaults.model, primary: defaultLabel }
           : { primary: defaultLabel };
-      const modelAuth = resolveModelAuthLabel({
-        provider: providerForCard,
-        cfg,
-        sessionEntry: resolved.entry,
-        agentDir,
-        hideAccount,
-      });
+      const modelAuth = resolveModelAuthLabel({ ...chatAccount, hideAccount });
       const statusText = buildStatusMessage({
         config: cfg,
         agent: {
@@ -538,6 +539,7 @@ export function createSessionStatusTool(opts?: {
         sessionStorePath: storePath,
         groupActivation,
         modelAuth,
+        hideAccount,
         usageLine: usageLine ?? accountHiddenLine(hideAccount, modelAuth),
         timeLine,
         queue: {

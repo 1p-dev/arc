@@ -28,7 +28,7 @@ export function ExtraUsageRow({
     notice.tone === "error"
       ? "text-destructive"
       : notice.tone === "warning"
-        ? "text-[hsl(var(--status-warn))]"
+        ? "text-[hsl(var(--tone-warning-fg))]"
         : "text-muted-foreground";
 
   return (

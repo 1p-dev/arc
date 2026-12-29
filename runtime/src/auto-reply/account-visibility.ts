@@ -19,6 +19,8 @@ export function accountHiddenLine(hideAccount: boolean, ...authLabels: Array<str
 export type AccountChat = {
   /** The answer is for the owner alone: their own message, with nobody else's words behind it. */
   forOwner: boolean;
+  /** The chat runs inside a sandboxed session, where account names and ids stay hidden. */
+  sandboxed?: boolean;
   /** The chat the answer goes to, not a chat it is about. */
   sessionKey?: string;
   isGroup?: boolean;
@@ -26,9 +28,10 @@ export type AccountChat = {
 };
 
 export function shouldHideAccount(chat: AccountChat): boolean {
-  const { forOwner, sessionKey, isGroup, chatType } = chat;
+  const { forOwner, sandboxed, sessionKey, isGroup, chatType } = chat;
   return (
     !forOwner ||
+    sandboxed === true ||
     isGroup === true ||
     chatType === "group" ||
     chatType === "channel" ||
@@ -39,7 +42,7 @@ export function shouldHideAccount(chat: AccountChat): boolean {
 
 /** What a model command prints in place of an account; undefined where the account shows. An unknown chat hides it. */
 export function accountNoteFor(chat: AccountChat | undefined): string | undefined {
-  if (!chat || !chat.forOwner) {
+  if (!chat || !chat.forOwner || chat.sandboxed === true) {
     return ACCOUNT_HIDDEN_LINE;
   }
   return shouldHideAccount(chat) ? ACCOUNT_HIDDEN_FROM_OWNER_LINE : undefined;

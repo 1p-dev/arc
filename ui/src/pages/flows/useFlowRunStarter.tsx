@@ -21,8 +21,9 @@ import {
   REBUILD_FOR_INPUTS_MESSAGE,
   type EntryPointField,
 } from "./entry-point-input";
-import { flowKey, type FlowBuildSummary } from "./flow-model";
+import { flowKey, isAbsoluteWorkspacePath, toWorkspaceRelative, type FlowBuildSummary } from "./flow-model";
 import { flowEditorHref, flowRunHref } from "./flow-links";
+import { getWorkspaceRoot, readCachedWorkspaceRoot } from "./workspace-root-cache";
 
 type RunnableFlow = Pick<FlowSummary, "name" | "workspaceId" | "path" | "shape">;
 
@@ -34,12 +35,35 @@ function errorMessage(err: unknown): string | undefined {
 }
 
 export function useFlowEditorOpener() {
+  const gw = useContext(GatewayContext);
   const navigate = useNavigate();
   const { resetChat } = useSession();
-  return useCallback((flow: Pick<FlowSummary, "name" | "workspaceId" | "path">, opts?: { autoStart?: boolean }) => {
-    resetChat();
-    navigate(flowEditorHref(flow, opts));
-  }, [navigate, resetChat]);
+  return useCallback(
+    (flow: Pick<FlowSummary, "name" | "workspaceId" | "path">, opts?: { autoStart?: boolean }) => {
+      const go = (workspaceRoot?: string) => {
+        resetChat();
+        navigate(flowEditorHref(flow, { ...opts, workspaceRoot }));
+      };
+      const directRel = toWorkspaceRelative(flow.path);
+      if (!isAbsoluteWorkspacePath(directRel)) {
+        go();
+        return;
+      }
+      const cached = readCachedWorkspaceRoot(gw, flow.workspaceId);
+      if (cached) {
+        go(cached.localPath);
+        return;
+      }
+      if (gw && gw.status === "connected" && typeof gw.request === "function") {
+        void getWorkspaceRoot(gw, flow.workspaceId).then((workspaceRoot) => {
+          go(workspaceRoot);
+        });
+        return;
+      }
+      go();
+    },
+    [gw, navigate, resetChat],
+  );
 }
 
 export function useFlowRunStarter(options: {

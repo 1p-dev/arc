@@ -14,10 +14,11 @@
  * browser work out the style and the layout again for each reader of the event.
  */
 import { noteMotionFrame, placesAtOnce } from "@/lib/motion-pace";
-import { hasSelfMoves, selfMoved, takeSelfMoves } from "@/lib/self-moving-height";
+import { hasSelfMoves, onSelfRemainder, selfMoved, selfRemainder, takeSelfMoves } from "@/lib/self-moving-height";
 import { drawnOffsets, haveRoom, limitOverlap, LONGEST_WAIT_MS } from "./glide-clear";
 import { atRest, pushGlide, stepGlide, type Glide } from "./glide-spring";
 import { GLIDE_ROOM, piecesOf, rowsBelow, type GlidePiece } from "./glide-units";
+import { wordsTakenOver } from "./stopped-words";
 
 const FADE_MS = 200;
 /** A piece this far above the view, its place and where it is drawn both, shows nothing, so it is given no transform. */
@@ -87,6 +88,7 @@ export function createRowGlide(viewport: HTMLElement, content: HTMLElement, root
   let shape = { view: 0, rows: 0 };
   let frame = 0;
   let steppedAt = 0;
+  let pinned = false;
 
   const draw = (unit: Unit, x: number, opacity: number | null) => {
     if (unit.drawnX !== x) unit.el.style.transform = x === 0 ? "" : `translateY(${x}px)`;
@@ -156,12 +158,14 @@ export function createRowGlide(viewport: HTMLElement, content: HTMLElement, root
   };
 
   const land = () => {
+    pinned = false;
     place();
     takeSelfMoves(root);
   };
 
   const rest = () => {
     if (!seeded) return;
+    pinned = false;
     settle();
     units = [];
     seeded = false;
@@ -188,7 +192,10 @@ export function createRowGlide(viewport: HTMLElement, content: HTMLElement, root
       // Unseen, it stays in its place: drawn lower it would lengthen the thread's scroll range.
       if (unit.waitingSince !== null) draw(unit, 0, 0);
       else if (unit.top + unit.height + Math.max(xs[i], 0) < viewTop - OUT_OF_VIEW_PX) draw(unit, 0, null);
-      else draw(unit, Math.round(xs[i] * px) / px, faded >= 1 ? null : Math.max(0, faded));
+      else {
+        const rem = atRest(unit.glide) ? 0 : selfRemainder(root, unit.el, pinned);
+        draw(unit, Math.round((xs[i] + rem) * px) / px, faded >= 1 ? null : Math.max(0, faded));
+      }
       if (!atRest(unit.glide) || unit.waitingSince !== null || unit.fadingSince !== null) busy = true;
     });
     return busy;
@@ -212,7 +219,7 @@ export function createRowGlide(viewport: HTMLElement, content: HTMLElement, root
   const carry = (old: Unit[], now: number, atEnd: boolean) => {
     const before = new Map(old.map((unit) => [unit.el, unit]));
     const self = takeSelfMoves(root);
-    const pinned = atEnd && viewport.scrollHeight > viewport.clientHeight + 1;
+    pinned = atEnd && viewport.scrollHeight > viewport.clientHeight + 1;
     const push = (was: Unit, top: number, el: HTMLElement) => pushGlide(was.glide, was.top - top - selfMoved(self, el, pinned));
     let above: Unit | null = null;
     const wasThere = (unit: Unit) => before.has(unit.el) || before.has(unit.row);
@@ -220,17 +227,29 @@ export function createRowGlide(viewport: HTMLElement, content: HTMLElement, root
     const kept = new Set(units.map((unit) => unit.el));
     // What stood at this place of the reply and is still on screen: the piece now there came in beside it, and is new.
     const movedAway = (unit: Unit) => old.some((was) => was.row === unit.row && was.part === "body" && was.index === unit.index && kept.has(was.el));
+    // The saved words of a stopped reply, in a card of their own, go on from the ones that were on screen.
+    const taken = wordsTakenOver(old, units, (row) => !seen.has(row));
+    const oldAt = new Map(old.map((unit, i) => [unit, i]));
+    /** It stood under words that stand under it now: the footer of the card they left. */
+    const passed = (was: Unit, i: number) =>
+      taken.size > 0 && units.some((unit, j) => j > i && taken.has(unit) && oldAt.get(taken.get(unit)!)! < oldAt.get(was)!);
     units.forEach((unit, i) => {
-      const was = before.get(unit.el);
+      const was = before.get(unit.el) ?? taken.get(unit);
       const parts = seen.get(unit.row);
       // Rows above every one that was there came down from above the view, or are older: they are not new.
       // Nor is a piece that was on screen, whatever its place in the reply is now that a part came in above it.
       const isNew = !was && (parts === undefined ? firstKnown >= 0 && i > firstKnown : unit.part === "body" && (unit.index >= parts || movedAway(unit)));
-      if (was) {
+      if (was && passed(was, i)) {
+        // Eased up from there it would lie over the words, so it comes in at its new place.
+        unit.glide = above?.glide ?? STILL;
+        unit.drawnOpacity = was.drawnOpacity;
+        unit.waitingSince = now;
+      } else if (was) {
         unit.glide = push(was, unit.top, unit.el);
         unit.waitingSince = was.waitingSince;
         unit.fadingSince = was.fadingSince;
-        unit.drawnOpacity = was.drawnOpacity;
+        // An element drawn afresh has no style yet.
+        unit.drawnOpacity = was.el === unit.el ? was.drawnOpacity : null;
         if (was.placeholder && !unit.placeholder) unit.waitingSince = now;
       } else if (parts !== undefined && unit.part === "head") {
         // A running reply's first words: its row was one piece and is now several. The name stands where the row did.
@@ -305,6 +324,9 @@ export function createRowGlide(viewport: HTMLElement, content: HTMLElement, root
     if (document.hidden && seeded) land();
   };
   document.addEventListener("visibilitychange", onHide);
+  const offRemainder = onSelfRemainder(() => {
+    if (seeded && units.some((unit) => !atRest(unit.glide))) render(steppedAt);
+  });
 
   return {
     get easing() {
@@ -320,6 +342,7 @@ export function createRowGlide(viewport: HTMLElement, content: HTMLElement, root
     scrolled,
     dispose() {
       document.removeEventListener("visibilitychange", onHide);
+      offRemainder();
       rest();
     },
   };

@@ -327,6 +327,26 @@ describe("empty states, rows and the words", () => {
     expect(screen.getByText(/Nothing is used automatically here/)).toBeInTheDocument();
   });
 
+  it("an empty list inside a card has two lines and no box, and still says when a row is over it", () => {
+    render(<Page start={[row("a", "routable")]} flush />);
+    const empty = () => document.querySelector('[data-empty-list="notRoutable"]');
+    expect(empty()).toHaveClass("border-y");
+    expect(empty()).not.toHaveClass("border-dashed");
+    expect(empty()).not.toHaveClass("rounded-2xl");
+    drag("Reorder a, or press for options", 0, 60, false);
+    expect(empty()).toHaveClass("border-primary/60");
+  });
+
+  it("between lines on a window (`flat`), it has no card but keeps its counts and its room to drop", () => {
+    render(<Page start={[row("a", "routable")]} flat />);
+    expect(listOf("Used automatically")).toHaveClass("border-y");
+    expect(listOf("Used automatically")).not.toHaveClass("shadow-surface");
+    expect(document.querySelectorAll("[data-list-count]")).toHaveLength(2);
+    const empty = document.querySelector('[data-empty-list="notRoutable"]');
+    expect(empty).toHaveClass("border-y", "min-h-28");
+    expect(empty).not.toHaveClass("border-dashed");
+  });
+
   it("with no line there is one list, no lower list and no button across", () => {
     render(<Page start={[row("a", "routable"), row("b", "notRoutable")]} line={false} label="Default order" />);
     expect(screen.queryByText("Only when you pick it")).not.toBeInTheDocument();

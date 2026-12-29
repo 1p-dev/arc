@@ -11,6 +11,7 @@ import type { JobSummary } from "@/gateway/jobsApi";
 import { deriveJobState, type JobStateTone } from "@/lib/jobState";
 import type { FlowRun } from "@flowdown/types.js";
 import type { CronJob, CronRunLogEntry } from "@/components/cron/cron-utils";
+import { timeAgo } from "@/lib/relativeTime";
 
 export type AutomationKind = "flow" | "job" | "cron";
 
@@ -59,6 +60,8 @@ export interface AutomationCard {
   sourceId?: string;
   /** Ended because someone cancelled it, as opposed to failing. */
   cancelled?: boolean;
+  /** True when a job's orchestrator has a pending review for the operator. */
+  pendingReview?: boolean;
   /** What the source can say about how far along it is. */
   progress?: AutomationProgress;
 }
@@ -172,6 +175,7 @@ export function fromJob(job: JobSummary): AutomationCard | null {
     href: `/jobs/${job.id}`,
     sourceId: job.id,
     cancelled: state.key === "cancelled" || undefined,
+    pendingReview: Boolean(job.orchestrator?.pendingReview) || undefined,
     progress: jobProgress(job),
   };
 }
@@ -343,14 +347,5 @@ export function formatRuntime(ms: number): string {
 
 /** "just now" / "5m ago" / "3h ago" / "2d ago" relative to nowMs. */
 export function formatRelative(tsMs: number, nowMs: number): string {
-  const diff = nowMs - tsMs;
-  if (!Number.isFinite(diff)) return "";
-  const secs = Math.floor(diff / 1000);
-  if (secs < 60) return "just now";
-  const mins = Math.floor(secs / 60);
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+  return timeAgo(nowMs - tsMs);
 }

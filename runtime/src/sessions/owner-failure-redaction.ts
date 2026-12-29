@@ -6,11 +6,16 @@
 import { CONTACT_FAILURE_TEXT } from "../canon/contact-failure.js";
 import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
 import { OWNER_FAILURE_LEAD, shortenOwnerFailureIn } from "./owner-failure-text.js";
-import { isCardOnlySystemEntry, isTypedSystemEntry } from "./system-entry-reader.js";
+import { isCardOnlySystemEntry, isTypedSystemEntry, readSystemEntryType } from "./system-entry-reader.js";
 import { formatSystemEntryText } from "./system-entry.js";
 
 const NEUTRAL_FAILURE_TITLE = "Couldn't answer right now";
 const NEUTRAL_FAILURE_TEXT = formatSystemEntryText(CONTACT_FAILURE_TEXT);
+export const RESTART_RESUME_FAILED_NEUTRAL_TEXT =
+  "The gateway restarted while this conversation was mid-response, and the automatic resume failed. " +
+  "Nothing has run since the restart. Do not resume the unfinished work on your own: wait for the next " +
+  "message, and before acting on it, check the state of anything the interrupted turn may have left part-way.";
+const NEUTRAL_RESTART_RESUME_FAILED_TEXT = formatSystemEntryText(RESTART_RESUME_FAILED_NEUTRAL_TEXT);
 const MODEL_WALK_ERROR_RE = /\b(?:All models failed|ModelFallbackFailureError)\b/i;
 const SCHEDULED_TASK_PREFIX_RE = /^("[^"\r\n]+")\s+did not finish:/;
 
@@ -190,8 +195,103 @@ function redactSubagentAnnounceFailureForNonOwner(message: unknown): unknown {
   return next;
 }
 
+function systemMetaIsFailedRestartResume(system: unknown): boolean {
+  const rec = asRecord(system);
+  return rec?.type === "gateway-restart" && asRecord(rec.data)?.resumeFailed === true;
+}
+
+/** Whether this transcript message is a `gateway-restart` entry recording a failed automatic resume. */
+export function isFailedRestartResumeMessage(message: unknown): boolean {
+  const record = asRecord(message);
+  if (!record) {
+    return false;
+  }
+  return (
+    systemMetaIsFailedRestartResume(record.playerOneSystem) ||
+    systemMetaIsFailedRestartResume(record[LEGACY_TRANSCRIPT_KEYS.system]) ||
+    systemMetaIsFailedRestartResume(asRecord(record.__playerOne)?.system)
+  );
+}
+
+function redactFailedRestartResumeMeta(system: unknown): { value: unknown; changed: boolean } {
+  const rec = asRecord(system);
+  if (!rec || !systemMetaIsFailedRestartResume(rec)) {
+    return { value: system, changed: false };
+  }
+  const data = asRecord(rec.data);
+  if (!data) {
+    return { value: system, changed: false };
+  }
+  const hasDetail = "rawError" in data || "modelFailure" in data || "provider" in data || "error" in data;
+  if (!hasDetail) {
+    return { value: system, changed: false };
+  }
+  const nextData: Record<string, unknown> = { ...data };
+  delete nextData.rawError;
+  delete nextData.modelFailure;
+  delete nextData.provider;
+  delete nextData.error;
+  return { value: { ...rec, data: nextData }, changed: true };
+}
+
+/**
+ * Strips raw failure detail from a `gateway-restart` (`resumeFailed: true`) entry while keeping the static
+ * restart-interrupted notice without any parenthetical error text.
+ */
+export function redactFailedRestartResumeMessageForNonOwner(message: unknown): unknown {
+  if (!isFailedRestartResumeMessage(message)) {
+    return message;
+  }
+  const record = asRecord(message);
+  if (!record) {
+    return message;
+  }
+  let changed = false;
+  const next: Record<string, unknown> = { ...record };
+  for (const key of ["playerOneSystem", LEGACY_TRANSCRIPT_KEYS.system] as const) {
+    if (key in record) {
+      const redacted = redactFailedRestartResumeMeta(record[key]);
+      if (redacted.changed) {
+        next[key] = redacted.value;
+        changed = true;
+      }
+    }
+  }
+  const marker = asRecord(record.__playerOne);
+  if (marker && "system" in marker) {
+    const redacted = redactFailedRestartResumeMeta(marker.system);
+    if (redacted.changed) {
+      next.__playerOne = { ...marker, system: redacted.value };
+      changed = true;
+    }
+  }
+  if (typeof record.content === "string") {
+    if (record.content !== NEUTRAL_RESTART_RESUME_FAILED_TEXT) {
+      next.content = NEUTRAL_RESTART_RESUME_FAILED_TEXT;
+      changed = true;
+    }
+  } else if (Array.isArray(record.content)) {
+    const alreadyNeutral =
+      record.content.length === 1 &&
+      asRecord(record.content[0])?.type === "text" &&
+      asRecord(record.content[0])?.text === NEUTRAL_RESTART_RESUME_FAILED_TEXT;
+    if (!alreadyNeutral) {
+      next.content = [{ type: "text", text: NEUTRAL_RESTART_RESUME_FAILED_TEXT }];
+      changed = true;
+    }
+  }
+  if (typeof record.text === "string" && record.text !== NEUTRAL_RESTART_RESUME_FAILED_TEXT) {
+    next.text = NEUTRAL_RESTART_RESUME_FAILED_TEXT;
+    changed = true;
+  }
+  return changed ? next : message;
+}
+
 /** Replaces a `modelFailure.noAnswer` or scheduled-task model-walk failure entry's text with neutral copy. */
 export function redactFailureMessageForNonOwner(message: unknown): unknown {
+  if (isFailedRestartResumeMessage(message)) {
+    return redactFailedRestartResumeMessageForNonOwner(message);
+  }
   if (!hasOwnerFailureSystemMessage(message)) {
     return redactSubagentAnnounceFailureForNonOwner(redactScheduledTaskFailureMessageForNonOwner(message));
   }
@@ -226,11 +326,73 @@ export function redactFailureMessageForNonOwner(message: unknown): unknown {
   return next;
 }
 
+const NON_OWNER_HIDDEN_SYSTEM_TYPES = new Set<string>([
+  "usage-notice",
+  "provider-sign-in",
+  "connection-status",
+  "agent-confirmed",
+]);
+
+/**
+ * Whether a transcript message is an account, connection, plan-usage, or confirmation system entry withheld from
+ * non-owner readers and broadcasts.
+ */
+export function isNonOwnerHiddenSystemEntry(message: unknown): boolean {
+  const type = readSystemEntryType(message);
+  return type !== undefined && NON_OWNER_HIDDEN_SYSTEM_TYPES.has(type);
+}
+
+/** Whether a transcript message is an `account-failover` system entry withheld from non-owner readers. */
+export function isAccountFailoverSystemEntry(message: unknown): boolean {
+  return readSystemEntryType(message) === "account-failover";
+}
+
+/**
+ * Whether a transcript message is a non-sandboxed `account-failover` row whose text carries operator account labels
+ * without a separate `data.operatorText` stand-in split.
+ */
+export function isNonSandboxedAccountFailoverEntry(message: unknown): boolean {
+  if (!isAccountFailoverSystemEntry(message)) {
+    return false;
+  }
+  const record = asRecord(message);
+  if (!record) {
+    return false;
+  }
+  for (const candidate of [
+    record.playerOneSystem,
+    record[LEGACY_TRANSCRIPT_KEYS.system],
+    asRecord(record.__playerOne)?.system,
+  ]) {
+    const meta = asRecord(candidate);
+    if (meta?.type !== "account-failover") {
+      continue;
+    }
+    const data = asRecord(meta.data);
+    if (!data) {
+      return false;
+    }
+    if (typeof data.operatorText === "string" && data.operatorText.trim()) {
+      return false;
+    }
+    if (
+      data.fromProfileId !== undefined ||
+      data.toProfileId !== undefined ||
+      data.fromLabel !== undefined ||
+      data.toLabel !== undefined ||
+      data.poolId !== undefined
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Filters a single transcript row for a non-owner reader: omits `cardOnly` rows and neutralizes `noAnswer` rows. */
 export function filterTranscriptMessageForNonOwner(
   message: unknown,
 ): { drop: true } | { drop: false; message: unknown; changed: boolean } {
-  if (isCardOnlySystemEntry(message)) {
+  if (isCardOnlySystemEntry(message) || isNonOwnerHiddenSystemEntry(message) || isAccountFailoverSystemEntry(message)) {
     return { drop: true };
   }
   const redacted = shortenOwnerFailureIn(redactFailureMessageForNonOwner(message));

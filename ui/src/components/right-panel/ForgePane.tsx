@@ -661,7 +661,7 @@ function GalleryRow({
   return (
     <div className="py-5">
       <div className="px-5 pb-2 flex items-baseline gap-2">
-        <h3 className={`text-sm font-semibold tracking-tight flex items-center gap-1.5 ${category === "Public-facing" ? "text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]" : ""}`}>
+        <h3 className={`text-sm font-semibold tracking-tight flex items-center gap-1.5 ${category === "Public-facing" ? "text-[hsl(var(--tone-warning-fg))]" : ""}`}>
           {category === "Public-facing" && <Shield className="w-3.5 h-3.5 self-center" />}
           {category}
         </h3>
@@ -720,13 +720,13 @@ function GalleryTile({ template, onSelect }: { template: TemplateSummary; onSele
           </div>
         )}
         {template.sandbox && (
-          <span className="absolute bottom-0.5 left-0.5 p-1 rounded-xl bg-amber-100/90 dark:bg-amber-900/60 text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))] shadow-sm" title="Customer-facing">
+          <span className="absolute bottom-0.5 left-0.5 p-1 rounded-xl bg-amber-100/90 dark:bg-amber-900/60 text-[hsl(var(--tone-warning-fg))] shadow-sm" title="Customer-facing">
             <Shield className="w-4 h-4" />
           </span>
         )}
       </div>
       <div className="flex-1 min-w-0 px-3 py-2.5 flex flex-col justify-center">
-        <div className={`text-base font-semibold truncate ${template.sandbox ? "text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]" : ""}`}>{template.name || template.title}</div>
+        <div className={`text-base font-semibold truncate ${template.sandbox ? "text-[hsl(var(--tone-warning-fg))]" : ""}`}>{template.name || template.title}</div>
         <div className="text-sm text-muted-foreground truncate">{template.title}</div>
         {template.description && (
           <div className="text-xs text-muted-foreground mt-1 line-clamp-3 leading-snug">

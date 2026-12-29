@@ -145,6 +145,7 @@ export async function maybeNotifyPlayerOnePlanUsage(
         usedPercent: notice.usedPercent,
         window: notice.window.label,
         ...(notice.window.resetAt !== undefined ? { resetAt: notice.window.resetAt } : {}),
+        cardOnly: true,
       },
     });
     log.info(

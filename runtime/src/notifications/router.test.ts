@@ -1202,10 +1202,10 @@ describe("N-07 planNotificationRoute unit checks", () => {
     expect(plan.steps[0]?.targets).toEqual([{ address: "work@example.com", label: "work" }]);
   });
 
-  it("listContactModes seeds five starting modes on the primary operator card", () => {
+  it("listContactModes seeds six starting modes on the primary operator card", () => {
     seedMaiOperatorCardAndJson();
     const { modes, active } = listContactModes();
-    expect(modes.map((m) => m.id)).toEqual(["current", "work", "home", "travelling", "sleep"]);
+    expect(modes.map((m) => m.id)).toEqual(["current", "work", "home", "travelling", "away", "sleep"]);
     expect(active?.modeId).toBe("current");
   });
 

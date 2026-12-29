@@ -82,7 +82,7 @@ When adding a new import or test under `runtime/src/`, also run `pnpm --dir runt
 
 ## This repository is public
 
-- **Everything written here is or will be public.** That covers commit messages, pull request titles and bodies, review comments, issues and branch names, as well as tracked files. Keep out internal task, decision and project ids; private hostnames, IP addresses and server names; people's surnames and personal email addresses; customer names; keys and tokens; and links to private repositories or internal documents.
+- **Everything written here is public.** That covers commit messages, pull request titles and bodies, review comments, issues and branch names, as well as tracked files. Keep out internal task, decision and project ids; private hostnames, IP addresses and server names; people's surnames and personal email addresses; customer names; keys and tokens; and links to private repositories or internal documents.
 - **Commit only under the agreed identities.** Maintainers use their public commit email and agents use the project's bot identity, never a personal address. In a fresh clone or worktree, check `git config user.email` before the first commit. Sign-off is covered in [CONTRIBUTING.md](CONTRIBUTING.md#sign-off).
 - **Private context stays in the project's private repositories.** Plans, decisions, task tracking and notes about people, customers or machines belong there, not here; when a change needs that context, describe it in plain words rather than by id or link.
 

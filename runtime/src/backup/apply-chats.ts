@@ -218,6 +218,14 @@ export const chatApplier: EntityApplier = {
     catalogue.handoffFromSessionKey = handoffFrom;
     catalogue.handoffFromAgentId = handoffFrom ? mappedId(ctx, "agent", catalogue.handoffFromAgentId) : null;
 
+    const participationMode = ctx.instanceOperatorParticipation;
+    const recordOperatorParticipation =
+      participationMode?.mode === "skip-all"
+        ? false
+        : participationMode?.mode === "skip-keys"
+          ? !participationMode.coveredSessionKeys.has(targetKey) && !participationMode.coveredSessionKeys.has(entity.id)
+          : true;
+
     const restored = await restoreChatSession({
       agentId: targetAgentId,
       sessionKey: targetKey,
@@ -234,6 +242,9 @@ export const chatApplier: EntityApplier = {
       titleSource: bundle.titleSource ?? undefined,
       transformLine:
         workspaceIdMap.size > 0 ? (line) => rewriteAttachmentWorkspaceIds(line, workspaceIdMap) : undefined,
+      recordOperatorParticipation,
+      ...(ctx.actor ? { operatorActor: ctx.actor } : {}),
+      ...(ctx.isFullRestore ? { isFullRestore: true } : {}),
     });
     ctx.fsUndo?.push(restored.undo);
 

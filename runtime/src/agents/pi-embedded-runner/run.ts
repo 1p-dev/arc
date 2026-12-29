@@ -7,7 +7,11 @@ import { resolveAccountRoutability } from "../../canon/account-routability.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import { CONTEXT_OVERFLOW_NOTICE, formatImpossibleFitNotice } from "../../canon/displacement.js";
 import { noteModelServedByAccount, profilesRefusingModel } from "../../canon/model-account-refusal.js";
-import { PLAYER_ONE_PLAN_REST_REASON } from "../../canon/player-one-plans.js";
+import {
+  isPlayerOneTrialAccount,
+  isPlayerOneTrialProvider,
+  PLAYER_ONE_PLAN_REST_REASON,
+} from "../../canon/player-one-plans.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
 import { isModelRefusalReason, rotatesWithoutBenching } from "../../canon/reason-policy.js";
 import { clampEffortLevel } from "../../catalog/curated-models.js";
@@ -26,6 +30,7 @@ import {
   getAgentRunContext,
   registerAgentRunContext,
 } from "../../infra/agent-events.js";
+import { noteAgentRunWorkStarted } from "../../infra/agent-run-work.js";
 import { computeBackoff, sleepWithAbort, type BackoffPolicy } from "../../infra/backoff.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
@@ -59,6 +64,7 @@ import { hasConfiguredModelFallbacks } from "../agent-scope.js";
 import {
   type AccountPreferenceSource,
   type AccountSelection,
+  clearProfileModelCooldown,
   isProfileInCooldown,
   isProfileInUsageCooldown,
   isProfileModelInCooldown,
@@ -77,6 +83,7 @@ import {
   isAbsentDirectSubscriptionProfile,
   mayCredentialExtensionServe,
 } from "../auth-profiles/extension-ready.js";
+import { storedProfileBill } from "../auth-profiles/may-bill.js";
 import { accountOffMessage, namedAccountOff } from "../auth-profiles/named-account-off.js";
 import { attemptOAuthRefreshRescue } from "../auth-profiles/oauth-refresh-rescue.js";
 import { isProfileUnavailableForModel } from "../auth-profiles/order.js";
@@ -152,6 +159,7 @@ import {
   type ResolvedProviderAuth,
 } from "../model-auth.js";
 import {
+  genericProviderAttemptError,
   modelUsageLimitTurnText,
   noConnectedProviderFailure,
   type TerminalModelFailurePresentation,
@@ -184,7 +192,9 @@ import {
   pickFallbackThinkingLevel,
   type FailoverReason,
 } from "../pi-embedded-helpers.js";
+import { isAbortStopMessage } from "../pi-embedded-helpers/errors.js";
 import { playerOnePlanUsedUpWhileResting } from "../player-one-plan-resting.js";
+import { withholdsMemoryNotes, withholdsOperatorFacts } from "../prompt/operator-section.js";
 import { resolveEffectiveEffortSpecOrDerived } from "../providers/delegated-effort.js";
 import { newDefaultWouldBill } from "../providers/model-declined-by-accounts.js";
 import { OutboundTransportError } from "../providers/outbound-transport.js";
@@ -907,6 +917,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // can say so; the lane fires this only when the turn cannot start at once.
   const result = await enqueueSessionWithTurnOrigin(
     async () => {
+      if (params.withdrawSignal?.aborted) {
+        throw new CommandLaneWithdrawnError(sessionLane);
+      }
       // Asked in the chat's lane, before anything of the turn starts: the check waits while the settings are busy, and
       // a message sent after this one must not pass it then.
       if (params.promptDryRun !== true) {
@@ -918,6 +931,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
           nothingStarted:
             params.trigger === "user" && !params.resumeFailedTurn && !params.inputSystemEntry && !params.compactOnly,
         });
+      }
+      if (params.withdrawSignal?.aborted) {
+        throw new CommandLaneWithdrawnError(sessionLane);
       }
       const queuedResult = await enqueueGlobalPastRouterRest(
         withTurnSlot(
@@ -938,7 +954,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // global lane and for a turn slot. Withdrawn by then, it is not
             // started either -- no session, transcript or model is touched.
             // Nor is a second pass stopped just as its slot came.
-            if (params.withdrawSignal?.aborted || (routerRest.waited && params.abortSignal?.aborted)) {
+            if (
+              (!routerRest.waited && params.withdrawSignal?.aborted) ||
+              (routerRest.waited && params.abortSignal?.aborted)
+            ) {
               throw new CommandLaneWithdrawnError(globalLane);
             }
             const started = Date.now();
@@ -2021,8 +2040,20 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   modelId,
                 }) ?? "unknown")
               : null;
+            const trialModelCooldownProbe =
+              params.allowTransientCooldownProbe === true &&
+              allCandidatesCooled &&
+              isPlayerOneTrialProvider(provider) &&
+              profileCandidates.length === 1 &&
+              isPlayerOneTrialAccount(profileCandidates[0]) &&
+              storedProfileBill(authStore, profileCandidates[0], modelId, provider) === "cannot_bill" &&
+              !isProfileInCooldown(authStore, profileCandidates[0]) &&
+              !isProfileInUsageCooldown(authStore, profileCandidates[0]) &&
+              isProfileModelInCooldown(authStore, profileCandidates[0], modelId);
+            let trialModelCooldownProbeProfileId: string | undefined;
             let cooldownProbeAvailable =
               isIsolatedAuthProfileProbe ||
+              trialModelCooldownProbe ||
               (params.allowTransientCooldownProbe === true &&
                 allCandidatesCooled &&
                 // The walk has already judged why a turn held to one account may ask it at rest.
@@ -2064,10 +2095,22 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 return;
               }
               announcedPinYields.add(dedupeKey);
-              // A sandboxed session's agent reads the notice: it names the accounts by their stand-ins, never their
-              // owners, and the operator's own sentence rides along for the operator's view.
+              // A sandboxed or non-owner session's agent reads the notice: it names the accounts by their stand-ins,
+              // never their owners, and the operator's own sentence rides along for the operator's view.
               // A check that fails reads as sandboxed: the operator still gets the names through `operatorText`.
-              const sandboxedSession = isSandboxedSession();
+              const standInSession =
+                isSandboxedSession() ||
+                params.senderIsOwner === false ||
+                withholdsOperatorFacts({
+                  sessionKey: params.sessionKey,
+                  telephonyTurn: params.telephonyTurn,
+                  senderIsOwner: params.senderIsOwner,
+                }) ||
+                withholdsMemoryNotes({
+                  sessionKey: params.sessionKey,
+                  telephonyTurn: params.telephonyTurn,
+                  senderIsOwner: params.senderIsOwner,
+                });
               const notice = formatPinYieldNotice({
                 ...(opts?.busy ? { busy: true } : {}),
                 store: opts?.noLimit ? withoutRestOf(authStore, pinnedProfileId) : authStore,
@@ -2077,7 +2120,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 inPool: isPoolListFenced(activePoolId),
                 ...(opts?.unavailable ? { unavailable: true } : {}),
                 overloaded: routerPausedProfiles.has(pinnedProfileId) || isAccountResting(pinnedProfileId, modelId),
-                ...(sandboxedSession
+                ...(standInSession
                   ? {
                       standIns: {
                         from: sandboxedAccountRef(pinnedProfileId),
@@ -2094,8 +2137,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 stream: "lifecycle",
                 data: {
                   phase: "account_failover",
-                  fromProfileId: sandboxedSession ? notice.fromLabel : pinnedProfileId,
-                  toProfileId: sandboxedSession ? notice.toLabel : servedProfileId,
+                  fromProfileId: standInSession ? notice.fromLabel : pinnedProfileId,
+                  toProfileId: standInSession ? notice.toLabel : servedProfileId,
                   fromLabel: notice.fromLabel,
                   toLabel: notice.toLabel,
                   ...(activePoolId ? { poolId: activePoolId } : {}),
@@ -2298,6 +2341,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 }
                 if (sel.isProbe) {
                   cooldownProbeAvailable = false; // one-shot
+                  if (trialModelCooldownProbe) {
+                    trialModelCooldownProbeProfileId = sel.profileId;
+                  }
                   log.warn(
                     `probing cooldowned auth profile "${sel.profileId}" for ${provider}/${modelId} due to ${
                       unavailableReason ?? "transient"
@@ -3053,6 +3099,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                           });
                           const checkUsage =
                             checkAttempt.attemptUsage ?? normalizeUsage(checkAttempt.lastAssistant?.usage as UsageLike);
+                          if (checkAttempt.toolMetas.length > 0) {
+                            noteAgentRunWorkStarted(params.runId, "tool");
+                          }
                           mergeUsageIntoAccumulator(usageAccumulator, checkUsage);
                           return {
                             aborted: checkAttempt.aborted,
@@ -3242,6 +3291,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   attempt.assistantTexts.length > 0 ||
                   attempt.toolMetas.length > 0 ||
                   assistantMessageHasOutputOrToolCall(attempt.lastAssistant);
+                if (turnHadBegun) {
+                  noteAgentRunWorkStarted(params.runId, attempt.toolMetas.length > 0 ? "tool" : "answer");
+                }
                 acted.ended(turnHadBegun);
                 // A dry run (`run/prompt-dry-run.ts`) answered itself: nothing
                 // was dispatched, so there is no result to assess, no account
@@ -3515,12 +3567,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         systemPromptReport: attempt.systemPromptReport,
                         error: {
                           kind: isCompactionFailure ? "compaction_failure" : "context_overflow",
-                          message: errorText,
-                          ...(attempt.virtualAccountFailureTrace
+                          message: isSandboxedSession() ? CONTEXT_OVERFLOW_NOTICE : errorText,
+                          ...(!isSandboxedSession() && attempt.virtualAccountFailureTrace
                             ? { failureTrace: attempt.virtualAccountFailureTrace }
                             : {}),
                         },
-                        ...(attempt.virtualAccountFailureTrace
+                        ...(!isSandboxedSession() && attempt.virtualAccountFailureTrace
                           ? { virtualAccountFailureTrace: attempt.virtualAccountFailureTrace }
                           : {}),
                       },
@@ -3873,12 +3925,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       systemPromptReport: attempt.systemPromptReport,
                       error: {
                         kind,
-                        message: errorText,
-                        ...(attempt.virtualAccountFailureTrace
+                        message: isSandboxedSession() ? CONTEXT_OVERFLOW_NOTICE : errorText,
+                        ...(!isSandboxedSession() && attempt.virtualAccountFailureTrace
                           ? { failureTrace: attempt.virtualAccountFailureTrace }
                           : {}),
                       },
-                      ...(attempt.virtualAccountFailureTrace
+                      ...(!isSandboxedSession() && attempt.virtualAccountFailureTrace
                         ? { virtualAccountFailureTrace: attempt.virtualAccountFailureTrace }
                         : {}),
                     },
@@ -4000,10 +4052,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   }
                   // Handle role ordering errors with a user-friendly message
                   if (/incorrect role information|roles must alternate/i.test(errorText)) {
+                    const roleOrderingMessage =
+                      "Message ordering conflict - please try again. If this persists, start a new chat.";
                     return {
                       payloads: [
                         {
-                          text: "Message ordering conflict - please try again. If this persists, start a new chat.",
+                          text: roleOrderingMessage,
                           isError: true,
                         },
                       ],
@@ -4020,7 +4074,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                           lastTurnTotal,
                         }),
                         systemPromptReport: attempt.systemPromptReport,
-                        error: { kind: "role_ordering", message: errorText },
+                        error: {
+                          kind: "role_ordering",
+                          message: isSandboxedSession() ? roleOrderingMessage : errorText,
+                        },
                       },
                     };
                   }
@@ -4030,12 +4087,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     const maxMb = imageSizeError.maxMb;
                     const maxMbLabel = typeof maxMb === "number" && Number.isFinite(maxMb) ? `${maxMb}` : null;
                     const maxBytesHint = maxMbLabel ? ` (max ${maxMbLabel}MB)` : "";
+                    const imageSizeMessage =
+                      `Image too large for the model${maxBytesHint}. ` +
+                      "Please compress or resize the image and try again.";
                     return {
                       payloads: [
                         {
-                          text:
-                            `Image too large for the model${maxBytesHint}. ` +
-                            "Please compress or resize the image and try again.",
+                          text: imageSizeMessage,
                           isError: true,
                         },
                       ],
@@ -4052,7 +4110,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                           lastTurnTotal,
                         }),
                         systemPromptReport: attempt.systemPromptReport,
-                        error: { kind: "image_size", message: errorText },
+                        error: {
+                          kind: "image_size",
+                          message: isSandboxedSession() ? imageSizeMessage : errorText,
+                        },
                       },
                     };
                   }
@@ -4424,7 +4485,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     routerRest.failure = routerRestFailure({
                       provider: activeErrorContext.provider,
                       model: activeErrorContext.model,
-                      error: lastAssistant?.errorMessage?.trim() || "Overloaded",
+                      error: isSandboxedSession()
+                        ? genericProviderAttemptError(activeErrorContext.provider)
+                        : lastAssistant?.errorMessage?.trim() || "Overloaded",
                     });
                   }
                   // Also with a wait pending: one the router asks too long for never starts. A wait that does start
@@ -4815,6 +4878,16 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     : {}),
                 });
 
+                const sandboxedProviderFailureText =
+                  isSandboxedSession() && attempt.lastAssistant?.stopReason === "error"
+                    ? isLikelyContextOverflowError(attempt.lastAssistant.errorMessage)
+                      ? CONTEXT_OVERFLOW_NOTICE
+                      : (attempt.lastAssistant.errorMessage &&
+                            isAbortStopMessage(attempt.lastAssistant.errorMessage)) ||
+                          (aborted && !attempt.lastAssistant.errorMessage?.trim())
+                        ? undefined
+                        : genericProviderAttemptError(activeErrorContext.provider)
+                    : undefined;
                 const payloads = params.suppressAssistantDisplay
                   ? []
                   : buildEmbeddedRunPayloads({
@@ -4842,7 +4915,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                           ? { failureText: refusedTurn.text }
                           : modelLimitTurnText
                             ? { failureText: modelLimitTurnText }
-                            : {}),
+                            : sandboxedProviderFailureText
+                              ? { failureText: sandboxedProviderFailureText }
+                              : {}),
                     });
                 const malformedToolCall = detectMalformedToolCall(attempt.lastAssistant);
 
@@ -4903,6 +4978,22 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     store: authStore,
                     profileId: lastProfileId,
                     provider,
+                    agentDir: params.agentDir,
+                  });
+                }
+                if (
+                  lastProfileId &&
+                  lastProfileId === trialModelCooldownProbeProfileId &&
+                  !aborted &&
+                  !promptError &&
+                  lastAssistant &&
+                  lastAssistant.stopReason !== "error" &&
+                  isProfileModelInCooldown(authStore, lastProfileId, modelId)
+                ) {
+                  await clearProfileModelCooldown({
+                    store: authStore,
+                    profileId: lastProfileId,
+                    modelId,
                     agentDir: params.agentDir,
                   });
                 }
@@ -4978,7 +5069,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         ]
                       : undefined,
                     ...(malformedToolCall ? { malformedToolCall } : {}),
-                    ...(attempt.virtualAccountFailureTrace
+                    ...(!isSandboxedSession() && attempt.virtualAccountFailureTrace
                       ? { virtualAccountFailureTrace: attempt.virtualAccountFailureTrace }
                       : {}),
                   },
@@ -5021,28 +5112,56 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               await contextEngine.dispose?.();
             }
           },
-          // Only the second pass can be withdrawn here: a first one starts and aborts early, as every run does.
-          () => (routerRest.waited ? params.abortSignal : undefined),
+          // On the first pass a caller-supplied withdrawSignal can take a waiting turn out of its slot before it starts;
+          // on a second pass after router rest, abortSignal stops it early.
+          () => (routerRest.waited ? params.abortSignal : params.withdrawSignal),
         ),
         // The global lane is where a turn waits behind other sessions' runs:
         // `main` is a few wide and FIFO (protocol test 3: 82 s behind four).
-        { onQueued: queuedIn(globalLane), source: laneSource },
+        {
+          onQueued: queuedIn(globalLane),
+          source: laneSource,
+          ...(params.withdrawSignal ? { signal: params.withdrawSignal } : {}),
+        },
       );
       if (!terminalLifecycleObserved) {
         const terminalError = resolveResolvedRunTerminalError(queuedResult, lastAttemptError);
         if (terminalError) {
+          const sandboxedSession = isSandboxedSession();
+          const terminalFailureCard = routerRest.failure
+            ? {
+                ...routerRest.failure.card,
+                ...(refusedTurn ? { noAnswer: refusedTurn.card.noAnswer } : {}),
+              }
+            : refusedTurn?.card;
+          const isLocalNonProviderMetaError =
+            queuedResult.meta.error !== undefined &&
+            (isCompactionImpossibleFitReason(queuedResult.meta.error.kind) ||
+              queuedResult.meta.error.kind === "context_overflow" ||
+              queuedResult.meta.error.kind === "compaction_failure" ||
+              queuedResult.meta.error.kind === "role_ordering" ||
+              queuedResult.meta.error.kind === "image_size" ||
+              queuedResult.meta.error.kind === OUTPUT_SPENT_ON_THINKING);
+          const shownTerminalError =
+            sandboxedSession && !isLocalNonProviderMetaError
+              ? (routerRest.failure?.text ??
+                genericProviderAttemptError(
+                  terminalFailureCard?.attempts[0]?.provider ??
+                    terminalFailureCard?.provider ??
+                    queuedResult.meta.agentMeta?.provider ??
+                    params.provider,
+                ))
+              : terminalError;
           // `agent_end` belongs to an individual embedded attempt. This is the first
           // boundary that knows OAuth/account/thinking/overflow retries are exhausted
           // for the model. Throws stay non-terminal because the outer model-fallback
           // or caller recovery loop may still continue under the same runId.
           emitResolvedRunTerminalError(
             params,
-            terminalError,
+            shownTerminalError,
             trackedOnAgentEvent,
             queuedResult.meta,
-            routerRest.failure
-              ? { ...routerRest.failure.card, ...(refusedTurn ? { noAnswer: refusedTurn.card.noAnswer } : {}) }
-              : refusedTurn?.card,
+            terminalFailureCard,
             overloadedEnd,
           );
         } else if (

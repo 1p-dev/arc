@@ -1329,6 +1329,76 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
     });
   });
 
+  it("notes a person's send in a chat client once, never a repeat, a script, an Arc app's, a declared provenance or the runtime's own", async () => {
+    createTranscriptFixture("player-one-chat-send-person-activity-");
+    mockState.finalText = "ok";
+    const { listenToPersonActivity } = await import("../../test-helpers/person-activity.js");
+    let heard = 0;
+    const release = listenToPersonActivity(() => {
+      heard++;
+    });
+    const send = async (
+      idempotencyKey: string,
+      extra: { client?: unknown; requestParams?: Record<string, unknown>; waitForCompletion?: boolean },
+    ) =>
+      runNonStreamingChatSend({
+        context: createChatContext(),
+        respond: vi.fn(),
+        idempotencyKey,
+        expectBroadcast: false,
+        waitForCompletion: false,
+        ...extra,
+      });
+    try {
+      const webChat = { connect: { client: { id: "webchat-ui", mode: "webchat" } } };
+      await send("idem-person-plain", { client: webChat, waitForCompletion: true });
+      expect(heard).toBe(1);
+      // The same send again (a reconnect's retry) is no second action.
+      await send("idem-person-plain", { client: webChat });
+      expect(heard).toBe(1);
+      // An operator.write client that is no chat UI may be a script.
+      await send("idem-person-script", {
+        client: {
+          connect: { role: "operator", scopes: ["operator.write"], client: { id: "gateway-client", mode: "backend" } },
+        },
+        waitForCompletion: true,
+      });
+      expect(heard).toBe(1);
+      await send("idem-person-app", {
+        client: {
+          connect: { scopes: ["operator.read", "operator.write"], client: webChat.connect.client },
+          internal: {
+            app: { source: "arc", name: "arc-live", credential: `appcred_${"0".repeat(32)}`, mintedByOwner: true },
+          },
+        },
+      });
+      // The ACP bridge declares its turn an external user's: an editor or a script, it cannot tell which.
+      await send("idem-person-declared", {
+        client: { connect: { client: { id: "cli", mode: "cli", displayName: "ACP", version: "acp" } } },
+        requestParams: {
+          systemInputProvenance: {
+            kind: "external_user",
+            originSessionId: "acp-session-1",
+            sourceChannel: "acp",
+            sourceTool: "player_one_acp",
+          },
+          systemProvenanceReceipt:
+            "[Source Receipt]\nbridge=player-one-acp\noriginSessionId=acp-session-1\n[/Source Receipt]",
+        },
+        waitForCompletion: true,
+      });
+      await send("idem-person-runtime", {
+        client: {
+          connect: { scopes: ["operator.read", "operator.write"], client: webChat.connect.client },
+          internal: { syntheticOperator: true },
+        },
+      });
+      expect(heard).toBe(1);
+    } finally {
+      release();
+    }
+  });
+
   it("injects ACP system provenance into the agent-visible body", async () => {
     createTranscriptFixture("player-one-chat-send-system-provenance-acp-");
     mockState.finalText = "ok";

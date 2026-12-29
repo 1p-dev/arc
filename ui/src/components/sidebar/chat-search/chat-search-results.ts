@@ -7,8 +7,7 @@ import { groupSearchHits } from "@/lib/search-hit-groups";
 /**
  * What the sidebar's chat search asks for and what it draws (Frank, 2026-11-15): the /search page's search, chats
  * only, one row per chat in the search's own order, at most fifteen, with no "more from this chat", no related
- * items and no sub-links, each row the chat's title alone as the list draws it (Frank, 2026-11-16: "i dont want the
- * sub line, just show them like we show normal chats"). The fold is the Search page's (`groupSearchHits`).
+ * items and no sub-links, each row as the list draws a chat, never the words that matched. The fold is the Search page's (`groupSearchHits`).
  */
 
 /** The most chats the panel shows (Frank, 2026-11-15: "we'll show max 15 results"). */

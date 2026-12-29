@@ -1,24 +1,25 @@
 // Sidebar recent chats -- native scroll with sticky day headers + pin toggle
-import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type ReactNode } from "react";
+import { Fragment, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { Archive, ArrowDown, ArrowUp, ChevronDown, ChevronUp, Folder, FolderInput, Loader2, Search, Trash2, X } from "lucide-react";
 import { useActiveSessionKeys } from "@/hooks/useActiveSessionKeys";
+import { useChatsNeedingYou } from "@/hooks/useChatsNeedingYou";
 import { useSession } from "@/contexts/SessionContext";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { useAgentUsage, rankAgentsByUsage } from "@/hooks/useAgentUsage";
-import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { agentPagePathForSelection, newChatPathForSelection, resolveSidebarAgentScope, sidebarAgentIdForPath, sidebarAgentRouteIntent } from "@/lib/sidebar-agent-scope";
 import { resolveSidebarAllProjects, useSidebarProjectScope } from "@/lib/sidebar-project-scope";
 import { canChatWithAgent, filterSessionBrowsableAgents } from "@/lib/agent-detail-policy";
-import type { TaggedSessionRow } from "@/monitors/hooks";
+import { useAgentsMonitor, type TaggedSessionRow } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 import { GatewayContext } from "@/gateway/store";
 import { beginEarlyChatOpen } from "@/gateway/chatOpenCoordinator";
 import { sessionTitle } from "@/components/session-helpers";
 import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
 import { ProjectPickerPanel } from "@/components/ProjectPicker";
+import { COARSE_ROW } from "@/components/sidebar/drawer-rows";
 import { FolderPickerPanel } from "@/components/sidebar/recent-chats/FolderPicker";
 import { FolderTree, type FolderTreeHandle } from "@/components/sidebar/recent-chats/FolderTree";
 import { SidebarChatDropZone } from "@/components/sidebar/recent-chats/SidebarChatDropZone";
@@ -27,6 +28,7 @@ import {
   chatFolderRef,
   moveKeysAroundTarget,
   nextPinnedDisplayMode,
+  orderRowsByKeys,
   orderedFolderRows,
   useAllProjectChatFolders,
   useChatFolders,
@@ -35,23 +37,26 @@ import {
   type ScopedChatFolderAssignment,
 } from "@/hooks/useChatFolders";
 import { useInlineRename } from "@/hooks/useInlineRename";
+import { useUnreadChats } from "@/hooks/useUnreadChats";
 import { SidebarChatSelectionControls, type SidebarDeleteProgress, type SidebarSelectionBusyAction } from "@/components/sidebar/recent-chats/SidebarChatSelectionControls";
 import { useProject } from "@/contexts/ProjectContext";
+import { requestChatProjectAdoption } from "@/lib/chat-project-adoption";
 import { moveChatToTrash, permanentlyDeleteChat, type ChatTrashCandidate } from "@/lib/chat-trash";
 import { errorMessage, showPersistentTrashError } from "@/lib/trash-notifications";
 import { afterNextPaint, beginSidebarChatNavigation, finishSidebarNavigation, pushSidebarChatHistoryEntry } from "@/lib/sidebar-navigation";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { isNewChatPath, sessionKeyFromChatPath } from "../nav-items";
-import { UnreadCountBadge } from "./row-parts";
+import { UnreadCountBadge, UnreadDot } from "./row-parts";
 import { SIDEBAR_GROUP_HEADER, SIDEBAR_GROUP_HEADING, SIDEBAR_GROUP_TOGGLE } from "./list-classes";
 import { SidebarFilterMenu } from "./SidebarFilterMenu";
 import { SidebarAgentPicker } from "./SidebarAgentPicker";
-import { useAgentPickerOpen } from "./useAgentPickerOpen";
+import { focusAfterAgentChange, useAgentPickerOpen, type AgentFocusTarget } from "./useAgentPickerOpen";
 import { latestNestedActivity, nestedHarnessKeys, withoutNestedHarnessRows } from "./nested-harness";
 import { SIDEBAR_DEFAULT_HELPER_LIMIT, SidebarTeamRows } from "./SidebarTeamRows";
 import { togglesLeadHelpers, useLeadHelperCollapse } from "./lead-helper-collapse";
 import { useSessionTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/useSessionTeam";
 import {
+  quickFilterOf,
   readPersistedSidebarFilter,
   sidebarEmptyStateText,
   sidebarFilterRequest,
@@ -68,16 +73,27 @@ import {
   partitionOrganisedSidebarSessions,
   recentDropCandidateKeys,
 } from "./session-rows";
-import { useSidebarFolderPages } from "./useSidebarFolderPages";
+import { useSidebarFolderPages, type SidebarFolderRows } from "./useSidebarFolderPages";
 import { useSidebarSessions } from "./useSidebarSessions";
+import { holdFolderRows, holdRows } from "./list-hold";
+import { useHandOnList } from "./useHandOnList";
+import { useHeld } from "./useHeld";
+import { useHeldTeam, useNoteShownTeams } from "./useHeldTeam";
+import { useOpenRowInView } from "./useOpenRowInView";
+import { useChatListScroll } from "./useChatListScroll";
 import { useChatPinning } from "./useChatPinning";
 import { useChatBulkActions } from "./useChatBulkActions";
 import { useChatSelectionGestures } from "./useChatSelectionGestures";
 import { useDragEdgeScroll } from "./useDragEdgeScroll";
 import { useLiveTelephoneCallKeys } from "@/lib/telephony-call-store";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { renderChatRow as chatRow, type ChatRowContext } from "./ChatRow";
 import { PinnedChatsSection } from "./PinnedChatsSection";
+import { chatLettersName, chatRowContent } from "./chat-picture";
 import { SidebarChatSearch } from "@/components/sidebar/chat-search/SidebarChatSearch";
+import { useSearchedChatRows } from "@/components/sidebar/chat-search/useSearchedChatRows";
+
+const ChatPictureDialog = lazyWithRetry(() => import("./ChatPictureDialog"));
 const PINS_DEFAULT = 6;
 
 /**
@@ -132,9 +148,6 @@ export interface SidebarRecentChatsProps {
 export function sidebarTeamQueryOptions(revealed: boolean): { allHelpers: true; helperLimit?: number } {
   return revealed ? { allHelpers: true } : { allHelpers: true, helperLimit: SIDEBAR_DEFAULT_HELPER_LIMIT };
 }
-
-/** How long after a chat change the list's scroll stays where it was. */
-const SCROLL_LOCK_MS = 800;
 
 export function inheritTeam(
   previous: SessionTeam | null,
@@ -269,10 +282,6 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // The sidebar's whole filter, persisted per browser so a user's saved choice
   // survives reload while new browsers default to "My chats" (T-1212).
   const [chatFilter, setChatFilterState] = useState<SidebarFilter>(() => readPersistedSidebarFilter());
-  const setChatFilter = useCallback((next: SidebarFilter) => {
-    writePersistedSidebarFilter(next);
-    setChatFilterState(next);
-  }, []);
   // Non-null while the mark-all-read confirmation is open; the number is the
   // count the dry run reported for the current scope.
   const [markAllReadCount, setMarkAllReadCount] = useState<number | null>(null);
@@ -305,6 +314,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // lead-helper-collapse.ts). Read here because the reveal decides how much
   // of the team the queries below ask for.
   const helperCollapse = useLeadHelperCollapse(activeKey);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  // Nothing moves under a hand on the list: its rows, and the helpers open under one, keep their order (list-hold.ts).
+  const handOnList = useHandOnList(scrollRef);
+  const shownTeamsRef = useRef<ReadonlyMap<string, SessionTeam>>(new Map());
   const { team: fetchedTeam } = useSessionTeam(
     activeTeamKey || null,
     sidebarTeamQueryOptions(helperCollapse.isRevealed(activeTeamKey)),
@@ -316,11 +330,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // one fetch later, which read as the list jumping twice (operator,
   // 2026-09-16). The inherited team has no helpers of its own; the answer
   // fills those in.
+  const heldTeam = useHeldTeam(fetchedTeam, handOnList, shownTeamsRef);
   const lastTeamRef = useRef<SessionTeam | null>(null);
-  if (fetchedTeam) lastTeamRef.current = fetchedTeam;
+  if (heldTeam) lastTeamRef.current = heldTeam;
   const lastRootTeamRef = useRef<SessionTeam | null>(null);
   const lastLeadTeamRef = useRef<SessionTeam | null>(null);
-  const activeTeam = fetchedTeam
+  const activeTeam = heldTeam
     ?? inheritTeam(lastTeamRef.current, lastRootTeamRef.current, activeKey, lastLeadTeamRef.current);
   // While a helper is open, its root lead's team as well: the root's helper
   // list is what stays open under the root's row, with the open helper
@@ -328,10 +343,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // nothing then; for a helper it is usually the team fetched a moment ago
   // when the root was open, served from the cache.
   const activeRootKey = activeTeam && activeTeam.leads.length > 0 ? activeTeam.rootKey : "";
-  const { team: activeRootTeam } = useSessionTeam(
+  const { team: fetchedRootTeam } = useSessionTeam(
     activeRootKey || null,
     sidebarTeamQueryOptions(helperCollapse.isRevealed(activeRootKey)),
   );
+  const activeRootTeam = useHeldTeam(fetchedRootTeam, handOnList, shownTeamsRef);
   if (activeRootTeam) lastRootTeamRef.current = activeRootTeam;
   // And, for a chat deeper than level one, its immediate lead's team: that
   // lead's helper list is the open chat's own level, which stays open around
@@ -342,11 +358,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const activeLeadKey = activeTeam && activeTeam.leads.length > 1
     ? activeTeam.leads[activeTeam.leads.length - 1]?.key ?? ""
     : "";
-  const { team: activeLeadTeam } = useSessionTeam(
+  const { team: fetchedLeadTeam } = useSessionTeam(
     activeLeadKey || null,
     sidebarTeamQueryOptions(helperCollapse.isRevealed(activeLeadKey)),
   );
+  const activeLeadTeam = useHeldTeam(fetchedLeadTeam, handOnList, shownTeamsRef);
   if (activeLeadTeam) lastLeadTeamRef.current = activeLeadTeam;
+  useNoteShownTeams(shownTeamsRef, handOnList, [activeTeam, activeRootTeam, activeLeadTeam]);
 
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
@@ -420,6 +438,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     };
   }
   const folderMembershipRevision = folderMembershipRef.current.revision;
+  const folderRowsRef = useRef<SidebarFolderRows | null>(null);
   const {
     sessions: recentSessions,
     pinned,
@@ -433,6 +452,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     markReadLocal,
     patchTitleLocal,
     removeLocal: removeRecentLocal,
+    rereadRow,
     refetch,
   } = useSidebarSessions(
     agentsReady ? sidebarAgents : [],
@@ -446,6 +466,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     folderMembershipRevision,
     folderPrefetchFolders,
     folders.pinnedMode === "expanded",
+    false,
+    folderRowsRef,
   );
   const {
     folderSessions,
@@ -467,7 +489,26 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     prefetchedPages: prefetchedFolderPages,
     prefetching: loading,
     prefetchFolders: folderPrefetchFolders,
+    rowsRef: folderRowsRef,
   });
+  // Another view is the person's own doing: its rows come as they are until it has been read.
+  const settledScopeRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!loading) settledScopeRef.current = interactionScopeKey;
+  }, [interactionScopeKey, loading]);
+  const holding = handOnList && settledScopeRef.current === interactionScopeKey;
+  // The rows the list held when the hand came, and those it has let in since. Under Unread or Read only the rows on
+  // screen: a chat leaves such a view by being read, and its next message brings it back as a new row.
+  const keepsLeftRows = holding && sidebarFilterRequest(chatFilter).unread === undefined;
+  const knownKeysRef = useRef<ReadonlySet<string>>(new Set());
+  // Pins stand above every other filter as they are. Under the Unread chip the rows are what its number counts: unread
+  // chats that the person has written in.
+  const countsUnread = !sidekick && quickFilterOf(chatFilter) === "unread";
+  const shownPins = useMemo(
+    () => (countsUnread ? pinned.filter((row) => row.mine && row.unreadAgentCount > 0) : pinned),
+    [countsUnread, pinned],
+  );
+  const heldPinned = useHeld(shownPins, holding, (shown, live) => holdRows(shown, live, knownKeysRef.current, false));
   const mergedSessions = useMemo(() => {
     if (!projectOrganisation) return recentSessions;
     return mergeUniqueSidebarSessions(recentSessions, folderSessions);
@@ -489,6 +530,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       : {},
     [directFolderStats, folders.folders, projectOrganisation],
   );
+  // The chip counts them, and their rows are out of sight. A dot and no number: the folders' own counts messages.
+  const unreadInHiddenFolders = countsUnread && folders.foldersHidden && Object.values(directFolderStats).some((stats) => stats.unreadCount > 0);
   // When the chat surface has scoped us to one agent, label the recent group
   // with that agent's name so it's clear why the list is filtered. Off the
   // chat surface (selectedAgentId null) we drop the suffix entirely.
@@ -513,22 +556,57 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     setSelectedAgentId(sidebarAgents.some((agent) => agent.id === "main") ? "main" : null);
   }, [agentsReady, sidekick, sidebarAgents, projectSelectedAgentId, routeScopeIntent.kind, selectedAgentId, setSelectedAgentId]);
 
-  const { open: pickingAgent, setOpen: setPickingAgent, triggerRef: agentSwitcherRef, panelRef: agentPickerRef } = useAgentPickerOpen();
+  const hasTopContent = Boolean(topContent);
+  const { open: pickingAgent, setOpen: setPickingAgent, panelRef: agentPickerRef } = useAgentPickerOpen();
+  const listScroll = useChatListScroll({
+    scrollRef,
+    activeKey,
+    pickingAgent,
+    ...(hasTopContent ? {
+      getTopTarget: () => {
+        const scroller = scrollRef.current;
+        const above = scroller?.querySelector<HTMLElement>("[data-sidebar-above-list-top]");
+        if (!scroller || !above) return 0;
+        return scroller.scrollTop > above.offsetHeight ? above.offsetHeight : 0;
+      },
+    } : {}),
+  });
+  const setChatFilter = useCallback((next: SidebarFilter) => {
+    if (sidebarFilterScopeKey(chatFilter) !== sidebarFilterScopeKey(next)) {
+      listScroll.resetToTop();
+    }
+    writePersistedSidebarFilter(next);
+    setChatFilterState(next);
+  }, [chatFilter, listScroll]);
+  const pendingAgentFocusRef = useRef<AgentFocusTarget | null>(null);
+  // The panel has no chips, so it asks for no count.
+  const unreadChats = useUnreadChats(projectSelectedAgentId, !sidekick && agentScope.ready);
+  const unreadChatCount = unreadChats && (sidebarAllProjects ? unreadChats.all : unreadChats.byProject[lastProjectId] ?? 0);
   // Clicking anything in the nav above collapses the picker back to the chat
   // list: navigations via the route, non-navigating interactions (menu
   // section toggles, New-chat-on-blank-chat) via the menuPulse counter.
   useEffect(() => {
     setPickingAgent(false);
   }, [location.pathname, menuPulse, setPickingAgent]);
+  useLayoutEffect(() => {
+    const target = pendingAgentFocusRef.current;
+    if (!target || pickingAgent) return;
+    pendingAgentFocusRef.current = null;
+    focusAfterAgentChange(listRef.current, target);
+  }, [pickingAgent, projectSelectedAgentId, filterAgentName]);
   const scopeLabel = !agentsReady ? "Loading agents..." : projectSelectedAgentId ? filterAgentName : "All agents";
   const { usage } = useAgentUsage();
   const rankedAgents = useMemo(
     () => agentsReady ? rankAgentsByUsage(sidebarAgents, usage, ["main", "general", "passthrough"]) : [],
     [agentsReady, sidebarAgents, usage],
   );
-  const pickAgent = useCallback((id: string | null) => {
+  const pickAgent = useCallback((id: string | null, from: "picker" | "chip" = "picker") => {
+    pendingAgentFocusRef.current = from === "chip" ? "dropped-agent" : id !== null ? "picked-agent" : "all-agents";
     // A pick is a nav interaction too: collapse any open menu section above.
     onPickerActivity?.();
+    if (id !== projectSelectedAgentId) {
+      listScroll.resetToTop();
+    }
     setSelectedAgentId(id);
     setPickingAgent(false);
     // On a blank chat, picking a chat-capable agent also swaps who the composer
@@ -545,7 +623,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     } else if (isNewChatPath(location.pathname) && (id === null || canChatWithAgent(id))) {
       navigate(newChatPathForSelection(id), { replace: true });
     }
-  }, [onPickerActivity, setSelectedAgentId, setPickingAgent, navigate, location.pathname]);
+  }, [listScroll, location.pathname, navigate, onPickerActivity, projectSelectedAgentId, setPickingAgent, setSelectedAgentId]);
 
   // No crossfade on scope change any more: useSidebarSessions seeds the new
   // scope's rows (cached, else empty) DURING the switch render, so the old
@@ -556,7 +634,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // Track in-flight pin/unpin/hide/delete for spinner feedback. Shared across
   // all of them, so it stays here rather than inside the pinning hook.
   const [busyKeys, setBusyKeys] = useState<Set<string>>(new Set());
+  /** The chat whose picture is being changed. */
+  const [pictureChat, setPictureChat] = useState<TaggedSessionRow | null>(null);
 
+  const allServerPinnedKeys = useMemo(
+    () => new Set(pinned.map((session) => session.key)),
+    [pinned],
+  );
   const availableSessionsRef = useRef(new Map<string, TaggedSessionRow>());
   const {
     pinnedKeys,
@@ -565,13 +649,20 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     pinChats,
     unpinChats,
   } = useChatPinning({
-    serverPinnedSessions: pinned,
+    serverPinnedSessions: heldPinned,
+    allServerPinnedKeys,
     sessions,
     pinnedOrder: folders.pinnedOrder,
     availableSessionsRef,
     refetch,
     setBusyKeys,
   });
+
+  // The order to save keeps the pins that the Unread chip hides where they are.
+  const pinKeysInOrder = useMemo(
+    () => (countsUnread ? orderRowsByKeys(pinned, folders.pinnedOrder) : pinnedSessions).map((session) => session.key),
+    [countsUnread, folders.pinnedOrder, pinned, pinnedSessions],
+  );
 
   const visiblePins = useMemo(
     () => !projectOrganisation || folders.pinnedMode === "minimized"
@@ -600,18 +691,30 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     ),
     [effectivePinnedKeys, folders.folderOf, projectOrganisation, sessions, visiblePinKeys],
   );
-  const rowsByFolder = organisedSessions.rowsByFolder;
+  const rowsByFolder = useHeld(organisedSessions.rowsByFolder, holding, (shown, live) => holdFolderRows(shown, live, knownKeysRef.current));
+  const recentRows = useHeld(organisedSessions.recent, holding, (shown, live) => holdRows(shown, live, knownKeysRef.current, true));
+  useLayoutEffect(() => {
+    const rows = holding ? [...heldPinned, ...recentRows, ...[...rowsByFolder.values()].flat()] : [...shownPins, ...mergedSessions];
+    knownKeysRef.current = new Set([...(keepsLeftRows ? knownKeysRef.current : []), ...rows.map((row) => row.key)]);
+  }, [heldPinned, holding, keepsLeftRows, mergedSessions, recentRows, rowsByFolder, shownPins]);
   // Where the open chat's team slides open (sidebarTeamAnchor): the root's
-  // row, a stand-in for it, or the open chat's own row.
+  // row, a stand-in for it, or the open chat's own row. By the rows as they are held: a root whose row still waits has
+  // none to hang the team under, and keeps its stand-in.
   const listedKeys = useMemo(
-    () => new Set([...sessions, ...pinnedSessions].map((session) => session.key.toLowerCase())),
-    [pinnedSessions, sessions],
+    () => new Set([...recentRows, ...[...rowsByFolder.values()].flat(), ...pinnedSessions].map((session) => session.key.toLowerCase())),
+    [pinnedSessions, recentRows, rowsByFolder],
   );
   const teamAnchor = useMemo(
     () => sidebarTeamAnchor(activeKey, activeTeam, listedKeys),
     [activeKey, activeTeam, listedKeys],
   );
   const standInRoot = teamAnchor.standIn;
+  // The team knows neither its picture nor its last reply, and the list has not loaded it.
+  const standInRow = useSearchedChatRows(
+    standInRoot ? [standInRoot.key] : [],
+    !sidekick,
+    sidebarFilterRequest(chatFilter).participated === true,
+  ).get(standInRoot?.key ?? "");
   const parentStandIn = useMemo((): TaggedSessionRow | null => {
     if (!standInRoot) return null;
     return {
@@ -625,19 +728,26 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       unreadAgentCount: 0,
       pinLabel: null,
       ...(standInRoot.acp ? { harness: standInRoot.acp.agent } : {}),
+      lastReply: standInRow?.lastReply,
+      avatarKind: standInRow?.avatarKind,
+      avatarValue: standInRow?.avatarValue,
+      agentCount: standInRow?.agentCount,
     };
-  }, [standInRoot]);
+  }, [standInRoot, standInRow]);
   const teamAnchorKey = teamAnchor.anchorKey;
   const teamParentKey = teamAnchor.parentKey;
   // The day groups: the row the nested chats hang under groups by their activity too, and a stand-in for the open
   // helper's parent joins the group of its own day, not the first group whatever its day.
-  const dayActivity = useMemo(
+  const liveDayActivity = useMemo(
     () => teamAnchorKey && nestedActivity !== null ? new Map([[teamAnchorKey, nestedActivity]]) : undefined,
     [nestedActivity, teamAnchorKey],
   );
+  const dayActivity = useHeld(liveDayActivity, holding, (shown, live) => (
+    shown && live && [...live.keys()].every((key) => shown.has(key)) ? shown : live
+  ));
   const groups = useMemo(
-    () => groupByDay(organisedSessions.recent, { activity: dayActivity, standIn: parentStandIn }),
-    [dayActivity, organisedSessions.recent, parentStandIn],
+    () => groupByDay(recentRows, { activity: dayActivity, standIn: parentStandIn }),
+    [dayActivity, parentStandIn, recentRows],
   );
   // Clicking the open lead's own row folds its helper list away and clicking
   // it again brings the list back, instead of re-opening the chat already on
@@ -723,6 +833,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   availableSessionsRef.current = availableSessionsByKey;
   // Chats with a live telephone call, published by the open chat's transcript.
   const liveCallKeys = useLiveTelephoneCallKeys();
+  const needsYouKeys = useChatsNeedingYou();
+  // From every agent there is: `agents` holds the project's own, and a chat can be with one that has left the project.
+  const allAgents = useAgentsMonitor().data?.agents;
+  const agentNames = useMemo(() => new Map((allAgents ?? []).map((agent) => [agent.id, agent.name || agent.id])), [allAgents]);
+  const agentNameOf = useCallback((agentId: string | undefined) => (agentId ? agentNames.get(agentId) : undefined), [agentNames]);
   const activeKeyLookup = useMemo(
     () => new Set([...activeSessionKeys].map((key) => key.toLowerCase())),
     [activeSessionKeys],
@@ -768,6 +883,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
 
   const openSession = (key: string, target: HTMLElement) => {
     if (Date.now() - menuClosedAtRef.current < 200) return;
+    requestChatProjectAdoption(key);
     // The open lead, clicked again: fold its helpers rather than navigate to
     // the chat that is already here.
     if (togglesLeadHelpers(key, { activeKey, anchorKey: teamAnchorKey, helperCount: leadHelperCount })) {
@@ -829,7 +945,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const handlePin = (key: string) => {
     folders.setPinnedOrder([
       key,
-      ...pinnedSessions.map((session) => session.key),
+      ...pinKeysInOrder,
       ...folders.pinnedOrder,
     ]);
     void pinChats([key]);
@@ -1010,6 +1126,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             excludeIds={moveExcludeIds}
             onChange={(projectId) => { void moveSelection(projectId); }}
             onRequestClose={closeMenu}
+            phoneRows="drawer"
           />
         ),
       },
@@ -1147,6 +1264,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       case "pin": handlePin(key); break;
       case "unpin": handleUnpin(key); break;
       case "rename": rename.begin(key, title); break;
+      case "picture": setPictureChat(availableSessionsByKey.get(key) ?? (parentStandIn?.key === key ? parentStandIn : null)); break;
       case "fork": handleFork(key); break;
       case "hide": handleHide(key); break;
       case "delete": {
@@ -1172,47 +1290,30 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // direct child of the scroll content so it sticks for the whole scroll and
   // sits beneath every later header -- a transparent outgoing strip would let
   // it peek through mid-swap. Direct style writes (no re-render), paint-only.
-  const scrollRef = useRef<HTMLDivElement | null>(null);
+
   // A chat dragged to a folder that is off screen: the list scrolls when the pointer nears its top or bottom edge (#39).
   useDragEdgeScroll(scrollRef, draggedChatKeys.length > 0);
-  // The list's scroll is locked where it was for the transition after a chat
-  // change (operator, 2026-09-16). Opening a helper swaps the scope, replaces
-  // the rows and adds the parent's stand-in and helper list over a few
-  // commits; each of those could move the scroll, and a list that shrank
-  // for one commit clamped it and never came back. The last user position
-  // is re-applied after every commit inside the window; a real scroll from
-  // the person moves the lock rather than fighting it.
-  const listScrollTopRef = useRef(0);
   // While the chat search holds the list's place the scroller holds only the results, so its foot is no sign that
   // the list wants its next page.
   const searchOpenRef = useRef(false);
   const handleSearchOpenChange = useCallback((open: boolean) => {
     searchOpenRef.current = open;
+    listScroll.onSearchOpenChange(open);
     onSearchOpenChange?.(open);
-  }, [onSearchOpenChange]);
-  const scrollLockRef = useRef<{ top: number; until: number } | null>(null);
-  const applyingLockRef = useRef(false);
-  useLayoutEffect(() => {
-    scrollLockRef.current = { top: listScrollTopRef.current, until: performance.now() + SCROLL_LOCK_MS };
-  }, [activeKey]);
-  useLayoutEffect(() => {
-    const lock = scrollLockRef.current;
-    const el = scrollRef.current;
-    if (!lock || !el) return;
-    if (performance.now() > lock.until) {
-      scrollLockRef.current = null;
-      return;
-    }
-    if (el.scrollTop !== lock.top) {
-      applyingLockRef.current = true;
-      el.scrollTop = lock.top;
-      applyingLockRef.current = false;
-    }
+  }, [listScroll, onSearchOpenChange]);
+  useOpenRowInView({
+    scrollRef,
+    loading,
+    openKey: activeKey,
+    onScrolled: listScroll.noteScroll,
   });
   const updateHeaderPushFade = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const stickyTop = el.getBoundingClientRect().top + (selectionMode ? 44 : 0);
+    const listTopHeight = hasTopContent
+      ? (el.querySelector<HTMLElement>("[data-sidebar-list-top]")?.getBoundingClientRect().height ?? 0)
+      : 0;
+    const stickyTop = el.getBoundingClientRect().top + listTopHeight + (selectionMode ? 44 : 0);
     el.querySelectorAll<HTMLElement>("[data-push-header]").forEach((h) => {
       const r = h.getBoundingClientRect();
       const push = stickyTop - r.top; // >0 once the header is being pushed out
@@ -1221,7 +1322,27 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       // A pushed header's (invisible) button shouldn't swallow clicks.
       h.style.pointerEvents = fade < 1 ? "none" : "";
     });
-  }, [selectionMode]);
+  }, [hasTopContent, selectionMode]);
+  // Keep sticky group headers and selection controls aligned below the sticky search/filter header in Compact Sidebar.
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    if (!hasTopContent) {
+      scroller.style.removeProperty("--sidebar-list-top-h");
+      return;
+    }
+    const listTop = scroller.querySelector<HTMLElement>("[data-sidebar-list-top]");
+    if (!listTop) return;
+    const sync = () => {
+      scroller.style.setProperty("--sidebar-list-top-h", `${Math.round(listTop.getBoundingClientRect().height)}px`);
+      updateHeaderPushFade();
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(sync);
+    observer.observe(listTop);
+    return () => observer.disconnect();
+  }, [hasTopContent, initialLoading, updateHeaderPushFade]);
   // Re-evaluate when the list content changes (headers move without a scroll).
   useEffect(() => {
     updateHeaderPushFade();
@@ -1325,43 +1446,19 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     );
   }
 
-  // The agent scope row's switcher, at the row's left (Frank, 2026-11-16:
-  // "[All agents] ... [search] [read options]"): a compact 30px button, its
-  // avatar or label on the sidebar's column (17px in), the scoped agent's 16px
-  // avatar (none for All agents), the 13px label, ellipsised, and a chevron
-  // down right after it; the full name is in its title. What the row has left
-  // over falls to its right, before the search icon. The chat search's field
-  // covers it while open. While it is disabled (agents loading, selection
-  // mode) the text greys rather than the button fading: nothing under text is
-  // dimmed by opacity.
-  const agentSwitcher = (
-    <button
-      ref={agentSwitcherRef}
-      type="button"
-      data-sidebar-navigation-row
-      disabled={!agentsReady || selectionMode}
-      onClick={() => {
-        // Opening the picker collapses any open nav menu section (the pulse
-        // handles the reverse: a nav toggle collapses this picker).
-        if (!pickingAgent) onPickerActivity?.();
-        setPickingAgent(!pickingAgent);
-      }}
-      data-sidebar-agent-switcher
-      className={`flex h-[30px] min-w-0 max-w-full items-center gap-1.5 rounded-[9px] pl-[9px] pr-2 text-sm font-normal text-sidebar-foreground transition-colors disabled:cursor-wait disabled:text-muted-foreground ${pickingAgent ? "bg-sidebar-accent" : "hover:bg-sidebar-accent"}`}
-      title={selectionMode ? "Cancel selection before switching agents" : `Agent: ${scopeLabel} — tap to switch`}
-      aria-label={`Switch agent (current: ${scopeLabel})`}
-    >
-      {filterAgent ? (
-        <img src={getAgentAvatarUrl(filterAgent)} onError={handleAvatarError(filterAgent)} alt="" className="h-4 w-4 shrink-0 rounded-full object-cover" draggable={false} />
-      ) : null}
-      <span className="min-w-0 truncate text-left">{scopeLabel}</span>
-      <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${pickingAgent ? "rotate-180" : ""}`} strokeWidth={1.75} aria-hidden="true" />
-    </button>
-  );
-
   const filterMenu = (
     <SidebarFilterMenu
-      placement={sidekick ? "heading" : "scope-row"}
+      placement={sidekick ? "heading" : "search-box"}
+      agent={sidekick ? undefined : {
+        label: scopeLabel,
+        disabled: !agentsReady || selectionMode,
+        onOpenList: () => {
+          // Opening the list collapses any open nav menu section (the pulse handles the reverse).
+          onPickerActivity?.();
+          listScroll.beforeOpenAgentPicker();
+          setPickingAgent(true);
+        },
+      }}
       filter={chatFilter}
       onChange={setChatFilter}
       onMarkAllRead={requestMarkAllRead}
@@ -1437,6 +1534,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           void moveChatToProject(session.key, projectId);
         }}
         onRequestClose={closeMenu}
+        phoneRows="drawer"
       />
     ),
     };
@@ -1448,7 +1546,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   ) => {
     folders.setPinnedOrder(moveKeysAroundTarget(
       folders.pinnedOrder,
-      pinnedSessions.map((session) => session.key),
+      pinKeysInOrder,
       [sessionKey],
       targetKey,
       position,
@@ -1522,7 +1620,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // and the pinned section; nothing is drawn above a row (sidebarTeamAnchor).
   // Team rows open a chat through openSession, as the list rows do, so a
   // helper opens as smoothly as any other chat.
-  const teamRowsFor = (sessionKey: string): ReactNode => {
+  const teamRowsFor = (sessionKey: string, padLeft = 0): ReactNode => {
     if (!activeTeam || !teamAnchorKey || sessionKey.toLowerCase() !== teamAnchorKey) return null;
     return (
       <SidebarTeamRows
@@ -1533,6 +1631,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         helpersFolded={helpersCollapsed}
         helpersRevealed={helperCollapse.isRevealed(teamAnchorKey)}
         agents={sidebarAgents}
+        oneLine={Boolean(sidekick)}
+        indentOffset={padLeft}
         onOpen={openSession}
         onNavigate={onNavigate}
         // "More helpers (N)" reveals the whole list under this lead, in place.
@@ -1542,7 +1642,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   };
 
   const chatRowContext: ChatRowContext = {
-    activeKey, parentKey: teamParentKey, activeKeyLookup, liveCallKeys, effectivePinnedKeys, selectedKeys, busyKeys,
+    oneLine: Boolean(sidekick),
+    activeKey, parentKey: teamParentKey, activeKeyLookup, liveCallKeys, needsYouKeys, agentNameOf, effectivePinnedKeys, selectedKeys, busyKeys,
     helperToggle: leadFolds && activeKey
       ? { key: activeKey, expanded: !helpersCollapsed, hiddenCount: leadHelperCount }
       : null,
@@ -1567,64 +1668,52 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const renderChatRow = (s: TaggedSessionRow, padLeft = 0): ReactNode => (
     <Fragment key={s.key}>
       {chatRow(s, chatRowContext, padLeft)}
-      {teamRowsFor(s.key)}
+      {teamRowsFor(s.key, padLeft)}
     </Fragment>
   );
 
   return (
-    <div data-sidebar-chat-list data-sidekick-list={sidekick ? "" : undefined} className="relative flex-1 min-h-0 flex flex-col">
-      {/* ONE scroller for the whole sidebar body: the nav (passed in as
-          topContent), the agent-scope row, and the chat list scroll
-          together, so every row shares the same right edge. The native
-          scrollbar is hidden (scrollbar-none) so it reserves no horizontal
-          space; the floating OverlayScrollbar fades in while scrolling
-          (and is draggable) in its place. The scroller carries the sidebar's
-          own solid colour: Chrome on Windows only keeps ClearType for text in
-          a scroller whose background is an opaque colour, and drops to
-          greyscale antialiasing over a transparent one (operator, 2026-09-18). */}
-      <div
-        ref={scrollRef}
-        className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none bg-sidebar"
-        onScroll={(e) => {
-          updateHeaderPushFade();
-          const el = e.currentTarget;
-          if (!applyingLockRef.current) {
-            listScrollTopRef.current = el.scrollTop;
-            // The person scrolled during the window: the lock follows them.
-            if (scrollLockRef.current) scrollLockRef.current.top = el.scrollTop;
-          }
-          if (
-            hasMore
-            && !searchOpenRef.current
-            && !loading
-            && !loadingMore
-            && el.scrollHeight - el.scrollTop - el.clientHeight < 280
-          ) {
-            loadMore();
-          }
-        }}
-      >
-      {topContent}
-      {/* The agent scope row is the chat search's (SidebarChatSearch draws it): the field, then the agent
-          switcher and the filter's sliders. The panel's header is its agent switcher (SidekickHeader), so the panel
-          has no row and keeps the filter in its first heading instead. While the field holds text its results take
-          the place of everything below the row, the selection bar, the switcher's list aside, and the person's card
-          (Sidebar.tsx). */}
+    <div ref={listRef} data-sidebar-chat-list data-sidekick-list={sidekick ? "" : undefined} className="relative flex-1 min-h-0 flex flex-col">
+      {/* The top of the list (the search box with the filter in it, and the quick filters) stays fixed above the
+          scroller so it remains in view as the list scrolls and never covers a row. The Sidekick panel has neither
+          and keeps the filter in its first heading. While the box holds text its results take the place of
+          everything below, the list of agents aside. The scroller carries the sidebar's own solid colour so Chrome
+          on Windows keeps ClearType, and `isolate` keeps its positioned layers beneath the
+          fixed search box's caret layer. */}
       <SidebarChatSearch
         enabled={!sidekick}
-        afterMenu={Boolean(topContent)}
-        rowPicker={agentSwitcher}
-        rowEnd={filterMenu}
+        filterMenu={filterMenu}
+        quickFilters={{
+          filter: chatFilter,
+          onFilter: setChatFilter,
+          unread: unreadChatCount,
+          agentName: filterAgentName,
+          onDropAgent: () => pickAgent(null, "chip"),
+          disabled: !agentsReady || selectionMode,
+        }}
         disabled={!agentsReady || selectionMode}
         pickingAgent={pickingAgent}
         onOpenChange={handleSearchOpenChange}
+        onScrollRestored={listScroll.noteScroll}
         scope={{ agentId: projectSelectedAgentId ?? null, projectId: sidebarAllProjects ? undefined : lastProjectId }}
         scopeReady={projectScopeReady && agentScope.ready}
         activeKey={activeKey}
-        knownTitle={(sessionKey) => {
+        knownChat={(sessionKey) => {
           const session = availableSessionsByKey.get(sessionKey);
-          return session ? displayTitle(sessionTitle(session)) : undefined;
+          return session
+            ? {
+                title: displayTitle(sessionTitle(session)),
+                ...chatRowContent(session),
+                unread: session.unread,
+                unreadCount: session.unreadAgentCount,
+                pinned: effectivePinnedKeys.has(session.key) && projectOrganisation,
+              }
+            : undefined;
         }}
+        showPins={projectOrganisation}
+        participated={sidebarFilterRequest(chatFilter).participated === true}
+        agentNameOf={agentNameOf}
+        needsYouKeys={needsYouKeys}
         // The open chat's result is already on screen: a press only closes the phone's drawer, and never folds
         // the hidden list's helpers as a press on the open lead's own row does.
         onNavigate={onNavigate}
@@ -1633,6 +1722,44 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           else openSession(sessionKey, target);
         }}
         scrollRef={scrollRef}
+        aboveTop={topContent ? (
+          <>
+            {topContent}
+            <div data-sidebar-nav-divider aria-hidden="true" className="mx-3 mt-3.5 mb-2 h-px bg-sidebar-border" />
+          </>
+        ) : undefined}
+        wrapBody={(body) => (
+          <div className="relative flex-1 min-h-0 flex flex-col isolate">
+            <div
+              ref={scrollRef}
+              data-selection-mode={selectionMode ? "" : undefined}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none bg-sidebar scroll-pt-10 data-[selection-mode]:scroll-pt-20"
+              style={hasTopContent ? {
+                scrollPaddingTop: selectionMode
+                  ? "calc(var(--sidebar-list-top-h, 0px) + 5rem)"
+                  : "calc(var(--sidebar-list-top-h, 0px) + 2.5rem)",
+              } : undefined}
+              onScroll={(e) => {
+                updateHeaderPushFade();
+                const el = e.currentTarget;
+                listScroll.onScroll(el.scrollTop);
+                if (
+                  hasMore
+                  && !searchOpenRef.current
+                  && !loading
+                  && !loadingMore
+                  && el.scrollHeight - el.scrollTop - el.clientHeight < 280
+                ) {
+                  loadMore();
+                }
+              }}
+            >
+              {sidekick ? topContent : null}
+              {body}
+            </div>
+            <OverlayScrollbar scrollRef={scrollRef} />
+          </div>
+        )}
       >
       {selectionMode && (
         <SidebarChatSelectionControls
@@ -1663,7 +1790,16 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       )}
       <div data-sidebar-chat-body className="px-2">
       {pickingAgent ? (
-        <div ref={agentPickerRef}>
+        <div
+          ref={agentPickerRef}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            event.stopPropagation();
+            setPickingAgent(false);
+            focusAfterAgentChange(listRef.current, "all-agents");
+          }}
+        >
           <SidebarAgentPicker agents={rankedAgents} currentAgentId={projectSelectedAgentId ?? null} onPick={pickAgent} />
         </div>
       ) : (
@@ -1682,7 +1818,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           >
             <div
               data-push-header
-              className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 ${SIDEBAR_GROUP_HEADER} [&>*]:opacity-[var(--push-fade,1)]`}
+              className={`sticky ${selectionMode ? "top-[calc(var(--sidebar-list-top-h,0px)+2.75rem)]" : "top-[var(--sidebar-list-top-h,0px)]"} z-10 ${SIDEBAR_GROUP_HEADER} [&>*]:opacity-[var(--push-fade,1)]`}
             >
               <button
                 type="button"
@@ -1693,6 +1829,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
               >
                 Folders
               </button>
+              {unreadInHiddenFolders ? <UnreadDot label="Unread chats in hidden folders" /> : null}
               <div className="flex-1" aria-hidden="true" />
               <button
                 type="button"
@@ -1750,6 +1887,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       {projectOrganisation ? <PinnedChatsSection
         rowCtx={chatRowContext}
         pinnedSessions={pinnedSessions}
+        pinKeysInOrder={pinKeysInOrder}
         visiblePins={visiblePins}
         draggedUnpinnedChatKeys={draggedUnpinnedChatKeys}
         pinnedDropTarget={pinnedDropTarget}
@@ -1800,7 +1938,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             loads), else at the top of the first day group. */}
         {groups.length === 0 ? (
           <>
-            <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 ${SIDEBAR_GROUP_HEADER} [&>*]:opacity-[var(--push-fade,1)]`}>
+            <div data-push-header className={`sticky ${selectionMode ? "top-[calc(var(--sidebar-list-top-h,0px)+2.75rem)]" : "top-[var(--sidebar-list-top-h,0px)]"} z-10 ${SIDEBAR_GROUP_HEADER} [&>*]:opacity-[var(--push-fade,1)]`}>
               <span className={SIDEBAR_GROUP_HEADING}>Recent</span>
               <div className="flex-1" aria-hidden="true" />
               {sidekick ? filterMenu : null}
@@ -1812,7 +1950,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         ) : (
           groups.map((group, gi) => (
             <div key={group.label}>
-              <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 ${SIDEBAR_GROUP_HEADER} [&>*]:opacity-[var(--push-fade,1)]`}>
+              <div data-push-header className={`sticky ${selectionMode ? "top-[calc(var(--sidebar-list-top-h,0px)+2.75rem)]" : "top-[var(--sidebar-list-top-h,0px)]"} z-10 ${SIDEBAR_GROUP_HEADER} [&>*]:opacity-[var(--push-fade,1)]`}>
                 <button
                   type="button"
                   data-sidebar-touch-target
@@ -1850,7 +1988,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           navigate("/search?scope=sessions");
           onNavigate?.();
         }}
-        className="flex min-h-[30px] [@media(pointer:coarse)]:min-h-[44px] items-center gap-2 px-[9px] py-1.5 rounded-[9px] text-[12px] text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors w-full"
+        className={`flex min-h-[30px] ${COARSE_ROW} items-center gap-2 px-[9px] py-1.5 rounded-[9px] text-[12px] text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors w-full`}
       >
         <Search className="w-3.5 h-3.5 shrink-0" />
         <span>Search all chats</span>
@@ -1859,9 +1997,20 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       )}
       </div>
       </SidebarChatSearch>
-      </div>
 
-      <OverlayScrollbar scrollRef={scrollRef} />
+      {pictureChat ? (
+        <Suspense fallback={null}>
+          <ChatPictureDialog
+            key={pictureChat.key}
+            // The row as it is now: its picture may have been changed by its agent meanwhile.
+            chat={availableSessionsByKey.get(pictureChat.key) ?? pictureChat}
+            name={chatLettersName(displayTitle(sessionTitle(pictureChat)), agentNameOf(pictureChat.agentId))}
+            // A save that ends after its dialog was closed must not close another chat's.
+            onClose={() => setPictureChat((current) => (current === pictureChat ? null : current))}
+            onSaved={rereadRow}
+          />
+        </Suspense>
+      ) : null}
 
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
         <AlertDialogContent>

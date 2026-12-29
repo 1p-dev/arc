@@ -37,6 +37,7 @@ import { chatKindOf } from "../sessions/session-key-utils.js";
 import { resolveGlobalMap } from "../shared/global-singleton.js";
 import { VERSION } from "../version.js";
 import type { PreparedInstanceRestore } from "./apply-instance.js";
+import { hasApplier } from "./apply.js";
 import { writeAudit } from "./audit.js";
 import { checkFresh, type FreshCheckOwnTraces, type FreshCheckSources } from "./fresh-check.js";
 import {
@@ -83,6 +84,12 @@ import { BRINGS_FILES, describeRestoreBrings, workspacePluginNames } from "./res
 import { replacedBuiltIns } from "./restore-builtins.js";
 import { bundleCensusProblems } from "./restore-census.js";
 import { RestoreHoldCollector, sameA2aOrigin } from "./restore-hold.js";
+import {
+  appendUnwrittenLeftOut,
+  countFullRestoreLeftOut,
+  emptyFullRestoreLeftOut,
+  resolveFullRestoreLeftOut,
+} from "./restore-kept-items.js";
 import { requestRestoreRestart } from "./restore-restart.js";
 import { resolveRestoreRoots, type RestoreRootDirs } from "./restore-roots.js";
 import { patchRestoreState, readRestoreState } from "./restore-state.js";
@@ -163,16 +170,36 @@ export async function instancePartBlockers(params: {
   return blockers;
 }
 
-function deriveSummary(master: MasterManifest, hasInstance: boolean): ManifestSummaryV7 {
-  const withSummary = master as MasterManifest & { summary?: ManifestSummaryV7 };
-  if (withSummary.summary) {
-    return withSummary.summary;
-  }
+function countUniqueManifestEntities(master: MasterManifest): {
+  counts: Partial<Record<EntityTypeV7, number>>;
+  restoredBytes: number;
+} {
   const counts: Partial<Record<EntityTypeV7, number>> = {};
+  const seen = new Set<string>();
   let restoredBytes = 0;
   for (const entity of master.entities) {
+    const key = `${entity.type}:${entity.id}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
     counts[entity.type] = (counts[entity.type] ?? 0) + 1;
     restoredBytes += entity.bytes ?? 0;
+  }
+  return { counts, restoredBytes };
+}
+
+function deriveSummary(master: MasterManifest, hasInstance: boolean): ManifestSummaryV7 {
+  // Always derive per-type counts from `master.entities` (each item once)
+  // rather than trusting a file's self-reported `summary.counts`.
+  const { counts, restoredBytes } = countUniqueManifestEntities(master);
+  const withSummary = master as MasterManifest & { summary?: ManifestSummaryV7 };
+  if (withSummary.summary) {
+    return {
+      ...withSummary.summary,
+      counts,
+      hasInstanceEntity: hasInstance,
+    };
   }
   return {
     sourceRuntimeVersion: master.platformVersion,
@@ -932,9 +959,20 @@ export async function startApply(
     setImportStartedBySessionKeyIfUnset(importId, request.startedBySessionKey);
   }
   const now = options.now ?? (() => new Date());
+  const isCountedEntity = (entity: { type: EntityTypeV7 }) =>
+    entity.type !== INSTANCE_ENTITY_TYPE && hasApplier(entity.type);
   const total = plan
-    ? plan.entities.filter((entity) => entity.operation !== "skip" && entity.operation !== "keep").length
-    : diff.length;
+    ? plan.entities.filter(
+        (entity) => isCountedEntity(entity) && entity.operation !== "skip" && entity.operation !== "keep",
+      ).length
+    : diff.filter(isCountedEntity).length;
+  const storedState = readRestoreState(rec);
+  const itemProblems = storedState.itemProblems ?? preview.itemProblems ?? [];
+  const plannedLeftOut = fullRestore
+    ? plan
+      ? resolveFullRestoreLeftOut({ entities: plan.entities, diff, itemProblems })
+      : emptyFullRestoreLeftOut()
+    : null;
   patchRestoreState(importId, {
     phase: "applying",
     progress: { entitiesDone: 0, entitiesTotal: total },
@@ -1026,15 +1064,27 @@ export async function startApply(
         forgetImportUnlock(importId);
       }
     }
-    const applyResult = { applied: result.applied, skipped: result.skipped };
     const staged = result.instanceRestore;
     if (!staged) {
+      const applyResult = { applied: result.applied, skipped: result.skipped };
       patchRestoreState(importId, { phase: "done", applyResult });
       emitImportEvent({ kind: "settled", importId, status: "applied", phase: "done" });
       void notifyBackupJobEnded({ kind: "import", id: importId, outcome: "completed" });
       return;
     }
-    patchRestoreState(importId, { phase: "restarting", applyResult });
+    const notRestored = plannedLeftOut
+      ? appendUnwrittenLeftOut(plannedLeftOut, result.unwrittenKeys ?? [], diff)
+      : undefined;
+    // Include items preview marked unrestorable (`itemProblems`) in `skipped`
+    // so `backup_status` and the finish notice match the finished page's counts.
+    const skipped = notRestored !== undefined ? countFullRestoreLeftOut(notRestored) : result.skipped;
+    const applyResult = { applied: result.applied, skipped };
+    patchRestoreState(importId, {
+      phase: "restarting",
+      progress: { entitiesDone: result.applied, entitiesTotal: total },
+      applyResult,
+      ...(notRestored !== undefined ? { notRestored } : {}),
+    });
     emitImportEvent({ kind: "settled", importId, status: "awaiting_restart", phase: "restarting" });
     const mode = await (options.requestRestart ?? requestRestoreRestart)(importId);
     const held = (hold?.items.length ?? 0) + staged.held.length;

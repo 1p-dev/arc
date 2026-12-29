@@ -384,3 +384,170 @@ describe("/think typed in a chat on a coding harness", () => {
     expect(updateKeys).not.toHaveBeenCalled();
   });
 });
+
+describe("harness /model directive account hiding", () => {
+  it("omits named account, pool-transition note, and detailed account/pin refusals when hideAccount is true", async () => {
+    // 1. Named account set with hideAccount: true still writes the pick but omits "with account ..." from reply.
+    const store1: Record<string, SessionEntry> = { [KEY]: harnessChat() };
+    const reply1 = await maybeHandleHarnessModelDirective(
+      {
+        cfg,
+        sessionKey: KEY,
+        sessionEntry: harnessChat(),
+        sessionStore: {},
+        storePath: "/store/sessions.json",
+        directives: parseInlineDirectives(`/model ${SMALL.ref}@anthropic:work`),
+        fromOperator: true,
+        hideAccount: true,
+      },
+      {
+        readModels: (async () => MODELS) as never,
+        updateKeys: (async (p: { mutate: (s: Record<string, SessionEntry>) => Promise<unknown> }) =>
+          await p.mutate(store1)) as never,
+        accountRefusal: async () => undefined,
+      },
+    );
+    expect(reply1?.text).toBe(
+      `Model set to ${SMALL.ref} for this chat on Claude Code: it takes it from its next turn.`,
+    );
+    expect(reply1?.text).not.toContain("anthropic:work");
+    expect(reply1?.text).not.toContain("with account");
+
+    // 2. Switching away from a named account with hideAccount: true omits pickedAccountEnd ("its pool's accounts pay now").
+    const reply2 = await maybeHandleHarnessModelDirective(
+      {
+        cfg,
+        sessionKey: KEY,
+        sessionEntry: structuredClone(store1[KEY]),
+        sessionStore: {},
+        storePath: "/store/sessions.json",
+        directives: parseInlineDirectives(`/model ${TOP.ref}`),
+        hideAccount: true,
+      },
+      {
+        readModels: (async () => MODELS) as never,
+        updateKeys: (async (p: { mutate: (s: Record<string, SessionEntry>) => Promise<unknown> }) =>
+          await p.mutate(store1)) as never,
+        accountRefusal: async () => undefined,
+      },
+    );
+    expect(reply2?.text).toBe(`Model set to ${TOP.ref} for this chat on Claude Code: it takes it from its next turn.`);
+    expect(reply2?.text).not.toContain("pool");
+    expect(reply2?.text).not.toContain("no longer applies");
+
+    // 3. accountRefusal is neutralized when hideAccount: true (no pool/account names).
+    const store3: Record<string, SessionEntry> = { [KEY]: harnessChat() };
+    const reply3 = await maybeHandleHarnessModelDirective(
+      {
+        cfg,
+        sessionKey: KEY,
+        sessionEntry: harnessChat(),
+        sessionStore: {},
+        storePath: "/store/sessions.json",
+        directives: parseInlineDirectives(`/model ${SMALL.ref}@anthropic:work`),
+        fromOperator: true,
+        hideAccount: true,
+      },
+      {
+        readModels: (async () => MODELS) as never,
+        updateKeys: (async (p: { mutate: (s: Record<string, SessionEntry>) => Promise<unknown> }) =>
+          await p.mutate(store3)) as never,
+        accountRefusal: async () => "Nothing was changed: Work Pool cannot use anthropic:work.",
+      },
+    );
+    expect(reply3?.text).toBe("Model not changed: that account can't be used in this chat.");
+    expect(reply3?.text).not.toContain("Work Pool");
+    expect(reply3?.text).not.toContain("anthropic:work");
+
+    // 4. pin-refused returns neutral refusal without pool/account detail when hideAccount: true, and full refusal when false.
+    const pinRefusedUpdate = async () => ({
+      harness: "claude",
+      outcome: {
+        kind: "pin-refused" as const,
+        refusal: {
+          candidate: "anthropic/claude-opus-4-6@anthropic:acme[prod]",
+          message: "Can't switch: No account in VIP Pool for anthropic:acme[prod].",
+        },
+      },
+    });
+    const hiddenPin = await maybeHandleHarnessModelDirective(
+      {
+        cfg,
+        sessionKey: KEY,
+        sessionEntry: harnessChat(),
+        sessionStore: {},
+        storePath: "/store/sessions.json",
+        directives: parseInlineDirectives("/model anthropic/claude-opus-4-6"),
+        hideAccount: true,
+      },
+      {
+        readModels: (async () => MODELS) as never,
+        updateKeys: pinRefusedUpdate as never,
+        accountRefusal: async () => undefined,
+      },
+    );
+    expect(hiddenPin?.text).toBe(
+      "Can't switch to `anthropic/claude-opus-4-6`: it can't be used in this chat. Pick another model.",
+    );
+    expect(hiddenPin?.text).not.toContain("VIP Pool");
+    expect(hiddenPin?.text).not.toContain("acme");
+
+    const ownerPin = await maybeHandleHarnessModelDirective(
+      {
+        cfg,
+        sessionKey: KEY,
+        sessionEntry: harnessChat(),
+        sessionStore: {},
+        storePath: "/store/sessions.json",
+        directives: parseInlineDirectives("/model anthropic/claude-opus-4-6"),
+        hideAccount: false,
+      },
+      {
+        readModels: (async () => MODELS) as never,
+        updateKeys: pinRefusedUpdate as never,
+        accountRefusal: async () => undefined,
+      },
+    );
+    expect(ownerPin?.text).toBe("Can't switch: No account in VIP Pool for anthropic:acme[prod].");
+
+    // 5. Fallback raw model refs with @-scoped ids or bare @account strip profile suffixes when hideAccount is true.
+    const appliedOnly = async () => ({ harness: "claude", outcome: { kind: "applied" as const } });
+    const scoped = await maybeHandleHarnessModelDirective(
+      {
+        cfg,
+        sessionKey: KEY,
+        sessionEntry: harnessChat(),
+        sessionStore: {},
+        storePath: "/store/sessions.json",
+        directives: { hasModelDirective: true, rawModelDirective: "@cf/meta/llama-3@work" },
+        hideAccount: true,
+      },
+      {
+        readModels: (async () => MODELS) as never,
+        updateKeys: appliedOnly as never,
+        accountRefusal: async () => undefined,
+      },
+    );
+    expect(scoped?.text).toContain("Model set to @cf/meta/llama-3 for this chat");
+    expect(scoped?.text).not.toContain("@work");
+
+    const bareAccount = await maybeHandleHarnessModelDirective(
+      {
+        cfg,
+        sessionKey: KEY,
+        sessionEntry: harnessChat(),
+        sessionStore: {},
+        storePath: "/store/sessions.json",
+        directives: { hasModelDirective: true, rawModelDirective: "@work" },
+        hideAccount: true,
+      },
+      {
+        readModels: (async () => MODELS) as never,
+        updateKeys: appliedOnly as never,
+        accountRefusal: async () => undefined,
+      },
+    );
+    expect(bareAccount?.text).toContain("Model set to the selected model for this chat");
+    expect(bareAccount?.text).not.toContain("@work");
+  });
+});

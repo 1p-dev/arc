@@ -1,7 +1,7 @@
 {
   "name": "@1p-dev/twitch",
   "version": "2026.3.22",
-  "description": "Player One Twitch channel plugin",
+  "description": "Twitch channel for Arc",
   "type": "module",
   "dependencies": {
     "@twurple/api": "^8.1.4",

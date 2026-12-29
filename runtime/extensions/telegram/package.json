@@ -2,7 +2,7 @@
   "name": "@1p-dev/telegram",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One Telegram channel plugin",
+  "description": "Telegram channel for Arc",
   "type": "module",
   "dependencies": {
     "@grammyjs/runner": "^2.0.3",

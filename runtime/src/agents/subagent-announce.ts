@@ -37,7 +37,9 @@ import {
 import {
   buildAnnounceIdFromChildRun,
   buildAnnounceIdempotencyKey,
+  isWakeContinuationRun,
   resolveQueueAnnounceId,
+  stripWakeRunSuffixes,
 } from "./announce-idempotency.js";
 import { hasAutoBumpPending } from "./announce-suppression/auto-bump.js";
 import { hasInFlightWorker } from "./announce-suppression/worker-inflight.js";
@@ -1277,24 +1279,6 @@ function buildDescendantWakeMessage(params: { findings: string; taskLabel: strin
     "",
     params.findings,
   ].join("\n");
-}
-
-const WAKE_RUN_SUFFIX = ":wake";
-
-function stripWakeRunSuffixes(runId: string): string {
-  let next = runId.trim();
-  while (next.endsWith(WAKE_RUN_SUFFIX)) {
-    next = next.slice(0, -WAKE_RUN_SUFFIX.length);
-  }
-  return next || runId.trim();
-}
-
-function isWakeContinuationRun(runId: string): boolean {
-  const trimmed = runId.trim();
-  if (!trimmed) {
-    return false;
-  }
-  return stripWakeRunSuffixes(trimmed) !== trimmed;
 }
 
 async function wakeSubagentRunAfterDescendants(params: {

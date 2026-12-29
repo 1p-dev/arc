@@ -23,7 +23,14 @@ export const unitTestAdditionalExcludePatterns = [
   //
   // src/agents is NOT uncovered: scripts/test-all.sh runs it as an explicit
   // lane, added automatically whenever this exclusion is present. See #506.
-  "src/agents/**",
+  //
+  // Keep the billing-guard unit test in the unit config while leaving the rest
+  // of src/agents in runtime-agents (Vitest's exclude list does not un-exclude
+  // via a leading `!`, so exclude sibling paths explicitly).
+  "src/agents/!(providers)",
+  "src/agents/!(providers)/**",
+  "src/agents/providers/!(model-declined-by-accounts.test.ts)",
+  "src/agents/providers/*/**",
   "src/auto-reply/**",
   "src/commands/**",
 ];

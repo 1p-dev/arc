@@ -159,9 +159,14 @@ const WHY = {
     "hosted chat's, or an agent that is not local)",
 } as const;
 
+const TOO_MANY_NEXT_STEP =
+  " Start a fresh turn from the operator (or ask a teammate inside this installation that was not woken by this " +
+  "chain) to carry on.";
+
 function refuse(why: keyof typeof WHY, turn: ScheduledHarnessTurn, jobId: string | undefined): string {
   log.info(`evt=harness-turn-refused reason=scheduled-${why} job=${jobId ?? "none"} session=${turn.sessionKey}`);
-  return `${RULE} ${WHY[why]}, so the harness was not given it.`;
+  const nextStep = why === "too-many" ? TOO_MANY_NEXT_STEP : "";
+  return `${RULE} ${WHY[why]}, so the harness was not given it.${nextStep}`;
 }
 
 const sameSession = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();

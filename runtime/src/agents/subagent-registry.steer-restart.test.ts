@@ -13,6 +13,7 @@ let lifecycleHandler:
         aborted?: boolean;
         abortReason?: string;
         error?: string;
+        cooldownResetAt?: number;
       };
     }) => void)
   | undefined;
@@ -91,12 +92,14 @@ vi.mock("./subagent-registry.store.js", () => ({
 
 describe("subagent registry steer restarts", () => {
   let mod: typeof import("./subagent-registry.js");
+  let reactivate: typeof import("../gateway/session-subagent-reactivation.js").reactivateCompletedSubagentSession;
   type RegisterSubagentRunInput = Parameters<typeof mod.registerSubagentRun>[0];
   const MAIN_REQUESTER_SESSION_KEY = "agent:main:main";
   const MAIN_REQUESTER_DISPLAY_KEY = "main";
 
   beforeAll(async () => {
     mod = await import("./subagent-registry.js");
+    reactivate = (await import("../gateway/session-subagent-reactivation.js")).reactivateCompletedSubagentSession;
   });
 
   const flushAnnounce = async () => {
@@ -478,6 +481,7 @@ describe("subagent registry steer restarts", () => {
     const previous = listMainRuns()[0];
     expect(previous?.runId).toBe("run-wake-old");
     if (previous) {
+      previous.outcome = { status: "ok" };
       previous.frozenResultText = "final summary before wake";
       previous.frozenResultCapturedAt = 1234;
     }
@@ -495,6 +499,111 @@ describe("subagent registry steer restarts", () => {
       frozenResultText: undefined,
       fallbackFrozenResultText: "final summary before wake",
       fallbackFrozenResultCapturedAt: 1234,
+    });
+  });
+
+  describe("a finished report when a new turn replaces its run", () => {
+    const CHILD = "agent:main:subagent:reporter";
+    const REPORT = "the report";
+    const run = (runId: string) => listMainRuns().find((entry) => entry.runId === runId);
+    const fallbackOf = (runId: string) =>
+      (
+        announceSpy.mock.calls.find(([call]) => (call as { childRunId?: string }).childRunId === runId)?.[0] as
+          | { fallbackReply?: string }
+          | undefined
+      )?.fallbackReply;
+
+    /** Ends the run with `text`; `announce` is what its announce answers, or a promise it waits on. */
+    const endWith = async (runId: string, text: string, announce: boolean | Promise<boolean>) => {
+      const entry = run(runId);
+      if (!entry) {
+        throw new Error(`no run ${runId}`);
+      }
+      entry.frozenResultText = text;
+      announceSpy.mockImplementationOnce(async () => await announce);
+      emitLifecycleEnd(runId);
+      await flushAnnounce();
+      await flushAnnounce();
+    };
+
+    it.each([
+      ["waits", false, "run-next", REPORT],
+      ["was sent", true, "run-next", undefined],
+      ["is being sent", new Promise<boolean>(() => {}), "run-next", undefined],
+      ["was left out of an announce that wakes the helper", new Promise<boolean>(() => {}), "announce:x:wake", REPORT],
+    ])("which %s", async (_state, announce, nextRunId, carried) => {
+      await withPendingAgentWait(async () => {
+        registerRun({ runId: "run-report", childSessionKey: CHILD, task: "report" });
+        await endWith("run-report", REPORT, announce);
+
+        expect(reactivate({ sessionKey: CHILD, runId: nextRunId })).toBe(true);
+        await endWith(nextRunId, "NO_REPLY", true);
+
+        expect(run(nextRunId)).toBeDefined();
+        expect(fallbackOf(nextRunId)).toBe(carried);
+      });
+    });
+
+    /** A run that ends on an account's cooldown: the registry keeps it as waiting and announces nothing. */
+    const endOnCooldown = async (runId: string, lastWordsInChat: string) => {
+      const entry = run(runId);
+      if (!entry) {
+        throw new Error(`no run ${runId}`);
+      }
+      entry.frozenResultText = lastWordsInChat;
+      const endedAt = Date.now();
+      lifecycleHandler?.({
+        stream: "lifecycle",
+        runId,
+        data: { phase: "error", error: "cooling down", endedAt, cooldownResetAt: endedAt + 60_000 },
+      });
+      await flushAnnounce();
+      expect(run(runId)?.outcome?.status).toBe("waiting");
+    };
+
+    it("is not sent again by way of a run that paused before it said anything", async () => {
+      await withPendingAgentWait(async () => {
+        registerRun({ runId: "run-report", childSessionKey: CHILD, task: "report" });
+        await endWith("run-report", REPORT, true);
+        reactivate({ sessionKey: CHILD, runId: "run-paused" });
+        await endOnCooldown("run-paused", REPORT);
+        reactivate({ sessionKey: CHILD, runId: "run-last" });
+        await endWith("run-last", "NO_REPLY", true);
+
+        expect(run("run-last")).toBeDefined();
+        expect(fallbackOf("run-last")).toBeUndefined();
+      });
+    });
+
+    it.each(["a paused run", "a run that asked for no announce"])("still arrives by way of %s", async (by) => {
+      await withPendingAgentWait(async () => {
+        registerRun({ runId: "run-report", childSessionKey: CHILD, task: "report" });
+        await endWith("run-report", REPORT, false);
+        reactivate({ sessionKey: CHILD, runId: "run-between" });
+        if (by === "a paused run") {
+          await endOnCooldown("run-between", "older words");
+        } else {
+          await endWith("run-between", "ANNOUNCE_SKIP", false);
+        }
+        reactivate({ sessionKey: CHILD, runId: "run-last" });
+        await endWith("run-last", "NO_REPLY", true);
+
+        expect(fallbackOf("run-last")).toBe(REPORT);
+      });
+    });
+
+    it("is carried on by a second silent turn, and by a steer that restarts one", async () => {
+      await withPendingAgentWait(async () => {
+        registerRun({ runId: "run-report", childSessionKey: CHILD, task: "report" });
+        await endWith("run-report", REPORT, false);
+        reactivate({ sessionKey: CHILD, runId: "run-silent" });
+        await endWith("run-silent", "NO_REPLY", false);
+        reactivate({ sessionKey: CHILD, runId: "run-steered" });
+        replaceRunAfterSteer({ previousRunId: "run-steered", nextRunId: "run-last" });
+        await endWith("run-last", "NO_REPLY", true);
+
+        expect(fallbackOf("run-last")).toBe(REPORT);
+      });
     });
   });
 

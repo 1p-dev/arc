@@ -18,6 +18,7 @@ import {
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import type { SubagentRunParams } from "../../plugins/runtime/types.js";
+import { OUTAGE_MAX_ATTEMPTS } from "./outage-retry.js";
 import { createSessionInputQueueStore } from "./store.js";
 
 const mocks = vi.hoisted(() => ({
@@ -627,7 +628,10 @@ describe("Engram health check reaches a run that is still working (old tracker #
     // Dropping `consumeOnClaim` puts this input into the retry/dead-letter
     // machinery for the first time. Exhaust its attempts so the notice is
     // actually written, and check where it lands.
-    db.prepare("UPDATE session_input_queue SET attempts = 99 WHERE delivery_id = ?").run(receipt.deliveryId);
+    db.prepare("UPDATE session_input_queue SET attempts = ? WHERE delivery_id = ?").run(
+      OUTAGE_MAX_ATTEMPTS,
+      receipt.deliveryId,
+    );
 
     service.start();
     await service.drainNow();

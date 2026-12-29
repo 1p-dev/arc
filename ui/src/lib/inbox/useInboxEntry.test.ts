@@ -502,6 +502,41 @@ describe("useInboxEntry", () => {
     ]);
   });
 
+  it("marks a waiting Vault request read when opened directly even though server unread is false, unless markRead fails or Mark unread is held", async () => {
+    const vaultReq = {
+      id: "vault-req-1",
+      status: "pending",
+      expectReply: false,
+      unread: false,
+      vaultRequest: { kind: "access", id: "vreq-1" },
+    };
+    const onRead = vi.fn();
+    const ok = rig(vaultReq);
+    const { result } = renderHook(() => useInboxEntryFrom(ok.sources, { entryId: "vault-req-1", allProjects: false, onRead }));
+    await waitFor(() => expect(onRead).toHaveBeenCalledTimes(1));
+    expect(ok.calls.filter((c) => c.method === "operator.markNoticesRead")).toEqual([
+      { method: "operator.markNoticesRead", params: { requestIds: ["vault-req-1"] } },
+    ]);
+
+    // Mark unread while open: a subsequent re-read must not mark it read again.
+    act(() => result.current.keepUnread(true));
+    ok.server.request.unread = true;
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(ok.calls.filter((c) => c.method === "operator.markNoticesRead")).toHaveLength(1);
+
+    // Failed markRead must not call onRead.
+    const onFailRead = vi.fn();
+    const failing = rig(vaultReq);
+    failing.server.markReadFails = true;
+    const second = renderHook(() => useInboxEntryFrom(failing.sources, { entryId: "vault-req-1", allProjects: false, onRead: onFailRead }));
+    await waitFor(() => expect(second.result.current.thread?.id).toBe("vault-req-1"));
+    await act(async () => undefined);
+    expect(failing.calls.filter((c) => c.method === "operator.markNoticesRead")).toHaveLength(1);
+    expect(onFailRead).not.toHaveBeenCalled();
+  });
+
   it("reads again on a question change and on its reply run's end, not on others", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

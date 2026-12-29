@@ -222,6 +222,7 @@ Runtime behaviour that is not expressed in the config document. Most of these ex
 | `PLAYER_ONE_SKIP_CANVAS_HOST` | Do not start the hosted-page server. | it starts | `runtime/src/canvas-host/server.ts` |
 | `PLAYER_ONE_SKIP_CHANNELS` | Do not start messaging channels. | channels start | `runtime/src/gateway/server-startup.ts` |
 | `PLAYER_ONE_SKIP_GMAIL_WATCHER` | Do not start the mail watcher. | the watcher starts | `runtime/src/hooks/gmail-watcher-lifecycle.ts` |
+| `PLAYER_ONE_SKIP_LAST_REPLY_FILL` | Do not start the one-time background fill of the last replies shown in the chat list. | the fill runs until it is done | `runtime/src/sidebar/last-reply-fill.ts` |
 | `PLAYER_ONE_SKIP_PROVIDERS` | Do not start provider discovery. | providers start | `runtime/src/gateway/server-startup.ts` |
 | `PLAYER_ONE_SUPPRESS_EXTENSION_API_WARNING` | Suppress the warning about the deprecated extension API. | warned | `runtime/src/extensionAPI.ts` |
 | `PLAYER_ONE_SUPPRESS_NOTES` | Suppress the terminal notes the CLI prints. | shown | `runtime/src/terminal/note.ts` |

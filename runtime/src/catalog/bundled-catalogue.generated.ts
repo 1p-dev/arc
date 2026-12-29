@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 247,
+  "revision": 249,
   "news": null,
   "newsHistory": [
     {
@@ -43,8 +43,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic",
-      "sha256": "1d4e373ea8fe077454158af3d86372624e7c95f82a37e5f44bb450af812e9673",
-      "url": "anthropic.1d4e373ea8fe0774.json"
+      "sha256": "cd1da43b67a337ccc309c5dd44d72f8a62e67803c7afb88aeb3273f656c8024a",
+      "url": "anthropic.cd1da43b67a337cc.json"
     },
     {
       "id": "openai",
@@ -123,8 +123,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "mistral",
-      "sha256": "6ef922e72ba68e37683ac3c13bf762d6df7258f3be4c2f8639ee44f54f3527f1",
-      "url": "mistral.6ef922e72ba68e37.json"
+      "sha256": "b13c18aa9f675717ecafeb1f84f60d8ad50264709616f8d7bf829e6e0af092ea",
+      "url": "mistral.b13c18aa9f675717.json"
     },
     {
       "id": "deepseek",
@@ -158,8 +158,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "volcengine-plan",
-      "sha256": "904b6f14e857694db9240515e2a2d81dbe876c03e39e1977576549a364c9193c",
-      "url": "volcengine-plan.904b6f14e857694d.json"
+      "sha256": "37f80d772d9b9f2bc83194d5c08e0dd36895d1abd17151e5d7d2d67bbb00855c",
+      "url": "volcengine-plan.37f80d772d9b9f2b.json"
     },
     {
       "id": "vercel-ai-gateway",
@@ -228,8 +228,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "synthetic",
-      "sha256": "6b5052c11d462e5cf138df2a753f8f2c682567cc491555769ee6f42718c79248",
-      "url": "synthetic.6b5052c11d462e5c.json"
+      "sha256": "efe83198f706cf03611bab64bd0c17e11a9ae3ddb5648392d628f804fce4458c",
+      "url": "synthetic.efe83198f706cf03.json"
     },
     {
       "id": "perplexity",
@@ -302,7 +302,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
         "coding": 10
       },
       "evidence": "independent",
-      "reference": "anthropic/claude-opus-5-5"
+      "listPrice": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2
+      }
     },
     "claude-opus-5.6": {
       "name": "Claude Opus 5.6",
@@ -516,6 +520,14 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       },
       "evidence": "independent",
       "reference": "zai/glm-5.3"
+    },
+    "glm-5.4": {
+      "name": "GLM-5.4",
+      "listPrice": {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.26
+      }
     },
     "glm-5.3-flash": {
       "name": "GLM-5.3 Flash",
@@ -1118,9 +1130,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   },
   "models": [
     {
-      "id": "claude-opus-5-5",
-      "name": "Claude Opus 5.5",
-      "family": "claude-opus-5.5",
+      "id": "claude-opus-5-6",
+      "name": "Claude Opus 5.6",
+      "family": "claude-opus-5.6",
       "alias": "opus",
       "harnessNames": {
         "claude": "opus",
@@ -1128,88 +1140,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "recommended": true,
       "api": "anthropic-messages",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image",
-        "document"
-      ],
-      "contextWindow": 1000000,
-      "maxTokens": 128000,
-      "cost": {
-        "input": 4,
-        "output": 20,
-        "cacheRead": 0.2,
-        "cacheWrite": 8
-      },
-      "grades": {
-        "power": 10,
-        "speed": 4,
-        "cost": 8
-      },
-      "tokenizerFamily": "anthropic-4.7+",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native",
-        "reasoning": "native"
-      },
-      "effort": {
-        "levels": [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max",
-          "adaptive"
-        ],
-        "native": "adaptive",
-        "default": "high",
-        "adaptive": true,
-        "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium."
-      },
-      "compat": {
-        "supportsDeferredToolUniverse": true,
-        "anthropicAdaptiveThinking": true
-      },
-      "refusedParams": [
-        "temperature",
-        "top_p",
-        "top_k"
-      ],
-      "params": {
-        "cache_control": {
-          "type": "ephemeral",
-          "ttl": "1h"
-        }
-      },
-      "systemRoleMessages": true,
-      "forcedToolChoice": false,
-      "releasedAt": "2026-09-22",
-      "tagline": "Claude Opus for long-running agentic coding and knowledge work",
-      "description": "Claude Opus 5.5 (22 Sep 2026): Anthropic's previous Opus, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads.",
-      "docs": "https://platform.claude.com/docs/en/models/opus-5-5/overview",
-      "knowledgeCutoff": "2026-06"
-    },
-    {
-      "id": "claude-opus-5-6",
-      "name": "Claude Opus 5.6",
-      "family": "claude-opus-5.6",
-      "defaultFrom": {
-        "requires": [
-          "default-model-fallback",
-          "harness-default-evidence",
-          "claude-code-picker-unnamed",
-          "default-model-fallback-unpicked",
-          "default-model-fallback-direct-calls"
-        ],
-        "recommended": true,
-        "alias": "opus",
-        "harnessNames": {
-          "claude": "opus",
-          "claude-cli": "opus"
-        }
-      },
-      "api": "anthropic-messages",
+      "signInClientVersion": "2.1.354",
       "reasoning": true,
       "input": [
         "text",
@@ -1671,21 +1602,22 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     }
   ],
   "superseded": {
-    "claude-opus-4": "claude-opus-5-5",
-    "claude-opus-4-1": "claude-opus-5-5",
-    "claude-opus-4-5": "claude-opus-5-5",
-    "claude-opus-4-6": "claude-opus-5-5",
-    "claude-opus-4-7": "claude-opus-5-5",
-    "claude-opus-4-8": "claude-opus-5-5",
-    "claude-opus-5": "claude-opus-5-5",
+    "claude-opus-5-5": "claude-opus-5-6",
+    "claude-opus-4": "claude-opus-5-6",
+    "claude-opus-4-1": "claude-opus-5-6",
+    "claude-opus-4-5": "claude-opus-5-6",
+    "claude-opus-4-6": "claude-opus-5-6",
+    "claude-opus-4-7": "claude-opus-5-6",
+    "claude-opus-4-8": "claude-opus-5-6",
+    "claude-opus-5": "claude-opus-5-6",
     "claude-sonnet-5": "claude-sonnet-5-5",
     "claude-sonnet-4": "claude-sonnet-5-5",
     "claude-sonnet-4-5": "claude-sonnet-5-5",
     "claude-sonnet-4-6": "claude-sonnet-5-5",
     "claude-fable-5": "claude-fable-5-1",
-    "opus-4": "claude-opus-5-5",
-    "opus-4.5": "claude-opus-5-5",
-    "opus-4.6": "claude-opus-5-5",
+    "opus-4": "claude-opus-5-6",
+    "opus-4.5": "claude-opus-5-6",
+    "opus-4.6": "claude-opus-5-6",
     "sonnet-4.0": "claude-sonnet-5-5",
     "sonnet-4.1": "claude-sonnet-5-5",
     "sonnet-4.5": "claude-sonnet-5-5",
@@ -1701,6 +1633,73 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   },
   "removed": [],
   "disabled": [
+    {
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5",
+      "family": "claude-opus-5.5",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 8
+      },
+      "grades": {
+        "power": 10,
+        "speed": 4,
+        "cost": 8
+      },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium."
+      },
+      "compat": {
+        "supportsDeferredToolUniverse": true,
+        "anthropicAdaptiveThinking": true
+      },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
+      "params": {
+        "cache_control": {
+          "type": "ephemeral",
+          "ttl": "1h"
+        }
+      },
+      "systemRoleMessages": true,
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-22",
+      "tagline": "Claude Opus for long-running agentic coding and knowledge work",
+      "description": "Claude Opus 5.5 (22 Sep 2026): Anthropic's previous Opus, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads.",
+      "docs": "https://platform.claude.com/docs/en/models/opus-5-5/overview",
+      "knowledgeCutoff": "2026-06"
+    },
     {
       "id": "claude-sonnet-4-6",
       "name": "Claude Sonnet 4.6",
@@ -7791,7 +7790,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2025-07-30",
       "tagline": "Mistral's low-latency code model",
-      "description": "Codestral 25.08 (30 Jul 2025): Mistral AI's low-latency coding model for high-frequency completion, fill-in-the-middle and code generation, with a 128k context. Text only.",
+      "description": "Mistral shuts this model down on 31 December 2026 and names no replacement. Codestral 25.08 (30 Jul 2025): Mistral AI's low-latency coding model for high-frequency completion, fill-in-the-middle and code generation, with a 128k context. Text only.",
       "docs": "https://docs.mistral.ai/models/codestral-25-08"
     }
   ],
@@ -10640,8 +10639,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "adaptive": true,
         "note": "Always thinks; thinking cannot be turned off on this plan."
       },
-      "tagline": "Z.AI's GLM-5.3 flagship on Volcengine's Coding Plan",
-      "description": "GLM-5.3 as served on Volcengine's Coding Plan: Zhipu's flagship coding model with a 1M-token context and always-on thinking. It draws the plan's quota faster than most rows, so Volcengine suggests it for hard problems."
+      "tagline": "Z.AI's previous flagship on Volcengine's Coding Plan",
+      "description": "Volcengine shuts this model down on its Coding Plan on 5 January 2027 and suggests GLM-5.4. GLM-5.3 as served on Volcengine's Coding Plan: Zhipu's previous flagship coding model with a 1M-token context and always-on thinking. It draws the plan's quota faster than most rows, so Volcengine suggests it for hard problems."
     },
     {
       "id": "glm-5.3-flash",
@@ -10763,7 +10762,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking is on or off here; its depth is Volcengine's default."
       },
       "tagline": "DeepSeek's fast, economical V4 on the Coding Plan",
-      "description": "DeepSeek V4 Flash as served on Volcengine's Coding Plan: DeepSeek's faster, more economical V4 model with a 1M-token context and thinking on by default, billed from the plan's quota."
+      "description": "Volcengine shuts this model down on its Coding Plan on 6 January 2027 and suggests DeepSeek V4.1 Flash. DeepSeek V4 Flash as served on Volcengine's Coding Plan: DeepSeek's faster, more economical V4 model with a 1M-token context and thinking on by default, billed from the plan's quota."
     },
     {
       "id": "deepseek-v4-pro",
@@ -10885,7 +10884,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinks by default; the plan documents no way to turn it off."
       },
       "tagline": "Kimi K2.8 preview, close to K3, on the Coding Plan",
-      "description": "Kimi K2.8 Preview as served on Volcengine's Coding Plan: a preview Moonshot AI model close to K3 in overall performance with more efficient thinking, image input and a 1M-token context."
+      "description": "Volcengine shuts this model down on its Coding Plan on 6 January 2027 and suggests Kimi K3.1 Pro. Kimi K2.8 Preview as served on Volcengine's Coding Plan: a preview Moonshot AI model close to K3 in overall performance with more efficient thinking, image input and a 1M-token context."
     },
     {
       "id": "kimi-k3",
@@ -10927,6 +10926,91 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "releasedAt": "2026-07-16",
       "tagline": "Moonshot's previous flagship, heavy on plan quota",
       "description": "Kimi K3 as served on Volcengine's Coding Plan: Moonshot AI's previous flagship with native vision, a 1M-token context and always-on thinking. It draws the plan's quota fastest, so Volcengine advises it for Pro subscribers only."
+    },
+    {
+      "id": "glm-5.4",
+      "name": "GLM-5.4 (Coding Plan)",
+      "minRuntimeVersion": "4.0.45",
+      "manualOnly": true,
+      "family": "glm-5.4",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1024000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 1,
+        "cost": 0
+      },
+      "tokenizerFamily": "glm-5.4",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; thinking cannot be turned off."
+      },
+      "tagline": "Z.AI's current flagship on Volcengine's Coding Plan",
+      "description": "GLM-5.4 as served on Volcengine's Coding Plan: Z.AI's current flagship for coding and long agent tasks, with image input, a 1M-token context and always-on thinking, billed from the plan's quota. Volcengine suggests it in place of GLM-5.3."
+    },
+    {
+      "id": "kimi-k3.1-pro",
+      "name": "Kimi K3.1 Pro (Coding Plan)",
+      "minRuntimeVersion": "4.0.45",
+      "manualOnly": true,
+      "family": "kimi-k3.1-pro",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1024000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 0
+      },
+      "tokenizerFamily": "kimi-k3.1-pro",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Always thinks; thinking cannot be turned off."
+      },
+      "releasedAt": "2026-10-23",
+      "tagline": "Moonshot's flagship on Volcengine's Coding Plan",
+      "description": "Kimi K3.1 Pro as served on Volcengine's Coding Plan: Moonshot AI's flagship for long agent tasks and coding, with image input, a 1M-token context and always-on thinking, billed from the plan's quota. Volcengine suggests it in place of Kimi K2.8 Preview."
     }
   ],
   "superseded": {
@@ -15425,7 +15509,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     }
   },
   "account": {
-    "billingNote": "Billed per token at the listed rates, unless the account has a Subscription Pack, which covers every model here for a flat monthly price within its rate limits. Mark the account as on a plan when you connect it if it has a pack.",
+    "billingNote": "Billed per token at the listed rates, unless the account has a Synthetic subscription (Go, Standard, Big or Bigger). A subscription covers usage within its weekly credits. Past them, Synthetic allows extra usage, billed at the per-token rates. Mark the account as on a plan when you connect it if it has a subscription.",
     "accountPlan": true
   },
   "billing": {
@@ -15606,7 +15690,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Effort is reasoning_effort low, medium or xhigh. Synthetic documents no default; Player One starts at medium."
       },
       "tagline": "Small Qwen for coding and vision, on Synthetic",
-      "description": "Qwen 3.8 27B on Synthetic: a small, fast Qwen model with vision, capable at coding, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.45/$2.20 per 1M tokens, $0.09 cache reads."
+      "description": "Qwen 3.8 27B on Synthetic: a small, fast Qwen model with vision, capable at coding, served with a 256K-token context and 64K output. $0.45/$2.20 per 1M tokens, $0.09 cache reads."
     },
     {
       "id": "hf:zai-org/GLM-4.7-Flash",
@@ -15646,7 +15730,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at medium."
       },
       "tagline": "Small, fast GLM, on Synthetic",
-      "description": "GLM-4.7 Flash on Synthetic: the smaller, faster sibling of GLM-4.7, text only, balancing speed and quality, served with a 192K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.10/$0.50 per 1M tokens, $0.02 cache reads."
+      "description": "GLM-4.7 Flash on Synthetic: the smaller, faster sibling of GLM-4.7, text only, balancing speed and quality, served with a 192K-token context and 64K output. It uses up a subscription's weekly credits more slowly than most models Synthetic lists. $0.10/$0.50 per 1M tokens, $0.02 cache reads."
     },
     {
       "id": "hf:openai/gpt-oss-120b",
@@ -15727,7 +15811,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2026-03-11",
       "tagline": "NVIDIA's fast 120B model for coding agents, on Synthetic",
-      "description": "Synthetic no longer lists this model. Nemotron 3 Super 120B on Synthetic: NVIDIA's 120B mixture-of-experts model with 12B active, fast and good with coding agents, text only, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.30/$1 per 1M tokens, $0.06 cache reads."
+      "description": "Synthetic no longer lists this model. Nemotron 3 Super 120B on Synthetic: NVIDIA's 120B mixture-of-experts model with 12B active, fast and good with coding agents, text only, served with a 256K-token context and 64K output. $0.30/$1 per 1M tokens, $0.06 cache reads."
     },
     {
       "id": "hf:moonshotai/Kimi-K3.1-Pro",

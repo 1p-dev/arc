@@ -237,6 +237,7 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner("leave", "state", ".restore", "A restore's own staging and journal; never backed up."),
   pathOwner("leave", "state", ".trash", "Deleted items awaiting purge."),
   pathOwner("leave", "state", "cache", "Caches the runtime refills."),
+  pathOwner("leave", "state", "chat-pictures", "The images of chats' own pictures."),
   pathOwner("leave", "state", "logs", "Operational logs."),
   pathOwner("leave", "state", "oauth-debug*.log", "An OAuth debug log."),
   pathOwner("leave", "state", "resource-monitor", "Resource history and pressure samples of this machine."),

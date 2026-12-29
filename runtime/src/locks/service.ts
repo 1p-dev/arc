@@ -155,23 +155,32 @@ export async function claimLock(
   return outcome;
 }
 
-export type LockReleaseOutcome = { status: "released" | "left" | "not-held"; board: LockBoardEntry[] };
+export type LockReleaseOutcome = { status: "released" | "left" | "not-held" | "refused"; board: LockBoardEntry[] };
 
 /** Give back `resource`, or leave its queue. The next waiter is served and woken. */
-export async function releaseLock(sessionKey: string, resource: string): Promise<LockReleaseOutcome> {
+export async function releaseLock(
+  sessionKey: string,
+  resource: string,
+  opts?: { claimId?: string; heldOnly?: boolean; canRelease?: () => boolean },
+): Promise<LockReleaseOutcome> {
   const now = state.deps.now();
   const { outcome, endedHeld } = await changeResource<{
     outcome: LockReleaseOutcome;
     endedHeld: EndedHeldLockClaim[];
   }>(resource, (rows) => {
     const resourceCeiling = resolveMachineSeatLimitForResource(resource);
-    const own = rows.find((row) => row.sessionKey === sessionKey);
-    if (!own) {
+    const own = rows.find(
+      (row) =>
+        row.sessionKey === sessionKey &&
+        (opts?.claimId === undefined || row.id === opts.claimId) &&
+        (!opts?.heldOnly || row.state === "held"),
+    );
+    if (!own || (opts?.canRelease && !opts.canRelease())) {
       const settled = settleResource(rows, now, undefined, resourceCeiling);
       return {
         write: { update: settled },
         result: {
-          outcome: { status: "not-held", board: boardOf(mergeLockRows(rows, settled)) },
+          outcome: { status: own ? "refused" : "not-held", board: boardOf(mergeLockRows(rows, settled)) },
           endedHeld: expiredHeldClaims(settled),
         },
       };
@@ -382,6 +391,65 @@ export async function settleLockResource(resource: string): Promise<number> {
   return changed;
 }
 
+/**
+ * Update the stated `seats` on active shared claims matching `match` on
+ * `resource` and re-settle the queue in one transaction, so a raised or
+ * cleared seat count promotes waiting claims immediately.
+ */
+export async function updateSharedLockSeats(params: {
+  resource: string;
+  seats: number | undefined;
+  match: (row: LockRow) => boolean;
+}): Promise<number> {
+  const now = state.deps.now();
+  const { changed, endedHeld } = await changeResource<{
+    changed: number;
+    endedHeld: EndedHeldLockClaim[];
+  }>(params.resource, (rows) => {
+    const resourceCeiling = resolveMachineSeatLimitForResource(params.resource);
+    const expired = settleResource(rows, now, undefined, resourceCeiling);
+    const endedHeld = expiredHeldClaims(expired);
+    const current = mergeLockRows(rows, expired);
+    const updatedSeats: LockRow[] = [];
+    for (const row of current) {
+      if (row.kind !== "shared" || !params.match(row) || row.seats === params.seats) {
+        continue;
+      }
+      updatedSeats.push({
+        ...row,
+        seats: params.seats,
+        updatedAt: now,
+      });
+    }
+    if (updatedSeats.length === 0) {
+      return {
+        write: { update: expired },
+        result: { changed: expired.length, endedHeld },
+      };
+    }
+    const restated = mergeLockRows(current, updatedSeats);
+    const served = settleResource(restated, now, undefined, resourceCeiling);
+    const updatesById = new Map<string, LockRow>();
+    for (const row of expired) {
+      updatesById.set(row.id, row);
+    }
+    for (const row of updatedSeats) {
+      updatesById.set(row.id, row);
+    }
+    for (const row of served) {
+      updatesById.set(row.id, row);
+    }
+    return {
+      write: { update: [...updatesById.values()] },
+      result: { changed: updatesById.size, endedHeld },
+    };
+  });
+  if (changed > 0) {
+    await afterLockChange(endedHeld, [params.resource]);
+  }
+  return changed;
+}
+
 /** Who holds and who waits, for one resource or the whole pool. Time-outs already due are settled first. */
 export async function lockStatus(resource?: string): Promise<LockBoardEntry[]> {
   await sweepDueLocks();
@@ -396,6 +464,7 @@ export async function lockStatus(resource?: string): Promise<LockBoardEntry[]> {
 registerHarnessSeatLockBackend({
   claimLock,
   releaseLock,
+  updateSharedLockSeats,
   listActiveLocksForResource,
   sweepDueLocks,
   registerLockNoticeSuppressor,

@@ -16,7 +16,10 @@ describe("disconnecting an inbox", () => {
   it("removes that inbox, and only that one", async () => {
     const cfg = { channels: { email: { defaultAccount: "work", accounts: { work: { a: 1 }, home: { b: 2 } } } } };
     await expect(logout(cfg, "work")).resolves.toEqual({ cleared: true, loggedOut: true });
-    expect(writeConfigFile).toHaveBeenCalledWith({ channels: { email: { accounts: { home: { b: 2 } } } } });
+    expect(writeConfigFile).toHaveBeenCalledWith(
+      { channels: { email: { accounts: { home: { b: 2 } } } } },
+      { writerLabel: "extension/email.logout" },
+    );
   });
 
   it("changes nothing for an inbox it does not have", async () => {

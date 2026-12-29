@@ -33,7 +33,8 @@ export function findForeignInterruption(
   return -1;
 }
 
-function isPersonRow(row: Row): boolean {
+/** A message from a person or another agent, not a tool's result or an entry the runtime wrote. */
+export function isPersonRow(row: Row): boolean {
   if (row.role !== "user" || row.system) return false;
   if (!Array.isArray(row.content)) return true;
   return !(row.content.length > 0 && row.content.every((block) => block.type === "tool_result"));

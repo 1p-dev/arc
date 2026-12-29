@@ -39,7 +39,7 @@ export const DEFAULT_ONE_AFTER_ANOTHER_WAIT_MS = 10 * 60_000;
 /** Upper bound for custom `stepWaitMs` (24 hours) so misconfigured timers never overflow. */
 export const MAX_ONE_AFTER_ANOTHER_WAIT_MS = 24 * 60 * 60_000;
 
-export const BUILT_IN_MODE_IDS = ["current", "work", "home", "travelling", "sleep"] as const;
+export const BUILT_IN_MODE_IDS = ["current", "work", "home", "travelling", "away", "sleep"] as const;
 export type BuiltInModeId = (typeof BUILT_IN_MODE_IDS)[number];
 
 export type ModeLevelRule = {
@@ -488,6 +488,17 @@ export function buildCurrentModeRouting(legacyRouting?: LegacyOperatorRouting): 
   };
 }
 
+/**
+ * Stock Away mode routing: awake but away from the computer.
+ * Urgent reaches phone, Telegram, and the app; normal reaches phone and the app;
+ * low stays in the app only.
+ */
+export const STOCK_AWAY_ROUTING: ModeRoutingTable = {
+  urgent: { channels: ["push", "telegram", "in-app"], strategy: "all-at-once" },
+  normal: { channels: ["push", "in-app"], strategy: "all-at-once" },
+  low: { channels: ["in-app"], strategy: "all-at-once" },
+};
+
 /** Stock Sleep mode routing: Urgent pushes normally to phone + Telegram without ringing; Normal/Low stay quiet. */
 export const STOCK_SLEEP_ROUTING: ModeRoutingTable = {
   urgent: { channels: ["push", "telegram"], strategy: "all-at-once", ring: false },
@@ -524,7 +535,7 @@ export function isPreRingStockSleepRouting(raw: unknown): boolean {
 }
 
 /**
- * The five starting modes seeded on the primary operator contact (A5).
+ * The six starting modes seeded on the primary operator contact (A5).
  * `Current` is seeded from pre-Round-2 `operator.json` routing so nothing changes on day one.
  */
 export function buildStartingModesSeed(legacyRouting?: LegacyOperatorRouting): readonly StartingModeSpec[] {
@@ -571,6 +582,13 @@ export function buildStartingModesSeed(legacyRouting?: LegacyOperatorRouting): r
         normal: { channels: ["push"], strategy: "best-one" },
         low: { channels: [], strategy: "all-at-once" },
       },
+      instructions: "",
+    },
+    {
+      id: "away",
+      name: "Away",
+      builtIn: true,
+      routing: STOCK_AWAY_ROUTING,
       instructions: "",
     },
     {

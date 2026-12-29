@@ -18,7 +18,7 @@ import type { ComponentType, ReactNode } from "react";
 import { createRoutesFromChildren, type RouteObject } from "react-router-dom";
 import { NARROW_VIEWPORT_BREAKPOINT } from "@/hooks/use-viewport";
 import type { PreloadableLazyComponent } from "@/lib/lazyWithRetry";
-import { isSidekickPresentation, parsePresentation } from "@/lib/presentation";
+import { parsePresentation } from "@/lib/presentation";
 import { lazyPagesFor } from "@/lib/route-preload";
 
 /** Fetched once the page has settled: Admin's overview (`/` stays on hover/focus intent to avoid pulling chat chunks on non-chat cold opens). */
@@ -84,7 +84,8 @@ export function createRoutePrefetcher(routes: ReactNode): (pathname: string) => 
 
 /** Starts both prefetches over the app's route table; the function it returns stops them (an effect's cleanup). */
 export function startRoutePrefetch(routes: ReactNode, win: Window = window): () => void {
-  if (isSidekickPresentation(parsePresentation(win.location.pathname, win.location.search))) return () => undefined;
+  const presentation = parsePresentation(win.location.pathname, win.location.search);
+  if (presentation.compact || presentation.sidebar || presentation.viewer) return () => undefined;
   const prefetch = createRoutePrefetcher(routes);
   // The current URL's pages are already on their way (route-preload.ts); seeding with them costs one more call to the
   // same import, and keeps a hover over a link to this page from doing anything.

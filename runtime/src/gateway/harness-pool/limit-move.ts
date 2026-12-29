@@ -9,6 +9,7 @@ import { getActiveModelCooldown, isNoLimitReason } from "../../agents/auth-profi
 import { billingPhraseOfStoredProfile } from "../../agents/auth-profiles/routability.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { usageAccountLabel } from "../../agents/auth-profiles/usage.js";
+import { withholdsMemoryNotes, withholdsOperatorFacts } from "../../agents/prompt/operator-section.js";
 import { sessionSandboxedOrUnknown } from "../../agents/sandbox/runtime-status.js";
 import { sandboxedAccountRef } from "../../agents/tools/sandboxed-profile-ids.js";
 import { type BillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
@@ -117,7 +118,10 @@ function announceLimitMove(params: {
       ? "which is on a plan that can cost extra"
       : "which bills per use";
   const text = `${fromLabel} is at its limit; this chat now runs on ${toLabel}, ${bills}.`;
-  const sandboxed = sessionSandboxedOrUnknown({ cfg: params.cfg, sessionKey: params.sessionKey });
+  const sandboxed =
+    sessionSandboxedOrUnknown({ cfg: params.cfg, sessionKey: params.sessionKey }) ||
+    withholdsOperatorFacts({ sessionKey: params.sessionKey }) ||
+    withholdsMemoryNotes({ sessionKey: params.sessionKey });
   const fromRef = sandboxedAccountRef(from);
   const toRef = sandboxedAccountRef(served);
   const family = providerConsumerLabel(store.profiles[from]?.provider);

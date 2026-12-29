@@ -60,6 +60,8 @@ export const APP_OPERATOR_PROJECT_METHODS: ReadonlySet<string> = new Set([
 export const APP_ANSWER_METHODS: ReadonlySet<string> = new Set([
   "operator.respondToRequest",
   "operator.replyToRequest",
+  "operator.retryHeldReply",
+  "operator.discardHeldReply",
   "operator.dismissRequest",
   "operator.undoDismiss",
   "operator.markNoticesRead",
@@ -102,6 +104,12 @@ export const APP_PAGE_WRITE_METHODS: ReadonlySet<string> = new Set([
   "apps.pages.reset",
 ]);
 
+/**
+ * The app rail's two methods: no app's connection calls either, this installation's included. The rail is the person's
+ * way around Arc, and a change to it also pins projects and sets pages on the menu.
+ */
+export const APP_RAIL_METHODS: ReadonlySet<string> = new Set(["apps.rail.get", "apps.rail.update"]);
+
 /** Method families an app never reaches. */
 export const APP_REFUSED_PREFIXES: readonly string[] = ["flow.runtime."];
 
@@ -126,7 +134,8 @@ export function appMethodRefusal(
     APP_SESSION_METHODS.has(method) ||
     method === APP_SITE_WIDE_CONFIRM_METHOD ||
     method === APP_ANSWER_FAILED_METHOD ||
-    APP_PAGE_WRITE_METHODS.has(method)
+    APP_PAGE_WRITE_METHODS.has(method) ||
+    APP_RAIL_METHODS.has(method)
   ) {
     return refused(method);
   }

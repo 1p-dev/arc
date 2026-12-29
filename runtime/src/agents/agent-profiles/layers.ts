@@ -164,8 +164,8 @@ export const HARNESS_TOOL_KERNEL: string[] = [TEAMMATE_SEND_TOOL_NAME, "save_mem
 
 /**
  * The worker group's tools that only do something in the web interface: cards
- * in the chat, the tabs and panel beside it, the sidebar's chat folders, how
- * team messages are drawn there, and an agent's picture. A coding agent
+ * in the chat, the tabs and panel beside it, the sidebar's chat folders
+ * and pictures, how team messages are drawn there, and an agent's picture. A coding agent
  * carries "nothing of the web interface" (Frank, 2026-11-10), so its profile
  * leaves them out of the group.
  */
@@ -175,6 +175,7 @@ export const WEB_INTERFACE_TOOLS: string[] = [
   "panels",
   "panel_command",
   "chat_folders",
+  "chat_picture",
   "team_chat_display",
   "avatar_browse",
   "avatar_set",

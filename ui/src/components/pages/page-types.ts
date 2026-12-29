@@ -9,7 +9,7 @@ import type { AppAddress } from "@/lib/app-routes";
 export type PageItemScope = "project" | "site";
 
 /** Real main-app pages that can sit inside a configurable page as a tab (never rebuilt in a frame). */
-export type ArcPageId = "dashboard";
+export type ArcPageId = "board" | "dashboard";
 
 export type ArcPageTarget = { kind: "arc"; page: ArcPageId };
 export type AppPageItemTarget = { kind: "app"; ref: AppAddress; view?: string };
@@ -60,7 +60,8 @@ const ARC_ONLY_VIEWS: ReadonlySet<string> = new Set(["organization", "tasks", "d
 const LIVE_ARC_REF: AppAddress = { source: "arc", name: ARC_LIVE_APP_NAME };
 
 export const DEFAULT_DASHBOARD_ITEMS: readonly PageItem[] = [
-  { id: "dashboard", title: "Dashboard", scope: "project", what: { kind: "arc", page: "dashboard" } },
+  { id: "board", title: "Board", scope: "project", what: { kind: "arc", page: "board" } },
+  { id: "running", title: "Running", scope: "project", what: { kind: "arc", page: "dashboard" } },
   { id: "activity", title: "Activity", scope: "project", what: { kind: "app", ref: LIVE_ARC_REF, view: "activity" } },
   { id: "organization", title: "Organization", scope: "project", what: { kind: "app", ref: LIVE_ARC_REF, view: "organization" } },
   { id: "tasks", title: "Tasks", scope: "project", what: { kind: "app", ref: LIVE_ARC_REF, view: "tasks" } },

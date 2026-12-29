@@ -1,5 +1,7 @@
+import { setProjectPinnedWithRail } from "../../apps/rail-store.js";
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { listAgentChatProjectIds } from "../../projects/agent-chat-projects.js";
 import { listProjectAncestors, listProjectChildren } from "../../projects/ancestry.js";
 import { projectParentParam } from "../../projects/parent-param.js";
@@ -21,14 +23,13 @@ import {
   projectMembershipSet,
   reconcileProjectEntityIds,
   resolveCreationProjectIds,
-  setProjectPinned,
   unlinkEntity,
   updateProject,
 } from "../../projects/store.js";
 import type { ProjectAvatar } from "../../projects/types.js";
 import { isValidAgentId } from "../../routing/session-key.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
-import { isInternalGatewayRuntimeCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
+import { isInternalGatewayRuntimeCaller, isOperatorCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
 const log = createSubsystemLogger("gateway/projects");
@@ -123,7 +124,13 @@ export const projectsHandlers: GatewayRequestHandlers = {
       return fail(respond, new Error("project_pinned_required"));
     }
     try {
-      setProjectPinned(projectId, params.pinned);
+      const result = setProjectPinnedWithRail(projectId, params.pinned, {
+        addedBy: isOperatorCaller(client) ? "person" : "system",
+        db: getPlayerOneDb(),
+      });
+      if (!result.ok) {
+        return respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, result.message));
+      }
       respond(true, { ok: true, projectId, pinned: params.pinned });
     } catch (error) {
       fail(respond, error, projectId);

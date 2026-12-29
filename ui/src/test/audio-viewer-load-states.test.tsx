@@ -137,3 +137,44 @@ describe("the audio viewer when the file cannot be loaded", () => {
     expect(players[players.length - 1].url).toBe(URL_B);
   });
 });
+
+describe("the audio viewer controls layout and disabled volume state", () => {
+  it("dims and disables the volume control while loading or failed, then restores it when ready", () => {
+    show();
+    const slider = screen.getByRole("slider");
+    const volumeBox = slider.closest(".rounded-lg") as HTMLElement;
+
+    // While loading: slider and its volume pill both carry the disabled state and matching opacity-40 style.
+    expect(slider.hasAttribute("data-disabled")).toBe(true);
+    expect(volumeBox.hasAttribute("data-disabled")).toBe(true);
+    expect(volumeBox.className).toContain("data-[disabled]:opacity-40");
+    expect(volumeBox.className).toContain("data-[disabled]:pointer-events-none");
+
+    // When failed: still visibly disabled.
+    emit("error", new Error("Failed to fetch"));
+    expect(slider.hasAttribute("data-disabled")).toBe(true);
+    expect(volumeBox.hasAttribute("data-disabled")).toBe(true);
+
+    // Retry and settle ready: disabled attribute clears so volume looks and acts usable again.
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    emit("ready");
+    expect(slider.hasAttribute("data-disabled")).toBe(false);
+    expect(volumeBox.hasAttribute("data-disabled")).toBe(false);
+  });
+
+  it("stacks and centres Play above speed and volume on narrow widths while keeping the wide row on desktop", () => {
+    const { container } = show();
+    const player = container.firstElementChild as HTMLElement;
+    const play = container.querySelector("button.rounded-full.bg-primary") as HTMLElement;
+    const controls = play.parentElement?.parentElement as HTMLElement;
+    const spacer = controls.firstElementChild as HTMLElement;
+
+    expect(player.className).toContain("[container-name:audio-player]");
+    expect(player.className).toContain("[container-type:inline-size]");
+    expect(controls.className).toContain("flex-col");
+    expect(controls.className).toContain("items-center");
+    expect(controls.className).toContain("[@container_audio-player_(min-width:36rem)]:flex-row");
+    expect(spacer.className).toContain("hidden");
+    expect(spacer.className).toContain("[@container_audio-player_(min-width:36rem)]:block");
+  });
+});

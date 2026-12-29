@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginInteractiveTelegramHandlerContext } from "player-one/plugin-sdk/core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { deleteAccountPool, writeAccountPool } from "../../../src/agents/routing/pools-store.js";
 import { flushRouterCaches } from "../../../src/agents/routing/router.js";
 import { closeRoutingStore, writeRoutingTable } from "../../../src/agents/routing/store.js";
 import { expectChannelInboundContextContract as expectInboundContextContract } from "../../../src/channels/plugins/contracts/suites.js";
@@ -42,6 +43,7 @@ const {
 let listNativeCommandSpecs: typeof import("../../../src/auto-reply/commands-registry.js").listNativeCommandSpecs;
 let listNativeCommandSpecsForConfig: typeof import("../../../src/auto-reply/commands-registry.js").listNativeCommandSpecsForConfig;
 let loadSessionStore: typeof import("../../../src/config/sessions.js").loadSessionStore;
+let saveSessionStore: typeof import("../../../src/config/sessions.js").saveSessionStore;
 let normalizeTelegramCommandName: typeof import("../../../src/config/telegram-custom-commands.js").normalizeTelegramCommandName;
 let createTelegramBot: (
   opts: Parameters<typeof import("./bot.js").createTelegramBot>[0],
@@ -136,7 +138,7 @@ describe("createTelegramBot", () => {
     vi.resetModules();
     ({ listNativeCommandSpecs, listNativeCommandSpecsForConfig } =
       await import("../../../src/auto-reply/commands-registry.js"));
-    ({ loadSessionStore } = await import("../../../src/config/sessions.js"));
+    ({ loadSessionStore, saveSessionStore } = await import("../../../src/config/sessions.js"));
     ({ normalizeTelegramCommandName } = await import("../../../src/config/telegram-custom-commands.js"));
     const { createTelegramBot: createTelegramBotBase, setTelegramBotRuntimeForTest } = await import("./bot.js");
     setTelegramBotRuntimeForTest(
@@ -763,6 +765,139 @@ describe("createTelegramBot", () => {
       }
     } finally {
       restoreRouting();
+    }
+  });
+
+  it("matches the current model button when a stored model override carries a trailing account selector", async () => {
+    const restoreRouting = seedRoutingDefault(["anthropic/shared-model"]);
+    const tempDir = mkdtempSync(join(tmpdir(), "p1-telegram-model-override-"));
+    const storePath = join(tempDir, "sessions.json");
+    writeFileSync(
+      storePath,
+      JSON.stringify({
+        "agent:main:main": {
+          sessionId: "sid-tg-override",
+          updatedAt: 1,
+          providerOverride: "anthropic",
+          modelOverride: "shared-model@anthropic:team/alice@example.com",
+        },
+      }),
+    );
+    const config = {
+      agents: {
+        defaults: { model: "anthropic/shared-model" },
+        list: [{ id: "main", default: true, agentDir: routingDbDir }],
+      },
+      session: { store: storePath },
+      commands: { ownerAllowFrom: ["telegram:9"] },
+      channels: {
+        telegram: {
+          dmPolicy: "open",
+          allowFrom: ["*"],
+          groupPolicy: "open",
+          capabilities: { inlineButtons: "all" },
+        },
+      },
+    } satisfies NonNullable<Parameters<typeof createTelegramBot>[0]["config"]>;
+    try {
+      loadConfig.mockReturnValue(config);
+      onSpy.mockClear();
+      editMessageTextSpy.mockClear();
+      createTelegramBot({ token: "tok", config });
+      const callbackHandler = onSpy.mock.calls.find((call) => call[0] === "callback_query")?.[1] as (
+        ctx: Record<string, unknown>,
+      ) => Promise<void>;
+      await callbackHandler({
+        callbackQuery: {
+          id: "cbq-override-strip-1",
+          data: "mdl_list_anthropic_1",
+          from: { id: 10, first_name: "Guest" },
+          message: { chat: { id: 10, type: "private" }, date: 1736380800, message_id: 22 },
+        },
+        me: { username: "player_one_bot" },
+        getFile: async () => ({ download: async () => new Uint8Array() }),
+      });
+      expect(editMessageTextSpy).toHaveBeenCalledTimes(1);
+      const replyOptions = editMessageTextSpy.mock.calls[0]?.[3] as
+        | { reply_markup?: { inline_keyboard?: Array<Array<{ text?: string }>> } }
+        | undefined;
+      const buttonTexts = (replyOptions?.reply_markup?.inline_keyboard ?? []).flat().map((btn) => btn.text ?? "");
+      expect(buttonTexts).toContain("shared-model ✓");
+      expect(JSON.stringify(editMessageTextSpy.mock.calls[0])).not.toContain("team/alice");
+      expect(JSON.stringify(editMessageTextSpy.mock.calls[0])).not.toContain("@anthropic:");
+    } finally {
+      restoreRouting();
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("names an account of the chat's own pool on a /models page button", async () => {
+    const restoreRouting = seedRoutingDefault(["anthropic/shared-model"]);
+    const storePath = join(routingDbDir, "pool-chat-sessions.json");
+    const key = (id: string) => [id, { type: "api_key", provider: "anthropic", key: "test-key" }] as const; // secret-scan-ok
+    writeFileSync(
+      join(routingDbDir, "auth-profiles.json"),
+      JSON.stringify({
+        version: 1,
+        profiles: Object.fromEntries(["anthropic:default", "anthropic:team-1", "anthropic:team-2"].map(key)),
+      }),
+      "utf8",
+    );
+    writeAccountPool({
+      id: "team",
+      name: "Team",
+      isDefault: false,
+      accountOrder: ["anthropic:team-1", "anthropic:team-2"],
+      strategy: { kind: "inherit" },
+    });
+    const config = {
+      agents: {
+        defaults: { model: "anthropic/shared-model" },
+        list: [{ id: "main", default: true, agentDir: routingDbDir }],
+      },
+      commands: { ownerAllowFrom: ["telegram:9"] },
+      channels: { telegram: { dmPolicy: "open", allowFrom: ["*"], capabilities: { inlineButtons: "all" } } },
+      session: { store: storePath },
+    } satisfies NonNullable<Parameters<typeof createTelegramBot>[0]["config"]>;
+    // The bot keeps the mocked module's own session store across `vi.resetModules()`, so the chat is saved through it.
+    const { updateSessionStore } = await import("player-one/plugin-sdk/config-runtime");
+    try {
+      loadConfig.mockReturnValue(config);
+      onSpy.mockClear();
+      createTelegramBot({ token: "tok", config });
+      const callbackHandler = onSpy.mock.calls.find((call) => call[0] === "callback_query")?.[1] as (
+        ctx: Record<string, unknown>,
+      ) => Promise<void>;
+      for (const [stored, shown] of [
+        [undefined, "anthropic:team-1"],
+        ["anthropic:team-2", "anthropic:team-2"],
+      ] as const) {
+        await updateSessionStore(storePath, "test", (sessions) => {
+          sessions["agent:main:telegram:default:direct:9"] = {
+            sessionId: "s-pool",
+            updatedAt: Date.now(),
+            poolId: "team",
+            poolAssignedBy: "operator",
+            ...(stored ? { authProfileOverride: stored, authProfileOverrideSource: "auto" as const } : {}),
+          };
+        });
+        editMessageTextSpy.mockClear();
+        await callbackHandler({
+          callbackQuery: {
+            id: `cbq-pool-${shown}`,
+            data: "mdl_list_anthropic_1",
+            from: { id: 9, first_name: "Ada" },
+            message: { chat: { id: 9, type: "private" }, date: 1736380800, message_id: 22 },
+          },
+          me: { username: "player_one_bot" },
+          getFile: async () => ({ download: async () => new Uint8Array() }),
+        });
+        expect(String(editMessageTextSpy.mock.calls[0]?.[2])).toContain(`🔑 api-key (${shown})`);
+      }
+    } finally {
+      deleteAccountPool("team");
+      restoreRouting();
+      await rm(storePath, { force: true });
     }
   });
 

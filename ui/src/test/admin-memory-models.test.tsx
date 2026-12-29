@@ -164,6 +164,83 @@ describe("Embedding Models", () => {
     );
   });
 
+  it("says Search chats by meaning still uses a paying index model moved below the line, and drops Never used by itself", async () => {
+    const { current, other, provider } = rows();
+    const base = { provider: provider.provider, settingId: provider.settingId, accountKind: provider.accountKind };
+    setLists(
+      kindLists(
+        [],
+        [
+          listRow({
+            ...base,
+            key: key(current.id),
+            id: current.id,
+            name: current.name,
+            billing: "pay_per_use",
+            decidedBy: "blocked",
+            meaningIndex: true,
+          }),
+          listRow({ ...base, key: key(other.id), id: other.id, name: other.name, billing: "pay_per_use", decidedBy: "blocked" }),
+        ],
+      ),
+    );
+    renderPage();
+    await waitFor(() => lower());
+    expect(within(rowOf(key(current.id))).getByText("Search chats by meaning still uses this model.")).toBeTruthy();
+    expect(within(rowOf(key(other.id))).queryByText("Search chats by meaning still uses this model.")).toBeNull();
+    expect(screen.queryByText("Never used by itself.")).toBeNull();
+  });
+
+  it.each([
+    ["free row", { billing: "free" as const, decidedBy: "blocked" as const }],
+    ["in-plan row", { billing: "in_your_plan" as const, decidedBy: "blocked" as const }],
+    ["held by its account", { billing: "pay_per_use" as const, decidedBy: "account" as const }],
+    ["ignored row", { billing: "pay_per_use" as const, decidedBy: "off" as const, ignored: true as const, usable: false }],
+    ["unavailable row", { billing: "pay_per_use" as const, decidedBy: "off" as const, usable: false, reason: "switched-off" as const }],
+  ])("keeps Never used by itself when the lower meaning-index row is %s", async (_label, extra) => {
+    const { current, provider } = rows();
+    const base = { provider: provider.provider, settingId: provider.settingId, accountKind: provider.accountKind };
+    setLists(
+      kindLists(
+        [],
+        [listRow({ ...base, key: key(current.id), id: current.id, name: current.name, meaningIndex: true, ...extra })],
+      ),
+    );
+    renderPage();
+    await waitFor(() => lower());
+    expect(screen.getByText("Never used by itself.")).toBeTruthy();
+    expect(screen.queryByText("Search chats by meaning still uses this model.")).toBeNull();
+  });
+
+  it("keeps Never used by itself when the paying meaning-index row is turned off", async () => {
+    const { current, other, provider } = rows();
+    const base = { provider: provider.provider, settingId: provider.settingId, accountKind: provider.accountKind };
+    setLists(
+      kindLists(
+        [],
+        [listRow({ ...base, key: key(other.id), id: other.id, name: other.name, billing: "pay_per_use", decidedBy: "blocked" })],
+        true,
+        [
+          listRow({
+            ...base,
+            key: key(current.id),
+            id: current.id,
+            name: current.name,
+            billing: "pay_per_use",
+            decidedBy: "off",
+            switch: "off",
+            usable: false,
+            meaningIndex: true,
+          }),
+        ],
+      ),
+    );
+    renderPage();
+    await waitFor(() => lower());
+    expect(screen.getByText("Never used by itself.")).toBeTruthy();
+    expect(screen.queryByText("Search chats by meaning still uses this model.")).toBeNull();
+  });
+
   it("asks the runtime for nothing on load but the lists: no health probe that embeds, no index list", async () => {
     renderPage();
     await waitFor(() => routable());

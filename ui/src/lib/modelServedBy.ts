@@ -5,6 +5,8 @@ export interface ModelServedByInfo {
   profileId: string;
   label: string;
   billing: BillingPhrase;
+  /** The plan that serves the model, by name, when its provider or its router says which. */
+  plan?: string;
 }
 
 /** Refusal when the placed account cannot serve and only kept-out accounts remain (#1049 decider, T-1207). */

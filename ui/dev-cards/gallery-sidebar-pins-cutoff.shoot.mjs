@@ -82,7 +82,7 @@ try {
         .filter((img) => !img.complete || img.naturalWidth === 0)
         .map((img) => img.src);
       const bodyFont = getComputedStyle(document.body).fontFamily;
-      const switcherText = (document.querySelector("[data-sidebar-agent-switcher]")?.textContent ?? "").trim();
+      const switcherText = (document.querySelector("[data-sidebar-agent-chip]")?.textContent ?? "All agents").trim();
       const titleRowText = (document.querySelector("[data-sidebar-title-row]")?.textContent ?? "").trim();
       return {
         titleRowText,

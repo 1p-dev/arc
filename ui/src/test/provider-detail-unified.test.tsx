@@ -873,4 +873,172 @@ describe("ConnectedProviderDetailModal (header status panel entry point)", () =>
     await within(dialog2).findByRole("switch", { name: /^Making images:/ });
     expect(within(dialog2).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "true");
   });
+
+  it("shows billing and free-trial warnings in ConnectedProviderDetailModal when Ollama Cloud is switched off", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              {
+                id: "cloud-ollama:paid",
+                provider: "cloud-ollama",
+                source: "profile",
+                type: "api_key",
+                providerSwitchedOff: true,
+                switchOnCanBill: "any_use",
+                switchOnEndsTrial: true,
+              },
+            ],
+          },
+        };
+      }
+      if (method === "providers.usedFor") {
+        return { ok: true, payload: { profileId: "cloud-ollama:paid", stepOpen: false, rows: [] } };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    render(
+      <ConnectedProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="cloud-ollama"
+        profileId="cloud-ollama:paid"
+        title="Ollama Cloud"
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("button", { name: /^Switch Ollama Cloud on$/ });
+    expect(dialog.textContent).toContain("Can add to your bill once it's on.");
+    expect(dialog.textContent).toContain("Turning this on ends your Player One free trial.");
+  });
+
+  it("shows beyond-plan billing and free-trial warnings in ConnectedProviderDetailModal for a token plan", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              {
+                id: "minimax-portal:default",
+                provider: "minimax-portal",
+                source: "profile",
+                type: "oauth",
+                providerSwitchedOff: true,
+                switchOnCanBill: "past_plan",
+                switchOnEndsTrial: true,
+              },
+            ],
+          },
+        };
+      }
+      if (method === "providers.usedFor") {
+        return { ok: true, payload: { profileId: "minimax-portal:default", stepOpen: false, rows: [] } };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    render(
+      <ConnectedProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="minimax-portal"
+        profileId="minimax-portal:default"
+        title="MiniMax Token Plan"
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("button", { name: /^Switch MiniMax Token Plan on$/ });
+    expect(dialog.textContent).toContain("Can add to your bill beyond your plan once it's on.");
+    expect(dialog.textContent).toContain("Turning this on ends your Player One free trial.");
+  });
+
+  it("shows OpenCode Go's display name and unknown-past-plan + free-trial warnings in ConnectedProviderDetailModal", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              {
+                id: "opencode-go:default",
+                provider: "opencode-go",
+                source: "profile",
+                type: "oauth",
+                providerSwitchedOff: true,
+                switchOnCanBill: "unknown_past_plan",
+                switchOnEndsTrial: true,
+              },
+            ],
+          },
+        };
+      }
+      if (method === "providers.usedFor") {
+        return { ok: true, payload: { profileId: "opencode-go:default", stepOpen: false, rows: [] } };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    render(
+      <ConnectedProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="opencode-go"
+        profileId="opencode-go:default"
+        title="OpenCode Go"
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("button", { name: /^Switch OpenCode Go on$/ });
+    expect(dialog.textContent).toContain("Arc doesn't know whether it charges extra beyond your plan.");
+    expect(dialog.textContent).toContain("Turning this on ends your Player One free trial.");
+  });
+
+  it("shows the unknown-past-plan and free-trial warnings in ConnectedProviderDetailModal when the provider is switched off", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              {
+                id: "kimi:default",
+                provider: "kimi",
+                source: "profile",
+                type: "oauth",
+                providerSwitchedOff: true,
+                switchOnCanBill: "unknown_past_plan",
+                switchOnEndsTrial: true,
+              },
+            ],
+          },
+        };
+      }
+      if (method === "providers.usedFor") {
+        return { ok: true, payload: { profileId: "kimi:default", stepOpen: false, rows: [] } };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    render(
+      <ConnectedProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="kimi"
+        profileId="kimi:default"
+        title="Kimi"
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("button", { name: /^Switch Kimi Code on$/ });
+    expect(dialog.textContent).toContain("Arc doesn't know whether it charges extra beyond your plan.");
+    expect(dialog.textContent).toContain("Turning this on ends your Player One free trial.");
+  });
 });

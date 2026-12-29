@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { migratePlayerOneDb, PLAYER_ONE_DB_SCHEMA_VERSION } from "../../player-one-db/schema.js";
+import { OUTAGE_MAX_ATTEMPTS } from "./outage-retry.js";
 import { createSessionInputDeliveryService, type SessionInputSteerCallbacks } from "./service.js";
 import { createSessionInputQueueStore, dropQueuedSessionInputsForSession } from "./store.js";
 import type { QueuedSessionInput, QueueSnapshot } from "./types.js";
@@ -1074,5 +1075,311 @@ describe("server-held composer queue (schema, store, service)", () => {
     expect(afterDrop.paused).toBe(false);
     expect(afterDrop.pauseReason).toBeNull();
     expect(afterDrop.items).toEqual([]);
+  });
+
+  it("retries only the named failed message when resumeComposerQueue receives idempotencyKey, while full resume retries all failed rows", async () => {
+    const db = makeDb();
+    const store = createSessionInputQueueStore(db);
+    const sessionKey = "agent:main:webchat:retry-one-failed";
+    const ran: string[] = [];
+    const failIds = new Set<string>(["fail-1", "fail-2"]);
+
+    const service = createSessionInputDeliveryService({
+      store,
+      logger,
+      pollMs: 60_000,
+      maxAttempts: 1,
+      hasPersisted: () => false,
+      trySteer: () => false,
+      runTurn: async (item, _signal, onDispatchStart) => {
+        onDispatchStart();
+        ran.push(item.idempotencyKey);
+        if (failIds.has(item.idempotencyKey)) {
+          throw new Error(`temporary error for ${item.idempotencyKey}`);
+        }
+      },
+      appendFailureNotice: async () => {},
+      onComposerQueueSnapshot: () => {},
+    });
+    services.push(service);
+    service.start();
+
+    service.enqueueComposerMessage({
+      delivery: {
+        sessionKey,
+        idempotencyKey: "fail-1",
+        input: { kind: "user", text: "First failed message" },
+        steerMode: "interrupt",
+      },
+      steerMode: "interrupt",
+    });
+    service.enqueueComposerMessage({
+      delivery: {
+        sessionKey,
+        idempotencyKey: "fail-2",
+        input: { kind: "user", text: "Second failed message" },
+        steerMode: "interrupt",
+      },
+      steerMode: "interrupt",
+    });
+
+    await service.drainNow();
+    await service.waitForIdle();
+
+    expect(ran).toEqual(["fail-1", "fail-2"]);
+    const heldSnap = service.getComposerQueueSnapshot(sessionKey);
+    expect(heldSnap.paused).toBe(false);
+    expect(heldSnap.items.map((item) => [item.idempotencyKey, item.state])).toEqual([
+      ["fail-1", "failed"],
+      ["fail-2", "failed"],
+    ]);
+
+    // Both messages would now succeed if retried; single-row Try again on fail-2 sends only fail-2.
+    failIds.clear();
+    ran.length = 0;
+
+    // Retrying a missing id is a no-op without bumping revision.
+    const revBeforeMissing = service.getComposerQueueSnapshot(sessionKey).revision;
+    const missingRes = service.resumeComposerQueue({ sessionKey, idempotencyKey: "no-such-row" });
+    expect(missingRes.queue.revision).toBe(revBeforeMissing);
+
+    const retryTwo = service.resumeComposerQueue({ sessionKey, idempotencyKey: "fail-2" });
+    expect(retryTwo.queue.paused).toBe(false);
+    expect(retryTwo.queue.items.map((item) => [item.idempotencyKey, item.state])).toEqual([
+      ["fail-1", "failed"],
+      ["fail-2", "queued"],
+    ]);
+
+    await service.drainNow();
+    await service.waitForIdle();
+
+    expect(ran).toEqual(["fail-2"]);
+    expect(service.getComposerQueueSnapshot(sessionKey).items.map((item) => [item.idempotencyKey, item.state])).toEqual(
+      [["fail-1", "failed"]],
+    );
+
+    // Single-row retry does not unpause a paused queue.
+    service.pauseComposerQueue({ sessionKey, pauseReason: "user" });
+    const revWhilePaused = service.getComposerQueueSnapshot(sessionKey).revision;
+    const whilePaused = service.resumeComposerQueue({ sessionKey, idempotencyKey: "fail-1" });
+    expect(whilePaused.queue.paused).toBe(true);
+    expect(whilePaused.queue.revision).toBe(revWhilePaused);
+    expect(whilePaused.queue.items.map((item) => [item.idempotencyKey, item.state])).toEqual([["fail-1", "failed"]]);
+
+    // Full queue resume (no idempotencyKey) still unpauses and sends every remaining failed message.
+    ran.length = 0;
+    const fullResume = service.resumeComposerQueue({ sessionKey });
+    expect(fullResume.queue.paused).toBe(false);
+    expect(fullResume.queue.items.map((item) => [item.idempotencyKey, item.state])).toEqual([["fail-1", "queued"]]);
+
+    await service.drainNow();
+    await service.waitForIdle();
+
+    expect(ran).toEqual(["fail-1"]);
+    expect(service.getComposerQueueSnapshot(sessionKey).items).toEqual([]);
+  });
+
+  it("caps attempts at 1 on single-row Try again so a row at claimAttemptLimit runs", async () => {
+    const db = makeDb();
+    const store = createSessionInputQueueStore(db);
+    const sessionKey = "agent:main:webchat:retry-caps-attempts";
+    const ran: string[] = [];
+    const notices: string[] = [];
+
+    const service = createSessionInputDeliveryService({
+      store,
+      logger,
+      pollMs: 60_000,
+      hasPersisted: () => false,
+      trySteer: () => false,
+      runTurn: async (item, _signal, onDispatchStart) => {
+        onDispatchStart();
+        ran.push(item.idempotencyKey);
+      },
+      appendFailureNotice: async (item) => {
+        notices.push(item.idempotencyKey);
+      },
+      onComposerQueueSnapshot: () => {},
+    });
+    services.push(service);
+
+    const exhausted = store.enqueueComposerMessage({
+      delivery: {
+        sessionKey,
+        idempotencyKey: "exhausted-1",
+        input: { kind: "user", text: "Retry after outage cap" },
+        steerMode: "defer",
+      },
+      steerMode: "defer",
+    });
+    const other = store.enqueueComposerMessage({
+      delivery: {
+        sessionKey,
+        idempotencyKey: "other-failed-2",
+        input: { kind: "user", text: "Keep me held" },
+        steerMode: "defer",
+      },
+      steerMode: "defer",
+    });
+    const unattempted = store.enqueueComposerMessage({
+      delivery: {
+        sessionKey,
+        idempotencyKey: "unattempted-3",
+        input: { kind: "user", text: "Failed before running" },
+        steerMode: "defer",
+      },
+      steerMode: "defer",
+    });
+    db.prepare(
+      "UPDATE session_input_queue SET attempts = ?, delivery_issue = ?, last_error = ? WHERE delivery_id = ?",
+    ).run(OUTAGE_MAX_ATTEMPTS, "All models unavailable", "All models unavailable", exhausted.deliveryId);
+    db.prepare(
+      "UPDATE session_input_queue SET attempts = ?, delivery_issue = ?, last_error = ? WHERE delivery_id = ?",
+    ).run(OUTAGE_MAX_ATTEMPTS, "All models unavailable", "All models unavailable", other.deliveryId);
+    db.prepare("UPDATE session_input_queue SET delivery_issue = ? WHERE delivery_id = ?").run(
+      "No provider can transcribe voice recordings",
+      unattempted.deliveryId,
+    );
+
+    service.start();
+    const res = service.resumeComposerQueue({ sessionKey, idempotencyKey: "exhausted-1" });
+    expect(res.queue.items.map((item) => [item.idempotencyKey, item.state])).toEqual([
+      ["exhausted-1", "queued"],
+      ["other-failed-2", "failed"],
+      ["unattempted-3", "failed"],
+    ]);
+    expect(store.findComposerItemByKey(sessionKey, "exhausted-1")?.attempts).toBe(1);
+    expect(store.findComposerItemByKey(sessionKey, "other-failed-2")?.attempts).toBe(OUTAGE_MAX_ATTEMPTS);
+
+    await service.drainNow();
+    await service.waitForIdle();
+
+    const states = () =>
+      service.getComposerQueueSnapshot(sessionKey).items.map((item) => [item.idempotencyKey, item.state]);
+    expect(ran).toEqual(["exhausted-1"]);
+    expect(notices).toEqual([]);
+    expect(store.deliveryStatus({ sessionKey, idempotencyKey: "exhausted-1" }).status).toBe("processed");
+    expect(states()).toEqual([
+      ["other-failed-2", "failed"],
+      ["unattempted-3", "failed"],
+    ]);
+
+    // An unattempted row keeps attempts at 0 (MIN(0, 1) === 0).
+    service.resumeComposerQueue({ sessionKey, idempotencyKey: "unattempted-3" });
+    expect(store.findComposerItemByKey(sessionKey, "unattempted-3")?.attempts).toBe(0);
+
+    await service.drainNow();
+    await service.waitForIdle();
+
+    expect(ran).toEqual(["exhausted-1", "unattempted-3"]);
+    expect(states()).toEqual([["other-failed-2", "failed"]]);
+  });
+
+  it("leaves every other row's order as it was on single-row Try again", () => {
+    const db = makeDb();
+    const store = createSessionInputQueueStore(db);
+    const sessionKey = "agent:main:webchat:retry-preserves-order";
+    const service = createSessionInputDeliveryService({
+      store,
+      logger,
+      pollMs: 60_000,
+      hasPersisted: () => false,
+      trySteer: () => false,
+      runTurn: async () => {},
+      appendFailureNotice: async () => {},
+      onComposerQueueSnapshot: () => {},
+    });
+    services.push(service);
+
+    // Operator's own message was already placed ahead when it was written, then failed.
+    const failed = store.enqueueComposerMessage({
+      delivery: {
+        sessionKey,
+        idempotencyKey: "failed-1",
+        input: { kind: "user", text: "Operator message that failed" },
+        steerMode: "defer",
+      },
+      steerMode: "defer",
+      operatorConnection: true,
+    });
+    db.prepare("UPDATE session_input_queue SET attempts = 1, delivery_issue = ? WHERE delivery_id = ?").run(
+      "Temporary failure",
+      failed.deliveryId,
+    );
+
+    // Another session's row arrives, followed by a settings row and a non-operator composer row behind it.
+    store.enqueue({
+      sessionKey,
+      idempotencyKey: "teammate-1",
+      input: {
+        kind: "user",
+        text: "From another session",
+        inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:lead:main" },
+      },
+      steerMode: "defer",
+    });
+    store.upsertComposerSessionSettings({
+      sessionKey,
+      author: { ownerAuthority: true },
+      idempotencyKey: "settings-1",
+      patch: { model: "openai/gpt-5" },
+    });
+    store.enqueueComposerMessage({
+      delivery: {
+        sessionKey,
+        idempotencyKey: "non-operator-1",
+        input: { kind: "user", text: "Queued without operatorConnection" },
+        steerMode: "defer",
+      },
+      steerMode: "defer",
+    });
+
+    const readOrder = () => {
+      const rows = db
+        .prepare(
+          `SELECT idempotency_key, COALESCE(order_key, rowid) AS pos
+             FROM session_input_queue
+            WHERE session_key = ?
+            ORDER BY COALESCE(order_key, rowid) ASC, rowid ASC`,
+        )
+        .all(sessionKey) as Array<{ idempotency_key: string; pos: number }>;
+      return rows.map((row) => [row.idempotency_key, row.pos] as const);
+    };
+
+    const orderBefore = readOrder();
+    expect(orderBefore.map(([key]) => key)).toEqual(["failed-1", "teammate-1", "settings-1", "non-operator-1"]);
+    const beforeSnap = service.getComposerQueueSnapshot(sessionKey);
+    expect(beforeSnap.items.map((item) => [item.idempotencyKey, item.state])).toEqual([
+      ["failed-1", "failed"],
+      ["settings-1", "queued"],
+      ["non-operator-1", "queued"],
+    ]);
+
+    const res = service.resumeComposerQueue({ sessionKey, idempotencyKey: "failed-1" });
+    expect(res.queue.revision).toBe(beforeSnap.revision + 1);
+    expect(res.queue.items.map((item) => [item.idempotencyKey, item.state])).toEqual([
+      ["failed-1", "queued"],
+      ["settings-1", "queued"],
+      ["non-operator-1", "queued"],
+    ]);
+    expect(readOrder()).toEqual(orderBefore);
+
+    const claimed: string[] = [];
+    for (;;) {
+      const [head] = store.claimReadyHeads({ owner: "reader", now: Date.now(), leaseMs: 60_000, limit: 5 });
+      if (!head) {
+        break;
+      }
+      claimed.push(head.idempotencyKey);
+      store.finish({
+        deliveryId: head.deliveryId,
+        owner: "reader",
+        sessionKey,
+        idempotencyKey: head.idempotencyKey,
+        outcome: "processed",
+        now: Date.now(),
+      });
+    }
+    expect(claimed).toEqual(["failed-1", "teammate-1", "settings-1", "non-operator-1"]);
   });
 });

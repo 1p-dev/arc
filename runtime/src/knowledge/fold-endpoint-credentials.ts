@@ -175,7 +175,9 @@ async function readFoldConfig(): Promise<{
   let fold = { url: nonEmpty(rawFold.url), token: nonEmpty(rawFold.token) }; // secret-scan-ok
   if (!fold.url || fold.token) {
     try {
-      const snapshot = (await readConfigFileSnapshotForWrite()) as unknown as ConfigSnapshotForWrite;
+      const snapshot = (await readConfigFileSnapshotForWrite({
+        writerLabel: "knowledge/fold-token-migration",
+      })) as unknown as ConfigSnapshotForWrite;
       if (!snapshot.snapshot.valid) {
         return { fold };
       }

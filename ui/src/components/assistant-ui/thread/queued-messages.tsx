@@ -4,6 +4,7 @@ import { useCallback, useRef, useState, type PointerEvent } from "react";
 import {
   Clock,
   GripVertical,
+  Paperclip,
   Pause,
   Pencil,
   RefreshCw,
@@ -31,7 +32,7 @@ import type { QueuedChatMessagePreview } from "@/hooks/useChatSync";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import { hasVirtualKeyboard } from "@/lib/virtual-keyboard";
 import { GOES_AFTER_REPLY, JOINS_AFTER_COMPACTION, JOINS_AT_NEXT_STEP } from "@/lib/queue-wait-words";
-import { formatQueueDeliveryIssue } from "@/lib/queue-delivery-issue";
+import { canFixDeliveryIssueInChat, formatQueueDeliveryIssue, isRetryUnhelpfulDeliveryIssue } from "@/lib/queue-delivery-issue";
 import { useAccountPools } from "@/gateway/accountPools";
 import { useEasedHeight } from "./queue-panel-motion";
 
@@ -73,6 +74,15 @@ function countQueuedPreviewAttachments(message: RawChatMessage): number {
   return message.content.filter((block) =>
     block.type === "image" || block.type === "file" || block.type === "audio",
   ).length;
+}
+
+function extractQueuedPreviewFileNames(message: RawChatMessage): string[] {
+  if (!Array.isArray(message.content)) return [];
+  return message.content.flatMap((b) =>
+    (b.type === "image" || b.type === "file" || b.type === "audio") && typeof b.fileName === "string" && b.fileName.trim()
+      ? [b.fileName.trim()]
+      : [],
+  );
 }
 
 function describeSessionSettingsPatch(patch: Record<string, unknown>, poolName: string | null): string {
@@ -164,6 +174,7 @@ function WhenItGoesIn({
 function staysOutOfReply(queued: QueuedChatMessagePreview): boolean {
   if (queued.kind === "session-settings") return true;
   if (queued.agentRead === true || queued.state === "read" || queued.state === "failed") return false;
+  if (queued.ownTurnStarted === true) return false;
   return queued.ownTurn === true || queued.state === "next_turn";
 }
 
@@ -204,9 +215,12 @@ const QueuedMessagesRows = ({
     isQueueReconnecting,
     pauseQueue,
     resumeQueue,
+    inboxEntry,
+    openHeldChat,
     editingQueuedId,
     startEditingQueued,
   } = useChatComposer();
+  const isInboxEntry = inboxEntry === true;
   const { revertQueuedModel } = useChatModel();
   const aui = useAui();
   const isRunning = useAuiState((s) => s.thread.isRunning);
@@ -237,11 +251,28 @@ const QueuedMessagesRows = ({
     !reconnecting &&
     (queuePauseReason === "error" ||
       queuedMessages.some((q) => q.kind === "message" && q.state === "failed" && Boolean(q.deliveryIssue)));
+  const heldMessageRows = queuedMessages.filter(
+    (q): q is Extract<QueuedChatMessagePreview, { kind: "message" }> =>
+      q.kind === "message" && Boolean(q.deliveryIssue),
+  );
   const hasFailedAttachment =
+    isErrorHeld && heldMessageRows.some((q) => q.attachmentAtFault === true);
+  const editableFaultedRow =
+    isInboxEntry &&
+    hasFailedAttachment &&
+    heldMessageRows.every((q) => q.attachmentAtFault === true && q.editable === true)
+      ? heldMessageRows[0]
+      : undefined;
+  const retryUnhelpful =
+    isInboxEntry &&
     isErrorHeld &&
-    queuedMessages.some(
-      (q) => q.kind === "message" && Boolean(q.deliveryIssue) && q.attachmentAtFault === true,
-    );
+    !hasFailedAttachment &&
+    heldMessageRows.length > 0 &&
+    heldMessageRows.every((q) => isRetryUnhelpfulDeliveryIssue(q.deliveryIssue!));
+  const openChatPrimary =
+    retryUnhelpful &&
+    Boolean(openHeldChat) &&
+    heldMessageRows.every((q) => canFixDeliveryIssueInChat(q.deliveryIssue!));
 
   const doEdit = useCallback((id: string) => {
     const queued = queuedMessages.find((q) => q.id === id);
@@ -319,7 +350,7 @@ const QueuedMessagesRows = ({
             </span>
           </div>
           <div className="flex items-center gap-1.5 max-sm:w-full">
-            {hasFailedAttachment ? (
+            {hasFailedAttachment && !editableFaultedRow ? (
               <>
                 <Button
                   type="button"
@@ -333,7 +364,7 @@ const QueuedMessagesRows = ({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={resumeQueue}
+                  onClick={() => resumeQueue()}
                   className="h-11 px-4 text-xs sm:h-8 sm:px-3 max-sm:flex-1"
                 >
                   Try again
@@ -343,11 +374,17 @@ const QueuedMessagesRows = ({
               <>
                 <Button
                   type="button"
-                  variant="default"
-                  onClick={resumeQueue}
+                  variant={retryUnhelpful && !openChatPrimary ? "outline" : "default"}
+                  onClick={() =>
+                    editableFaultedRow
+                      ? handleEdit(editableFaultedRow.id)
+                      : openChatPrimary && openHeldChat
+                        ? openHeldChat()
+                        : resumeQueue()
+                  }
                   className="h-11 px-4 text-xs sm:h-8 sm:px-3 max-sm:flex-1"
                 >
-                  {isErrorHeld ? "Try again" : "Run now"}
+                  {editableFaultedRow ? "Edit" : openChatPrimary ? "Open chat" : isErrorHeld ? "Try again" : "Run now"}
                 </Button>
                 <Button
                   type="button"
@@ -394,6 +431,8 @@ const QueuedMessagesRows = ({
             >
               <RefreshCw className="h-2.5 w-2.5" aria-hidden="true" />
             </button>
+          ) : isInboxEntry ? (
+            <span aria-hidden="true" />
           ) : (
             <button
               type="button"
@@ -426,6 +465,7 @@ const QueuedMessagesRows = ({
         const attachments = queued.kind === "message"
           ? countQueuedPreviewAttachments(queued.preview)
           : 0;
+        const fileNames = queued.kind === "message" ? extractQueuedPreviewFileNames(queued.preview) : [];
         const summary = isSettingsChange
           ? typeof queued.patch.poolId === "string"
             ? <PoolChangeSummary patch={queued.patch} poolId={queued.patch.poolId} />
@@ -435,19 +475,25 @@ const QueuedMessagesRows = ({
             : "Attachment-only message";
         const deliveryIssue = queued.deliveryIssue;
         const attachmentAtFault = queued.kind === "message" && queued.attachmentAtFault === true;
-        const formattedDeliveryIssue = deliveryIssue
-          ? formatQueueDeliveryIssue(deliveryIssue, attachmentAtFault)
-          : undefined;
         const itemState = queued.kind === "message" ? queued.state : undefined;
         const isEditable = queued.kind === "message"
           ? (queued.editable !== undefined ? queued.editable : queued.status !== "delivering")
           : false;
+        const formattedDeliveryIssue = deliveryIssue
+          ? formatQueueDeliveryIssue(
+              deliveryIssue,
+              attachmentAtFault,
+              isInboxEntry && isEditable,
+              isInboxEntry && Boolean(openHeldChat),
+            )
+          : undefined;
         const cancellable = queued.kind === "message" && queued.cancellable === true;
         // Past the last point a delivering message can be taken back: the
         // running turn has read it (the runtime said so when Remove asked).
         const agentRead = queued.kind === "message" && (queued.agentRead === true || itemState === "read");
         const isProcessingAudio =
           queued.kind === "message" && queued.processingKind === "audio";
+        const ownTurnStarted = queued.kind === "message" && queued.ownTurnStarted === true;
         // Shown the moment it is sent, before the server lists it: nothing to edit, move or remove yet.
         const isPending = queued.kind === "message" && queued.pending === true;
         // A waiting message says when it goes in. A paused queue's rows say nothing, unless the reply already has them.
@@ -556,6 +602,12 @@ const QueuedMessagesRows = ({
                 "truncate text-xs text-foreground/80",
                 isSettingsChange && "font-medium text-primary/90",
               )}>{summary}</p>
+              {fileNames.length > 0 && (Boolean(deliveryIssue) || !isRunning) && (
+                <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-muted-foreground">
+                  <Paperclip className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{fileNames.join(", ")}</span>
+                </p>
+              )}
               {formattedDeliveryIssue && (
                 <p
                   className="mt-0.5 text-[11px] leading-snug text-amber-700 dark:text-amber-300"
@@ -586,7 +638,7 @@ const QueuedMessagesRows = ({
                           <Button
                             type="button"
                             variant="outline"
-                            onClick={resumeQueue}
+                            onClick={() => resumeQueue(queued.id)}
                             disabled={reconnecting}
                             className="h-11 px-3 text-xs text-foreground sm:h-6 sm:px-2 sm:text-[11px]"
                           >
@@ -594,18 +646,20 @@ const QueuedMessagesRows = ({
                           </Button>
                         )
                         : "Held"
-                    : waits
-                      ? <WhenItGoesIn
-                          afterReply={firstOutside >= 0 && index >= firstOutside && itemState !== "steered"}
-                          isRunning={isRunning}
-                          files={fileCount}
-                          idle={queued.status === "delivering" ? "Delivering…" : fileCount}
-                        />
-                      : queued.status === "applying"
-                        ? "Applying…"
-                        : isSettingsChange
-                          ? isRunning ? "After this turn" : "Next turn"
-                          : fileCount}
+                    : ownTurnStarted
+                      ? "Delivering…"
+                      : waits
+                        ? <WhenItGoesIn
+                            afterReply={firstOutside >= 0 && index >= firstOutside && itemState !== "steered"}
+                            isRunning={isRunning}
+                            files={fileCount}
+                            idle={queued.status === "delivering" ? "Delivering…" : fileCount}
+                          />
+                        : queued.status === "applying"
+                          ? "Applying…"
+                          : isSettingsChange
+                            ? isRunning ? "After this turn" : "Next turn"
+                            : fileCount}
             </div>
             {isSettingsChange ? (
               <>
@@ -646,27 +700,34 @@ const QueuedMessagesRows = ({
               </>
             ) : (
               <>
-                <button
-                  type="button"
-                  onClick={() => handleEdit(queued.id)}
-                  disabled={!isEditable}
-                  className={cn(
-                    "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors hover:bg-accent hover:text-foreground",
-                    editingQueuedId === queued.id ? "text-primary" : "text-muted-foreground/50",
-                    !isEditable && "pointer-events-none opacity-40",
-                  )}
-                  title={isPending
-                    ? "Sending…"
-                    : !isEditable
-                    ? deliveryIssue
-                      ? attachmentAtFault
-                        ? "Discard to send again with a different file"
-                        : "Couldn’t be edited while held"
-                      : "Already delivering into the current run"
-                    : "Edit"}
-                >
-                  <Pencil className="h-2.5 w-2.5" />
-                </button>
+                {!isEditable && isInboxEntry ? (
+                  <span aria-hidden="true" />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleEdit(queued.id)}
+                    disabled={!isEditable}
+                    className={cn(
+                      "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors hover:bg-accent hover:text-foreground",
+                      editingQueuedId === queued.id
+                        ? "text-primary"
+                        : isEditable
+                          ? "text-foreground/75"
+                          : "pointer-events-none text-muted-foreground/50 opacity-40",
+                    )}
+                    title={isPending
+                      ? "Sending…"
+                      : !isEditable
+                      ? deliveryIssue
+                        ? attachmentAtFault
+                          ? "Discard to send again with a different file"
+                          : "Couldn’t be edited while held"
+                        : "Already delivering into the current run"
+                      : "Edit"}
+                  >
+                    <Pencil className="h-3 w-3" />
+                  </button>
+                )}
                 {/* A delivering message stays removable until the agent
                     reads it: the runtime takes it off the running turn's
                     queue up to the next tool-call seam, and says when it is
@@ -676,8 +737,10 @@ const QueuedMessagesRows = ({
                   onClick={() => removeQueuedMessage(queued.id)}
                   disabled={agentRead || isPending}
                   className={cn(
-                    "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/50 transition-colors hover:bg-accent hover:text-foreground",
-                    (agentRead || isPending) && "pointer-events-none opacity-40",
+                    "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors hover:bg-accent hover:text-foreground",
+                    agentRead || isPending
+                      ? "pointer-events-none text-muted-foreground/50 opacity-40"
+                      : "text-foreground/75",
                   )}
                   title={isPending
                     ? "Sending…"

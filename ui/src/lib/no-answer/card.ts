@@ -9,6 +9,7 @@
  * - Nothing runs the message again once the turn may have done something.
  */
 
+import { formatResetPhrase } from "@/lib/modelAvailability";
 import {
   accountReason,
   causeReason,
@@ -35,6 +36,8 @@ export type NoAnswerCard = {
   others: NoAnswerButton[];
   note?: string;
   details: NoAnswerDetail[];
+  /** Omit raw attempt rows from Details (e.g. free-trial cards never expose internal route names). */
+  hideAttempts?: boolean;
 };
 
 const NAMED_ACCOUNTS = 3;
@@ -272,9 +275,71 @@ function waitNote(n: NoAnswer, now: number): string | undefined {
   return [nobody, wait].filter(Boolean).join(" ") || undefined;
 }
 
-/** `canPress`: the runtime has the call, and the card has an id to name in it. */
-export function noAnswerCard(n: NoAnswer, options: { canPress: boolean; now: number }): NoAnswerCard {
-  const { canPress, now } = options;
+/** When a busy free trial should be back, in the reader's local time ("by Monday at 08:00", "by 16:30", or "later"). */
+function trialBackPhrase(at: number | undefined, untilGiven: boolean | undefined, now: number): string {
+  if (untilGiven !== true || at === undefined || at <= now) return "later";
+  return `by ${formatResetPhrase(at, now).timeText}`;
+}
+
+/** `canPress`: the runtime has the call, and the card has an id to name in it. `canConnect`: the view is interactive (not read-only/shared). */
+export function noAnswerCard(
+  n: NoAnswer,
+  options: { canPress: boolean; canConnect?: boolean; now: number },
+): NoAnswerCard {
+  const { canPress, canConnect = true, now } = options;
+  if (n.cause?.reason === "trial_busy") {
+    const offerConnect = n.cause.canConnectOwnAi === true && canConnect;
+    const resetPassed = n.cause.untilGiven === true && n.cause.resetAt !== undefined && n.cause.resetAt <= now;
+    const note = n.mayHaveActed ? "Check what's already done before you try again." : undefined;
+    if (resetPassed) {
+      return {
+        title: "Your free Player One AI was busy",
+        lines: [
+          {
+            text: offerConnect
+              ? "It isn't used up, and it should be back by now. Try again, or connect your own AI, which ends your free Player One AI."
+              : "It isn't used up, and it should be back by now. Try again.",
+          },
+        ],
+        others: offerConnect ? [{ kind: "link", to: "/admin/accounts", label: "Connect your own AI" }] : [],
+        details: [],
+        hideAttempts: true,
+        ...(note ? { note } : {}),
+      };
+    }
+    const back = trialBackPhrase(n.cause.resetAt, n.cause.untilGiven, now);
+    const connectText = offerConnect ? " Or connect your own AI, which ends your free Player One AI." : "";
+    return {
+      title: "Your free Player One AI is busy right now",
+      lines: [
+        {
+          text: `It isn't used up, and it should be back ${back}. You can wait: this costs none of your credit.${connectText}`,
+        },
+      ],
+      others: offerConnect ? [{ kind: "link", to: "/admin/accounts", label: "Connect your own AI" }] : [],
+      details: [],
+      hideAttempts: true,
+      ...(note ? { note } : {}),
+    };
+  }
+  if (n.cause?.reason === "trial_unknown") {
+    const offerConnect = n.cause.canConnectOwnAi === true && canConnect;
+    const note = n.mayHaveActed ? "Check what's already done before you try again." : undefined;
+    return {
+      title: "Your free Player One AI can't answer right now",
+      lines: [
+        {
+          text: offerConnect
+            ? "Try again later, or connect your own AI, which ends your free Player One AI."
+            : "Try again later.",
+        },
+      ],
+      others: offerConnect ? [{ kind: "link", to: "/admin/accounts", label: "Connect your own AI" }] : [],
+      details: [],
+      hideAttempts: true,
+      ...(note ? { note } : {}),
+    };
+  }
   const card = { title: titleOf(n), lines: linesOf(n, now), details: detailsOf(n, now) };
   if (n.mayHaveActed) {
     return { ...card, others: [ANOTHER_MODEL], note: "Check what's already done before you try again." };

@@ -7,6 +7,7 @@ import {
   MCP_HARNESS_CHANNEL,
   mcpHarnessKeyId,
 } from "../../sessions/remote-author.js";
+import { heldInboxRowSql } from "./inbox-held.js";
 
 /**
  * Read-only view of a session's waiting `session_input_queue` rows (count,
@@ -256,6 +257,7 @@ export function readSessionInputQueue(
       `SELECT ${SELECT_META_COLUMNS}
          FROM session_input_queue
         WHERE session_key = ?
+          AND NOT ${heldInboxRowSql("session_input_queue")}
         ORDER BY created_at ASC, delivery_id ASC`,
     )
     .all(key) as QueueMetaRow[];
@@ -299,6 +301,7 @@ export function hasQueuedInputFromSender(db: DatabaseSync, targetSessionKey: str
       `SELECT ${SELECT_META_COLUMNS}
          FROM session_input_queue
         WHERE session_key = ?
+          AND NOT ${heldInboxRowSql("session_input_queue")}
         ORDER BY created_at ASC, delivery_id ASC`,
     )
     .all(target) as QueueMetaRow[];
@@ -320,6 +323,7 @@ export function readSessionInputQueueSummary(
       `SELECT ${SELECT_META_COLUMNS}
          FROM session_input_queue
         WHERE session_key = ?
+          AND NOT ${heldInboxRowSql("session_input_queue")}
         ORDER BY created_at ASC, delivery_id ASC`,
     )
     .all(key) as QueueMetaRow[];
@@ -344,6 +348,7 @@ export function readSessionInputQueueSummaries(
       `SELECT session_key, ${SELECT_META_COLUMNS}
          FROM session_input_queue
         WHERE session_key IN (${placeholders})
+          AND NOT ${heldInboxRowSql("session_input_queue")}
         ORDER BY session_key ASC, created_at ASC, delivery_id ASC`,
     )
     .all(...unique) as QueueMetaRow[];

@@ -339,6 +339,7 @@ describe("command queue", () => {
 
     // The queued promise should reject.
     await expect(second).rejects.toBeInstanceOf(CommandLaneClearedError);
+    await expect(second).rejects.toMatchObject({ clearedForRestart: false });
 
     // Let the active task finish normally.
     release();

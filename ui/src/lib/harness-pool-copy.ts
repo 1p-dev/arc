@@ -1,3 +1,5 @@
+import { billingCanCost, type BillingPhrase } from "./billingPhrase";
+
 /**
  * The words of a harness's own list of accounts, kept together so the page's ask-once dialog and the chat's
  * `harness-pool` card (an agent asking to add an account) say the same about what stops an account. Consumer words,
@@ -33,7 +35,7 @@ function poolTakeOut(params: {
   runsOnSignIn?: boolean;
 }): string {
   const { harness, form, canBill, runsOnSignIn } = params;
-  const takeOut = `You can take it out of ${harness}'s accounts at any time.`;
+  const takeOut = `You can ask an agent to take it out of ${harness}'s accounts at any time.`;
   switch (form) {
     case "computer-sign-in":
       return runsOnSignIn
@@ -51,8 +53,10 @@ function poolTakeOut(params: {
 }
 
 /** Who bills, on the card. Its question already says when the account is used, which isn't always "without asking". */
-function cardBillingSentence(biller: string): string {
-  return `${biller} bills for this, and each use is charged to you.`;
+function cardBillingSentence(biller: string, phrase: BillingPhrase): string {
+  return phrase === "plan_can_cost_extra"
+    ? `${biller} can charge extra beyond your plan.`
+    : `${biller} bills for this, and each use is charged to you.`;
 }
 
 const CHARGED_STAYS = "What is already charged stays charged.";
@@ -66,13 +70,19 @@ export function poolAccountTerms(params: {
   biller: string;
   harness: string;
   form: HarnessPoolAccountForm | undefined;
-  canBill: boolean;
+  phrase: BillingPhrase;
   /** For a sign-in held on a computer: whether this harness is the one that runs on it. */
   runsOnSignIn?: boolean;
 }): string {
-  const takeOut = poolTakeOut(params);
-  return params.canBill
-    ? `${cardBillingSentence(params.biller)} ${takeOut} ${CHARGED_STAYS}`
+  const canBill = billingCanCost(params.phrase);
+  const takeOut = poolTakeOut({
+    harness: params.harness,
+    form: params.form,
+    canBill,
+    runsOnSignIn: params.runsOnSignIn,
+  });
+  return canBill
+    ? `${cardBillingSentence(params.biller, params.phrase)} ${takeOut} ${CHARGED_STAYS}`
     : takeOut;
 }
 

@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PageFilterInput } from "@/components/shell/PageFilterInput";
-import { ShellSearch } from "@/components/shell/ShellSearch";
+import { SHELL_SEARCH_MIN_PX, ShellSearch } from "@/components/shell/ShellSearch";
 import { SearchQueryInput } from "@/components/shell/ShellSearchField";
 import { pageFilterFor } from "@/components/shell/header-search-pages";
 import { setPanelsOpen } from "@/lib/panels-open-store";
@@ -164,6 +164,63 @@ describe("the launcher pill", () => {
     expect(glyph).toHaveAttribute("stroke-width", "1.75");
     const words = screen.getByText("Search everything…");
     expect(words).toHaveClass("text-xs", "truncate", "flex-1", "min-w-0");
+  });
+});
+
+describe("the pill's room", () => {
+  const realObserver = globalThis.ResizeObserver;
+  let resized: (() => void) | null = null;
+
+  /** Lays the track out this wide; null is `display: none`, which has no box. */
+  function layTrackOut(width: number | null) {
+    const track = document.querySelector<HTMLElement>("[data-shell-search]")!;
+    track.getClientRects = () => (width === null ? [] : [{}]) as unknown as DOMRectList;
+    track.getBoundingClientRect = () => ({ width: width ?? 0 }) as DOMRect;
+    act(() => resized?.());
+  }
+
+  beforeEach(() => {
+    globalThis.ResizeObserver = class {
+      constructor(callback: ResizeObserverCallback) {
+        resized = () => callback([], this as unknown as ResizeObserver);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {
+        resized = null;
+      }
+    } as unknown as typeof ResizeObserver;
+  });
+  afterEach(() => {
+    globalThis.ResizeObserver = realObserver;
+  });
+
+  it("gives way to the corner's button under its least width, down to no room at all, and comes back", () => {
+    mount("/");
+    layTrackOut(SHELL_SEARCH_MIN_PX);
+    expect(model?.pillFits).toBe(true);
+    expect(pill()).toBeInTheDocument();
+    for (const width of [SHELL_SEARCH_MIN_PX - 1, 0]) {
+      layTrackOut(width);
+      expect(model?.pillFits, String(width)).toBe(false);
+      expect(document.querySelector("[data-shell-search] button")).toBeNull();
+    }
+    layTrackOut(SHELL_SEARCH_MIN_PX);
+    expect(pill()).toBeInTheDocument();
+  });
+
+  it("does not take a track that is not laid out for one without room", () => {
+    mount("/");
+    layTrackOut(null);
+    expect(model?.pillFits).toBe(true);
+  });
+
+  it("forgets the last verdict when the page goes, and Ctrl K opens search while the pill is away", () => {
+    mount("/");
+    layTrackOut(0);
+    pressSearchKey();
+    expect(probe.pathname).toBe("/search");
+    expect(model?.pillFits).toBe(true);
   });
 });
 

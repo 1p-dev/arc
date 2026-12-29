@@ -706,6 +706,7 @@ export const COMPONENTS = Object.freeze({
       // A row template child (coordinator grant, 2026-10-08): `{ componentId, path }` over a list as long as
       // `options`, drawn inside each option in place of its own fields, so a selector can draw any row (the
       // flights grid, a stay with its strip of pictures); the options still carry each pick's value and title.
+      // One that draws only links and buttons goes under the option's own fields instead (`childrenOnlyControls`).
       children: p("children"),
       // A row's detail (DECISIONS 67, the demo's places: a place's hours and its
       // Menu, Map and Call): `{ componentId, path }` over a list as long as
@@ -1916,6 +1917,36 @@ export function readMeter(meter) {
 
 /** The components whose bound value is the operator's choice; a channel projection turns them into buttons. */
 export const CHOICE_COMPONENT_NAMES = Object.freeze(["ChoiceCards", "ChoicePicker"]);
+
+/** What a person presses, which says nothing of the thing it is drawn in; and the layouts that only arrange it. */
+const CONTROL_COMPONENTS = new Set(["Link", "Button"]);
+const ARRANGING_COMPONENTS = new Set(["Row", "Column", "List", "Grid", "Card"]);
+
+/**
+ * Whether a ChoiceCards' `children` (its row template, or a list of ids) draw nothing but links and buttons, alone or
+ * inside layouts. Such a child names no option, so the choice keeps the option's own title, words and picture and
+ * draws the child under them, not in their place (six style cards once read "See this style" and nothing else).
+ * `get` reads one of the card's components by its id.
+ */
+export function childrenOnlyControls(children, get, depth = 0) {
+  const ids = Array.isArray(children) ? children : [children?.componentId];
+  return (
+    ids.length > 0 &&
+    ids.every((id) => {
+      const component = typeof id === "string" && depth < LIMITS.maxDepth ? get(id) : undefined;
+      if (!component) {
+        return false;
+      }
+      if (CONTROL_COMPONENTS.has(component.component)) {
+        return true;
+      }
+      return (
+        ARRANGING_COMPONENTS.has(component.component) &&
+        childrenOnlyControls(component.children ?? [component.child], get, depth + 1)
+      );
+    })
+  );
+}
 
 /** The components a person fills in; a card with a submit that holds one is a form the chat frames. */
 export const INPUT_COMPONENT_NAMES = Object.freeze([

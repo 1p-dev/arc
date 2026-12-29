@@ -18,6 +18,7 @@ import {
 import { readQueuedRun } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
 import { markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
+import { watchTurnWorkStarted } from "../../agents/session-input/stopped-partway-notice.js";
 import {
   connectionCarriesOwnerAuthority,
   resolveSessionOwnerAuthority,
@@ -51,8 +52,9 @@ import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { emitAgentEvent, onAgentEvent, registerAgentRunContext } from "../../infra/agent-events.js";
 import { resolveAgentDeliveryPlan, resolveAgentOutboundTarget } from "../../infra/outbound/agent-delivery.js";
 import { resolveMessageChannelSelection } from "../../infra/outbound/channel-selection.js";
+import { notePersonActivity } from "../../infra/person-activity.js";
 import { checkGovernor, getResourceGovernorStatus } from "../../infra/resource-governor.js";
-import { runErrorCode } from "../../infra/run-error-code.js";
+import { runErrorCode, TURN_GIVEN_BACK } from "../../infra/run-error-code.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { RECORDING_TRANSCRIPTION_FAILED } from "../../media-understanding/recording-transcription-messages.js";
 import { CANCELLED_TURN_MESSAGE, isCommandLaneCancelled } from "../../process/command-queue.js";
@@ -121,7 +123,13 @@ import {
 } from "../inline-user-turn-limit.js";
 import { isMcpOwnerDelegationLive } from "../mcp-owner-delegation.js";
 import { isDirectOperatorChatConnection } from "../operator-chat-connection.js";
-import { redactAgentWaitErrorForClient, redactDedupeEntryForClient } from "../owner-failure-visibility.js";
+import {
+  clearOwnerFailureRunId,
+  markOwnerFailureAgentErrorPayload,
+  markOwnerFailureRunId,
+  redactAgentWaitErrorForClient,
+  redactDedupeEntryForClient,
+} from "../owner-failure-visibility.js";
 import {
   buildPlatformCallerSessionKey,
   checkPlatformCallerSessionAccess,
@@ -156,7 +164,7 @@ import {
 import { resolveSessionStoreKey } from "../session-utils.lookup.js";
 import { formatForLog } from "../ws-log.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
-import { waitForAgentJob } from "./agent-job.js";
+import { clearAgentRunTerminalCache, waitForAgentJob } from "./agent-job.js";
 import { agentRequestJoinsRunningTurn } from "./agent-joins-running-turn.js";
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import {
@@ -177,7 +185,11 @@ import {
 } from "./client-message-idempotency.js";
 import { firstModelCheck } from "./first-model-refusal.js";
 import { resolvePickedPoolId } from "./new-chat-pool.js";
-import { isNonOwnerDeviceConnection, nonOwnerDeviceTurnProvenance } from "./non-owner-device.js";
+import {
+  hasRuntimeInternalCallerMark,
+  isNonOwnerDeviceConnection,
+  nonOwnerDeviceTurnProvenance,
+} from "./non-owner-device.js";
 import { type AppliedStartPicks, announceStartPicks, applyStartPicks, startPicksAnswer } from "./start-picks-store.js";
 import { mayOverrideModel, openingPicks, picksChangeRow, readStartPicks, startPickRights } from "./start-picks.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
@@ -265,6 +277,47 @@ function chatQueueTakesSends(
   );
 }
 
+type GatewayContextRef = GatewayRequestHandlerOptions["context"];
+
+const inFlightSessionInputDispatches = new WeakMap<GatewayContextRef, Set<string>>();
+const settlingSessionInputRuns = new WeakMap<GatewayContextRef, Map<string, Promise<void>>>();
+const claimedSessionInputDispatchByReq = new WeakMap<object, string>();
+
+function activeSessionInputDispatchesOf(context: GatewayContextRef): Set<string> {
+  let active = inFlightSessionInputDispatches.get(context);
+  if (!active) {
+    active = new Set();
+    inFlightSessionInputDispatches.set(context, active);
+  }
+  return active;
+}
+
+function settlingSessionInputRunsOf(context: GatewayContextRef): Map<string, Promise<void>> {
+  let settling = settlingSessionInputRuns.get(context);
+  if (!settling) {
+    settling = new Map();
+    settlingSessionInputRuns.set(context, settling);
+  }
+  return settling;
+}
+
+function releasingSessionInputDispatches(handler: GatewayRequestHandlers[string]): GatewayRequestHandlers[string] {
+  return async (opts) => {
+    const reqVal: unknown = opts.req;
+    const reqKey: object = reqVal && typeof reqVal === "object" ? reqVal : {};
+    const nextOpts = reqKey === reqVal ? opts : { ...opts, req: reqKey as GatewayRequestHandlerOptions["req"] };
+    try {
+      await handler(nextOpts);
+    } finally {
+      const claimed = claimedSessionInputDispatchByReq.get(reqKey);
+      if (claimed) {
+        claimedSessionInputDispatchByReq.delete(reqKey);
+        activeSessionInputDispatchesOf(opts.context).delete(claimed);
+      }
+    }
+  };
+}
+
 function normalizeOptionalOwnerText(value?: string | null): string | undefined {
   const trimmed = value?.trim();
   return trimmed || undefined;
@@ -277,7 +330,7 @@ export function dispatchAgentRunFromGateway(params: {
   respond: GatewayRequestHandlerOptions["respond"];
   context: GatewayRequestHandlerOptions["context"];
   client?: GatewayRequestHandlerOptions["client"];
-  /** The turn was completed without reaching the agent (superseded). */
+  /** The turn ended without reaching the agent (superseded, or given back to the queue). */
   onDropped?: () => void;
 }) {
   // Register an AbortController so chat.abort can stop agent RPC runs
@@ -300,6 +353,7 @@ export function dispatchAgentRunFromGateway(params: {
     // agent run reads as "chat run active" and serves a stale chat: snapshot.
     origin: "agent",
   });
+  activeSessionInputDispatchesOf(params.context).delete(params.idempotencyKey);
   params.ingressOpts.abortSignal = abortController.signal;
 
   const completeWithoutDispatch = (summary: string) => {
@@ -334,6 +388,19 @@ export function dispatchAgentRunFromGateway(params: {
     return;
   }
 
+  const isRestartResumeTurn =
+    params.ingressOpts.inputSystemEntry?.type === "gateway-restart" ||
+    Boolean(params.ingressOpts.inputSystemEntries?.some((entry) => entry.type === "gateway-restart"));
+  if (isRestartResumeTurn) {
+    markOwnerFailureRunId(params.runId);
+  }
+
+  let terminalLifecycleStatus: "ok" | "error" | "timeout" | undefined;
+  let terminalLifecycleError: string | undefined;
+  let terminalLifecycleFailoverReason: string | undefined;
+  let terminalLifecycleCooldownResetAt: number | undefined;
+  let terminalLifecycleErrorCode: string | undefined;
+
   const continuationMatch = classifyToolsLoadContinuation(
     params.ingressOpts.sessionKey || "",
     params.ingressOpts.inputProvenance,
@@ -343,19 +410,94 @@ export function dispatchAgentRunFromGateway(params: {
     return;
   }
 
+  let resolveSettling: (() => void) | undefined;
+  let settlingPromise: Promise<void> | undefined;
+  const isSessionInputDispatch = params.client?.internal?.sessionInputDispatch === true;
+  const settlingRuns = isSessionInputDispatch ? settlingSessionInputRunsOf(params.context) : undefined;
+  const markRunSettling = () => {
+    if (!settlingRuns || settlingPromise) {
+      return;
+    }
+    settlingPromise = new Promise<void>((resolve) => {
+      resolveSettling = resolve;
+    });
+    settlingRuns.set(params.idempotencyKey, settlingPromise);
+  };
+
+  let turnStarted = false;
+  const previousOnTurnStarted = params.ingressOpts.onTurnStarted;
+  params.ingressOpts.onTurnStarted = () => {
+    turnStarted = true;
+    previousOnTurnStarted?.();
+  };
+  const withdrawSignal = params.ingressOpts.withdrawSignal;
+  const onWithdraw = () => {
+    // Taken out of the lane before it began: remove from chatAbortControllers synchronously so a Stop on the session
+    // does not also abort it or broadcast an abort for a message going back to the queue, and hold settling until
+    // this attempt finishes cleaning up so a retry under the same run id cannot race with it.
+    if (!turnStarted) {
+      markRunSettling();
+      params.context.chatAbortControllers.delete(params.runId);
+    }
+  };
+  if (withdrawSignal) {
+    if (withdrawSignal.aborted) {
+      onWithdraw();
+    } else {
+      withdrawSignal.addEventListener("abort", onWithdraw, { once: true });
+    }
+  }
+  const detachWithdrawListener = () => {
+    withdrawSignal?.removeEventListener("abort", onWithdraw);
+  };
+
   let terminalLifecycleSeen = false;
+  const turnWork = watchTurnWorkStarted(params.runId);
   const stopObservingLifecycle = onAgentEvent((event) => {
     if (event.runId !== params.runId || event.stream !== "lifecycle") {
       return;
     }
     const phase = event.data.phase;
-    if (phase === "end" || (phase === "error" && event.data.fallbackPending !== true)) {
+    if (phase === "start") {
+      turnStarted = true;
+    }
+    if (phase === "end") {
       terminalLifecycleSeen = true;
+      const isTimeoutEnd = event.data.stopReason === "timeout" || event.data.abortReason === "request_timeout";
+      terminalLifecycleStatus = isTimeoutEnd ? "timeout" : "ok";
+      if (isTimeoutEnd) {
+        markRunSettling();
+      }
+      return;
+    }
+    if (phase === "error" && event.data.fallbackPending !== true) {
+      terminalLifecycleSeen = true;
+      terminalLifecycleStatus = "error";
+      markRunSettling();
+      if (typeof event.data.error === "string") {
+        terminalLifecycleError = event.data.error;
+      }
+      const modelFailure = event.data.modelFailure as { reason?: unknown } | undefined;
+      if (typeof modelFailure?.reason === "string") {
+        terminalLifecycleFailoverReason = modelFailure.reason;
+      }
+      if (
+        typeof event.data.cooldownResetAt === "number" &&
+        Number.isFinite(event.data.cooldownResetAt) &&
+        event.data.cooldownResetAt > 0
+      ) {
+        terminalLifecycleCooldownResetAt = event.data.cooldownResetAt;
+      }
+      if (typeof event.data.errorCode === "string") {
+        terminalLifecycleErrorCode = event.data.errorCode;
+      }
     }
   });
 
   void agentCommandFromIngress(params.ingressOpts, defaultRuntime, params.context.deps)
     .then((result) => {
+      turnWork.release();
+      detachWithdrawListener();
       stopObservingLifecycle();
       params.context.chatAbortControllers.delete(params.runId);
       // Belt-and-braces: lifecycle:start/end already clears the accept marker;
@@ -364,34 +506,76 @@ export function dispatchAgentRunFromGateway(params: {
         sessionKey: params.ingressOpts.sessionKey || "",
         runId: params.runId,
       });
-      const payload = {
+      const resultMeta =
+        result && typeof result === "object" && "meta" in result && result.meta && typeof result.meta === "object"
+          ? (result.meta as { stopReason?: unknown; abortReason?: unknown })
+          : undefined;
+      const resultIsTimeout = resultMeta?.stopReason === "timeout" || resultMeta?.abortReason === "request_timeout";
+      const resolvedNonOkStatus =
+        isSessionInputDispatch &&
+        !abortController.signal.aborted &&
+        (terminalLifecycleStatus === "error" || terminalLifecycleStatus === "timeout" || resultIsTimeout)
+          ? terminalLifecycleStatus === "error"
+            ? ("error" as const)
+            : ("timeout" as const)
+          : undefined;
+      const okPayload = {
         runId: params.runId,
         status: "ok" as const,
         summary: "completed",
         result,
       };
-      setGatewayDedupeEntry({
-        dedupe: params.context.dedupe,
-        key: `agent:${params.idempotencyKey}`,
-        entry: {
-          ts: Date.now(),
-          ok: true,
-          payload,
-        },
-      });
+      if (resolvedNonOkStatus) {
+        const summary =
+          terminalLifecycleError ?? (resolvedNonOkStatus === "timeout" ? "turn timed out" : "turn failed");
+        const nonOkPayload = {
+          runId: params.runId,
+          status: resolvedNonOkStatus,
+          summary,
+          ...(terminalLifecycleFailoverReason ? { failoverReason: terminalLifecycleFailoverReason } : {}),
+          ...(terminalLifecycleCooldownResetAt !== undefined
+            ? { cooldownResetAt: terminalLifecycleCooldownResetAt }
+            : {}),
+          ...(terminalLifecycleErrorCode ? { errorCode: terminalLifecycleErrorCode } : {}),
+          result,
+        };
+        setGatewayDedupeEntry({
+          dedupe: params.context.dedupe,
+          key: `agent:${params.idempotencyKey}`,
+          entry: {
+            ts: Date.now(),
+            ok: false,
+            payload: nonOkPayload,
+            error: errorShape(ErrorCodes.UNAVAILABLE, summary),
+            ...(isRestartResumeTurn ? { ownerFailure: true } : {}),
+          },
+        });
+      } else {
+        setGatewayDedupeEntry({
+          dedupe: params.context.dedupe,
+          key: `agent:${params.idempotencyKey}`,
+          entry: {
+            ts: Date.now(),
+            ok: true,
+            payload: okPayload,
+          },
+        });
+      }
       // Send a second res frame (same id) so TS clients with expectFinal can wait.
       // Swift clients will typically treat the first res as the result and ignore this.
-      params.respond(true, payload, undefined, { runId: params.runId });
+      params.respond(true, okPayload, undefined, { runId: params.runId });
     })
     .catch(async (err) => {
-      params.context.chatAbortControllers.delete(params.runId);
+      detachWithdrawListener();
+      markRunSettling();
       // Failed before (or without) any lifecycle event -- drop the accept marker
       // now so the indicator does not linger active until the TTL backstop.
       clearAcceptPending({
         sessionKey: params.ingressOpts.sessionKey || "",
         runId: params.runId,
       });
-      const ownerFailure = isModelFallbackFailureError(err);
+      const modelFallbackFailure = isModelFallbackFailureError(err);
+      const ownerFailure = modelFallbackFailure || isRestartResumeTurn;
       const error = errorShape(ErrorCodes.UNAVAILABLE, String(err));
       const errorCode = runErrorCode(err);
       const payload = {
@@ -400,23 +584,34 @@ export function dispatchAgentRunFromGateway(params: {
         summary: String(err),
         ...(errorCode ? { errorCode } : {}),
         // Why every model failed, as a code a waiter can act on (`AgentRunSnapshot.failoverReason`, T-1206).
-        ...(ownerFailure ? { failoverReason: err.presentation.reason } : {}),
-        ...(ownerFailure
+        ...(modelFallbackFailure ? { failoverReason: err.presentation.reason } : {}),
+        ...(modelFallbackFailure
           ? (() => {
               const resetAt = resolveCooldownWaitResetAt(err);
               return resetAt !== undefined ? { cooldownResetAt: resetAt } : {};
             })()
           : {}),
       };
-      // Kept whole: who asks decides what is read of it, now and when it is asked for again.
-      const entry = { ts: Date.now(), ok: false, payload, error, ...(ownerFailure ? { ownerFailure: true } : {}) };
-      setGatewayDedupeEntry({ dedupe: params.context.dedupe, key: `agent:${params.idempotencyKey}`, entry });
+      if (errorCode === TURN_GIVEN_BACK) {
+        // Its message is back in the input queue, which starts this run again: no failure to write or to tell.
+        turnWork.release();
+        params.onDropped?.();
+        stopObservingLifecycle();
+        params.context.chatAbortControllers.delete(params.runId);
+        const entry = { ts: Date.now(), ok: false, payload, error };
+        setGatewayDedupeEntry({ dedupe: params.context.dedupe, key: `agent:${params.idempotencyKey}`, entry });
+        const visible = redactDedupeEntryForClient(entry, params.client);
+        params.respond(false, visible.payload, visible.error, { runId: params.runId });
+        return;
+      }
       const failureSessionKey = params.ingressOpts.sessionKey || "";
       const failureMessage = isCommandLaneCancelled(err)
         ? CANCELLED_TURN_MESSAGE
         : err instanceof Error
           ? err.message
           : String(err);
+      const workStarted = Boolean(turnWork.started());
+      turnWork.release();
       // A system turn's text is the runtime's: it is never written as the
       // operator's message (roll 55 on mai drew a restart's resume as the operator's).
       const failedSystemEntry = params.ingressOpts.inputSystemEntry ?? params.ingressOpts.inputSystemEntries?.at(-1);
@@ -429,6 +624,8 @@ export function dispatchAgentRunFromGateway(params: {
             message: params.ingressOpts.storedTurn ? "" : params.ingressOpts.message,
             ...(failedSystemEntry ? { systemEntry: failedSystemEntry } : {}),
             ...(abortController.signal.aborted ? { stopped: true } : {}),
+            ...(params.client?.internal?.sessionInputDispatch ? { sessionInputDispatch: true } : {}),
+            ...(workStarted ? { workStarted: true } : {}),
             idempotencyKey: params.idempotencyKey,
             ...(params.ingressOpts.clientMessageId ? { clientMessageId: params.ingressOpts.clientMessageId } : {}),
             ...(params.ingressOpts.inputProvenance ? { provenance: params.ingressOpts.inputProvenance } : {}),
@@ -448,30 +645,48 @@ export function dispatchAgentRunFromGateway(params: {
       }
       if (!terminalLifecycleSeen) {
         const nowEnded = Date.now();
-        const cooldownResetAt = isModelFallbackFailureError(err)
-          ? resolveCooldownWaitResetAt(err, nowEnded)
-          : undefined;
+        const cooldownResetAt = modelFallbackFailure ? resolveCooldownWaitResetAt(err, nowEnded) : undefined;
+        const lifecycleData: Record<string, unknown> = endsUnsent
+          ? { phase: "end", endedAt: nowEnded }
+          : {
+              phase: "error",
+              error: modelFallbackFailure ? formatTerminalModelFailureForUser(err) : failureMessage,
+              endedAt: nowEnded,
+              ...(modelFallbackFailure ? { modelFailure: serializeTerminalModelFailure(err) } : {}),
+              ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
+            };
+        if (!endsUnsent && ownerFailure) {
+          markOwnerFailureAgentErrorPayload(lifecycleData);
+        }
         emitAgentEvent({
           runId: params.runId,
           ...(failureSessionKey ? { sessionKey: failureSessionKey } : {}),
           stream: "lifecycle",
-          data: endsUnsent
-            ? { phase: "end", endedAt: nowEnded }
-            : {
-                phase: "error",
-                error: isModelFallbackFailureError(err) ? formatTerminalModelFailureForUser(err) : failureMessage,
-                endedAt: nowEnded,
-                ...(isModelFallbackFailureError(err) ? { modelFailure: serializeTerminalModelFailure(err) } : {}),
-                ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
-              },
+          data: lifecycleData,
         });
       }
       stopObservingLifecycle();
+      params.context.chatAbortControllers.delete(params.runId);
+      // Record the terminal failure in dedupe only after persistence and any
+      // pre-lifecycle error event finish, so a durable queue retry waking from
+      // `agent.wait` never races with Attempt 1's cleanup.
+      // Kept whole: who asks decides what is read of it, now and when it is asked for again.
+      const entry = { ts: Date.now(), ok: false, payload, error, ...(ownerFailure ? { ownerFailure: true } : {}) };
+      setGatewayDedupeEntry({ dedupe: params.context.dedupe, key: `agent:${params.idempotencyKey}`, entry });
       const visible = redactDedupeEntryForClient(entry, params.client);
       params.respond(false, visible.payload, visible.error, {
         runId: params.runId,
         error: formatForLog(err),
       });
+    })
+    .finally(() => {
+      if (isRestartResumeTurn) {
+        clearOwnerFailureRunId(params.runId);
+      }
+      if (settlingRuns && settlingPromise && settlingRuns.get(params.idempotencyKey) === settlingPromise) {
+        settlingRuns.delete(params.idempotencyKey);
+      }
+      resolveSettling?.();
     });
 }
 
@@ -881,15 +1096,76 @@ export const agentHandlers: GatewayRequestHandlers = {
             ...(client?.internal?.operatorQueuedMessage === true ? { origin: "operator" as const } : {}),
           }
         : undefined);
+    // A person's own request from the chat UI or a phone chat client: the default above, on a connection that is no Arc
+    // app, software caller, other person's device or the runtime's own (a message waiting in the queue was noted when
+    // it was sent). Any other operator.write client may be a script, and is not counted.
+    if (
+      chatUiClient &&
+      !internalSystemEntryTurn &&
+      declaredInputProvenance === undefined &&
+      platformSender.turnProvenance === undefined &&
+      appSenderFields(client).turnProvenance === undefined &&
+      !nonOwnerDevice &&
+      !hasRuntimeInternalCallerMark(client?.internal)
+    ) {
+      notePersonActivity();
+    }
     const teamChat = normalizeTeamChatRunContext(request.teamChat);
     const teamChatRunId = teamChat?.captureReply === false && teamChat.runId ? teamChat.runId : idem;
-    const cached = context.dedupe.get(`agent:${idem}`);
-    if (cached) {
-      const visible = redactDedupeEntryForClient(cached, client);
-      respond(visible.ok, visible.payload, visible.error, {
-        cached: true,
-      });
+    const dedupeKey = `agent:${idem}`;
+    const isSessionInputRetryClient = client?.internal?.sessionInputDispatch === true;
+    if (isSessionInputRetryClient) {
+      const settling = settlingSessionInputRunsOf(context).get(idem);
+      if (settling) {
+        await settling;
+      }
+    }
+    const activeDispatches = activeSessionInputDispatchesOf(context);
+    if (isSessionInputRetryClient && activeDispatches.has(idem)) {
+      respond(
+        true,
+        {
+          runId: idem,
+          status: "accepted" as const,
+        },
+        undefined,
+        { cached: true },
+      );
       return;
+    }
+    const cached = context.dedupe.get(dedupeKey);
+    const isIdleSessionInputDispatch = isSessionInputRetryClient && !context.chatAbortControllers.has(idem);
+    // A turn given back to the input queue comes again from there under its own id: no repeat of an answered request.
+    const comesAgain =
+      (cached?.payload as { errorCode?: unknown } | undefined)?.errorCode === TURN_GIVEN_BACK &&
+      resolveAllowRemoteAuthorFromClient(client) &&
+      !context.chatAbortControllers.has(idem);
+    if (cached) {
+      // A durable session-input retry reuses the row's run id. Drop a prior
+      // failed snapshot only when no run is active for that id; succeeded and
+      // in-flight runs stay deduplicated, and direct callers keep prior failure
+      // dedupe unchanged.
+      if ((isIdleSessionInputDispatch && !cached.ok) || comesAgain) {
+        if (isIdleSessionInputDispatch) {
+          activeDispatches.add(idem);
+          claimedSessionInputDispatchByReq.set(req, idem);
+        }
+        context.dedupe.delete(dedupeKey);
+        clearAgentRunTerminalCache(idem);
+      } else {
+        const visible = redactDedupeEntryForClient(cached, client);
+        respond(visible.ok, visible.payload, visible.error, {
+          cached: true,
+        });
+        return;
+      }
+    } else if (isIdleSessionInputDispatch) {
+      // `agentRunCache` lives longer than `context.dedupe` (10 min vs 5 min),
+      // so a cooldown retry between 5 and 10 minutes arrives with no dedupe
+      // entry yet still needs any stale failed terminal snapshot cleared.
+      activeDispatches.add(idem);
+      claimedSessionInputDispatchByReq.set(req, idem);
+      clearAgentRunTerminalCache(idem);
     }
     const rawAttachments = inlineUserTurnRejection ? [] : normalizeRpcAttachmentsToChatAttachments(request.attachments);
     let message = (requestMessage ?? "").trim();
@@ -2257,6 +2533,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         inputSystemEntries: request.inputSystemEntries,
         suppressAssistantDisplay: request.suppressAssistantDisplay,
         clientMessageId,
+        ...(client?.internal?.sessionInputDispatch ? { sessionInputDispatch: true as const } : {}),
         ...(request.queuedAt !== undefined ? { queuedAt: request.queuedAt } : {}),
         inputProvenance,
         engramAdmission,
@@ -2297,6 +2574,9 @@ export const agentHandlers: GatewayRequestHandlers = {
         // Agent RPC runs execute inside the runtime and must use its pinned
         // plugin tool registry, even if provider discovery ran more recently.
         allowGatewaySubagentBinding: true,
+        ...(resolveAllowRemoteAuthorFromClient(client) && client?.internal?.withdrawSignal
+          ? { withdrawSignal: client.internal.withdrawSignal }
+          : {}),
       },
       runId,
       idempotencyKey: idem,
@@ -2509,3 +2789,5 @@ export const agentHandlers: GatewayRequestHandlers = {
     });
   },
 };
+
+agentHandlers.agent = releasingSessionInputDispatches(agentHandlers.agent);

@@ -7,8 +7,8 @@ import { shellSearchShortcutLabel } from "./useShellSearch";
  * The search entry at the left end of the status corner (operator, 2026-10-27,
  * B75): it moved here from the sidebar's title row when the project selector
  * took that row. A 32px circle on the floating row's surface, as the bell is.
- * The new-chat page has the centred launcher pill instead, so Layout leaves
- * this out there (B6).
+ * The new-chat page has the centred launcher pill instead while there is room
+ * for it, so Layout leaves this out there (B6).
  */
 export function CornerSearchButton({ onOpen }: { onOpen: () => void }) {
   return (

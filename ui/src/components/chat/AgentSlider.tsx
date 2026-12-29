@@ -3,7 +3,6 @@ import { useAgentList, type SessionGroupMemberRow } from "@/monitors/hooks";
 import { useSessionTeam, type SessionTeam } from "@/hooks/useSessionTeam";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePresentation } from "@/contexts/PresentationContext";
-import { isSidekickPresentation } from "@/lib/presentation";
 import type { AgentEntry } from "@/monitors/agents";
 import { acpCardSubtitle, acpHarnessAgentLike } from "@/lib/acp-harness";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -553,7 +552,8 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   // sits 5 px lower on the composer edge (operator rulings 2026-09-15); the
   // desktop overhang is unchanged.
   const isMobile = useIsMobile();
-  const inSidekick = isSidekickPresentation(usePresentation());
+  const presentation = usePresentation();
+  const inSidekick = Boolean(presentation.compact || presentation.sidebar || presentation.viewer);
   const rowBottom = -OVERHANG_PX - 4 - (isMobile || inSidekick ? 5 : 0);
   const hoverDelayMs = useFreshHoverDelay(300);
   // The organisation pop-up the map icon opens; the icon sits on the strip itself.

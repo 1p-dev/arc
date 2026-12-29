@@ -12,6 +12,8 @@
 
 import type {
   FinishChecklistItem,
+  FullRestoreLeftOut,
+  HeldItem,
   ImportExistingProject,
   ImportPhase,
   ImportPreviewSummary,
@@ -68,6 +70,11 @@ export interface ImportRestoreState {
   someStepsFailed?: true;
   /** Arc restarted, but what the boot step did was not recorded (`restore-reconcile.ts`). */
   outcomeUnknown?: true;
+  /**
+   * Every non-instance item a full restore did not restore, grouped by why
+   * (empty groups when every item came in; absent on merges and older records).
+   */
+  notRestored?: FullRestoreLeftOut;
 }
 
 function derivedPhase(status: ImportRecord["status"]): ImportPhase {
@@ -266,5 +273,38 @@ export async function buildImportStatusResponse(rec: ImportRecord): Promise<Impo
     ...(rec.status === "applied" && state.existingProjects?.length ? { existingProjects: state.existingProjects } : {}),
     ...(left ? { stoppedRestoreLeft: left } : {}),
     ...(!left && rec.startedBySessionKey && fullRestoreStopped(rec, state) ? { tryAgainInChat: true as const } : {}),
+    ...(state.notRestored !== undefined ? { notRestored: state.notRestored } : {}),
   };
+}
+
+const HELD_ITEM_KINDS_WITH_OPTIONAL_NAME = new Set<HeldItem["kind"]>([
+  "scheduledTask",
+  "flowTrigger",
+  "webhook",
+  "phoneLine",
+  "hostedApp",
+]);
+
+function redactHeldItemForPlatformCaller(item: HeldItem): HeldItem {
+  if (!HELD_ITEM_KINDS_WITH_OPTIONAL_NAME.has(item.kind) || !("name" in item) || item.name === undefined) {
+    return item;
+  }
+  const copy = { ...item };
+  delete (copy as { name?: string }).name;
+  return copy;
+}
+
+/** Shape of `backup.import.status` returned to software platform callers. */
+export function redactImportStatusForPlatformCaller(response: ImportStatusResponse): ImportStatusResponse {
+  const out: ImportStatusResponse = { ...response };
+  delete out.notRestored;
+  if (out.hold) {
+    const holdCopy = { ...out.hold, items: out.hold.items.map(redactHeldItemForPlatformCaller) };
+    delete holdCopy.failed;
+    out.hold = holdCopy;
+  }
+  if (typeof out.error === "string" && out.error.startsWith("Go live could not switch on everything:")) {
+    out.error = "Go live could not switch on everything.";
+  }
+  return out;
 }

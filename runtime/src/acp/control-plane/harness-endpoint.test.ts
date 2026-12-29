@@ -278,7 +278,7 @@ describe("a harness session's start", () => {
     expect(opMessage).toContain(
       "the routing entry for anthropic/claude-opus-5-5 names an account that can't be used for it now: it is signed out",
     );
-    expect(opMessage).toContain("Make that account usable on Admin, Accounts and in the chat's account pool");
+    expect(opMessage).toContain("Make that account usable on Admin, Accounts & Pools and in the chat's account pool");
     expect(opMessage).not.toContain("@anthropic:kept");
   });
 

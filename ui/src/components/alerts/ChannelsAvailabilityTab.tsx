@@ -185,7 +185,7 @@ export function ChannelsAvailabilityTab({
                 className={cn(
                   "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
                   avail.available
-                    ? "bg-[hsl(var(--status-done))/0.12] text-[hsl(var(--status-done))]"
+                    ? "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--tone-success-fg))]"
                     : "bg-muted text-muted-foreground",
                 )}
               >
@@ -244,12 +244,12 @@ export function ChannelsAvailabilityTab({
                         </span>
                       )}
                       {verified ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[hsl(var(--status-done))]">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[hsl(var(--tone-success-fg))]">
                           <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" />
                           Verified
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[hsl(var(--status-warn))]">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[hsl(var(--tone-warning-fg))]">
                           <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                           Not verified
                         </span>
@@ -259,7 +259,7 @@ export function ChannelsAvailabilityTab({
                       <p
                         className={cn(
                           "text-xs",
-                          fb.state === "ok" ? "text-[hsl(var(--status-done))]" : "text-destructive",
+                          fb.state === "ok" ? "text-[hsl(var(--tone-success-fg))]" : "text-destructive",
                         )}
                       >
                         {fb.state === "ok" ? "Test sent" : `Test failed: ${fb.message}`}
@@ -409,7 +409,7 @@ export function ChannelsAvailabilityTab({
                           className={cn(
                             "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
                             avail.available
-                              ? "bg-[hsl(var(--status-done))/0.12] text-[hsl(var(--status-done))]"
+                              ? "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--tone-success-fg))]"
                               : "bg-muted text-muted-foreground",
                           )}
                         >
@@ -424,7 +424,7 @@ export function ChannelsAvailabilityTab({
                         <p
                           className={cn(
                             "text-xs mt-1",
-                            fb.state === "ok" ? "text-[hsl(var(--status-done))]" : "text-destructive",
+                            fb.state === "ok" ? "text-[hsl(var(--tone-success-fg))]" : "text-destructive",
                           )}
                         >
                           {fb.state === "ok" ? "Test sent" : `Test failed: ${fb.message}`}

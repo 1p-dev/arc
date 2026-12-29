@@ -157,6 +157,24 @@ describe("a web upload in a chat with a jailed agent", () => {
     ).toEqual(["plan.pdf"]);
   });
 
+  it("reaches the chat's folder under its own name, however many different files of that name went before", async () => {
+    const own = chatUploadFolderName(OPERATOR_CHAT)!;
+    for (let index = 0; index < 60; index += 1) {
+      const folder = index.toString(16).padStart(8, "0");
+      const ref = uploaded(JAILED, `attachments/2026/dec/24/${folder}/image.png`, `picture ${index}`);
+      const send = () => placeJailedChatWebUploads({ cfg: config(), sessionKey: OPERATOR_CHAT, message: sent([ref]) });
+
+      const placed = await send();
+
+      const copy = `media/inbound/${own}/operator/${folder}/image.png`;
+      expect(extractAttachmentManifestFromText(placed).attachments).toEqual([{ ...ref, path: copy }]);
+      expect(fs.readFileSync(path.join(workspaceOf(JAILED), copy), "utf8")).toBe(`picture ${index}`);
+      // A retried send finds the same copy.
+      expect(await send()).toBe(placed);
+      expect(fs.readdirSync(path.dirname(path.join(workspaceOf(JAILED), copy)))).toEqual(["image.png"]);
+    }
+  });
+
   it.each([
     [
       "a file in another workspace",

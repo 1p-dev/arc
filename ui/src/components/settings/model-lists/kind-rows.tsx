@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { needsOkReason } from "@/components/routing-list/copy";
+import { MEANING_INDEX_STILL_USES, meaningIndexStillUsesRow, needsOkReason } from "@/components/routing-list/copy";
 import { NeedsOkBadge } from "@/components/routing-list/NeedsOkAllow";
 import type { RoutingPlace, RoutingRow } from "@/components/routing-list/types";
 import type { PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
@@ -73,6 +73,9 @@ function noteOf(row: PurposeListRow, place: RoutingPlace): RoutingRow["note"] {
         </Link>
       </>
     );
+  }
+  if (place === "notRoutable" && meaningIndexStillUsesRow(row)) {
+    return MEANING_INDEX_STILL_USES;
   }
   return undefined;
 }

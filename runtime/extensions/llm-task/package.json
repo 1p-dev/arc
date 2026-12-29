@@ -2,7 +2,7 @@
   "name": "@1p-dev/llm-task",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One JSON-only LLM task plugin",
+  "description": "JSON-only LLM task plugin for Arc",
   "type": "module",
   "dependencies": {
     "@sinclair/typebox": "0.34.48",

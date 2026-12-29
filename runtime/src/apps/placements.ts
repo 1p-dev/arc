@@ -26,9 +26,12 @@ import { getAppCredentialStore, type AppCredentialStore } from "./app-credential
 import { emitAppsChanged } from "./events.js";
 import {
   APP_PAGES_PREFS_KEY,
+  applyDashboardBoardUpgrade,
   ensureDashboardPage,
   fillMissingPageTitles,
   findSiteWideAppItem,
+  isStoredAppPagesBoardMigrated,
+  isStoredAppPagesReadable,
   mirrorPageRefs,
   pagesEqual,
   pagesFromRefs,
@@ -36,6 +39,7 @@ import {
   readAppRef,
   readProjectId,
   reconcilePagesWithRefs,
+  storedAppPages,
   syncPagesFromRefs,
 } from "./pages.js";
 import {
@@ -87,6 +91,33 @@ function readPagesFromPrefs(prefs: UiPrefs): AppPage[] {
 
 export function isAppPlace(value: unknown): value is AppPlace {
   return typeof value === "string" && (APP_PLACES as readonly string[]).includes(value);
+}
+
+/** Whether a stored `apps.placements` value (when present) parses cleanly as `{ v: 1, ... }`. */
+export function isStoredAppPlacementsReadable(value: unknown): boolean {
+  if (value === undefined) {
+    return true;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const raw = value as Record<string, unknown>;
+  if (raw.v !== 1) {
+    return false;
+  }
+  return APP_PLACES.every(
+    (place) =>
+      raw[place] === undefined ||
+      (Array.isArray(raw[place]) && (raw[place] as unknown[]).every((item) => readAppRef(item) !== null)),
+  );
+}
+
+/** Whether both stored `apps.pages` and `apps.placements` in `prefs` parse cleanly (absent counts as readable). */
+export function areAppPagesPrefsReadable(prefs: UiPrefs): boolean {
+  return (
+    isStoredAppPagesReadable(prefs[APP_PAGES_PREFS_KEY]) &&
+    isStoredAppPlacementsReadable(prefs[APP_PLACEMENTS_PREFS_KEY])
+  );
 }
 
 /** The stored value, forgiving: bad lines dropped, duplicates dropped, each place capped. */
@@ -169,12 +200,66 @@ export function readAppPages(db: DatabaseSync = getPlayerOneDb()): AppPage[] {
   return readPagesFromPrefs(readUiPrefs(db));
 }
 
+/**
+ * One-time startup migration placing the Kanban Board tab first on an already-customized Dashboard page without losing
+ * any custom tabs. Runs at gateway startup (after `applyPendingRestore`, never inside `readAppPages`). Stamps
+ * `boardMigrated: true` inside `apps.pages` itself (as do all `apps.pages` writers) so restoring an older backup's
+ * `apps.pages` overwrites the marker and triggers the upgrade on that boot, while removing Board stays permanent.
+ */
+export function migrateDashboardBoardPageAtStartup(db: DatabaseSync = getPlayerOneDb()): boolean {
+  let migrated = false;
+  updateUiPrefs(
+    (prefs) => {
+      const stored = prefs[APP_PAGES_PREFS_KEY];
+      if (stored === undefined || isStoredAppPagesBoardMigrated(stored) || !areAppPagesPrefsReadable(prefs)) {
+        return {};
+      }
+      const { pages: nextPages, changed } = applyDashboardBoardUpgrade(readPagesFromPrefs(prefs));
+      migrated = changed;
+      return {
+        [APP_PAGES_PREFS_KEY]: storedAppPages(fillMissingPageTitles(nextPages)),
+      };
+    },
+    db,
+    { emit: false },
+  );
+  return migrated;
+}
+
+export type ExtraPrefsOutcome = UiPrefs | { ok: true; prefs: UiPrefs } | { ok: false; code: string; message: string };
+
 export type UpdateAppPlacementsOptions = {
   /** Resolves an app's manifest title for any upgraded/placed page whose title is still empty before writing. */
   resolveTitle?: (ref: AppRef) => string | undefined;
   /** Credential store whose stale site-wide sessions are revoked when page items leave `scope: "site"`. */
   sessions?: AppCredentialStore;
+  /** When true, refuse and write nothing if stored `apps.pages` or `apps.placements` do not parse. */
+  requireReadablePages?: boolean;
+  /** Runs inside the same `ui.prefs` transaction to return extra pref keys (such as `apps.rail`) or a refusal. */
+  extraPrefs?: (
+    prefs: UiPrefs,
+    filledPages: readonly AppPage[],
+    previousPages: readonly AppPage[],
+  ) => ExtraPrefsOutcome;
 };
+
+const UNREADABLE_PAGES_REFUSAL = {
+  ok: false as const,
+  code: "not_allowed",
+  message: "The saved pages list couldn't be read, so it wasn't overwritten.",
+};
+
+export function unwrapExtraPrefs(
+  outcome: ExtraPrefsOutcome,
+): { ok: true; prefs: UiPrefs } | { ok: false; code: string; message: string } {
+  if (outcome && typeof outcome === "object" && "ok" in outcome && typeof outcome.ok === "boolean") {
+    if (!outcome.ok) {
+      return outcome as { ok: false; code: string; message: string };
+    }
+    return { ok: true, prefs: (outcome as { ok: true; prefs: UiPrefs }).prefs };
+  }
+  return { ok: true, prefs: outcome as UiPrefs };
+}
 
 /** Revokes any live site-wide credential whose stored page item no longer grants `scope: "site"` to its app. */
 function revokeStaleSiteWideSessions(pages: readonly AppPage[], sessions?: AppCredentialStore): void {
@@ -194,27 +279,43 @@ export function updateAppPlacements<R extends { ok: boolean; placements?: AppPla
   options?: UpdateAppPlacementsOptions,
 ): R {
   let result: R | undefined;
-  let writtenPages: AppPage[] = [];
+  let writtenPages: AppPage[] | undefined;
   const update = (prefs: UiPrefs): UiPrefs => {
+    if (options?.requireReadablePages && !areAppPagesPrefsReadable(prefs)) {
+      result = UNREADABLE_PAGES_REFUSAL as unknown as R;
+      return {};
+    }
     const currentPlacements = storedOrDefault(prefs[APP_PLACEMENTS_PREFS_KEY]);
     const currentPages = readPagesFromPrefs(prefs);
     const next = change(currentPlacements);
     const nextPlacements = next.ok && next.placements ? next.placements : currentPlacements;
     const syncedPages = ensureDashboardPage(syncPagesFromRefs(currentPages, nextPlacements.page));
     const filledPages = fillMissingPageTitles(syncedPages, options?.resolveTitle);
-    writtenPages = filledPages;
     const mirroredPlacements: AppPlacements = {
       ...nextPlacements,
       page: mirrorPageRefs(filledPages, APP_PLACEMENTS_MAX),
     };
+    let extraPatch: UiPrefs = {};
+    if (next.ok && options?.extraPrefs) {
+      const unwrapped = unwrapExtraPrefs(options.extraPrefs(prefs, filledPages, currentPages));
+      if (!unwrapped.ok) {
+        result = unwrapped as unknown as R;
+        return {};
+      }
+      extraPatch = unwrapped.prefs;
+    }
+    writtenPages = filledPages;
     result = next.ok && next.placements ? { ...next, placements: mirroredPlacements } : next;
     return {
       [APP_PLACEMENTS_PREFS_KEY]: mirroredPlacements,
-      [APP_PAGES_PREFS_KEY]: { v: 1, pages: filledPages },
+      [APP_PAGES_PREFS_KEY]: storedAppPages(filledPages),
+      ...extraPatch,
     };
   };
   updateUiPrefs(update, db, { emit: false });
-  revokeStaleSiteWideSessions(writtenPages, options?.sessions);
+  if (writtenPages) {
+    revokeStaleSiteWideSessions(writtenPages, options?.sessions);
+  }
   return result as R;
 }
 
@@ -231,6 +332,10 @@ export function updateAppPages<R extends { ok: boolean; pages?: AppPage[] }>(
   let changed = false;
   let writtenPages: AppPage[] | undefined;
   const update = (prefs: UiPrefs): UiPrefs => {
+    if (options?.requireReadablePages && !areAppPagesPrefsReadable(prefs)) {
+      result = UNREADABLE_PAGES_REFUSAL as unknown as R;
+      return {};
+    }
     const currentPlacements = storedOrDefault(prefs[APP_PLACEMENTS_PREFS_KEY]);
     const currentPages = readPagesFromPrefs(prefs);
     const next = change(currentPages);
@@ -239,17 +344,30 @@ export function updateAppPages<R extends { ok: boolean; pages?: AppPage[] }>(
       return {};
     }
     const filledPages = fillMissingPageTitles(ensureDashboardPage(next.pages), options?.resolveTitle);
-    writtenPages = filledPages;
     const mirroredPlacements: AppPlacements = {
       ...currentPlacements,
       page: mirrorPageRefs(filledPages, APP_PLACEMENTS_MAX),
     };
     const filledCurrent = fillMissingPageTitles(currentPages, options?.resolveTitle);
-    changed = !pagesEqual(filledCurrent, filledPages) || !placementsEqual(currentPlacements, mirroredPlacements);
+    let extraPatch: UiPrefs = {};
+    if (options?.extraPrefs) {
+      const unwrapped = unwrapExtraPrefs(options.extraPrefs(prefs, filledPages, currentPages));
+      if (!unwrapped.ok) {
+        result = unwrapped as unknown as R;
+        return {};
+      }
+      extraPatch = unwrapped.prefs;
+    }
+    writtenPages = filledPages;
+    changed =
+      !pagesEqual(filledCurrent, filledPages) ||
+      !placementsEqual(currentPlacements, mirroredPlacements) ||
+      Object.keys(extraPatch).length > 0;
     result = { ...next, pages: filledPages };
     return {
-      [APP_PAGES_PREFS_KEY]: { v: 1, pages: filledPages },
+      [APP_PAGES_PREFS_KEY]: storedAppPages(filledPages),
       [APP_PLACEMENTS_PREFS_KEY]: mirroredPlacements,
+      ...extraPatch,
     };
   };
   updateUiPrefs(update, db, { emit: false });

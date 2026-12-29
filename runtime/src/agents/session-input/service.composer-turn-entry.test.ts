@@ -52,7 +52,13 @@ const flushMicrotasks = async () => {
   await Promise.resolve();
 };
 
-type Turn = { item: QueuedSessionInput; signal: AbortSignal; end(): void; fail(error: Error): void };
+type Turn = {
+  item: QueuedSessionInput;
+  signal: AbortSignal;
+  markOwnTurnStarted(): void;
+  end(): void;
+  fail(error: Error): void;
+};
 
 /** `refuse`: why the running reply takes no message. */
 function startQueue(options: { subscribe?: boolean; writeRowOnStart?: boolean; refuse?: string } = {}) {
@@ -74,10 +80,16 @@ function startQueue(options: { subscribe?: boolean; writeRowOnStart?: boolean; r
       }
       return false;
     },
-    runTurn: (item, signal, onDispatchStart) =>
+    runTurn: (item, signal, onDispatchStart, _withdrawSignal, onOwnTurnStarted) =>
       new Promise<void>((resolve, reject) => {
         onDispatchStart();
-        turns.push({ item, signal, end: resolve, fail: reject });
+        turns.push({
+          item,
+          signal,
+          markOwnTurnStarted: () => onOwnTurnStarted?.(),
+          end: resolve,
+          fail: reject,
+        });
         if (options.writeRowOnStart !== false) {
           writeUserRow({ clientMessageId: item.idempotencyKey });
         }
@@ -152,6 +164,61 @@ describe("the queue marks a message that goes as a turn of its own", () => {
     expect(marks(service)).toEqual(["typed-1:delivering:true"]);
     // The page hears of it: the last list sent has the mark too.
     expect(snapshots.at(-1)?.items[0]).toMatchObject({ state: "delivering", ownTurn: true });
+    expect(snapshots.at(-1)?.items[0]?.ownTurnStarted).toBeUndefined();
+  });
+
+  it("marks ownTurnStarted and publishes when its own reply begins, ignores repeats and post-entry calls, and clears on failure", async () => {
+    const { service, snapshots, turns, nextTurn } = startQueue({ writeRowOnStart: false });
+    queuePicture(service, "pic-1", "look at this");
+    const started = nextTurn();
+    service.start();
+    await started;
+
+    const beforeStartRev = service.getComposerQueueSnapshot(SESSION).revision;
+    expect(service.getComposerQueueSnapshot(SESSION).items[0]).toMatchObject({
+      idempotencyKey: "pic-1",
+      state: "delivering",
+      ownTurn: true,
+    });
+    expect(service.getComposerQueueSnapshot(SESSION).items[0]?.ownTurnStarted).toBeUndefined();
+
+    const snapsBefore = snapshots.length;
+    turns[0]?.markOwnTurnStarted();
+    expect(snapshots.length).toBe(snapsBefore + 1);
+    expect(snapshots.at(-1)?.revision).toBeGreaterThan(beforeStartRev);
+    expect(snapshots.at(-1)?.items[0]).toMatchObject({
+      idempotencyKey: "pic-1",
+      state: "delivering",
+      ownTurn: true,
+      ownTurnStarted: true,
+    });
+
+    // A repeated callback is a no-op.
+    turns[0]?.markOwnTurnStarted();
+    expect(snapshots.length).toBe(snapsBefore + 1);
+
+    // If the turn fails before the user message is written, ownTurnStarted clears with the live state.
+    turns[0]?.fail(new Error("temporary provider failure"));
+    await service.waitForIdle();
+    expect(service.getComposerQueueSnapshot(SESSION).items[0]).toMatchObject({
+      idempotencyKey: "pic-1",
+      state: "queued",
+      ownTurn: true,
+    });
+    expect(service.getComposerQueueSnapshot(SESSION).items[0]?.ownTurnStarted).toBeUndefined();
+  });
+
+  it("does not resurrect a row already retired on entry when onOwnTurnStarted fires late", async () => {
+    const { service, turns, nextTurn } = startQueue({ writeRowOnStart: true });
+    queuePicture(service, "pic-1", "look at this");
+    const started = nextTurn();
+    service.start();
+    await started;
+    await flushMicrotasks();
+
+    expect(service.getComposerQueueSnapshot(SESSION).items).toEqual([]);
+    turns[0]?.markOwnTurnStarted();
+    expect(service.getComposerQueueSnapshot(SESSION).items).toEqual([]);
   });
 });
 

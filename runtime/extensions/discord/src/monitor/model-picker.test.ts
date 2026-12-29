@@ -17,6 +17,7 @@ import {
   renderDiscordModelPickerModelsView,
   renderDiscordModelPickerProvidersView,
   renderDiscordModelPickerRecentsView,
+  stripDiscordModelProfileSuffix,
   toDiscordModelPickerMessagePayload,
 } from "./model-picker.js";
 import { createModelsProviderData } from "./model-picker.test-utils.js";
@@ -436,6 +437,26 @@ describe("Discord model picker rendering", () => {
     expect(payload.content).toContain("Current model: openai/ gpt-5");
   });
 
+  it("omits trailing account selectors in Discord current-model text while keeping leading spacing", () => {
+    const data = createModelsProviderData({ openai: [" gpt-5", "gpt-4o"] });
+
+    const rendered = renderDiscordModelPickerProvidersView({
+      command: "model",
+      userId: "99",
+      data,
+      currentModel: " OpenAI/ gpt-5@openai:team/alice@example.com ",
+      layout: "classic",
+    });
+
+    const payload = serializePayload(toDiscordModelPickerMessagePayload(rendered)) as {
+      content?: string;
+    };
+
+    expect(payload.content).toContain("Current model: openai/ gpt-5");
+    expect(payload.content).not.toContain("@openai:");
+    expect(payload.content).not.toContain("team/alice");
+  });
+
   it("renders model view with select menu and explicit submit button", () => {
     const data = createModelsProviderData({
       openai: ["gpt-4.1", "gpt-4o", "o3"],
@@ -682,5 +703,20 @@ describe("Discord model picker recents view", () => {
       "deduped recents should keep the non-default recent button",
     );
     expect(recentBtn.label).toContain("anthropic/claude-sonnet-4-5");
+  });
+
+  it("drops custom trailing brackets on profile ids while keeping valid chain-entry brackets", () => {
+    expect(stripDiscordModelProfileSuffix("anthropic/claude-opus-4-6@anthropic:acme[prod]")).toBe(
+      "anthropic/claude-opus-4-6",
+    );
+    expect(stripDiscordModelProfileSuffix("anthropic/claude-opus-4-6[1m]@anthropic:acme[team]")).toBe(
+      "anthropic/claude-opus-4-6[1m]",
+    );
+    expect(stripDiscordModelProfileSuffix("anthropic/claude-opus-4-6@anthropic:work[low,harness=claude]")).toBe(
+      "anthropic/claude-opus-4-6[low,harness=claude]",
+    );
+    expect(stripDiscordModelProfileSuffix("anthropic/claude-opus-4-6@anthropic:work[high,low]")).toBe(
+      "anthropic/claude-opus-4-6",
+    );
   });
 });

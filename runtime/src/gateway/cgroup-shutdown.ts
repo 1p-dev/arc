@@ -30,6 +30,10 @@ export type CgroupShutdownOptions = {
   parentPid?: number;
   /** Override process signaling for tests (default process.kill). */
   killProcess?: (pid: number, signal: NodeJS.Signals | 0) => void;
+  /** Override environment variables for tests (default process.env). */
+  env?: NodeJS.ProcessEnv;
+  /** Override parent-PID lookup for tests (reads /proc/<pid>/stat on live host). */
+  readParentPid?: (pid: number) => number | null;
   /** Override sleep for tests. */
   sleep?: (ms: number) => Promise<void>;
   /** Override clock for tests. */
@@ -67,9 +71,17 @@ export function resolveOwnSystemdServiceCgroupProcsPath(opts?: {
   platform?: NodeJS.Platform;
   procSelfCgroupPath?: string;
   cgroupRoot?: string;
+  env?: NodeJS.ProcessEnv;
 }): string | null {
   const platform = opts?.platform ?? process.platform;
   if (platform !== "linux") {
+    return null;
+  }
+  const env = opts?.env ?? process.env;
+  const isLiveHostProbe = opts?.procSelfCgroupPath === undefined && opts?.cgroupRoot === undefined;
+  // Never sweep the live host's cgroup from a test runner (e.g. GitHub-hosted
+  // runners execute jobs inside a systemd `.service` unit).
+  if (isLiveHostProbe && (Boolean(env.VITEST) || env.NODE_ENV === "test")) {
     return null;
   }
   const procSelfCgroupPath = opts?.procSelfCgroupPath ?? "/proc/self/cgroup";
@@ -97,12 +109,55 @@ export function resolveOwnSystemdServiceCgroupProcsPath(opts?: {
   if (!normalizedRel.startsWith("/") || normalizedRel === "/") {
     return null;
   }
+  // When the gateway knows its own systemd unit, never sweep a different unit.
+  const configuredUnit = env.PLAYER_ONE_SYSTEMD_UNIT?.trim();
+  if (configuredUnit) {
+    const expectedUnit = configuredUnit.endsWith(".service") ? configuredUnit : `${configuredUnit}.service`;
+    if (path.posix.basename(normalizedRel) !== expectedUnit) {
+      return null;
+    }
+  }
   const cgroupRoot = opts?.cgroupRoot ?? "/sys/fs/cgroup";
   const procsPath = path.join(cgroupRoot, normalizedRel, "cgroup.procs");
   if (!fs.existsSync(procsPath)) {
     return null;
   }
   return procsPath;
+}
+
+function defaultReadParentPid(pid: number): number | null {
+  const raw = readTextSafe(`/proc/${pid}/stat`);
+  if (!raw) {
+    return null;
+  }
+  // Process comm is wrapped in parentheses and may contain spaces or parentheses.
+  const closeParen = raw.lastIndexOf(")");
+  if (closeParen === -1) {
+    return null;
+  }
+  const fields = raw
+    .slice(closeParen + 1)
+    .trim()
+    .split(/\s+/);
+  // Field 0 is state, field 1 is ppid.
+  const ppid = Number.parseInt(fields[1] ?? "", 10);
+  return Number.isInteger(ppid) && ppid >= 0 ? ppid : null;
+}
+
+function collectAncestorsAboveParent(parentPid: number, readParentPid: (pid: number) => number | null): Set<number> {
+  const ancestors = new Set<number>();
+  if (!Number.isInteger(parentPid) || parentPid <= 1) {
+    return ancestors;
+  }
+  let current = readParentPid(parentPid);
+  for (let hops = 0; hops < 64 && current !== null && current > 1; hops++) {
+    if (ancestors.has(current)) {
+      break;
+    }
+    ancestors.add(current);
+    current = readParentPid(current);
+  }
+  return ancestors;
 }
 
 export function readCgroupProcsPids(procsPath: string): number[] {
@@ -147,10 +202,12 @@ function defaultKill(pid: number, signal: NodeJS.Signals | 0): void {
  * exit. No-op off systemd; never touches PIDs outside our own cgroup.
  */
 export async function terminateSystemdCgroupChildren(opts: CgroupShutdownOptions = {}): Promise<CgroupShutdownResult> {
+  const isLiveHostProbe = opts.procSelfCgroupPath === undefined && opts.cgroupRoot === undefined;
   const procsPath = resolveOwnSystemdServiceCgroupProcsPath({
     platform: opts.platform,
     procSelfCgroupPath: opts.procSelfCgroupPath,
     cgroupRoot: opts.cgroupRoot,
+    env: opts.env,
   });
   if (!procsPath) {
     return { cgroupProcsPath: null, signaledPids: [], remainingPids: [] };
@@ -159,12 +216,25 @@ export async function terminateSystemdCgroupChildren(opts: CgroupShutdownOptions
   const selfPid = opts.selfPid ?? process.pid;
   const parentPid = opts.parentPid ?? process.ppid;
   const killProcess = opts.killProcess ?? defaultKill;
+  const readParentPid = opts.readParentPid ?? (isLiveHostProbe ? defaultReadParentPid : () => null);
   const sleep = opts.sleep ?? defaultSleep;
   const now = opts.now ?? Date.now;
   const waitMs = Math.max(0, opts.waitMs ?? CLOSE_CGROUP_STOP_GRACE_MS);
   const pollMs = Math.max(1, opts.pollMs ?? DEFAULT_POLL_MS);
 
-  const candidates = readCgroupProcsPids(procsPath).filter((pid) => pid !== selfPid && pid !== parentPid);
+  const allPids = readCgroupProcsPids(procsPath);
+  const allPidsSet = new Set(allPids);
+  const higherAncestors = collectAncestorsAboveParent(parentPid, readParentPid);
+  // If an ancestor above our immediate parent lives in the same `.service`
+  // cgroup, this process is nested inside another service (such as a hosted CI
+  // runner or SSH daemon), not running as that unit's own gateway.
+  for (const ancestor of higherAncestors) {
+    if (allPidsSet.has(ancestor)) {
+      return { cgroupProcsPath: null, signaledPids: [], remainingPids: [] };
+    }
+  }
+
+  const candidates = allPids.filter((pid) => pid !== selfPid && pid !== parentPid && !higherAncestors.has(pid));
   if (candidates.length === 0) {
     return { cgroupProcsPath: procsPath, signaledPids: [], remainingPids: [] };
   }

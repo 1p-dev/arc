@@ -58,8 +58,8 @@ export type ItemsHere = {
    * whose folder is gone or empty: they come in whole, into that folder.
    */
   emptied: ReadonlySet<string>;
-  /** Per agent of the backup, its own workspace here and the backup's workspaces of it, by their keys. */
-  agentWorkspaces: ReadonlyMap<string, { own?: string; items: string[] }>;
+  /** Per agent of the backup, its own workspace here (with its resolved folder) and the backup's workspaces of it, by their keys. */
+  agentWorkspaces: ReadonlyMap<string, { own?: string; ownFolder?: string; items: string[] }>;
   /** Per Memory Space that is an agent's own, that agent and the one it has here already: it can have only one. */
   otherMemories: ReadonlyMap<string, { agentName: string; memoryName: string }>;
   /** Per flow whose workspace is here, the folder the backup's uses and what is there. */
@@ -141,18 +141,21 @@ function flowProviderTarget(id: string, workspaceId: string, name: string): stri
 /**
  * Read before anything is written: the answers are about what is here now.
  * `requested` holds the ids already decided, by key: the built-in items' own,
- * and what the operator chose, which this never changes.
+ * and what the operator chose, which this never changes. `builtInWorkspaceKeys`
+ * names workspace keys in `requested` that came only from built-in defaults
+ * rather than an explicit operator mapping.
  */
 export function itemsHere(
   entities: readonly ManifestEntity[],
   extractDir: string,
   requested: Readonly<Record<string, string>>,
+  builtInWorkspaceKeys?: ReadonlySet<string>,
 ): ItemsHere {
   const targets: Record<string, string> = {};
   const here = new Set<string>();
   const ownerless = new Set<string>();
   const emptied = new Set<string>();
-  const agentWorkspaces = new Map<string, { own?: string; items: string[] }>();
+  const agentWorkspaces = new Map<string, { own?: string; ownFolder?: string; items: string[] }>();
   const otherMemories = new Map<string, { agentName: string; memoryName: string }>();
   const flows = new Map<string, FlowHere & { workspaceId: string; dir?: string }>();
   const facts = new Map(
@@ -217,7 +220,12 @@ export function itemsHere(
   for (const { id, key, facts } of workspaces) {
     const agentId = facts.agentId ? normalizeAgentId(targetOf("agent", facts.agentId)) : undefined;
     const own = agentId ? ownWorkspaceHere(agentId) : undefined;
-    if (agentId && !requested[key]?.trim() && own === targetOf("workspace", id) && isLeftEmpty(agentId, own)) {
+    if (
+      agentId &&
+      (!requested[key]?.trim() || builtInWorkspaceKeys?.has(key)) &&
+      own === targetOf("workspace", id) &&
+      isLeftEmpty(agentId, own)
+    ) {
       emptied.add(key);
     }
   }
@@ -225,11 +233,14 @@ export function itemsHere(
   for (const { id, key } of ofType("agent")) {
     const target = targetOf("agent", id);
     const own = ownWorkspaceHere(target);
+    const ownLeft = own ? workspaceFolder(own) : undefined;
+    const ownFolder = ownLeft ? resolveUserPath(ownLeft) : undefined;
     if (isWritableAgentId(target) && isLeftEmpty(target, own)) {
       emptied.add(key);
     }
     agentWorkspaces.set(key, {
       ...(own ? { own } : {}),
+      ...(ownFolder ? { ownFolder } : {}),
       items: workspaces.filter(({ facts }) => facts.agentId === id).map((workspace) => workspace.key),
     });
   }

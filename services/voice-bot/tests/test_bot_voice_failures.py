@@ -184,6 +184,24 @@ class ErrorSpeakProcessorTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(hangup.called, terminal)
                 self.assertEqual(reports[-1][1]["data"]["terminal"], terminal)
 
+    async def test_a_realtime_call_outlives_the_voice_of_its_opening_lines(self):
+        # The service speaks only the cues there. On a chained call it speaks every reply, so the call still ends.
+        for realtime in (True, False):
+            with self.subTest(realtime=realtime):
+                reports = []
+                processor = RecordingErrorProcessor(
+                    lambda phase, **values: reports.append((phase, values)),
+                    session=make_session(realtime_mode=realtime),
+                    speak_errors=False,
+                )
+                hangup = Mock()
+                processor.request_hangup = hangup
+                error = ErrorFrame(error="failed to reconnect after 3 attempts", processor=SpeechService())
+                await error.processor.set_usable(False)
+                await processor.process_frame(error, FrameDirection.UPSTREAM)
+                self.assertEqual(hangup.call_count, 0 if realtime else 1)
+                self.assertEqual(bool(reports), not realtime)
+
     async def test_a_tts_reply_context_that_ended_silent_is_not_a_call_failure(self):
         reports = []
         processor = RecordingErrorProcessor(

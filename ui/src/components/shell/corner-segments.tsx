@@ -17,6 +17,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Briefcase, Clock } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { COUNT_CIRCLE_FILL } from "@/lib/count-circle-tone";
 import { CORNER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
 import { cn } from "@/lib/utils";
 import { formatTokenCount } from "./provider-status/header-chips";
@@ -157,28 +158,31 @@ const ACTIVE_JOBS_GLOW = {
 } as CSSProperties;
 
 /**
- * The running-jobs count (B67): a 16px primary pill with 10px semibold
- * digits, ringed by the compositor-only .spin-glow-ring (index.css), which
- * stands still under prefers-reduced-motion. It was the resources control's
- * badge until the jobs segment took it as its value, so this is its one
- * definition. 16px is the line of the segment's 12px text, so the segment
- * keeps its height. The exact count, no 9+ cap: inline, the pill grows with
- * its digits. The digits sit on the pill's opaque fill and the band stands
- * outside it (ruling 4). The digits are plain flow content, so they paint in
- * the base layer beneath the z-index 0 ring. Do not lift them to z-[1] as
- * the .spin-glow-ring contract suggests: above the turning ring Chrome gives
- * them a layer of their own, that layer is not opaque, and the digits go
- * greyscale beside a sharp suffix. Nothing here has to cover the band's
- * inner edge, as the mask keeps the band outside the pill. The ring is drawn
- * only above zero, so nothing turns at rest (B50), though the jobs segment
- * is not shown at zero anyway (B43).
+ * The running-jobs count (B67): a 16px soft count pill (`COUNT_CIRCLE_FILL`)
+ * with 10px semibold digits, ringed by the compositor-only .spin-glow-ring
+ * (index.css), which stands still under prefers-reduced-motion. It was the
+ * resources control's badge until the jobs segment took it as its value, so
+ * this is its one definition. 16px is the line of the segment's 12px text, so
+ * the segment keeps its height. The exact count, no 9+ cap: inline, the pill
+ * grows with its digits. The digits sit on the pill's opaque fill and the band
+ * stands outside it (ruling 4). The digits are plain flow content, so they
+ * paint in the base layer beneath the z-index 0 ring. Do not lift them to
+ * z-[1] as the .spin-glow-ring contract suggests: above the turning ring Chrome
+ * gives them a layer of their own, that layer is not opaque, and the digits go
+ * greyscale beside a sharp suffix. Nothing here has to cover the band's inner
+ * edge, as the mask keeps the band outside the pill. The ring is drawn only
+ * above zero, so nothing turns at rest (B50), though the jobs segment is not
+ * shown at zero anyway (B43).
  * A pill and a circle, so round rather than squircle (dev-skills/ui-surfaces).
  */
 export function ActiveJobsCount({ count }: { count: number }) {
   return (
     <span
       data-active-jobs-count=""
-      className="relative flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-4 text-primary-foreground shadow-sm [corner-shape:round]"
+      className={cn(
+        "relative flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-4 shadow-sm [corner-shape:round]",
+        COUNT_CIRCLE_FILL,
+      )}
       style={ACTIVE_JOBS_GLOW}
     >
       {count > 0 ? <span aria-hidden="true" className="spin-glow-ring" /> : null}

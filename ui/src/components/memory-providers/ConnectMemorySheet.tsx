@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { QuietScroller } from "@/components/QuietScroller";
 import { ShellSearchField } from "@/components/shell/ShellSearchField";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -48,7 +49,9 @@ export function ConnectMemorySheet({
     <Sheet open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
       <SheetContent
         side="right"
-        className="flex w-full flex-col overflow-y-auto pb-6 sm:max-w-md [&>button]:flex [&>button]:h-11 [&>button]:w-11 [&>button]:items-center [&>button]:justify-center"
+        scrolls
+        className="w-full sm:max-w-md"
+        bodyClassName="flex flex-col [--window-band:4.75rem] [&_[data-sheet-close]]:flex [&_[data-sheet-close]]:h-11 [&_[data-sheet-close]]:w-11 [&_[data-sheet-close]]:items-center [&_[data-sheet-close]]:justify-center"
       >
         {account ? (
           <ConnectMemoryForm
@@ -144,8 +147,8 @@ function ConnectMemoryForm({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-6" data-connect-memory={account.id}>
-      <SheetHeader className="space-y-1.5 text-left">
-        <SheetTitle>{memory ? `Where ${memory.name} is used` : `Connect a memory from ${account.name}`}</SheetTitle>
+      <SheetHeader className="space-y-1.5 pr-12 text-left">
+        <SheetTitle className="[overflow-wrap:anywhere]">{memory ? `Where ${memory.name} is used` : `Connect a memory from ${account.name}`}</SheetTitle>
         <SheetDescription>
           {memory
             ? "Choose the projects it is used in, and whether agents may save to it."
@@ -261,7 +264,7 @@ export function ProjectChoices({
         placeholder="Search projects"
         aria-label="Search projects"
       />
-      <div className="max-h-72 space-y-0.5 overflow-y-auto overscroll-contain">
+      <QuietScroller frameClassName="max-h-72" className="space-y-0.5 overflow-y-auto overscroll-contain">
         {shown.map((project) => (
           <Label key={project.id} className="flex min-h-11 cursor-pointer items-center gap-3 font-normal">
             <Checkbox
@@ -274,7 +277,7 @@ export function ProjectChoices({
           </Label>
         ))}
         {shown.length === 0 ? <p className="py-2 text-sm text-muted-foreground">No project matches.</p> : null}
-      </div>
+      </QuietScroller>
       {chosen.length > 0 ? (
         <p className="text-xs text-muted-foreground">
           {chosen.length === 1 ? "1 project chosen" : `${chosen.length} projects chosen`}

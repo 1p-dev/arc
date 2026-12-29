@@ -197,10 +197,9 @@ export async function attachRecentMessages(params: {
       });
       // As `sessions_history` does: why a contact's message failed is the owner's to read.
       const historyMessages = Array.isArray(history?.messages) ? history.messages : [];
-      const transcriptMessages =
-        params.nonOwnerReader || params.sandboxed
-          ? filterTranscriptMessagesForNonOwner(historyMessages)
-          : historyMessages.filter((message) => !isCardOnlyFailureEntry(message));
+      const transcriptMessages = params.nonOwnerReader
+        ? filterTranscriptMessagesForNonOwner(historyMessages)
+        : historyMessages.filter((message) => !isCardOnlyFailureEntry(message));
       // A sandboxed reader gets what `sessions_history` gives it: no card-only entry, no names from an entry's data.
       const rawMessages = params.sandboxed
         ? historyForSandboxedReader(transcriptMessages, standInsInText)

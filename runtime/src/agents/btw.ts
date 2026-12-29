@@ -17,6 +17,11 @@ import { resolveSessionFilePath, resolveSessionFilePathOptions, type SessionEntr
 import { diagnosticLogger as diag } from "../logging/diagnostic.js";
 import { readSessionProjectId } from "../projects/pool-read.js";
 import { autoPinOrigin } from "../sessions/auto-model-pin.js";
+import {
+  isNonSandboxedAccountFailoverEntry,
+  redactFailedRestartResumeMessageForNonOwner,
+} from "../sessions/owner-failure-redaction.js";
+import { originOfSessionRow } from "../sessions/session-origin.js";
 import { isCardOnlySystemEntry } from "../sessions/system-entry-reader.js";
 import { refuseTranscriptLink } from "../sessions/transcript-file.js";
 import { INBOUND_CONTEXT_CUSTOM_TYPE } from "../sessions/transcript-records.js";
@@ -59,6 +64,7 @@ import { getActiveEmbeddedRunSnapshot } from "./pi-embedded-runner/runs.js";
 import { annotateIncomingTeamChatMessagesForModel } from "./pi-embedded-runner/team-chat-model-context.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "./pi-model-discovery.js";
+import { withholdsMemoryNotes, withholdsOperatorFacts } from "./prompt/operator-section.js";
 import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
 import { resolveActivePoolForContext, sessionRowPoolInput } from "./routing/active-pool.js";
 import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
@@ -144,15 +150,26 @@ function buildBtwQuestionPrompt(question: string, inFlightPrompt?: string): stri
  * on a channel), which the transcript keeps as a record of its own. User messages in a row are one message, as a
  * provider that wants the roles to alternate needs them, each text a paragraph of its own.
  */
-function toSimpleContextMessages(messages: unknown[], sessionKey: string | undefined): Message[] {
+function toSimpleContextMessages(
+  messages: unknown[],
+  sessionKey: string | undefined,
+  opts?: { redactRestartResumeFailures?: boolean; dropNonSandboxedAccountFailovers?: boolean },
+): Message[] {
+  const redactRestartResumeFailures = opts?.redactRestartResumeFailures === true;
+  const dropNonSandboxedAccountFailovers = opts?.dropNonSandboxedAccountFailovers === true;
   const contextMessages = messages.flatMap((message): AgentMessage[] => {
     const row = message as { role?: unknown; customType?: unknown } | null | undefined;
     // A card for the owner alone is not for a model.
-    if (row && isCardOnlySystemEntry(row)) {
+    if (
+      row &&
+      (isCardOnlySystemEntry(row) || (dropNonSandboxedAccountFailovers && isNonSandboxedAccountFailoverEntry(row)))
+    ) {
       return [];
     }
     if (row?.role === "user" || row?.role === "assistant") {
-      return [message as AgentMessage];
+      return [
+        (redactRestartResumeFailures ? redactFailedRestartResumeMessageForNonOwner(message) : message) as AgentMessage,
+      ];
     }
     const context = row?.role === "custom" && row.customType === INBOUND_CONTEXT_CUSTOM_TYPE;
     return context ? [{ ...(message as AgentMessage), role: "user" } as AgentMessage] : [];
@@ -304,6 +321,10 @@ type RunBtwSideQuestionParams = {
   resolvedBlockStreamingBreak?: "text_end" | "message_end";
   opts?: GetReplyOptions;
   isNewSession: boolean;
+  /** Whether the side question sender is authenticated as the operator. */
+  senderIsOwner?: boolean;
+  /** Whether the side question was issued during a telephony call. */
+  telephonyTurn?: boolean;
 };
 
 /** Answers a side question. In a sandboxed chat a refusal names no account, and an id in an error is its stand-in. */
@@ -486,8 +507,34 @@ async function askSideQuestionOnce(
   const activeRunSnapshot = getActiveEmbeddedRunSnapshot(sessionId);
   let messages: Message[] = [];
   let inFlightPrompt: string | undefined;
+  const entryStartedBy = typeof params.sessionEntry.startedBy === "string" ? params.sessionEntry.startedBy.trim() : "";
+  const entryOrigin = params.sessionKey ? originOfSessionRow(params.sessionKey, params.sessionEntry) : undefined;
+  const entryBelongsToNonOwner =
+    entryStartedBy.toLowerCase().startsWith("software:") ||
+    (entryOrigin !== undefined &&
+      entryOrigin !== "operator" &&
+      !(entryOrigin === "phone" && params.telephonyTurn === true && params.senderIsOwner === true));
+  const nonOwnerOrSandboxedSession =
+    params.senderIsOwner === false ||
+    sessionSandboxedOrUnknown({ cfg: params.cfg, sessionKey: params.sessionKey, sessionId }) ||
+    withholdsOperatorFacts({
+      sessionKey: params.sessionKey,
+      senderIsOwner: params.senderIsOwner,
+      telephonyTurn: params.telephonyTurn,
+    }) ||
+    withholdsMemoryNotes({
+      sessionKey: params.sessionKey,
+      senderIsOwner: params.senderIsOwner,
+      telephonyTurn: params.telephonyTurn,
+    }) ||
+    entryBelongsToNonOwner;
+  const redactRestartResumeFailures = nonOwnerOrSandboxedSession;
+  const dropNonSandboxedAccountFailovers = nonOwnerOrSandboxedSession;
   if (Array.isArray(activeRunSnapshot?.messages) && activeRunSnapshot.messages.length > 0) {
-    messages = toSimpleContextMessages(activeRunSnapshot.messages, params.sessionKey);
+    messages = toSimpleContextMessages(activeRunSnapshot.messages, params.sessionKey, {
+      redactRestartResumeFailures,
+      dropNonSandboxedAccountFailovers,
+    });
     inFlightPrompt = activeRunSnapshot.inFlightPrompt;
   } else if (activeRunSnapshot) {
     inFlightPrompt = activeRunSnapshot.inFlightPrompt;
@@ -511,6 +558,7 @@ async function askSideQuestionOnce(
     messages = toSimpleContextMessages(
       Array.isArray(sessionContext.messages) ? sessionContext.messages : [],
       params.sessionKey,
+      { redactRestartResumeFailures, dropNonSandboxedAccountFailovers },
     );
   }
   if (messages.length === 0 && !inFlightPrompt?.trim()) {

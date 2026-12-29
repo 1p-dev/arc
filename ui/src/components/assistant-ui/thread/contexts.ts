@@ -113,6 +113,20 @@ export const HomeNoticesSlotContext = createContext<HTMLElement | null>(null);
  *  (a tools-loaded continuation) that sit after the reply for a moment. */
 export const CurrentReplyContext = createContext<string | null>(null);
 
+/**
+ * Scroll coordination owned by `Thread`: lets a panel inside a message jump
+ * to its top or enclosing reply without fighting bottom-follow, row-glide or
+ * the reader anchor during a still-running reply. Null outside a `Thread`.
+ */
+export interface ThreadScrollController {
+  scrollToElement(target: HTMLElement, options?: { topGapPx?: number }): void;
+  isFollowing(): boolean;
+  getViewport(): HTMLElement | null;
+  offsetOf(el: Element): number;
+}
+
+export const ThreadScrollControllerContext = createContext<ThreadScrollController | null>(null);
+
 /** The latest todo tool call of each list in the loaded transcript. Older todo
  *  calls remain in history but suppress their visual cards. null keeps
  *  standalone message renderers backwards-compatible. */
@@ -123,6 +137,12 @@ export const LatestTodoCallsContext = createContext<ReadonlySet<string> | null>(
  *  timestamp leaf (`MessageTime`), so the tick re-renders the labels and not
  *  whole message components. */
 export const NowContext = createContext<Date>(new Date());
+
+/** Timestamp of the enclosing system-event row (`UserMessage.tsx`), so its
+ *  notice card draws the time on its own line rather than in a footer below.
+ *  Undefined everywhere else, so typed system notices that carry no time stay
+ *  as they are. */
+export const NoticeTimeContext = createContext<Date | undefined>(undefined);
 
 /** The telephone calls in the loaded transcript, derived once by
  *  AgentRuntimeProvider (see lib/telephony-calls.ts) and read by the call

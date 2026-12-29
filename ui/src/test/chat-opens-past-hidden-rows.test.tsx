@@ -274,6 +274,11 @@ describe("a card whose message was not sent, in the real thread", () => {
     },
   });
 
+  const notice = (seq: number, type: string, data?: Row): Row => ({
+    ...tabsChanged(seq),
+    playerOneSystem: { type, severity: "warn", ...(data ? { data } : {}) },
+  });
+
   it("has its buttons while the message waits, and none below a newer message", async () => {
     openChat([said(1), notSentCard(2)]);
     expect(await screen.findByText(/^This chat was switched to Sample Two .* You can try again\.$/)).toBeInTheDocument();
@@ -283,6 +288,24 @@ describe("a card whose message was not sent, in the real thread", () => {
     openChat([said(1), notSentCard(2), said(3)]);
     expect(await screen.findByText("It was switched to your Personal account. Your message was not sent.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Use Sample Two" })).toBeNull();
+  });
+
+  it("drops the buttons and retry line behind a restart, timer or another run's failure, and keeps them behind its own run's failure", async () => {
+    for (const after of [
+      notice(3, "gateway-restart"),
+      notice(3, "timer-callback", { setBy: "person" }),
+      notice(3, "api-error", { runId: "run-9" }),
+    ]) {
+      openChat([said(1), notSentCard(2), after]);
+      expect(await screen.findByText("It was switched to your Personal account. Your message was not sent.")).toBeInTheDocument();
+      expect(screen.queryByText(/You can try again\./)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Use Sample Two" })).toBeNull();
+      cleanup();
+    }
+
+    openChat([said(1), notSentCard(2), notice(3, "gateway-restart", { runId: "run-1" })]);
+    expect(await screen.findByText(/^This chat was switched to Sample Two .* You can try again\.$/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use Sample Two" })).toBeInTheDocument();
   });
 });
 

@@ -70,8 +70,8 @@ function readAppRef(value: unknown): AppAddress | null {
 
 function readPageItemWhat(value: unknown): PageItemWhat | null {
   const what = record(value);
-  if (what.kind === "arc" && what.page === "dashboard") {
-    return { kind: "arc", page: "dashboard" };
+  if (what.kind === "arc" && (what.page === "board" || what.page === "dashboard")) {
+    return { kind: "arc", page: what.page };
   }
   if (what.kind === "app") {
     const ref = readAppRef(what.ref);

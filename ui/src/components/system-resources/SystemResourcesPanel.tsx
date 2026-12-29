@@ -20,7 +20,7 @@ const TIER_LABELS: Record<CgroupMode, string> = {
 /** Text tone for the headline numbers, driven by the SERVER pressure state. */
 function toneTextClass(tone: "ok" | "warn" | "bad"): string {
   if (tone === "bad") return "text-destructive";
-  if (tone === "warn") return "text-[hsl(var(--status-warn))]";
+  if (tone === "warn") return "text-[hsl(var(--tone-warning-fg))]";
   return "text-foreground";
 }
 
@@ -126,7 +126,7 @@ export function SystemResourcesPanel({
       </div>
 
       {stale && (
-        <div className="mx-3 mb-1.5 rounded-md border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] px-2.5 py-1.5 text-[11px] leading-snug text-[hsl(var(--status-warn))]">
+        <div className="mx-3 mb-1.5 rounded-md border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] px-2.5 py-1.5 text-[11px] leading-snug text-[hsl(var(--tone-warning-fg))]">
           Readings are stale: no fresh sample from the runtime.
         </div>
       )}

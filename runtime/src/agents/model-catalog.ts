@@ -611,7 +611,8 @@ export async function loadModelCatalog(params?: {
         const maker = !curatedStaticProvider && !canonicalRef ? discoveredMeta?.maker : undefined;
         const canonicalParts = canonicalRef ? splitCanonicalRef(canonicalRef) : undefined;
         const canonicalMeta = canonicalParts
-          ? metaByKey.get(`${canonicalParts.provider.toLowerCase()}::${canonicalParts.modelId.toLowerCase()}`)
+          ? (metaByKey.get(`${canonicalParts.provider.toLowerCase()}::${canonicalParts.modelId.toLowerCase()}`) ??
+            metaByKey.get(`${provider.toLowerCase()}::${canonicalParts.modelId.toLowerCase()}`))
           : undefined;
         // Display name: a REAL discovered name wins (operator-configured rows
         // like kilocode keep the registry's label); the curated or matched

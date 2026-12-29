@@ -25,12 +25,10 @@
 // clipped part (Tab to a link under the cut) opens the body so focus is never
 // on something nobody can see. Open or folded survives the row remounting while
 // the thread streams (`useStableToggle`, keyed by the caller).
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from "react";
 import { useStableToggle } from "@/components/assistant-ui/thread/disclosure";
+import { useSurfacePress } from "@/hooks/useSurfacePress";
 import { cn } from "@/lib/utils";
-
-/** A press on one of these inside the card is its own, never the card's open or close. */
-const OWN_PRESS = "a, button, input, textarea, select, summary, label, [role='button'], [role='link'], [contenteditable='true']";
 
 /** How much past the cut the body must run before it is folded, in lines. */
 const SLACK_LINES = 0.5;
@@ -96,29 +94,10 @@ export function ShowMoreClamp({
   const folded = cutPx !== null && !expanded;
 
   // A press anywhere on the card opens or folds it, while it can fold: not a
-  // press on its own links and buttons, and not the end of a drag that
-  // selected words to copy. The "Show more" and "Show less" buttons stay the
-  // keyboard's way in.
-  const foldable = cutPx !== null;
-  const toggleRef = useRef(toggle);
-  toggleRef.current = toggle;
-  useEffect(() => {
-    const surface = surfaceRef?.current ?? boxRef.current;
-    if (!surface || !foldable) return;
-    const onPress = (event: MouseEvent) => {
-      if (event.button !== 0 || event.defaultPrevented) return;
-      if (event.target instanceof Element && event.target.closest(OWN_PRESS)) return;
-      if ((window.getSelection?.()?.toString() ?? "") !== "") return;
-      toggleRef.current();
-    };
-    const cursor = surface.style.cursor;
-    surface.style.cursor = "pointer";
-    surface.addEventListener("click", onPress);
-    return () => {
-      surface.removeEventListener("click", onPress);
-      surface.style.cursor = cursor;
-    };
-  }, [surfaceRef, foldable]);
+  // press on its own links, buttons or scrollbars, and not the end of a drag
+  // that selected words or a swipe that scrolled. The "Show more" and "Show
+  // less" buttons stay the keyboard's way in.
+  useSurfacePress({ surfaceRef, fallbackRef: boxRef, enabled: cutPx !== null, onPress: toggle });
 
   const openOnHiddenFocus = (event: FocusEvent<HTMLDivElement>) => {
     const box = boxRef.current;

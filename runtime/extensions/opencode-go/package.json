@@ -2,7 +2,7 @@
   "name": "@1p-dev/opencode-go-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One OpenCode Go provider plugin",
+  "description": "OpenCode Go provider for Arc",
   "type": "module",
   "player-one": {
     "extensions": [

@@ -2,7 +2,7 @@
   "name": "@1p-dev/perplexity-plugin",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One Perplexity plugin",
+  "description": "Perplexity plugin for Arc",
   "type": "module",
   "player-one": {
     "extensions": [

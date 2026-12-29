@@ -16,11 +16,9 @@ import {
   type ProviderWriteSource,
   readProviders,
   setProviderEnabled,
+  SWITCH_ONLY_META_KEY,
   upsertProvider,
 } from "./store.js";
-
-/** On a row that exists only to hold the switch. A connect or an edit of the provider writes its own meta over it. */
-export const SWITCH_ONLY_META_KEY = "switchOnly";
 
 /** The rows that read as `id`, its own spelling and its aliases. */
 export function providerRowsOf(id: string): ProviderRecord[] {

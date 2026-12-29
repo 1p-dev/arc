@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { byDateThenId } from "./order.js";
 import { parseRecord, RECORD_SUMMARY_CHARS, recordIdOfFile } from "./parse.js";
 
 const DIVISION = "arc-runtime-000000000000";
@@ -49,12 +50,14 @@ const QUESTION = `# Does the list show compactions that failed?
 The list of past compactions reads the session's report list.
 `;
 
-function task(text: string, name = "T-fdded4e5b3bb-response-interrupted.md") {
-  return parseRecord({ kind: "task", division: DIVISION, file: `${DIVISION}/tasks/${name}`, name, text });
+const REF_DEC_28 = Date.UTC(2026, 11, 28, 12, 0, 0);
+
+function task(text: string, name = "T-fdded4e5b3bb-response-interrupted.md", now?: number) {
+  return parseRecord({ kind: "task", division: DIVISION, file: `${DIVISION}/tasks/${name}`, name, text, now });
 }
 
-function decision(text: string, name = "D-004d51d6b7c2-phase-2.md") {
-  return parseRecord({ kind: "decision", division: DIVISION, file: `${DIVISION}/decisions/${name}`, name, text });
+function decision(text: string, name = "D-004d51d6b7c2-phase-2.md", now?: number) {
+  return parseRecord({ kind: "decision", division: DIVISION, file: `${DIVISION}/decisions/${name}`, name, text, now });
 }
 
 describe("parseRecord: a task's header lines", () => {
@@ -106,6 +109,7 @@ describe("parseRecord: a task's header lines", () => {
     const item = task(
       "# Fix confirm-places mock\n\n**Status:** open\n**Part of:** [parent](T-1201-parent-task.md)\n**Replaced by:** T-261201-followup\n\nMock is missing an export.\n",
       "T-1201-confirm-places-test-mock-missing-store-export.md",
+      REF_DEC_28,
     );
     expect(item).toEqual({
       id: "T-1201-confirm-places-test-mock-missing-store-export",
@@ -114,7 +118,7 @@ describe("parseRecord: a task's header lines", () => {
       status: "open",
       owner: null,
       division: DIVISION,
-      date: null,
+      date: "2026-12-01",
       summary: "Mock is missing an export.",
       file: `${DIVISION}/tasks/T-1201-confirm-places-test-mock-missing-store-export.md`,
       partOf: "T-1201-parent-task",
@@ -185,5 +189,121 @@ describe("recordIdOfFile", () => {
     ["decision", "D-123456789012-x.md", "D-123456789012"],
   ] as const)("%s %s is %s", (kind, name, id) => {
     expect(recordIdOfFile(kind, name)).toBe(id);
+  });
+});
+
+describe("date parsing: word dates and file-name days", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ["24 Dec 2026, 18:10 UTC", "2026-12-24"],
+    ["7 December 2026, 18:12 UTC", "2026-12-07"],
+    ["Sat 26 Dec 2026, 01:40 UTC", "2026-12-26"],
+    ["Dec 24, 2026", "2026-12-24"],
+    ["24th Sept. 2026", "2026-09-24"],
+    ["30 Feb 2026", null],
+  ])("reads word date %s as %s", (dateLine, expected) => {
+    expect(decision(`# D\n\n**Date:** ${dateLine}\n`)?.date).toBe(expected);
+    expect(task(`# T\n\n**Raised:** ${dateLine}\n`)?.date).toBe(expected);
+  });
+
+  it("keeps a readable date line winning over the file name", () => {
+    expect(decision("# D\n\n**Date:** 2026-12-24\n", "D-1228-newer-name.md", REF_DEC_28)?.date).toBe("2026-12-24");
+    expect(decision("# D\n\n**Date:** 24 Dec 2026, 18:10 UTC\n", "D-1228-newer-name.md", REF_DEC_28)?.date).toBe(
+      "2026-12-24",
+    );
+  });
+
+  it("reads MMDD, letter-suffixed, 6-digit and 8-digit file-name days, and handles the new-year boundary", () => {
+    const jan2 = Date.UTC(2027, 0, 2, 12, 0, 0);
+    const dec31LateUtc = Date.UTC(2026, 11, 31, 23, 30, 0); // already 1 January an hour east of UTC
+    const dec29NextYear = Date.UTC(2027, 11, 29, 12, 0, 0);
+
+    // Dec 2026 record stays 2026-12-28 in Dec 2026 and in Jan 2027 (never jumps to Dec 2027).
+    expect(decision("# D\n", "D-1228-latest.md", REF_DEC_28)?.date).toBe("2026-12-28");
+    expect(decision("# D\n", "D-1228-latest.md", jan2)?.date).toBe("2026-12-28");
+    expect(decision("# D\n\n**Date:** not recorded\n", "D-1216c-letter.md", jan2)?.date).toBe("2026-12-16");
+    expect(decision("# D\n", "D-1228-latest.md", dec29NextYear)?.date).toBe("2027-12-28");
+
+    // January 2027 record stays 2027-01-01 (never lands in 2026), including in the last half hour of the year in UTC.
+    expect(decision("# D\n", "D-0101-new-year.md", jan2)?.date).toBe("2027-01-01");
+    expect(decision("# D\n", "D-0101-new-year.md", dec31LateUtc)?.date).toBe("2027-01-01");
+    expect(decision("# D\n", "D-1231-eve.md", dec31LateUtc)?.date).toBe("2026-12-31");
+
+    // 6-digit, 8-digit, ISO file names, MMDD followed by -MM-DD- slug, and leap days.
+    expect(decision("# D\n", "D-251125-six.md", jan2)?.date).toBe("2025-11-25");
+    expect(decision("# D\n", "D-20261228-eight.md", jan2)?.date).toBe("2026-12-28");
+    expect(task("# T\n", "T-2026-12-01-iso.md", jan2)?.date).toBe("2026-12-01");
+    expect(task("# T\n", "T-261228-six.md", jan2)?.date).toBe("2026-12-28");
+    expect(decision("# D\n", "D-1215-01-02-rollout.md", REF_DEC_28)?.date).toBe("2026-12-15");
+    expect(task("# T\n", "T-1201-02-03-steps.md", REF_DEC_28)?.date).toBe("2026-12-01");
+    expect(decision("# D\n", "D-0229-leap.md", REF_DEC_28)?.date).toBeNull();
+    expect(decision("# D\n", "D-0229-leap.md", Date.UTC(2028, 2, 1))?.date).toBe("2028-02-29");
+  });
+
+  it("anchors year-less file names to file mtime even when the clock is in a later year", () => {
+    vi.useFakeTimers();
+    const parseWithMtime = (name: string) =>
+      parseRecord({
+        kind: "decision",
+        division: DIVISION,
+        file: `${DIVISION}/decisions/${name}`,
+        name,
+        text: "# D\n",
+        stats: { mtimeMs: REF_DEC_28 },
+      })?.date;
+
+    for (const clock of [
+      Date.UTC(2027, 0, 15, 12, 0, 0),
+      Date.UTC(2027, 10, 20, 12, 0, 0),
+      Date.UTC(2027, 11, 29, 12, 0, 0),
+    ]) {
+      vi.setSystemTime(clock);
+      expect(parseWithMtime("D-1228-latest.md"), String(clock)).toBe("2026-12-28");
+      expect(parseWithMtime("D-0105-early.md"), String(clock)).toBe("2026-01-05");
+      expect(parseWithMtime("D-1115-fall.md"), String(clock)).toBe("2026-11-15");
+    }
+  });
+
+  it("rejects impossible, future, non-20xx and hex-id file names, and sorts newly dated records ahead of older ones with undated last", () => {
+    for (const bad of [
+      "D-9999-bad.md",
+      "D-0230-bad.md",
+      "D-1301-bad.md",
+      "D-0010-bad.md",
+      "D-99991231-far-future.md",
+      "D-991231-far-future.md",
+      "D-2099-12-31-far-future.md",
+      "D-2027-01-02-too-far-ahead.md",
+      "D-270102-six-future.md",
+      "D-20270102-eight-future.md",
+      "D-1999-12-31-old.md",
+      "D-123456789012-twelve-digits.md",
+      "D-20261228abcd-twelve-hex.md",
+      "D-1228ab-six-hex.md",
+    ]) {
+      expect(decision("# D\n", bad, REF_DEC_28)?.date, bad).toBeNull();
+    }
+    expect(task("# T\n", "T-1a2b3c4d5e6f-hex.md", REF_DEC_28)?.date).toBeNull();
+    expect(task("# T\n", "T-123456789012-digits.md", REF_DEC_28)?.date).toBeNull();
+
+    const rows = [
+      decision("# Future 8-digit\n", "D-99991231-far-future.md", REF_DEC_28)!,
+      decision("# Future 6-digit\n", "D-991231-far-future.md", REF_DEC_28)!,
+      decision("# Undated\n\n**Date:** not recorded\n", "D-0a1b2c3d4e5f-undated.md", REF_DEC_28)!,
+      decision("# Older ISO\n\n**Date:** 2026-12-24\n", "D-111111111111-older.md", REF_DEC_28)!,
+      decision("# Word date\n\n**Date:** 26 Dec 2026, 01:40 UTC\n", "D-222222222222-words.md", REF_DEC_28)!,
+      decision("# Name date\n", "D-1228-newest.md", REF_DEC_28)!,
+    ].toSorted(byDateThenId);
+    expect(rows.map((r) => [r.title, r.date])).toEqual([
+      ["Name date", "2026-12-28"],
+      ["Word date", "2026-12-26"],
+      ["Older ISO", "2026-12-24"],
+      ["Undated", null],
+      ["Future 6-digit", null],
+      ["Future 8-digit", null],
+    ]);
   });
 });

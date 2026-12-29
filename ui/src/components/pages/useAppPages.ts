@@ -72,6 +72,7 @@ export function useAppPages() {
       lastPagesSnapshot = pages;
       queryClient.setQueryData(appsPagesQueryKey, pages);
       void queryClient.invalidateQueries({ queryKey: appsKeys.menu });
+      void queryClient.invalidateQueries({ queryKey: appsKeys.rail });
     },
     [queryClient],
   );

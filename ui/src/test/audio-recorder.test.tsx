@@ -146,18 +146,16 @@ describe("AudioRecorder mode controls", () => {
     // recorder too (the phase here is pinned to "recording", so it counts).
     expect(recorderControls.pause).toHaveBeenCalledTimes(3);
     // The dialog is fixed-centred; on a short viewport it scrolls instead of clipping.
-    expect(screen.getByTestId("voice-options-dialog")).toHaveClass(
-      "max-h-[calc(100dvh-2rem)]",
-      "overflow-y-auto",
-      "overscroll-contain",
-    );
+    const optionsDialog = screen.getByTestId("voice-options-dialog");
+    expect(optionsDialog).toHaveClass("max-h-[calc(100dvh-2rem)]");
+    expect(optionsDialog.querySelector(".overflow-y-auto")).toHaveClass("scrollbar-none", "overscroll-contain");
     const speakBack = screen.getByRole("checkbox", { name: "Speak back" });
     const continueListening = screen.getByRole("checkbox", { name: "Continue listening" });
     const auto = screen.getByRole("checkbox", { name: "Auto send" });
     expect(speakBack).toBeChecked();
     expect(continueListening).toBeChecked();
     expect(auto).not.toBeChecked();
-    expect(auto).toHaveClass("border-input");
+    expect(auto).toHaveClass("border-[hsl(var(--switch-off))]");
     expect(screen.queryByRole("group", { name: "Pause before sending" }))
       .not.toBeInTheDocument();
 
@@ -795,6 +793,88 @@ describe("AudioRecorder mode controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Voice options" }));
     expect(screen.getByRole("checkbox", { name: "Continue listening" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Send recording", hidden: true })).toBeDisabled();
+  });
+
+  it("shows the Sending… Tap to cancel sign during a voice-note pause and pauses without sending on tap", () => {
+    const recorderControls = controls();
+    recorderControls.cancelAutoSendCountdown = vi.fn(async () => {});
+    const onSend = vi.fn();
+
+    const { rerender } = render(
+      <AudioRecorder
+        {...defaultInputDeviceProps}
+        state={{
+          phase: "recording",
+          elapsed: 4,
+          waveform: null,
+          streaming: false,
+          autoSendCountdownActive: true,
+        }}
+        controls={recorderControls}
+        onSend={onSend}
+        onCancel={vi.fn()}
+        sendDisabled={false}
+        speakBackEnabled={false}
+        speakBackPending={false}
+        onSpeakBackChange={vi.fn()}
+        continueListeningEnabled={false}
+        onContinueListeningChange={vi.fn()}
+        autoSubmitEnabled
+        onAutoSubmitChange={vi.fn()}
+        autoSubmitSensitivity="balanced"
+        onAutoSubmitSensitivityChange={vi.fn()}
+      />,
+    );
+
+    const sign = screen.getByTestId("recorder-sending-countdown");
+    expect(sign).toHaveTextContent("Sending…");
+    expect(sign).toHaveTextContent("Tap to cancel");
+    expect(sign).toHaveClass("whitespace-nowrap");
+    const status = screen.getByRole("status");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status).toHaveTextContent("Sending…");
+    // The hidden elapsed timer hides immediately and is hidden from screen readers.
+    const elapsed = screen.getByTestId("recorder-elapsed");
+    expect(elapsed).toHaveAttribute("aria-hidden", "true");
+    expect(elapsed.style.transition).toContain("opacity 0s");
+    // The overlay lets taps on the bars beside the sign reach the meter to pause.
+    expect(sign.parentElement).toHaveClass("pointer-events-none");
+    expect(sign).toHaveClass("pointer-events-auto");
+
+    fireEvent.click(screen.getByTestId("recorder-meter"));
+    expect(recorderControls.pause).toHaveBeenCalledOnce();
+    expect(onSend).not.toHaveBeenCalled();
+
+    fireEvent.click(sign);
+    expect(recorderControls.cancelAutoSendCountdown).toHaveBeenCalledOnce();
+    expect(onSend).not.toHaveBeenCalled();
+
+    rerender(
+      <AudioRecorder
+        {...defaultInputDeviceProps}
+        state={{
+          phase: "recording",
+          elapsed: 4,
+          waveform: null,
+          streaming: false,
+          autoSendCountdownActive: false,
+        }}
+        controls={recorderControls}
+        onSend={onSend}
+        onCancel={vi.fn()}
+        sendDisabled={false}
+        speakBackEnabled={false}
+        speakBackPending={false}
+        onSpeakBackChange={vi.fn()}
+        continueListeningEnabled={false}
+        onContinueListeningChange={vi.fn()}
+        autoSubmitEnabled
+        onAutoSubmitChange={vi.fn()}
+        autoSubmitSensitivity="balanced"
+        onAutoSubmitSensitivityChange={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId("recorder-sending-countdown")).not.toBeInTheDocument();
   });
 });
 

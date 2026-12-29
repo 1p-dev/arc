@@ -1,5 +1,7 @@
 /** @vitest-environment jsdom */
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -54,6 +56,14 @@ function pointerMove(x: number, y: number, pointerType = "mouse") {
   Object.defineProperty(event, "pointerType", { value: pointerType });
   act(() => {
     document.dispatchEvent(event);
+  });
+}
+
+function pointerOut(target: EventTarget, relatedTarget: EventTarget | null, pointerType = "mouse") {
+  const event = new MouseEvent("pointerout", { bubbles: true, relatedTarget });
+  Object.defineProperty(event, "pointerType", { value: pointerType });
+  act(() => {
+    target.dispatchEvent(event);
   });
 }
 
@@ -112,6 +122,7 @@ describe("useSidebarPeek", () => {
   afterEach(() => {
     vi.useRealTimers();
     document.body.replaceChildren();
+    delete document.documentElement.dataset.sidebarPeekShield;
     delete (document as { visibilityState?: unknown }).visibilityState;
   });
 
@@ -201,6 +212,139 @@ describe("useSidebarPeek", () => {
     pointerMove(600, 300);
     advance(PEEK_CLOSE_MS);
     expect(result.current.peeking).toBe(false);
+  });
+
+  it("closes after the grace when the pointer leaves into an open tab frame, unless it returns, focus is inside, or a menu holds it", () => {
+    const { result, aside, icon } = mountPeek();
+    const button = document.createElement("button");
+    button.setAttribute("aria-haspopup", "menu");
+    aside.append(button);
+    const iframe = document.createElement("iframe");
+    document.body.append(iframe);
+
+    // Leaving directly onto an iframe or out of the document closes after PEEK_CLOSE_MS.
+    for (const next of [null, iframe]) {
+      openByDwell();
+      pointerMove(200, 300);
+      pointerOut(aside, next);
+      advance(PEEK_CLOSE_MS - 1);
+      expect(result.current.peeking).toBe(true);
+      advance(1);
+      expect(result.current.peeking).toBe(false);
+    }
+
+    // Returning within PEEK_CLOSE_MS cancels the close.
+    openByDwell();
+    pointerOut(aside, null);
+    advance(PEEK_CLOSE_MS - 1);
+    pointerMove(200, 300);
+    advance(1000);
+    expect(result.current.peeking).toBe(true);
+
+    // Keyboard focus inside holds the float open even when the pointer enters a tab frame.
+    button.focus();
+    pointerOut(aside, iframe);
+    advance(1000);
+    expect(result.current.peeking).toBe(true);
+    button.blur();
+
+    // A menu press in float-only mode holds it open even when the pointer enters a tab frame.
+    act(() => result.current.requestHide());
+    pointerDown(button);
+    pointerOut(aside, null);
+    advance(1000);
+    expect(result.current.peeking).toBe(true);
+
+    // Leaving the icon straight into a frame before PEEK_OPEN_MS cancels the dwell.
+    act(() => result.current.setPeeking(false));
+    pointerMove(20, 20);
+    advance(PEEK_OPEN_MS - 1);
+    pointerOut(icon, iframe);
+    advance(1000);
+    expect(result.current.peeking).toBe(false);
+
+    // Touch pointerout is ignored.
+    openByDwell();
+    pointerOut(aside, null, "touch");
+    advance(1000);
+    expect(result.current.peeking).toBe(true);
+  });
+
+  it("shields iframes while watching for leave, lifts the shield immediately when leaving or holding, and stays open over a portalled menu", () => {
+    const css = readFileSync(path.resolve(__dirname, "../index.css"), "utf8");
+    expect(css).toMatch(/html\[data-sidebar-peek-shield\]\s+iframe\s*\{[^}]*pointer-events:\s*none\s*!important/);
+
+    const { result, aside, unmount } = mountPeek();
+    const button = document.createElement("button");
+    button.setAttribute("aria-haspopup", "menu");
+    aside.append(button);
+    const menu = document.createElement("div");
+    menu.setAttribute("role", "menu");
+    const menuItem = document.createElement("div");
+    menu.append(menuItem);
+    document.body.append(menu);
+
+    const shielded = () => document.documentElement.hasAttribute("data-sidebar-peek-shield");
+    expect(shielded()).toBe(false);
+
+    // Resting on the icon arms the shield during the dwell so leaving straight onto an OOPIF cancels it.
+    pointerMove(20, 20);
+    expect(shielded()).toBe(true);
+    pointerMove(600, 300);
+    expect(shielded()).toBe(false);
+    advance(PEEK_OPEN_MS + 100);
+    expect(result.current.peeking).toBe(false);
+
+    // Once open, the shield is on so moving onto any out-of-process iframe reaches the parent document.
+    openByDwell();
+    expect(shielded()).toBe(true);
+
+    // Moving onto a portalled menu opened from the sidebar/ribbon keeps the float open and keeps the shield armed.
+    const moveOverMenu = new MouseEvent("pointermove", { clientX: 500, clientY: 200, bubbles: true });
+    Object.defineProperty(moveOverMenu, "pointerType", { value: "mouse" });
+    act(() => {
+      menuItem.dispatchEvent(moveOverMenu);
+    });
+    advance(PEEK_CLOSE_MS + 100);
+    expect(result.current.peeking).toBe(true);
+    expect(shielded()).toBe(true);
+
+    // The very first move off the sidebar/menu arms the close timer and lifts the shield immediately so clicks in the frame work.
+    pointerMove(600, 300);
+    expect(shielded()).toBe(false);
+    advance(PEEK_CLOSE_MS - 1);
+    expect(result.current.peeking).toBe(true);
+
+    // Returning in time cancels the close and re-arms the shield.
+    pointerMove(100, 300);
+    expect(shielded()).toBe(true);
+    advance(1000);
+    expect(result.current.peeking).toBe(true);
+
+    // Keyboard focus inside lifts the shield so the user can click straight into a tab frame.
+    act(() => {
+      button.focus();
+      button.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    });
+    expect(shielded()).toBe(false);
+    act(() => {
+      button.blur();
+    });
+    pointerMove(100, 300);
+    expect(shielded()).toBe(true);
+
+    // Holding the float open for a menu in float-only mode lifts the shield too.
+    act(() => result.current.requestHide());
+    pointerDown(button);
+    expect(shielded()).toBe(false);
+
+    // Closing externally and opening externally (e.g. SidebarToggle click) stay in sync; unmount clears the shield.
+    act(() => result.current.setPeeking(false));
+    expect(shielded()).toBe(false);
+    act(() => result.current.setPeeking(true));
+    expect(shielded()).toBe(true);
+    unmount();
+    expect(shielded()).toBe(false);
   });
 
   it("changes state exactly once each way per cycle: no flap", () => {

@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { scheduledJobsOfRun } from "../../cron/scheduled-lineage.js";
+import { parentLineageOf, scheduledJobsOfRun, timerCallbackLineageOfRun } from "../../cron/scheduled-lineage.js";
 import type { CronJob } from "../../cron/types.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
@@ -365,6 +365,7 @@ describe("a scheduled job's turn drives a harness only when the operator or an o
         deps,
       );
       expect(refusal).toContain("more scheduled jobs than can be judged");
+      expect(refusal).toContain("Start a fresh turn from the operator");
       expect(deps.readJob).not.toHaveBeenCalled();
     });
 
@@ -666,5 +667,299 @@ describe("a job one of this installation's own trusted agents made", () => {
       { ...rest, makerIsOwnAgent: (sessionKey) => insideSessionPassesOn(sessionKey) },
     );
     expect(refusal).toContain("is not one of this installation's own trusted agents");
+  });
+});
+
+describe("long chains of timers from an own agent", () => {
+  const PLAN_OWNER = "agent:manager:subagent:a2a-plan-owner";
+  const LEAD = "agent:arc-manager:subagent:a2a-lead";
+
+  function chainTimer(id: string, makerSessionKey: string, settingTurn: TurnOrigin | undefined): CronJob {
+    return job({
+      id,
+      deleteAfterRun: true,
+      schedule: { kind: "at", at: "2026-12-26T00:00:00Z" },
+      sessionKey: makerSessionKey,
+      sessionTarget: `session:${makerSessionKey}`,
+      makerSessionKey,
+      ...(settingTurn ? parentLineageOf(settingTurn) : {}),
+      payload: {
+        kind: "sessionInput",
+        systemMessage: "Check next step.",
+        uiMessage: "Check",
+        maxRuns: 1,
+      },
+    });
+  }
+
+  function runTimerTurn(fired: CronJob): TurnOrigin {
+    const callbackLineage = timerCallbackLineageOfRun(fired);
+    const callback = timerCallbackScheduledJobs({
+      timerId: fired.id,
+      ...(callbackLineage.parentJobs?.length ? { parentJobs: callbackLineage.parentJobs } : {}),
+      scheduledJobMakers: callbackLineage.scheduledJobMakers,
+    });
+    return { origin: "operator", passedOn: false, ...callback };
+  }
+
+  it("lets a 60-timer chain from one own agent drive a harness directly and via a lead one hop on", async () => {
+    let currentTurn: TurnOrigin | undefined;
+    for (let step = 1; step <= 60; step += 1) {
+      const fired = chainTimer(`timer-${step}`, PLAN_OWNER, currentTurn);
+      currentTurn = runTimerTurn(fired);
+    }
+    expect(currentTurn?.scheduledJobs).toEqual(["timer-60"]);
+
+    const deps = depsFor(undefined);
+    const toLead: InputProvenance = {
+      kind: "inter_session",
+      sourceSessionKey: PLAN_OWNER,
+      sourceTool: "teammate",
+      ...turnProvenanceStamp(currentTurn),
+    };
+    const leadsTurn: TurnOrigin = {
+      origin: toLead.origin,
+      passedOn: true,
+      ...mergeScheduledJobsCarriers(toLead),
+    };
+    const toHarness: InputProvenance = {
+      kind: "inter_session",
+      sourceSessionKey: LEAD,
+      sourceTool: "teammate",
+      ...turnProvenanceStamp(leadsTurn),
+    };
+    expect(
+      await scheduledHarnessTurnRefusal(
+        { sessionKey: HARNESS, origin: leadsTurn, inputProvenance: toHarness, cfg },
+        deps,
+      ),
+    ).toBeUndefined();
+    expect(deps.readJob).not.toHaveBeenCalled();
+    expect(deps.makerIsOwnAgent).toHaveBeenCalledWith(PLAN_OWNER);
+  });
+
+  it("self-heals a stored timer already carrying MAX_TURN_SCHEDULED_JOBS same-maker parents when it fires", async () => {
+    const priorIds = Array.from({ length: MAX_TURN_SCHEDULED_JOBS }, (_, index) => `old-${index + 1}`);
+    const priorMakers = Object.fromEntries(
+      priorIds.map((id) => [id, { makerSessionKey: PLAN_OWNER, timer: true as const }]),
+    );
+    const fired = job({
+      id: "timer-17",
+      makerSessionKey: PLAN_OWNER,
+      parentJobs: priorIds,
+      parentJobMakers: priorMakers,
+      payload: { kind: "sessionInput", systemMessage: "Next", uiMessage: "Next", maxRuns: 1 },
+    });
+    const turn = runTimerTurn(fired);
+    expect(turn.scheduledJobs).toEqual(["timer-17"]);
+    expect(
+      await scheduledHarnessTurnRefusal(
+        {
+          sessionKey: HARNESS,
+          origin: turn,
+          inputProvenance: { kind: "inter_session", sourceSessionKey: PLAN_OWNER, ...turnProvenanceStamp(turn) },
+          cfg,
+        },
+        depsFor(undefined),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("keeps an already-overflowed 17-parent stored timer overflowed and refused when fired", async () => {
+    const overflowSameIds = Array.from({ length: MAX_TURN_SCHEDULED_JOBS + 1 }, (_, index) => `old-${index + 1}`);
+    const overflowSameMakers = Object.fromEntries(
+      overflowSameIds.map((id) => [id, { makerSessionKey: PLAN_OWNER, timer: true as const }]),
+    );
+    const firedSame = job({
+      id: "timer-18",
+      makerSessionKey: PLAN_OWNER,
+      parentJobs: overflowSameIds,
+      parentJobMakers: overflowSameMakers,
+      payload: { kind: "sessionInput", systemMessage: "Next", uiMessage: "Next", maxRuns: 1 },
+    });
+    const sameTurn = runTimerTurn(firedSame);
+    expect(sameTurn.scheduledJobs).toHaveLength(MAX_TURN_SCHEDULED_JOBS + 1);
+    const sameRefusal = await scheduledHarnessTurnRefusal(
+      { sessionKey: HARNESS, origin: sameTurn, cfg },
+      depsFor(undefined),
+    );
+    expect(sameRefusal).toContain("more scheduled jobs than can be judged");
+    expect(sameRefusal).toContain("Start a fresh turn from the operator");
+
+    const overflowUnstampedIds = [
+      ...Array.from({ length: MAX_TURN_SCHEDULED_JOBS }, (_, index) => `in-${index + 1}`),
+      "unstamped-17",
+    ];
+    const firedUnstamped = job({
+      id: "timer-19",
+      makerSessionKey: PLAN_OWNER,
+      parentJobs: overflowUnstampedIds,
+      parentJobMakers: Object.fromEntries(
+        overflowUnstampedIds
+          .slice(0, MAX_TURN_SCHEDULED_JOBS)
+          .map((id) => [id, { makerSessionKey: PLAN_OWNER, timer: true as const }]),
+      ),
+      payload: { kind: "sessionInput", systemMessage: "Next", uiMessage: "Next", maxRuns: 1 },
+    });
+    const unstampedTurn = runTimerTurn(firedUnstamped);
+    expect(unstampedTurn.scheduledJobs).toHaveLength(MAX_TURN_SCHEDULED_JOBS + 1);
+    const unstampedRefusal = await scheduledHarnessTurnRefusal(
+      { sessionKey: HARNESS, origin: unstampedTurn, cfg },
+      depsFor(undefined),
+    );
+    expect(unstampedRefusal).toContain("more scheduled jobs than can be judged");
+    expect(unstampedRefusal).toContain("Start a fresh turn from the operator");
+  });
+
+  it("keeps mixed, unstamped, empty-stamped, and malformed timer lineages uncollapsed and refused", async () => {
+    const OUTSIDE = "agent:helper:main";
+    // Mixed inside + outside stays uncollapsed and refused.
+    let mixedTurn: TurnOrigin | undefined = runTimerTurn(chainTimer("timer-0", OUTSIDE, undefined));
+    for (let step = 1; step <= 4; step += 1) {
+      mixedTurn = runTimerTurn(chainTimer(`timer-${step}`, PLAN_OWNER, mixedTurn));
+    }
+    expect(mixedTurn.scheduledJobs).toEqual(["timer-4", "timer-3", "timer-2", "timer-1", "timer-0"]);
+    const outsideRefusal = await scheduledHarnessTurnRefusal(
+      {
+        sessionKey: HARNESS,
+        origin: mixedTurn,
+        inputProvenance: { kind: "inter_session", sourceSessionKey: PLAN_OWNER, ...turnProvenanceStamp(mixedTurn) },
+        cfg,
+      },
+      depsFor(undefined, { makerIsOwnAgent: vi.fn((sessionKey: string) => sessionKey === PLAN_OWNER) }),
+    );
+    expect(outsideRefusal).toContain("is not one of this installation's own trusted agents");
+
+    // Unstamped parent stays uncollapsed and refused when the job is gone.
+    const withUnstamped = job({
+      id: "timer-u",
+      makerSessionKey: PLAN_OWNER,
+      parentJobs: ["timer-prev", "legacy-unstamped"],
+      parentJobMakers: { "timer-prev": { makerSessionKey: PLAN_OWNER, timer: true } },
+      payload: { kind: "sessionInput", systemMessage: "Next", uiMessage: "Next", maxRuns: 1 },
+    });
+    const unstampedTurn = runTimerTurn(withUnstamped);
+    expect(unstampedTurn.scheduledJobs).toEqual(["timer-u", "timer-prev", "legacy-unstamped"]);
+    expect(
+      await scheduledHarnessTurnRefusal({ sessionKey: HARNESS, origin: unstampedTurn, cfg }, depsFor(undefined)),
+    ).toContain("could not be found");
+
+    // Empty-stamped parent stays uncollapsed and refused as no-maker.
+    const withEmpty = job({
+      id: "timer-e",
+      makerSessionKey: PLAN_OWNER,
+      parentJobs: ["timer-prev", "empty-parent"],
+      parentJobMakers: {
+        "timer-prev": { makerSessionKey: PLAN_OWNER, timer: true },
+        "empty-parent": {},
+      },
+      payload: { kind: "sessionInput", systemMessage: "Next", uiMessage: "Next", maxRuns: 1 },
+    });
+    const emptyTurn = runTimerTurn(withEmpty);
+    expect(emptyTurn.scheduledJobs).toEqual(["timer-e", "timer-prev", "empty-parent"]);
+    expect(
+      await scheduledHarnessTurnRefusal({ sessionKey: HARNESS, origin: emptyTurn, cfg }, depsFor(undefined)),
+    ).toContain("records no maker");
+
+    // Non-timer parent and malformed/disputed parentJobMakers stay uncollapsed.
+    const withNonTimer = job({
+      id: "timer-m",
+      makerSessionKey: PLAN_OWNER,
+      parentJobs: ["non-timer-parent"],
+      parentJobMakers: { "non-timer-parent": { makerSessionKey: PLAN_OWNER } },
+      payload: { kind: "sessionInput", systemMessage: "Next", uiMessage: "Next", maxRuns: 1 },
+    });
+    expect(runTimerTurn(withNonTimer).scheduledJobs).toEqual(["timer-m", "non-timer-parent"]);
+
+    const withDisputedKeys = job({
+      id: "timer-d",
+      makerSessionKey: PLAN_OWNER,
+      parentJobs: ["timer-prev"],
+      parentJobMakers: {
+        "timer-prev": { makerSessionKey: PLAN_OWNER, timer: true },
+        "TIMER-PREV": { makerSessionKey: OUTSIDE, timer: true },
+      },
+      payload: { kind: "sessionInput", systemMessage: "Next", uiMessage: "Next", maxRuns: 1 },
+    });
+    expect(runTimerTurn(withDisputedKeys).scheduledJobs).toEqual(["timer-d", "timer-prev"]);
+
+    const withExtraStampField = job({
+      id: "timer-x",
+      makerSessionKey: PLAN_OWNER,
+      parentJobs: ["timer-prev"],
+      parentJobMakers: {
+        "timer-prev": { makerSessionKey: PLAN_OWNER, timer: true, extra: true } as unknown as {
+          makerSessionKey: string;
+          timer: true;
+        },
+      },
+      payload: { kind: "sessionInput", systemMessage: "Next", uiMessage: "Next", maxRuns: 1 },
+    });
+    expect(runTimerTurn(withExtraStampField).scheduledJobs).toEqual(["timer-x", "timer-prev"]);
+  });
+
+  it("refuses a malformed timer-callback whose timerId stamp lacks timer: true when carrying a non-timer parent", async () => {
+    const refusal = await scheduledHarnessTurnRefusal(
+      {
+        sessionKey: HARNESS,
+        origin: { origin: "operator", passedOn: false },
+        systemEntries: [
+          {
+            type: "timer-callback",
+            data: {
+              timerId: "t-1",
+              parentJobs: ["c-1"],
+              scheduledJobMakers: {
+                "t-1": { makerSessionKey: HARNESS },
+                "c-1": { makerSessionKey: HARNESS },
+              },
+            },
+          },
+        ],
+        cfg,
+      },
+      depsFor(undefined, { makerIsOwnAgent: vi.fn(() => false) }),
+    );
+    expect(refusal).toContain("is not one of this installation's own trusted agents");
+
+    const sandboxRefusal = await scheduledHarnessTurnRefusal(
+      {
+        sessionKey: HARNESS,
+        origin: { origin: "operator", passedOn: false },
+        systemEntries: [
+          {
+            type: "timer-callback",
+            data: {
+              timerId: "t-1",
+              parentJobs: ["c-1"],
+              scheduledJobMakers: {
+                "t-1": { makerSessionKey: HARNESS },
+                "c-1": { makerSessionKey: HARNESS },
+              },
+            },
+          },
+        ],
+        cfg,
+      },
+      depsFor(undefined, { isSessionSandboxed: vi.fn(async () => true) }),
+    );
+    expect(sandboxRefusal).toContain("is sandboxed");
+  });
+
+  it("still refuses when more than MAX_TURN_SCHEDULED_JOBS distinct makers are carried", async () => {
+    const distinctIds = Array.from({ length: MAX_TURN_SCHEDULED_JOBS + 1 }, (_, index) => `maker-${index}`);
+    const distinctMakers = Object.fromEntries(
+      distinctIds.map((id, index) => [id, { makerSessionKey: `agent:own-${index}:main`, timer: true as const }]),
+    );
+    const refusal = await scheduledHarnessTurnRefusal(
+      {
+        sessionKey: HARNESS,
+        origin: { origin: "operator", passedOn: true, scheduledJobs: distinctIds, scheduledJobMakers: distinctMakers },
+        cfg,
+      },
+      depsFor(undefined),
+    );
+    expect(refusal).toContain("more scheduled jobs than can be judged");
+    expect(refusal).toContain("Start a fresh turn from the operator");
   });
 });

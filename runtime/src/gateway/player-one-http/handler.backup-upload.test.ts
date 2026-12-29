@@ -21,16 +21,31 @@ import {
   orchestrationDataDir,
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
-import { jobsHttpHandler } from "./handler.js";
+import { setProcessPlayerOneAuthServiceForTest } from "../player-one-auth-process.js";
+import { createPlayerOneAuthService, type PlayerOneAuthService } from "../player-one-auth-service.js";
+import { invalidateDeviceTokenCache, jobsHttpHandler } from "./handler.js";
 
 const RUNTIME_TOKEN = "runtime-shared-token-for-backup-tests"; // secret-scan-ok: test fixture
+const ADMIN_PASSWORD = "backup-upload-admin-password-42"; // secret-scan-ok: test fixture
 const ADMIN = { id: "device-admin", token: "device-admin-token-0123456789" }; // secret-scan-ok: test fixture
+const OIDC_ADMIN = { id: "device-oidc-admin", token: "device-oidc-admin-token-012345" }; // secret-scan-ok: test fixture
+const OIDC_MEMBER = { id: "device-oidc-member", token: "device-oidc-member-token-01234" }; // secret-scan-ok: test fixture
+const MEMBER = { id: "device-member", token: "device-member-token-0123456789" }; // secret-scan-ok: test fixture
+const PLATFORM_PHONE = { id: "device-phone", token: "device-phone-token-0123456789" }; // secret-scan-ok: test fixture
+const UNSIGNED_PHONE = { id: "device-qr-phone", token: "device-qr-phone-token-01234567" }; // secret-scan-ok: test fixture
 const WRITER = { id: "device-writer", token: "device-writer-token-0123456789" }; // secret-scan-ok: test fixture
 
 let stateDir = "";
+let authDir = "";
+let authService: PlayerOneAuthService | undefined;
 const previous: Record<string, string | undefined> = {};
 
-function pairedDevice(id: string, token: string, scopes: string[]) {
+function pairedDevice(
+  id: string,
+  token: string,
+  scopes: string[],
+  extra?: { platformSignIn?: { deviceId: string; subject: string } },
+) {
   return {
     deviceId: id,
     publicKey: `${id}-key`,
@@ -38,6 +53,7 @@ function pairedDevice(id: string, token: string, scopes: string[]) {
     roles: ["operator"],
     scopes,
     tokens: { operator: { token, role: "operator", scopes, createdAtMs: 1 } },
+    ...(extra?.platformSignIn ? { platformSignIn: extra.platformSignIn } : {}),
     createdAtMs: 1,
     approvedAtMs: 1,
   };
@@ -104,6 +120,28 @@ beforeAll(() => {
     path.join(stateDir, "devices", "paired.json"),
     JSON.stringify({
       [ADMIN.id]: pairedDevice(ADMIN.id, ADMIN.token, ["operator.admin", "operator.read", "operator.write"]),
+      [OIDC_ADMIN.id]: pairedDevice(OIDC_ADMIN.id, OIDC_ADMIN.token, [
+        "operator.admin",
+        "operator.read",
+        "operator.write",
+      ]),
+      [OIDC_MEMBER.id]: pairedDevice(OIDC_MEMBER.id, OIDC_MEMBER.token, [
+        "operator.admin",
+        "operator.read",
+        "operator.write",
+      ]),
+      [MEMBER.id]: pairedDevice(MEMBER.id, MEMBER.token, ["operator.admin", "operator.read", "operator.write"]),
+      [PLATFORM_PHONE.id]: pairedDevice(
+        PLATFORM_PHONE.id,
+        PLATFORM_PHONE.token,
+        ["operator.admin", "operator.read", "operator.write"],
+        { platformSignIn: { deviceId: "platform-phone-1", subject: "sub-admin" } },
+      ),
+      [UNSIGNED_PHONE.id]: pairedDevice(UNSIGNED_PHONE.id, UNSIGNED_PHONE.token, [
+        "operator.admin",
+        "operator.read",
+        "operator.write",
+      ]),
       [WRITER.id]: pairedDevice(WRITER.id, WRITER.token, ["operator.read", "operator.write"]),
     }),
   );
@@ -113,16 +151,54 @@ afterAll(() => {
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   for (const name of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_GATEWAY_TOKEN"]) {
     previous[name] = process.env[name];
   }
   process.env.PLAYER_ONE_STATE_DIR = stateDir;
   process.env.PLAYER_ONE_GATEWAY_TOKEN = RUNTIME_TOKEN; // secret-scan-ok: test fixture
+  invalidateDeviceTokenCache();
   setOrchestrationDbPathForTests(path.join(stateDir, "jobs", "orchestration.db"));
+  authDir = fs.mkdtempSync(path.join(stateDir, "auth-"));
+  authService = await createPlayerOneAuthService({
+    env: {},
+    seedUsername: "admin",
+    seedPassword: ADMIN_PASSWORD,
+    deviceBootstrapBaseDir: authDir,
+  });
+  expect(await authService.login("admin", ADMIN_PASSWORD, ADMIN.id)).not.toBeNull();
+  // Bind the platform-token device to an admin session as well so its 403 proves the platformSignIn check.
+  expect(await authService.login("admin", ADMIN_PASSWORD, PLATFORM_PHONE.id)).not.toBeNull();
+  expect(authService.getUserByDeviceId(PLATFORM_PHONE.id)?.role).toBe("admin");
+  const member = await authService.createUser("member", ADMIN_PASSWORD);
+  expect(member?.role).toBe("user");
+  expect(await authService.login("member", ADMIN_PASSWORD, MEMBER.id)).not.toBeNull();
+  const oidcAdmin = authService.upsertPlatformUser({ sub: "sub-admin", email: "admin@example.com", appRole: "admin" });
+  expect(oidcAdmin?.role).toBe("admin");
+  authService.generateToken(oidcAdmin!, OIDC_ADMIN.id, {
+    platform: { refreshToken: "rt-admin", idToken: "id-admin", accessTokenExpiresAtMs: Date.now() + 300_000 }, // secret-scan-ok: test fixture
+  });
+  const oidcMember = authService.upsertPlatformUser({
+    sub: "sub-member",
+    email: "member@example.com",
+    appRole: "user",
+  });
+  expect(oidcMember?.role).toBe("user");
+  authService.generateToken(oidcMember!, OIDC_MEMBER.id, {
+    platform: { refreshToken: "rt-member", idToken: "id-member", accessTokenExpiresAtMs: Date.now() + 300_000 }, // secret-scan-ok: test fixture
+  });
+  setProcessPlayerOneAuthServiceForTest(authService);
 });
 
-afterEach(() => {
+afterEach(async () => {
+  setProcessPlayerOneAuthServiceForTest(undefined);
+  await authService?.whenSessionsPersisted();
+  authService = undefined;
+  if (authDir) {
+    fs.rmSync(authDir, { recursive: true, force: true });
+    authDir = "";
+  }
+  invalidateDeviceTokenCache();
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
   for (const [name, value] of Object.entries(previous)) {
@@ -135,12 +211,18 @@ afterEach(() => {
 });
 
 describe("a backup part's upload", () => {
-  it("needs operator.admin on the device token, in the Authorization header", async () => {
+  it("needs a signed-in admin browser device token with operator.admin, or the shared runtime token", async () => {
     const importId = createImportRecord("operator").id;
     expect((await startPart(importId, bearer(WRITER.token))).status).toBe(403);
+    expect((await startPart(importId, bearer(MEMBER.token))).status).toBe(403);
+    expect((await startPart(importId, bearer(OIDC_MEMBER.token))).status).toBe(403);
+    expect((await startPart(importId, bearer(PLATFORM_PHONE.token))).status).toBe(403);
+    expect((await startPart(importId, bearer(UNSIGNED_PHONE.token))).status).toBe(403);
     expect((await call("POST", `${START}?${signedFileQuery(ADMIN)}`, {}, {})).status).toBe(401);
     const byRuntime = await startPart(importId, bearer(RUNTIME_TOKEN));
     expect(byRuntime.status).toBe(200);
+    const byOidcAdmin = await startPart(importId, bearer(OIDC_ADMIN.token));
+    expect(byOidcAdmin.status).toBe(200);
 
     const started = await startPart(importId, bearer(ADMIN.token));
     expect(started.status).toBe(200);
@@ -152,8 +234,18 @@ describe("a backup part's upload", () => {
       ["POST", "/__jobs__/workspace-upload/cancel", { uploadId }],
     ];
     for (const [method, url, body] of steps) {
-      expect((await call(method, url, bearer(WRITER.token), body)).status, url).toBe(403);
+      for (const denied of [WRITER, MEMBER, OIDC_MEMBER, PLATFORM_PHONE, UNSIGNED_PHONE]) {
+        expect((await call(method, url, bearer(denied.token), body)).status, `${denied.id} ${url}`).toBe(403);
+      }
     }
+    // Without an auth service, paired device tokens fail closed while the shared runtime token remains valid.
+    setProcessPlayerOneAuthServiceForTest(undefined);
+    expect((await startPart(importId, bearer(ADMIN.token))).status).toBe(403);
+    expect(
+      (await call("GET", `/__jobs__/workspace-upload/status?uploadId=${uploadId}`, bearer(RUNTIME_TOKEN))).status,
+    ).toBe(200);
+    setProcessPlayerOneAuthServiceForTest(authService);
+
     expect(
       (await call("GET", `/__jobs__/workspace-upload/status?uploadId=${uploadId}`, bearer(ADMIN.token))).body,
     ).toMatchObject({
@@ -161,7 +253,7 @@ describe("a backup part's upload", () => {
       receivedBytes: 0,
       totalBytes: 10,
     });
-    for (const id of [uploadId, byRuntime.body.uploadId as string]) {
+    for (const id of [uploadId, byRuntime.body.uploadId as string, byOidcAdmin.body.uploadId as string]) {
       expect(
         (await call("POST", "/__jobs__/workspace-upload/cancel", bearer(ADMIN.token), { uploadId: id })).status,
       ).toBe(200);

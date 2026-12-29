@@ -26,6 +26,7 @@ describe("runEmbeddedPiAgent usage reporting", () => {
       timedOut: false,
       sessionIdUsed: "test-session",
       assistantTexts: ["Response 1"],
+      toolMetas: [],
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any);
 
@@ -52,6 +53,7 @@ describe("runEmbeddedPiAgent usage reporting", () => {
       timedOut: false,
       sessionIdUsed: "test-session",
       assistantTexts: ["Response 1"],
+      toolMetas: [],
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any);
 
@@ -85,6 +87,7 @@ describe("runEmbeddedPiAgent usage reporting", () => {
       timedOut: false,
       sessionIdUsed: "test-session",
       assistantTexts: ["Response 1"],
+      toolMetas: [],
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any);
 
@@ -134,6 +137,7 @@ describe("runEmbeddedPiAgent usage reporting", () => {
       timedOut: false,
       sessionIdUsed: "test-session",
       assistantTexts: ["Response 1", "Response 2"],
+      toolMetas: [],
       lastAssistant: {
         usage: { input: 150, output: 50, total: 200 },
         stopReason: "end_turn",

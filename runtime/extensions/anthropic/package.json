@@ -2,7 +2,7 @@
   "name": "@1p-dev/anthropic",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One Anthropic API provider plugin",
+  "description": "Anthropic API provider for Arc",
   "type": "module",
   "player-one": {
     "extensions": [

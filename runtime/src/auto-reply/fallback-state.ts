@@ -2,7 +2,7 @@ import { formatFallbackAttemptReason } from "../agents/model-fallback.js";
 import { modelNotOfferedText } from "../agents/model-not-offered.js";
 import { explainDisplacement, formatFallbackNotice, type TraceReason, type TraceStep } from "../canon/displacement.js";
 import type { SessionEntry } from "../config/sessions.js";
-import { formatProviderModelRef } from "./model-runtime.js";
+import { formatProviderModelRef, stripTrailingProfileFromModelRef } from "./model-runtime.js";
 import type { RuntimeFallbackAttempt } from "./reply/agent-runner-execution.js";
 
 const FALLBACK_REASON_PART_MAX = 80;
@@ -15,6 +15,11 @@ export type FallbackNoticeState = Pick<
 export function normalizeFallbackModelRef(value?: string): string | undefined {
   const trimmed = (value ?? "").trim();
   return trimmed || undefined;
+}
+
+function normalizeFallbackModelRefWithoutProfile(value?: string): string | undefined {
+  const stripped = stripTrailingProfileFromModelRef(value ?? "");
+  return stripped || undefined;
 }
 
 function truncateFallbackReasonPart(value: string, max = FALLBACK_REASON_PART_MAX): string {
@@ -135,7 +140,7 @@ export function buildFallbackClearedNotice(params: {
   previousActiveModel?: string;
 }): string {
   const selected = formatProviderModelRef(params.selectedProvider, params.selectedModel);
-  const previous = normalizeFallbackModelRef(params.previousActiveModel);
+  const previous = normalizeFallbackModelRefWithoutProfile(params.previousActiveModel);
   if (previous && previous !== selected) {
     return `↪️ Model Fallback cleared: ${selected} (was ${previous})`;
   }
@@ -147,13 +152,12 @@ export function resolveActiveFallbackState(params: {
   activeModelRef: string;
   state?: FallbackNoticeState;
 }): { active: boolean; reason?: string } {
-  const selected = normalizeFallbackModelRef(params.state?.fallbackNoticeSelectedModel);
-  const active = normalizeFallbackModelRef(params.state?.fallbackNoticeActiveModel);
+  const selectedRef = normalizeFallbackModelRefWithoutProfile(params.selectedModelRef) ?? params.selectedModelRef;
+  const activeRef = normalizeFallbackModelRefWithoutProfile(params.activeModelRef) ?? params.activeModelRef;
+  const selected = normalizeFallbackModelRefWithoutProfile(params.state?.fallbackNoticeSelectedModel);
+  const active = normalizeFallbackModelRefWithoutProfile(params.state?.fallbackNoticeActiveModel);
   const reason = normalizeFallbackModelRef(params.state?.fallbackNoticeReason);
-  const fallbackActive =
-    params.selectedModelRef !== params.activeModelRef &&
-    selected === params.selectedModelRef &&
-    active === params.activeModelRef;
+  const fallbackActive = selectedRef !== activeRef && selected === selectedRef && active === activeRef;
   return {
     active: fallbackActive,
     reason: fallbackActive ? reason : undefined,

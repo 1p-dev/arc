@@ -370,23 +370,23 @@ async function resolveVerifiedManagementKey(
       secretResult.code === "locked"
         ? "Vault is locked. Unlock the Vault and retry."
         : secretResult.code === "empty"
-          ? "Router management key is empty: relink it on Accounts."
+          ? "Router management key is empty: relink it on Accounts & Pools."
           : secretResult.code === "placeholder"
-            ? "Router management key looks like an unresolved placeholder: relink it on Accounts."
+            ? "Router management key looks like an unresolved placeholder: relink it on Accounts & Pools."
             : "Router management key could not be read from Vault.";
     return { ok: false, status: 503, body };
   }
   const managementKey = typeof secretResult.secret === "string" ? secretResult.secret.trim() : "";
   if (!managementKey) {
     log.warn(`evt=router_panel_empty_management_key instanceId=${instanceId}`);
-    return { ok: false, status: 503, body: "Router management key is empty: relink it on Accounts." };
+    return { ok: false, status: 503, body: "Router management key is empty: relink it on Accounts & Pools." };
   }
   if (isPlaceholderRouterManagementKey(managementKey)) {
     log.warn(`evt=router_panel_placeholder_management_key instanceId=${instanceId}`);
     return {
       ok: false,
       status: 503,
-      body: "Router management key looks like an unresolved placeholder: relink it on Accounts.",
+      body: "Router management key looks like an unresolved placeholder: relink it on Accounts & Pools.",
     };
   }
   return { ok: true, managementKey };

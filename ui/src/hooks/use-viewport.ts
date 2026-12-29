@@ -4,6 +4,36 @@ import * as React from "react";
  *  squeezed down. It says nothing about what the window IS; see use-surface. */
 export const NARROW_VIEWPORT_BREAKPOINT = 768;
 
+/** Tailwind's `sm` breakpoint: below this width, phone rows have too little
+ *  room for both grey preview text and a full multi-day timestamp. */
+export const SM_VIEWPORT_BREAKPOINT = 640;
+
+function readBelowSmViewport(): boolean {
+  if (typeof window === "undefined") return false;
+  if (window.innerWidth < SM_VIEWPORT_BREAKPOINT) return true;
+  return typeof window.matchMedia === "function"
+    ? window.matchMedia(`(max-width: ${SM_VIEWPORT_BREAKPOINT - 1}px)`).matches
+    : false;
+}
+
+/** Whether the viewport is narrower than Tailwind's `sm` width (640 px). */
+export function useIsBelowSmViewport(): boolean {
+  const [belowSm, setBelowSm] = React.useState<boolean>(readBelowSmViewport);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mql = window.matchMedia(`(max-width: ${SM_VIEWPORT_BREAKPOINT - 1}px)`);
+    const onChange = () => {
+      setBelowSm(mql.matches || window.innerWidth < SM_VIEWPORT_BREAKPOINT);
+    };
+    mql.addEventListener("change", onChange);
+    onChange();
+    return () => mql.removeEventListener("change", onChange);
+  }, []);
+
+  return belowSm;
+}
+
 /**
  * Whether the viewport is narrower than the tablet breakpoint. A fact about
  * width and nothing else: the Sidekick side panel is narrower than this and

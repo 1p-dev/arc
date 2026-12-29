@@ -82,6 +82,13 @@ describe("Object.prototype keys in UI tool-names and permissionModes (T-1213)", 
   });
 });
 
+describe("the chat picture tool on the progress line", () => {
+  it("says what it does, whatever kind of picture it sets", () => {
+    expect(toolProgressLabel("chat_picture", { kind: "icon", value: "lucide:zap" })).toBe("Changing the chat's picture");
+    expect(toolProgressLabel("chat_picture", { kind: "initials" })).toBe("Changing the chat's picture");
+  });
+});
+
 describe("the card tools on the progress line", () => {
   it("say what they do in plain words, never the raw name (Roll 159: an entry's line read \"Ui show\")", () => {
     expect(toolProgressLabel("ui_show", { spec: { type: "table" } })).toBe("Showing a card");

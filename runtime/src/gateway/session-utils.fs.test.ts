@@ -408,6 +408,43 @@ describe("readLastMessagePreviewFromTranscript", () => {
     const result = readLastMessagePreviewFromTranscript(sessionId, storePath);
     expect(result).toBe("Hello  world");
   });
+
+  test("strips chat-attachments blocks from last message preview and first user message, returning Attached file for file-only messages", () => {
+    const manifest =
+      '<chat-attachments>[{"workspaceId":"ws-1","path":"uploads/report.pdf","fileName":"report.pdf","mimeType":"application/pdf","size":1024}]</chat-attachments>';
+    const truncated =
+      '<chat-attachments>[{"workspaceId":"ws-1","path":"uploads/report.pdf","fileName":"report.pdf","mimeType":"application';
+
+    const write = (sessionId: string, messages: Array<Record<string, unknown>>) => {
+      fs.writeFileSync(
+        path.join(tmpDir, `${sessionId}.jsonl`),
+        messages.map((message) => JSON.stringify({ message })).join("\n"),
+        "utf-8",
+      );
+    };
+
+    write("last-words-and-file", [{ role: "user", content: `Review the report\n\n${manifest}` }]);
+    write("last-file-only", [{ role: "user", content: manifest }]);
+    write("last-assistant-file-only", [{ role: "assistant", content: [{ type: "text", text: manifest }] }]);
+    write("last-truncated-words-and-file", [{ role: "user", content: `Look at this\n\n${truncated}` }]);
+    write("last-truncated-file-only", [{ role: "user", content: truncated }]);
+
+    expect(readLastMessagePreviewFromTranscript("last-words-and-file", storePath)).toBe("Review the report");
+    expect(readSessionTitleFieldsFromTranscript("last-words-and-file", storePath)).toEqual({
+      firstUserMessage: "Review the report",
+      lastMessagePreview: "Review the report",
+    });
+
+    expect(readLastMessagePreviewFromTranscript("last-file-only", storePath)).toBe("Attached file");
+    expect(readSessionTitleFieldsFromTranscript("last-file-only", storePath)).toEqual({
+      firstUserMessage: "Attached file",
+      lastMessagePreview: "Attached file",
+    });
+
+    expect(readLastMessagePreviewFromTranscript("last-assistant-file-only", storePath)).toBe("Attached file");
+    expect(readLastMessagePreviewFromTranscript("last-truncated-words-and-file", storePath)).toBe("Look at this");
+    expect(readLastMessagePreviewFromTranscript("last-truncated-file-only", storePath)).toBe("Attached file");
+  });
 });
 
 describe("shared transcript read behaviors", () => {

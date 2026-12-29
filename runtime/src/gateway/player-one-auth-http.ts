@@ -9,6 +9,7 @@ import {
   DEVICE_CODE_APP_REDIRECTS,
   DEVICE_CODE_PLATFORMS,
   isAppRedirect,
+  isDesktopPlatform,
   isPhonePlatform,
   DEVICE_CODE_REDIRECT_HOSTS,
   deriveCodeChallenge,
@@ -105,7 +106,7 @@ export type PlayerOneAuthHttpHandlerOptions = {
   loginThrottle?: LoginThrottle;
   /** Per-IP rate limit for `/api/auth/device-exchange`; follows `loginThrottle.mode` by default. */
   deviceExchangeThrottle?: DeviceExchangeThrottle;
-  /** Checks whether a device id is on the gateway's revocation denylist (defense-in-depth on `/api/auth/refresh`). */
+  /** Checks whether a device id is on the gateway's revocation denylist (defense-in-depth on bearer-session routes). */
   isDeviceRevoked?: (deviceId: string) => boolean | Promise<boolean>;
   /**
    * Sign in with Player One. Null or absent means the installation keeps its
@@ -614,9 +615,13 @@ function isPhoneAppRedirectUri(value: unknown, platform: unknown): value is stri
   );
 }
 
+function isDesktopLoopbackRedirectUri(value: unknown, platform: unknown): value is string {
+  return isLoopbackRedirectUri(value) && isDeviceCodePlatform(platform) && isDesktopPlatform(platform);
+}
+
 function isDeviceCodeRedirectUri(value: unknown, ownOrigin: string | null, platform: unknown): value is string {
   return (
-    isLoopbackRedirectUri(value) ||
+    isDesktopLoopbackRedirectUri(value, platform) ||
     isExtensionRedirectUri(value) ||
     isSelfReturnUri(value, ownOrigin) ||
     isPhoneAppRedirectUri(value, platform)
@@ -692,9 +697,42 @@ function basicUser(user: PlayerOneAuthUser): Pick<PlayerOneAuthUser, "id" | "use
   return { id: user.id, username: user.username, role: user.role };
 }
 
-function adminUser(req: IncomingMessage, service: PlayerOneAuthService): PlayerOneAuthUser | null {
+async function validateSessionToken(
+  token: string | null,
+  service: PlayerOneAuthService,
+  isDeviceRevoked: (deviceId: string) => boolean | Promise<boolean>,
+  routeLabel: string,
+): Promise<PlayerOneAuthUser | null> {
+  if (!token) {
+    return null;
+  }
+  const boundDeviceId = service.getDeviceIdForToken(token);
+  if (boundDeviceId && (await isDeviceRevoked(boundDeviceId))) {
+    service.revokeToken(token);
+    await service.whenSessionsPersisted();
+    logWarn(`player-one-auth: ${routeLabel} refused for revoked device ${describeForLog(boundDeviceId)}`);
+    return null;
+  }
+  return service.validateToken(token);
+}
+
+async function validateSessionUser(
+  req: IncomingMessage,
+  service: PlayerOneAuthService,
+  isDeviceRevoked: (deviceId: string) => boolean | Promise<boolean>,
+  routeLabel: string,
+): Promise<PlayerOneAuthUser | null> {
   const token = getBearerToken(req); // secret-scan-ok: runtime request credential
-  const user = token ? service.validateToken(token) : null;
+  return await validateSessionToken(token, service, isDeviceRevoked, routeLabel);
+}
+
+async function adminUser(
+  req: IncomingMessage,
+  service: PlayerOneAuthService,
+  isDeviceRevoked: (deviceId: string) => boolean | Promise<boolean>,
+  routeLabel: string,
+): Promise<PlayerOneAuthUser | null> {
+  const user = await validateSessionUser(req, service, isDeviceRevoked, routeLabel);
   return user?.role === "admin" ? user : null;
 }
 
@@ -968,8 +1006,7 @@ async function handleAuthRoute(params: {
     // The signed-in browser is the authorisation here: the page has just shown
     // the user which computer is asking, and this call is their answer. The
     // code is bound to that session's user, never to a user id in the body.
-    const sessionToken = getBearerToken(req); // secret-scan-ok: runtime request credential
-    const user = sessionToken ? service.validateToken(sessionToken) : null;
+    const user = await validateSessionUser(req, service, params.isDeviceRevoked, "device code");
     if (!user) {
       sendEmpty(res, 401);
       return;
@@ -1003,8 +1040,7 @@ async function handleAuthRoute(params: {
   ) {
     // The page that showed a phone's QR code, signed in as the person who
     // made it: it asks whether a phone has scanned it, and answers for it.
-    const sessionToken = getBearerToken(req); // secret-scan-ok: runtime request credential
-    const user = sessionToken ? service.validateToken(sessionToken) : null;
+    const user = await validateSessionUser(req, service, params.isDeviceRevoked, route.kind);
     if (!user) {
       sendEmpty(res, 401);
       return;
@@ -1121,11 +1157,13 @@ async function handleAuthRoute(params: {
     const companionDeviceId = typeof deviceId === "string" && deviceId.trim().length > 0 ? deviceId.trim() : null;
     // A phone signed in from a QR code connects as the one device it claimed
     // the code with, so everything the exchange mints pairs that device alone:
-    // Revoke and Forget on it then reach all of it.
+    // Revoke and Forget on it then reach all of it. Any companion that names a
+    // device id also binds its node bootstrap token to that device id.
     const claimedDevice = redeemed.record.claim?.deviceId ?? undefined;
+    const nodeDevice = claimedDevice ?? companionDeviceId ?? undefined;
     // What the person's sign-ins ended since the code was made, the code no longer buys.
     const person = { userId: user.id, grantedAtMs: redeemed.record.ts };
-    const bootstrapToken = await service.issueBootstrapToken("node", claimedDevice, person);
+    const bootstrapToken = await service.issueBootstrapToken("node", nodeDevice, person);
     const operatorBootstrapToken = mintsOperator // secret-scan-ok: minted at runtime
       ? await service.issueBootstrapToken("operator", claimedDevice, person)
       : null;
@@ -1197,10 +1235,12 @@ async function handleAuthRoute(params: {
       return;
     }
     const { user } = holder;
-    // A key bound to its device (a phone signed in from a QR code) mints
-    // tokens that pair that device alone, so it cannot seed a pairing that
-    // Revoke on its own device would miss.
-    const bootstrapToken = await service.issueBootstrapToken(bootstrapRole, holder.boundDeviceId, {
+    // A node bootstrap always binds to the companion device that holds this key;
+    // a device-bound key (a phone signed in from a QR code) binds operator
+    // bootstraps to that device too, so it cannot seed a pairing that Revoke on
+    // its own device would miss.
+    const targetDeviceId = bootstrapRole === "node" ? holder.deviceId : holder.boundDeviceId;
+    const bootstrapToken = await service.issueBootstrapToken(bootstrapRole, targetDeviceId, {
       userId: user.id,
       grantedAtMs: holder.presentedAtMs,
     });
@@ -1295,8 +1335,7 @@ async function handleAuthRoute(params: {
   }
 
   if (route.kind === "me") {
-    const token = getBearerToken(req); // secret-scan-ok: runtime request credential
-    const user = token ? service.validateToken(token) : null;
+    const user = await validateSessionUser(req, service, params.isDeviceRevoked, "session profile");
     if (!user) {
       sendEmpty(res, 401);
       return;
@@ -1351,7 +1390,7 @@ async function handleAuthRoute(params: {
   }
 
   if (route.kind === "device-revoke") {
-    if (!adminUser(req, service)) {
+    if (!(await adminUser(req, service, params.isDeviceRevoked, "device revoke"))) {
       sendEmpty(res, 401);
       return;
     }
@@ -1604,9 +1643,10 @@ async function handleUsersRoute(params: {
   res: ServerResponse;
   service: PlayerOneAuthService;
   maxJsonBodyBytes: number;
+  isDeviceRevoked: (deviceId: string) => boolean | Promise<boolean>;
 }): Promise<void> {
   const { route, req, res, service } = params;
-  if (!adminUser(req, service)) {
+  if (!(await adminUser(req, service, params.isDeviceRevoked, "users"))) {
     sendEmpty(res, 403);
     return;
   }
@@ -1727,6 +1767,7 @@ async function handleInternalRoute(params: {
   res: ServerResponse;
   service: PlayerOneAuthService;
   maxJsonBodyBytes: number;
+  isDeviceRevoked: (deviceId: string) => boolean | Promise<boolean>;
   now: () => Date;
 }): Promise<void> {
   const { route, req, res, service } = params;
@@ -1736,7 +1777,10 @@ async function handleInternalRoute(params: {
       return;
     }
     const token = getJsonValue(body, "token"); // secret-scan-ok: authenticated request input
-    const user = typeof token === "string" ? service.validateToken(token) : null;
+    const user =
+      typeof token === "string"
+        ? await validateSessionToken(token, service, params.isDeviceRevoked, "internal token check")
+        : null;
     if (!user) {
       sendJson(res, 200, { valid: false });
       return;
@@ -1878,7 +1922,14 @@ export function createPlayerOneAuthHttpHandler(options: PlayerOneAuthHttpHandler
       if (route.kind === "health") {
         await handleHealth({ res, readWarmup, now, buildIdentity });
       } else if (route.kind === "users" || route.kind === "user") {
-        await handleUsersRoute({ route, req, res, service: options.service, maxJsonBodyBytes });
+        await handleUsersRoute({
+          route,
+          req,
+          res,
+          service: options.service,
+          maxJsonBodyBytes,
+          isDeviceRevoked: isDeviceRevokedFor,
+        });
       } else if (isInternalRoute(route)) {
         await handleInternalRoute({
           route: route as Extract<PlayerOneAuthRoute, { internal: true }>,
@@ -1886,6 +1937,7 @@ export function createPlayerOneAuthHttpHandler(options: PlayerOneAuthHttpHandler
           res,
           service: options.service,
           maxJsonBodyBytes,
+          isDeviceRevoked: isDeviceRevokedFor,
           now,
         });
       } else {

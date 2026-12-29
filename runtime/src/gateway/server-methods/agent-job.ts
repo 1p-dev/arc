@@ -1,4 +1,5 @@
 import { onAgentEvent } from "../../infra/agent-events.js";
+import { isMarkedOwnerFailureAgentErrorPayload, isMarkedOwnerFailureRunId } from "../owner-failure-visibility.js";
 
 const AGENT_RUN_CACHE_TTL_MS = 10 * 60_000;
 /**
@@ -99,7 +100,10 @@ function createSnapshotFromLifecycleEvent(params: {
   const error = typeof data?.error === "string" ? data.error : undefined;
   const modelFailure = data?.modelFailure as { reason?: unknown } | undefined;
   const ownerFailure =
-    phase === "error" && Boolean(modelFailure && typeof modelFailure === "object" && !Array.isArray(modelFailure));
+    phase === "error" &&
+    (Boolean(modelFailure && typeof modelFailure === "object" && !Array.isArray(modelFailure)) ||
+      isMarkedOwnerFailureAgentErrorPayload(data) ||
+      isMarkedOwnerFailureRunId(runId));
   const failoverReason =
     phase === "error" && typeof modelFailure?.reason === "string" ? modelFailure.reason : undefined;
   const cooldownResetAt =
@@ -167,6 +171,20 @@ function ensureAgentRunListener() {
 function getCachedAgentRun(runId: string) {
   pruneAgentRunCache();
   return agentRunCache.get(runId);
+}
+
+/**
+ * Drop any cached failed/timed-out terminal snapshot or pending grace-window
+ * error for `runId` before a durable `session-input` retry dispatches the same
+ * run id again. Succeeded (`status: "ok"`) snapshots are left intact.
+ */
+export function clearAgentRunTerminalCache(runId: string): void {
+  clearPendingAgentRunError(runId);
+  const existing = agentRunCache.get(runId);
+  if (existing && existing.status !== "ok") {
+    agentRunCache.delete(runId);
+  }
+  agentRunStarts.delete(runId);
 }
 
 /**

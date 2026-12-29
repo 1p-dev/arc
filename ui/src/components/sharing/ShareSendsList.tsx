@@ -122,7 +122,7 @@ export function ShareSendsList({
   const headline = syncHeadline(sends, copy);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[100dvh] w-[min(40rem,calc(100vw-1rem))] overflow-y-auto sm:max-h-[85vh]">
+      <DialogContent scrolls className="max-h-[100dvh] w-[min(40rem,calc(100vw-1rem))] sm:max-h-[85vh]">
         <DialogHeader>
           <DialogTitle>Sends</DialogTitle>
           <DialogDescription>

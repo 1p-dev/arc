@@ -163,7 +163,13 @@ class Backup {
 
   workspace(
     id: string,
-    options: { agentId?: string; createdAt?: string; slug?: string; files?: Record<string, string> } = {},
+    options: {
+      agentId?: string;
+      createdAt?: string;
+      slug?: string;
+      description?: string | null;
+      files?: Record<string, string>;
+    } = {},
   ): this {
     for (const [name, content] of Object.entries(options.files ?? {})) {
       this.files.push([`workspaces/${id}/files/${name}`, content]);
@@ -291,13 +297,13 @@ class Backup {
 
 function workspaceRow(
   id: string,
-  options: { agentId?: string; createdAt?: string; slug?: string },
+  options: { agentId?: string; createdAt?: string; slug?: string; description?: string | null },
 ): Record<string, unknown> {
   return {
     id,
     slug: options.slug ?? id,
     name: `${id} of the backup`,
-    description: null,
+    description: options.description ?? null,
     isDefault: 0,
     agentId: options.agentId ?? null,
     kind: options.agentId ? "agent" : "workspace",
@@ -1408,46 +1414,92 @@ describe("an agent that is not registered here while others are", () => {
     });
   });
 
-  describe.each(["skip", "overwrite"] as const)("whose old workspace has nothing in its folder, with %s", (rule) => {
+  describe.each(["main", "writer"])("%s, whose old workspace has nothing in its folder", (id) => {
     const old = () => folderOf("our-files");
-    beforeEach(() => addWorkspace("our-files", { agentId: "writer" }));
+    beforeEach(() => addWorkspace("our-files", { agentId: id }));
 
-    it.each(["empty", "gone"])("the agent comes in whole, into that folder: %s", async (state) => {
-      if (state === "gone") {
-        rmSync(old(), { recursive: true });
-      }
-      const reviewed = await review(backup("writer"), rule);
-      expect(reviewed.diff.entities.map(({ action }) => action)).toEqual(["new", "new", "new"]);
-      expect(reviewed.plan.warnings).toEqual([]);
-      await apply(reviewed);
-      await restart("writer");
+    describe.each(["skip", "overwrite"] as const)("with %s", (rule) => {
+      it.each(["empty", "gone"])("the agent comes in whole, into that folder: %s", async (state) => {
+        if (state === "gone") {
+          rmSync(old(), { recursive: true });
+        }
+        const reviewed = await review(backup(id), rule);
+        expect(reviewed.diff.entities.map(({ action }) => action)).toEqual(["new", "new", "new"]);
+        expect(reviewed.plan.warnings).toEqual([]);
+        await apply(reviewed);
+        await restart(id);
 
-      expect(agentHere("writer")?.workspace).toBe(old());
-      expect(read(old(), "ROLE.md")).toBe("the backup's role");
-      expect(read(old(), "work", "plan.md")).toBe("the backup's plan");
-      expect(read(old(), "flows", "invites", "FLOW.md")).toContain("> the backup's");
-      expect(workspaceRows()).toMatchObject([{ id: "our-files", agentId: "writer", kind: "agent", localPath: old() }]);
-    });
-
-    it("a file that comes there after the review stops the import", async () => {
-      const reviewed = await review(backup("writer"), rule);
-      writeFileSync(join(old(), "ROLE.md"), "ours");
-      await expect(apply(reviewed)).rejects.toThrow("changed after review");
-      expect(readdirSync(old())).toEqual(["ROLE.md"]);
-      expect(read(old(), "ROLE.md")).toBe("ours");
-    });
-
-    it("a file that comes there while the import runs stays, and the rest comes in", async () => {
-      await apply(await review(backup("writer"), rule), {
-        onArchiveOpened: () => {
-          mkdirSync(join(old(), "work"));
-          writeFileSync(join(old(), "ROLE.md"), "ours");
-          writeFileSync(join(old(), "work", "plan.md"), "ours");
-        },
+        expect(agentHere(id)?.workspace).toBe(old());
+        expect(read(old(), "ROLE.md")).toBe("the backup's role");
+        expect(read(old(), "work", "plan.md")).toBe("the backup's plan");
+        expect(read(old(), "flows", "invites", "FLOW.md")).toContain("> the backup's");
+        expect(workspaceRows()).toMatchObject([{ id: "our-files", agentId: id, kind: "agent", localPath: old() }]);
       });
-      expect(read(old(), "ROLE.md")).toBe("ours");
-      expect(read(old(), "work", "plan.md")).toBe("ours");
-      expect(read(old(), "KNOWLEDGE", "guide.md")).toBe("the backup's guide");
+
+      it("a file that comes there after the review stops the import", async () => {
+        const reviewed = await review(backup(id), rule);
+        writeFileSync(join(old(), "ROLE.md"), "ours");
+        await expect(apply(reviewed)).rejects.toThrow("changed after review");
+        expect(readdirSync(old())).toEqual(["ROLE.md"]);
+        expect(read(old(), "ROLE.md")).toBe("ours");
+      });
+
+      it("a file that comes there while the import runs stays, and the rest comes in", async () => {
+        await apply(await review(backup(id), rule), {
+          onArchiveOpened: () => {
+            mkdirSync(join(old(), "work"));
+            writeFileSync(join(old(), "ROLE.md"), "ours");
+            writeFileSync(join(old(), "work", "plan.md"), "ours");
+          },
+        });
+        expect(read(old(), "ROLE.md")).toBe("ours");
+        expect(read(old(), "work", "plan.md")).toBe("ours");
+        expect(read(old(), "KNOWLEDGE", "guide.md")).toBe("the backup's guide");
+      });
+    });
+
+    it("when the backup's workspace is mapped to a different workspace here under Keep, working files are not added and the review says so", async () => {
+      addWorkspace("ws-other", { files: { "ROLE.md": "their role here", "work/ours.md": "our work" } });
+      const theirs = new Backup()
+        .agent(id, "their-files", { ...files, "work/plan.md": "the backup's plan" })
+        .workspace("their-files", { agentId: id, files: { ...files, "work/plan.md": "the backup's plan" } });
+      const reviewed = await review(theirs, "skip", {
+        entityIdMap: { "workspace:their-files": "ws-other" },
+      });
+      expect(plannedOf(reviewed, "workspace:their-files")).toEqual({ operation: "keep", targetId: "ws-other" });
+      expect(reviewed.plan.warnings).toEqual([
+        { code: "agent_joins_folder", entityKey: `agent:${id}`, sourceName: id, blocking: false },
+      ]);
+      await apply(reviewed);
+      expect(read(folderOf("ws-other"), "ROLE.md")).toBe("their role here");
+      expect(read(folderOf("ws-other"), "work", "ours.md")).toBe("our work");
+      expect(read(folderOf("ws-other"), "KNOWLEDGE", "guide.md")).toBe("the backup's guide");
+      expect(existsSync(join(folderOf("ws-other"), "work", "plan.md"))).toBe(false);
+    });
+
+    it("when the backup's workspace is explicitly mapped onto the agent's own emptied workspace under Keep, its name and description stay ours", async () => {
+      getOrchestrationDb()
+        .prepare("UPDATE workspaces SET name = ?, description = ? WHERE id = 'our-files'")
+        .run("Our kept workspace", "Our kept description");
+      const theirs = new Backup()
+        .agent(id, "their-files", { ...files, "work/plan.md": "the backup's plan" })
+        .workspace("their-files", {
+          agentId: id,
+          description: "the backup's description",
+          files: { ...files, "work/plan.md": "the backup's plan" },
+        });
+      const reviewed = await review(theirs, "skip", {
+        entityIdMap: { "workspace:their-files": "our-files" },
+      });
+      expect(plannedOf(reviewed, "workspace:their-files")).toEqual({ operation: "keep", targetId: "our-files" });
+      expect(reviewed.plan.warnings).toEqual([
+        { code: "agent_joins_folder", entityKey: `agent:${id}`, sourceName: id, blocking: false },
+      ]);
+      await apply(reviewed);
+      expect(rows("SELECT id, name, description FROM workspaces WHERE id = 'our-files'")).toEqual([
+        { id: "our-files", name: "Our kept workspace", description: "Our kept description" },
+      ]);
+      expect(existsSync(join(old(), "work", "plan.md"))).toBe(false);
     });
   });
 

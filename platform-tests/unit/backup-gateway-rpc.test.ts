@@ -81,6 +81,9 @@ const { configureScheduledTaskAdapter, getScheduledTaskAdapter, installBackupAda
   "../../runtime/src/backup/scheduled-task-adapter.js"
 );
 const { checkFresh } = await import("../../runtime/src/backup/fresh-check.js");
+const { setProcessPlayerOneAuthServiceForTest } = await import(
+  "../../runtime/src/gateway/player-one-auth-process.js"
+);
 const { setPlayerOneDbPathForTests, closePlayerOneDb } = await import(
   "../../runtime/src/player-one-db/database.js"
 );
@@ -94,6 +97,24 @@ const { TokenShapeError } = await import("../../runtime/src/backup/token-scan.js
 type GatewayApiArg = Parameters<typeof registerBackupGatewayMethods>[0];
 type Handler = Parameters<GatewayApiArg["registerGatewayMethod"]>[1];
 type CronAdapter = import("../../runtime/src/backup/scheduled-task-adapter.js").ScheduledTaskAdapter;
+type PlayerOneAuthService = import("../../runtime/src/gateway/player-one-auth-service.js").PlayerOneAuthService;
+type ClientInternal = NonNullable<Parameters<Handler>[0]["client"]>["internal"];
+
+const ADMIN_RESTORE_METHODS = new Set([
+  "backup.audit.list",
+  "backup.import.apply",
+  "backup.import.cancel",
+  "backup.import.create",
+  "backup.import.golive",
+  "backup.import.items",
+  "backup.import.plan",
+  "backup.import.preview",
+  "backup.import.status",
+  "backup.import.unlock",
+  "backup.pull.confirm",
+  "backup.pull.start",
+  "backup.pull.status",
+]);
 
 interface Answer {
   ok: boolean;
@@ -158,10 +179,14 @@ function register(): void {
 async function call(
   method: string,
   params?: Record<string, unknown>,
-  extra?: { actor?: string; deviceId?: string; scopes?: string[] },
+  extra?: { actor?: string; deviceId?: string | null; scopes?: string[]; internal?: ClientInternal },
 ): Promise<Answer> {
   const handler = handlers.get(method);
   if (!handler) throw new Error(`no handler registered for ${method}`);
+  const isRestoreOrAudit = ADMIN_RESTORE_METHODS.has(method);
+  const deviceId =
+    extra && "deviceId" in extra ? (extra.deviceId ?? undefined) : isRestoreOrAudit ? "signed-in-device" : undefined;
+  const scopes = extra?.scopes !== undefined ? extra.scopes : isRestoreOrAudit ? ["operator.admin"] : undefined;
   let answer: Answer | undefined;
   await handler({
     params,
@@ -170,12 +195,13 @@ async function call(
     },
     connection: extra?.actor ? { principal: { id: extra.actor } } : undefined,
     client:
-      extra?.deviceId || extra?.scopes
+      deviceId || scopes || extra?.internal
         ? {
             connect: {
-              ...(extra.deviceId ? { device: { id: extra.deviceId } } : {}),
-              ...(extra.scopes ? { scopes: extra.scopes } : {}),
+              ...(deviceId ? { device: { id: deviceId } } : {}),
+              ...(scopes ? { scopes } : {}),
             },
+            ...(extra?.internal ? { internal: extra.internal } : {}),
           }
         : undefined,
   });
@@ -185,6 +211,29 @@ async function call(
 
 beforeEach(() => {
   serveFilePath.mockClear();
+  setProcessPlayerOneAuthServiceForTest({
+    getUserByDeviceId: (deviceId: string) => {
+      if (deviceId === "signed-in-device") {
+        return {
+          id: "operator-5",
+          username: "admin",
+          role: "admin",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          isSeedUser: true,
+        };
+      }
+      if (deviceId === "member-device") {
+        return {
+          id: "member-1",
+          username: "member",
+          role: "user",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          isSeedUser: false,
+        };
+      }
+      return null;
+    },
+  } as unknown as PlayerOneAuthService);
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "backup-rpc-"));
   setDbPathForTests(nodePath.join(tmpDir, "nested", "test.db"));
   setPlayerOneDbPathForTests(nodePath.join(tmpDir, "nested", "1p.db"));
@@ -216,6 +265,7 @@ afterEach(async () => {
       await waitForExport(rec.id);
     }
   }
+  setProcessPlayerOneAuthServiceForTest(undefined);
   closeDb();
   closePlayerOneDb();
   setDbPathForTests(null);
@@ -727,7 +777,7 @@ describe("what a caller without operator.admin reads of an export", () => {
     });
     const named = ["agent/models.json", "telegram/notes.txt", "auth-profiles.json", "flagged.md", ".npmrc", "legacy-notes.md"];
 
-    const read = async (scopes: string[]) => {
+    const read = async (scopes: string[], includeAudit: boolean) => {
       const answers = [
         ...(await Promise.all(
           ["exp-failed", "exp-failed-old", "exp-rows", "exp-legacy"].map((exportId) =>
@@ -735,7 +785,7 @@ describe("what a caller without operator.admin reads of an export", () => {
           ),
         )),
         await call("backup.export.list", { limit: 100 }, { scopes }),
-        await call("backup.audit.list", { limit: 100 }, { scopes }),
+        ...(includeAudit ? [await call("backup.audit.list", { limit: 100 }, { scopes })] : []),
         await call("backup.export.notes", { exportId: "exp-rows", limit: 100 }, { scopes }),
         await call("backup.export.notes", { exportId: "exp-legacy", limit: 100 }, { scopes }),
       ];
@@ -744,12 +794,15 @@ describe("what a caller without operator.admin reads of an export", () => {
     };
 
     // The check can see every path where an administrator reads it...
-    const forAdmin = JSON.stringify(await read(ADMIN));
+    const forAdmin = JSON.stringify(await read(ADMIN, true));
     for (const path of named) {
       expect(forAdmin, path).toContain(path);
     }
-    // ...and a reader reads none of them, only each store and how many.
-    const forReader = await read(READER);
+    // ...and a reader reads none of them, only each store and how many (and cannot list the audit log).
+    const auditForReader = await call("backup.audit.list", { limit: 100 }, { scopes: READER });
+    expect(auditForReader.ok).toBe(false);
+    expect(auditForReader.error?.code).toBe("INVALID_REQUEST");
+    const forReader = await read(READER, false);
     const text = JSON.stringify(forReader);
     for (const path of named) {
       expect(text, path).not.toContain(path);
@@ -761,7 +814,7 @@ describe("what a caller without operator.admin reads of an export", () => {
       { kind: "masked", archivePath: "instance/rows/1p.db/engram_runs.jsonl", group: "table:1p.db:engram_runs" },
     ]);
     expect(rows.warningCount).toBe(2);
-    const notes = forReader[6].payload as { items: Array<Record<string, unknown>>; total: number };
+    const notes = forReader[5].payload as { items: Array<Record<string, unknown>>; total: number };
     expect(notes.items).toEqual([
       expect.objectContaining({ kind: "skipped", type: "secretFiles", id: "workspaces/ws-1" }),
       expect.objectContaining({ kind: "skipped", type: "flaggedFiles", id: "workspaces/ws-1" }),
@@ -769,16 +822,12 @@ describe("what a caller without operator.admin reads of an export", () => {
       { kind: "masked", archivePath: "instance/rows/1p.db/engram_runs.jsonl", group: "table:1p.db:engram_runs" },
     ]);
     expect(notes.total).toBe(4);
-    const legacy = forReader[7].payload as { items: Array<Record<string, unknown>> };
+    const legacy = forReader[6].payload as { items: Array<Record<string, unknown>> };
     expect(legacy.items).toEqual([
       expect.objectContaining({ type: "secretFiles", id: "workspaces/ws-2", reason: expect.stringMatching(/^1 file left out/) }),
       expect.objectContaining({ type: "flaggedFiles", id: "workspaces/ws-2" }),
       { kind: "skipped", type: "chat", id: "chat-2", reason: "chat chat-2 has no messages" },
     ]);
-    const audit = forReader[5].payload as { items: Array<{ targetId: string; details: Record<string, unknown> }> };
-    const legacyEntry = audit.items.find((entry) => entry.targetId === "exp-legacy")!;
-    expect(legacyEntry.details.leftOutForNameByStore).toEqual([{ store: "workspaces/ws-2", files: 1 }]);
-    expect(legacyEntry.details.flaggedByStore).toEqual([{ store: "workspaces/ws-2", files: 1 }]);
   });
 });
 
@@ -1327,21 +1376,48 @@ describe("backup.import.plan / apply with a v7 resolution", () => {
 });
 
 describe("the audit actor", () => {
-  it("is the user signed in on the requesting device, then the connection's principal, then unknown", async () => {
+  it("uses the signed-in admin on restore calls, and falls back to principal then unknown on non-secret exports", async () => {
     const signedIn = await call("backup.import.create", undefined, {
       deviceId: "signed-in-device",
       actor: "principal-1",
     });
-    const principal = await call("backup.import.create", undefined, { actor: "principal-1" });
-    const nobody = await call("backup.import.create");
-    const createdBy = (answer: Answer) =>
-      registry.getImport((answer.payload as { importId: string }).importId)?.createdBy;
-    expect(createdBy(signedIn)).toBe("operator-5");
-    expect(createdBy(principal)).toBe("principal-1");
-    expect(createdBy(nobody)).toBe("unknown");
-    const importId = (nobody.payload as { importId: string }).importId;
+    expect(signedIn.ok).toBe(true);
+    const importId = (signedIn.payload as { importId: string }).importId;
+    expect(registry.getImport(importId)?.createdBy).toBe("operator-5");
+
+    const unsigned = await call("backup.import.create", undefined, { deviceId: null, actor: "principal-1" });
+    expect(unsigned.ok).toBe(false);
+    expect(unsigned.error?.code).toBe("sign_in_required");
+
+    const nonAdmin = await call("backup.import.create", undefined, {
+      deviceId: "member-device",
+      scopes: ["operator.admin"],
+    });
+    expect(nonAdmin.ok).toBe(false);
+    expect(nonAdmin.error?.code).toBe("browser_operator_required");
+
     await call("backup.import.cancel", { importId }, { deviceId: "signed-in-device" });
     expect(listAudit(10, 0, { action: "import.cancel" })[0]?.actor).toBe("operator-5");
+
+    const exportSignedIn = await call(
+      "backup.export.start",
+      { scope: { kind: "global" }, selection: { skills: "all" } },
+      { deviceId: "signed-in-device", actor: "principal-1" },
+    );
+    const exportPrincipal = await call(
+      "backup.export.start",
+      { scope: { kind: "global" }, selection: { skills: "all" } },
+      { actor: "principal-1" },
+    );
+    const exportNobody = await call("backup.export.start", {
+      scope: { kind: "global" },
+      selection: { skills: "all" },
+    });
+    const exportCreatedBy = (answer: Answer) =>
+      registry.getExport((answer.payload as { exportId: string }).exportId)?.createdBy;
+    expect(exportCreatedBy(exportSignedIn)).toBe("operator-5");
+    expect(exportCreatedBy(exportPrincipal)).toBe("principal-1");
+    expect(exportCreatedBy(exportNobody)).toBe("unknown");
   });
 });
 
@@ -1360,7 +1436,7 @@ describe("backup.import.create / status / cancel", () => {
     });
     expect(typeof (payload as { freeBytes?: unknown }).freeBytes).toBe("number");
     const rec = registry.getImport(payload.importId);
-    expect(rec?.createdBy).toBe("operator-3");
+    expect(rec?.createdBy).toBe("operator-5");
     expect(rec?.status).toBe("uploading");
   });
 
@@ -1419,7 +1495,7 @@ describe("backup.import.create / status / cancel", () => {
 
     const audit = listAudit(100, 0, { action: "import.cancel" });
     expect(audit).toHaveLength(1);
-    expect(audit[0].actor).toBe("operator-4");
+    expect(audit[0].actor).toBe("operator-5");
     expect(audit[0].targetId).toBe(id);
   });
 });

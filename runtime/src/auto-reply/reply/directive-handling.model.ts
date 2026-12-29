@@ -11,7 +11,11 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { shortenHomePath } from "../../utils.js";
 import { accountNoteFor, type AccountChat } from "../account-visibility.js";
-import { resolveSelectedAndActiveModel } from "../model-runtime.js";
+import {
+  formatProviderModelRef,
+  resolveSelectedAndActiveModel,
+  stripTrailingProfileFromModelRef,
+} from "../model-runtime.js";
 import type { ReplyPayload } from "../types.js";
 import { resolveModelsCommandReply } from "./commands-models.js";
 import { formatAuthLabel, type ModelAuthDetailMode, resolveAuthLabel } from "./directive-handling.auth.js";
@@ -27,7 +31,7 @@ function pushUniqueCatalogEntry(params: {
   fallbackNameToId: boolean;
 }) {
   const provider = normalizeProviderId(params.provider);
-  const id = (params.id ?? "").trim();
+  const id = stripTrailingProfileFromModelRef(params.id ?? "");
   if (!provider || !id) {
     return;
   }
@@ -69,7 +73,7 @@ function buildModelPickerCatalog(params: {
     };
 
     const pushRaw = (raw?: string) => {
-      const value = (raw ?? "").trim();
+      const value = stripTrailingProfileFromModelRef(raw ?? "");
       if (!value) {
         return;
       }
@@ -150,28 +154,39 @@ function buildModelPickerCatalog(params: {
 
   // Merge any configured allowlist keys that the catalog doesn't know about.
   for (const raw of Object.keys(params.cfg.agents?.defaults?.models ?? {})) {
+    const normalizedRaw = stripTrailingProfileFromModelRef(raw);
+    if (!normalizedRaw) {
+      continue;
+    }
     const resolved = resolveModelRefFromString({
-      raw: raw,
+      raw: normalizedRaw,
       defaultProvider: params.defaultProvider,
       aliasIndex: params.aliasIndex,
     });
     if (!resolved) {
       continue;
     }
+    const strippedModel = stripTrailingProfileFromModelRef(resolved.ref.model);
+    if (!strippedModel) {
+      continue;
+    }
     push({
       provider: resolved.ref.provider,
-      id: resolved.ref.model,
-      name: resolved.ref.model,
+      id: strippedModel,
+      name: strippedModel,
     });
   }
 
   // Ensure the configured default is always present (even when no allowlist).
   if (resolvedDefault?.model) {
-    push({
-      provider: resolvedDefault.provider,
-      id: resolvedDefault.model,
-      name: resolvedDefault.model,
-    });
+    const strippedDefaultModel = stripTrailingProfileFromModelRef(resolvedDefault.model);
+    if (strippedDefaultModel) {
+      push({
+        provider: resolvedDefault.provider,
+        id: strippedDefaultModel,
+        name: strippedDefaultModel,
+      });
+    }
   }
 
   return out;
@@ -192,6 +207,8 @@ export async function maybeHandleModelDirectiveInfo(params: {
   resetModelOverride: boolean;
   surface?: string;
   sessionEntry?: Pick<SessionEntry, "modelProvider" | "model">;
+  /** The account pool the chat pays from. Left out, Default. */
+  poolId?: string;
   /** The chat the reply goes to. Left out, `/model status` hides the accounts. */
   accountChat?: AccountChat;
 }): Promise<ReplyPayload | undefined> {
@@ -294,8 +311,10 @@ export async function maybeHandleModelDirectiveInfo(params: {
       params.agentDir,
       authMode,
       accountNote !== undefined,
+      params.poolId,
     );
-    accountsHidden ||= accountNote !== undefined && auth.source.startsWith("auth-profiles.json");
+    accountsHidden ||=
+      accountNote !== undefined && (auth.hasStoredAccounts === true || auth.source.startsWith("auth-profiles.json"));
     authByProvider.set(provider, formatAuthLabel(auth));
   }
 
@@ -305,7 +324,9 @@ export async function maybeHandleModelDirectiveInfo(params: {
     sessionEntry: params.sessionEntry,
   });
   const current = modelRefs.selected.label;
-  const defaultLabel = params.defaultModel ? `${params.defaultProvider}/${params.defaultModel}` : "none";
+  const defaultLabel = params.defaultModel
+    ? formatProviderModelRef(params.defaultProvider, params.defaultModel)
+    : "none";
   const hideHostDetails = accountNote !== undefined;
   const lines = [
     `Current: ${current}${modelRefs.activeDiffers ? " (selected)" : ""}`,

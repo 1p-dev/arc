@@ -31,7 +31,7 @@ import type { ResponseFrame } from "@/gateway/types";
 import { createVaultApi, type VaultItemKind, type VaultRef } from "@/gateway/vaultApi";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
 import { AssistantSetupForm } from "@/components/setup/AssistantSetupForm";
-import { useSavedPlanAnswer } from "@/components/setup/useSavedPlanAnswer";
+import { useAccountConnectStatus } from "@/components/setup/useSavedPlanAnswer";
 import { GitHubDeviceSignIn } from "@/components/setup/GitHubDeviceSignIn";
 import {
   type DeviceSignIn,
@@ -51,6 +51,7 @@ import {
 } from "@/lib/provider-data-terms";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
+import { useSurface } from "@/hooks/use-surface";
 import { isConfirmedSignIn, signInNoAnswerMessage } from "@/lib/signInErrors";
 import { defaultEndpoint } from "@/lib/providerConnectCards";
 import { Notice, NoticeText } from "@/components/ui/notice";
@@ -217,6 +218,7 @@ type DiscoverResult = {
  */
 export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onBack, initialProfileId, initialBaseUrl, addressAlsoMoves, notice, onBusyChange, acknowledgeReplace, routerChats, existingRouter, onReplaceRequired }: Props) {
   const gw = useGateway();
+  const wide = useSurface().desktop;
   const { enabled: projectsEnabled, lastProjectId, requireProjectId } = useProject();
   const projectGuard = useProjectActionGuard();
   const projectId = projectsEnabled ? requireProjectId() : lastProjectId;
@@ -239,7 +241,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   // The connectable list (providers.available): the generic cards, and the
   // catalogue's account notes, links and what a new account would serve and
   // bill, for every provider. A failed read shows the hand-written cards alone.
-  const { rows: connectable, loaded: connectableLoaded } = useConnectableProviders();
+  const { rows: connectable, loaded: connectableLoaded, failed: connectableFailed } = useConnectableProviders();
   const allProviderDefs = useMemo(() => providerDefs(connectable), [connectable]);
   const accountNotesById = useMemo(
     () => new Map(connectable.flatMap((row) => (row.account ? [[row.id, row.account] as const] : []))),
@@ -270,6 +272,8 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   );
   const selectedName = resolvedSelected?.name ?? selected?.name ?? "";
   const selectedPreview = previewRow?.newAccount?.[selected && selected.auth !== "api-key" ? "signIn" : "key"];
+  const signInPreview = previewRow?.newAccount?.signIn;
+  const keyPreview = previewRow?.newAccount?.key;
   const [apiKey, setApiKey] = useState("");
   // The generic card's two questions: which regional endpoint, and whether
   // the account is on a plan (asked only where the catalogue offers it).
@@ -318,13 +322,23 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     : selectedLinks?.keys && selected?.auth === "api-key"
       ? { url: selectedLinks.keys, linkText: "Open its API keys page", hint: "create a key there, then paste it here." }
       : undefined;
+  // A sign-in card's token form, folded under "Use a token instead" until asked for.
+  const [tokenFormOpen, setTokenFormOpen] = useState(false);
   const keyProviderId = selected?.connect ? (selected.connect.providerId ?? selected.id) : undefined;
   const reconnectLabel = keyProviderId ? reconnectProfileLabel(initialProfileId, keyProviderId) : undefined;
-  const savedPlan = useSavedPlanAnswer(
-    keyProviderId && selectedAccount?.accountPlan
+  const isReconnect = Boolean(initialProfileId);
+  // Key/token reconnects go through `providers.connect`, which lifts a standing disable and can end the free AI;
+  // read `onboard.status` once for those (and for any accountPlan switch).
+  const needsKeyReconnectCheck =
+    isReconnect && (selected?.auth === "api-key" || selected?.auth === "paste-token" || tokenFormOpen);
+  const statusProfileId = needsKeyReconnectCheck
+    ? initialProfileId
+    : keyProviderId && selectedAccount?.accountPlan
       ? `${keyProviderId}:${reconnectLabel ?? selected?.connect?.label ?? "default"}`
-      : undefined,
-    reconnectLabel !== undefined,
+      : undefined;
+  const { savedPlan, reconnectTrial } = useAccountConnectStatus(
+    statusProfileId,
+    needsKeyReconnectCheck || reconnectLabel !== undefined,
   );
   const onPlan =
     onPlanAnswer ?? (savedPlan === "on" || (savedPlan !== "off" && selectedAccount?.planUnlessDeclined === true));
@@ -343,8 +357,6 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   const [oauthFlowType, setOauthFlowType] = useState<"redirect" | "code">("redirect");
   // GitHub Copilot's "Sign in with GitHub" (GitHub's device flow), while its code waits to be entered.
   const [deviceSignIn, setDeviceSignIn] = useState<DeviceSignIn | null>(null);
-  // A sign-in card's token form, folded under "Use a token instead" until asked for.
-  const [tokenFormOpen, setTokenFormOpen] = useState(false);
   // Scope key reveal to the active provider, phase and token-fallback fold so switching cards,
   // retrying after an error, or reopening the token form never mounts a fresh input as type="text".
   // Reset at render time rather than in a passive useEffect: an effect scheduled after a phase
@@ -726,7 +738,6 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
         });
         setCpCredentialRef(credentialRef);
         setCpCredentialProjectId(projectId);
-        setCpApiKey("");
       }
 
       // Discover the live model list via the purpose-built RPC (it resolves the
@@ -792,7 +803,6 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
         });
         setCpCredentialRef(credentialRef);
         setCpCredentialProjectId(projectId);
-        setCpApiKey("");
       }
 
       const provider = {
@@ -814,6 +824,8 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       if (!saveRes.ok) {
         throw new Error(saveRes.error?.message ?? "Failed to save provider connection");
       }
+      // The typed key stays until here: a failed save goes back to the form as it was filled in.
+      setCpApiKey("");
       connectedRef.current = connectedAccount(saveRes.payload, false);
 
       // Flush model/provider caches so discovery re-runs for the custom
@@ -948,6 +960,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   useEffect(() => {
     if (autoSelectedRef.current === initialProviderId) return;
     if (initialProviderId === CUSTOM_CHOICE_ID) {
+      if (!connectableLoaded) return;
       autoSelectedRef.current = initialProviderId;
       setSelected(null);
       setShownKeyScope(null);
@@ -1009,9 +1022,12 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
 
   const handleRetry = () => {
     setShownKeyScope(null);
-    if (selected?.auth === "paste-token") {
+    if (!selected) {
+      // A custom provider has no card of its own: back to its form.
+      setPhase("custom-provider");
+    } else if (selected.auth === "paste-token") {
       setPhase("enter-token");
-    } else if (selected?.auth === "browser-oauth") {
+    } else if (selected.auth === "browser-oauth") {
       setCallbackUrl("");
       setErrorMsg(null);
       void startOAuthFlow(selected);
@@ -1052,7 +1068,22 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       : selected?.oauthProviderLabel ??
         (selected?.oauthProvider ? providerDisplayName(selected.oauthProvider) : selectedName || "your provider");
 
-  const showSavingLoader = useDelayedTrue(phase === "saving" || phase === "pending", LOADER_DELAY_MS);
+  const cardCanServeChat = phase === "custom-provider" || (selected?.judgement !== true && selected?.id !== "fal");
+  // Hold connect forms and actions until the runtime has answered whether this ends the free Player One AI,
+  // so no button can fire before the warning line or jump down when the line arrives.
+  const signInTrialPending = !isReconnect && !connectableLoaded && cardCanServeChat;
+  const keyTrialPending =
+    cardCanServeChat && (isReconnect ? needsKeyReconnectCheck && reconnectTrial === "loading" : !connectableLoaded);
+  const tokenTrialPending = isReconnect ? keyTrialPending : signInTrialPending;
+  const trialStatusPending =
+    (phase === "enter-key" && keyTrialPending) ||
+    (phase === "enter-token" && tokenTrialPending) ||
+    (phase === "custom-provider" && keyTrialPending) ||
+    (phase === "oauth-flow" && signInTrialPending);
+  const showSavingLoader = useDelayedTrue(
+    phase === "saving" || phase === "pending" || trialStatusPending,
+    LOADER_DELAY_MS,
+  );
   const callbackInputId = useId();
   const asideName = phase === "custom-provider" ? cpName.trim() || "this endpoint" : selectedName || undefined;
   const aside = asideName ? (
@@ -1093,19 +1124,75 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     </button>
   );
 
-  /** The step's one action, under the form: full width on a phone, its own width beside a desktop's form. */
-  const primaryAction = (label: string, onClick: () => void, enabled: boolean) => (
-    <ProjectActionGuardTooltip reason={projectGuard.reason} className="block w-full sm:w-auto">
-      <Button
-        type="button"
-        onClick={onClick}
-        disabled={projectGuard.disabled || !enabled}
-        className="w-full sm:w-auto [@media(pointer:coarse)]:min-h-11"
-      >
-        {label}
-      </Button>
-    </ProjectActionGuardTooltip>
+  const signInFreeAiNoteId = useId();
+  const keyFreeAiNoteId = useId();
+  const endsFreeAiCopy = selected?.deviceSignIn
+    ? "This can end your free Player One AI."
+    : "This ends your free Player One AI.";
+  const unknownFreeAiCopy = "Arc can't tell whether this ends your free Player One AI.";
+  const signInFreeAiNote: string | undefined = isReconnect
+    ? undefined
+    : connectableFailed && cardCanServeChat
+      ? unknownFreeAiCopy
+      : signInPreview?.endsTrialOnConnect === true
+        ? endsFreeAiCopy
+        : signInPreview?.endsTrialUnknown === true
+          ? unknownFreeAiCopy
+          : undefined;
+  const keyFreeAiNote: string | undefined = isReconnect
+    ? !cardCanServeChat
+      ? undefined
+      : reconnectTrial === "unknown"
+        ? unknownFreeAiCopy
+        : reconnectTrial === "ends"
+          ? endsFreeAiCopy
+          : reconnectTrial === "ends_if_on_plan"
+            ? !savedPlanKnown && onPlanAnswer === undefined
+              ? unknownFreeAiCopy
+              : onPlan
+                ? endsFreeAiCopy
+                : undefined
+            : undefined
+    : connectableFailed && cardCanServeChat
+      ? unknownFreeAiCopy
+      : keyPreview?.endsTrialOnConnect === true
+        ? endsFreeAiCopy
+        : selectedAccount?.accountPlan && onPlan && keyPreview?.endsTrialIfOnPlan === true
+          ? endsFreeAiCopy
+          : keyPreview?.endsTrialUnknown === true
+            ? unknownFreeAiCopy
+            : selectedAccount?.accountPlan && onPlan && keyPreview?.endsTrialUnknownIfOnPlan === true
+              ? unknownFreeAiCopy
+              : undefined;
+  const tokenConnectFreeAiNote = isReconnect ? keyFreeAiNote : signInFreeAiNote;
+  const withEndsFreeAiNote = (button: ReactNode, note: string | undefined, noteId: string) => (
+    <div className="space-y-2">
+      {note ? (
+        <p id={noteId} className="text-sm text-muted-foreground" data-ends-free-ai-note>
+          {note}
+        </p>
+      ) : null}
+      {button}
+    </div>
   );
+
+  /** The step's one action, under the form: full width on a phone, its own width beside a desktop's form. */
+  const primaryAction = (label: string, onClick: () => void, enabled: boolean, freeAiNote?: string, noteId = keyFreeAiNoteId) => {
+    const btn = (
+      <ProjectActionGuardTooltip reason={projectGuard.reason} className="block w-full sm:w-auto">
+        <Button
+          type="button"
+          onClick={onClick}
+          disabled={projectGuard.disabled || !enabled}
+          aria-describedby={freeAiNote ? noteId : undefined}
+          className="w-full sm:w-auto [@media(pointer:coarse)]:min-h-11"
+        >
+          {label}
+        </Button>
+      </ProjectActionGuardTooltip>
+    );
+    return withEndsFreeAiNote(btn, freeAiNote, noteId);
+  };
 
   let form: ReactNode = null;
 
@@ -1130,13 +1217,13 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
               autoFocus
               aria-label="Setup token"
               className={inputCls + " pr-10 font-mono"}
-              onKeyDown={(e) => { if (e.key === "Enter" && canSaveToken) void handleSaveToken(); }}
+              onKeyDown={(e) => { if (e.key === "Enter" && canSaveToken && !tokenTrialPending) void handleSaveToken(); }}
             />
             {revealButton}
           </div>
         </Field>
         {dataTerms(selectedName, selected.judgement)}
-        {primaryAction("Save and connect", () => void handleSaveToken(), canSaveToken)}
+        {primaryAction("Save and connect", () => void handleSaveToken(), canSaveToken && !tokenTrialPending, tokenConnectFreeAiNote, signInFreeAiNoteId)}
       </>
     );
   } else if (phase === "oauth-flow" && selected && oauthAuthUrl) {
@@ -1164,32 +1251,47 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
 
         {dataTerms(oauthProviderName)}
 
-        {!dataTermsSatisfied ? (
-          <Button type="button" disabled className="w-full gap-2 [@media(pointer:coarse)]:min-h-11">
-            {`Sign in with ${oauthProviderName}`}
-            <ExternalLink aria-hidden="true" className="h-4 w-4" />
-          </Button>
-        ) : oauthFlowType === "redirect" ? (
-          <Button
-            ref={redirectWarningTriggerRef}
-            type="button"
-            onClick={() => {
-              setShowRedirectWarning(true);
-              setRedirectWarningPhase("words");
-              setVisibleWords(0);
-            }}
-            className="w-full gap-2 [@media(pointer:coarse)]:min-h-11"
-          >
-            {`Sign in with ${oauthProviderName}`}
-            <ExternalLink aria-hidden="true" className="h-4 w-4" />
-          </Button>
-        ) : (
-          <Button asChild className="w-full gap-2 [@media(pointer:coarse)]:min-h-11">
-            <a href={oauthAuthUrl} target="_blank" rel="noopener noreferrer">
+        {withEndsFreeAiNote(
+          !dataTermsSatisfied || signInTrialPending ? (
+            <Button
+              type="button"
+              disabled
+              aria-describedby={signInFreeAiNote ? signInFreeAiNoteId : undefined}
+              className="w-full gap-2 [@media(pointer:coarse)]:min-h-11"
+            >
               {`Sign in with ${oauthProviderName}`}
               <ExternalLink aria-hidden="true" className="h-4 w-4" />
-            </a>
-          </Button>
+            </Button>
+          ) : oauthFlowType === "redirect" ? (
+            <Button
+              ref={redirectWarningTriggerRef}
+              type="button"
+              aria-describedby={signInFreeAiNote ? signInFreeAiNoteId : undefined}
+              onClick={() => {
+                setShowRedirectWarning(true);
+                setRedirectWarningPhase("words");
+                setVisibleWords(0);
+              }}
+              className="w-full gap-2 [@media(pointer:coarse)]:min-h-11"
+            >
+              {`Sign in with ${oauthProviderName}`}
+              <ExternalLink aria-hidden="true" className="h-4 w-4" />
+            </Button>
+          ) : (
+            <Button asChild className="w-full gap-2 [@media(pointer:coarse)]:min-h-11">
+              <a
+                href={oauthAuthUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-describedby={signInFreeAiNote ? signInFreeAiNoteId : undefined}
+              >
+                {`Sign in with ${oauthProviderName}`}
+                <ExternalLink aria-hidden="true" className="h-4 w-4" />
+              </a>
+            </Button>
+          ),
+          signInFreeAiNote,
+          signInFreeAiNoteId,
         )}
 
         {/* Redirect warning dialog. It must portal outside the provider dialog,
@@ -1201,7 +1303,8 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
           }}
         >
           <DialogContent
-            className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto overscroll-contain sm:max-w-sm"
+            scrolls
+            className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] sm:max-w-sm"
             onCloseAutoFocus={(event) => {
               event.preventDefault();
               redirectWarningTriggerRef.current?.focus();
@@ -1314,15 +1417,15 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
             placeholder={oauthFlowType === "code"
               ? "Paste code here"
               : "http://localhost:1455/auth/callback?code=...&state=..."}
-            autoFocus
+            autoFocus={wide}
             className={inputCls + (oauthFlowType === "code" ? "" : " font-mono text-xs")}
-            onKeyDown={(e) => { if (e.key === "Enter" && callbackUrl.trim()) void handleOAuthComplete(); }}
+            onKeyDown={(e) => { if (e.key === "Enter" && callbackUrl.trim() && dataTermsSatisfied && !signInTrialPending) void handleOAuthComplete(); }}
             onPaste={(e) => {
               const pasted = e.clipboardData.getData("text");
               if (pasted.length > 5) {
                 e.preventDefault();
                 setCallbackUrl(pasted);
-                void handleOAuthComplete(pasted);
+                if (dataTermsSatisfied && !signInTrialPending) void handleOAuthComplete(pasted);
               }
             }}
           />
@@ -1331,7 +1434,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
         <Button
           type="button"
           onClick={() => void handleOAuthComplete()}
-          disabled={!callbackUrl.trim() || !dataTermsSatisfied}
+          disabled={!callbackUrl.trim() || !dataTermsSatisfied || signInTrialPending}
           className="w-full sm:w-auto [@media(pointer:coarse)]:min-h-11"
         >
           Complete setup
@@ -1469,7 +1572,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
               aria-label={selected.baseUrlField.label ?? "Base URL"}
               aria-invalid={endpointBaseUrl.trim().length > 0 && !validUserBaseUrl}
               className={inputCls + " font-mono text-xs"}
-              onKeyDown={(e) => { if (e.key === "Enter" && canSaveKey) void handleSaveKey(); }}
+              onKeyDown={(e) => { if (e.key === "Enter" && canSaveKey && !keyTrialPending) void handleSaveKey(); }}
             />
           </Field>
         )}
@@ -1503,7 +1606,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
               autoFocus={!selected.deviceSignIn && !selected.baseUrlField}
               aria-label={keyLabel}
               className={inputCls + " pr-10 font-mono"}
-              onKeyDown={(e) => { if (e.key === "Enter" && canSaveKey) void handleSaveKey(); }}
+              onKeyDown={(e) => { if (e.key === "Enter" && canSaveKey && !keyTrialPending) void handleSaveKey(); }}
             />
             {revealButton}
           </div>
@@ -1535,7 +1638,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
           approve Arc.
         </p>
         {dataTerms(selectedName, selected.judgement)}
-        {primaryAction(`Sign in with ${deviceProviderLabel}`, () => void startDeviceSignIn(), dataTermsSatisfied)}
+        {primaryAction(`Sign in with ${deviceProviderLabel}`, () => void startDeviceSignIn(), dataTermsSatisfied && !signInTrialPending, signInFreeAiNote, signInFreeAiNoteId)}
         <div className="space-y-4 border-t border-border pt-4" data-github-token-fallback>
           <button
             type="button"
@@ -1553,17 +1656,22 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
           {tokenFormOpen && (
             <div id={tokenFormId} className="space-y-4">
               {keyFields}
-              <ProjectActionGuardTooltip reason={projectGuard.reason} className="block w-full sm:w-auto">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void handleSaveKey()}
-                  disabled={projectGuard.disabled || !canSaveKey}
-                  className="w-full sm:w-auto [@media(pointer:coarse)]:min-h-11"
-                >
-                  Save token
-                </Button>
-              </ProjectActionGuardTooltip>
+              {withEndsFreeAiNote(
+                <ProjectActionGuardTooltip reason={projectGuard.reason} className="block w-full sm:w-auto">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void handleSaveKey()}
+                    disabled={projectGuard.disabled || !canSaveKey || keyTrialPending}
+                    aria-describedby={keyFreeAiNote ? keyFreeAiNoteId : undefined}
+                    className="w-full sm:w-auto [@media(pointer:coarse)]:min-h-11"
+                  >
+                    Save token
+                  </Button>
+                </ProjectActionGuardTooltip>,
+                keyFreeAiNote,
+                keyFreeAiNoteId,
+              )}
             </div>
           )}
         </div>
@@ -1572,7 +1680,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       <>
         {keyFields}
         {dataTerms(selectedName, selected.judgement)}
-        {primaryAction("Save provider", () => void handleSaveKey(), canSaveKey)}
+        {primaryAction("Save provider", () => void handleSaveKey(), canSaveKey && !keyTrialPending, keyFreeAiNote, keyFreeAiNoteId)}
       </>
     );
   } else if (phase === "device-flow" && selected && deviceSignIn) {
@@ -1688,8 +1796,8 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
           </ProjectActionGuardTooltip>
           {cpTestStatus === "ok" && (
             <div className="flex items-center gap-1.5 px-1">
-              <Check className="h-3 w-3 shrink-0 text-[hsl(var(--status-done))]" />
-              <span className="text-xs text-[hsl(var(--status-done))]">{cpTestMessage}</span>
+              <Check className="h-3 w-3 shrink-0 text-[hsl(var(--tone-success-fg))]" />
+              <span className="text-xs text-[hsl(var(--tone-success-fg))]">{cpTestMessage}</span>
             </div>
           )}
           {cpTestStatus === "fail" && (
@@ -1734,7 +1842,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
         </div>
 
         {dataTerms(cpName)}
-        {primaryAction("Save provider", () => void handleSaveCustomProvider(), canSaveCustom)}
+        {primaryAction("Save provider", () => void handleSaveCustomProvider(), canSaveCustom && !keyTrialPending, keyFreeAiNote, keyFreeAiNoteId)}
       </>
     );
   } else if (phase === "error") {
@@ -1750,14 +1858,18 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     );
   }
 
-  if (phase === "saving" || phase === "pending") {
+  if (phase === "saving" || phase === "pending" || trialStatusPending) {
     return (
       <div className="flex min-h-40 flex-col items-center justify-center gap-3" aria-busy="true">
         {showSavingLoader ? (
           <>
             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-hidden="true" />
             <p className="text-sm text-muted-foreground">
-              {selected?.auth === "browser-oauth" && !oauthSessionId ? "Starting the sign-in…" : "Connecting…"}
+              {phase === "saving"
+                ? selected?.auth === "browser-oauth" && !oauthSessionId
+                  ? "Starting the sign-in…"
+                  : "Connecting…"
+                : "Loading…"}
             </p>
           </>
         ) : null}
@@ -1770,7 +1882,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     return (
       <div className="flex min-h-40 flex-col items-center justify-center gap-3" role="status">
         <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[hsl(var(--status-done)/0.12)] [corner-shape:round]">
-          <Check className="h-5 w-5 text-[hsl(var(--status-done))]" aria-hidden="true" />
+          <Check className="h-5 w-5 text-[hsl(var(--tone-success-fg))]" aria-hidden="true" />
         </div>
         <p className="text-sm font-medium text-foreground">{isRotated ? "Key rotated" : "Connected"}</p>
         <p className="text-sm text-muted-foreground">

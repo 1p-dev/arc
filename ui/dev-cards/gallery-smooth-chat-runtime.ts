@@ -10,7 +10,7 @@ import type { ResponseFrame } from "../src/gateway/types";
 type Row = Record<string, unknown>;
 type Handler = (payload: unknown) => void;
 
-export type Scene = "first" | "take-on" | "take-on-answered" | "approval" | "long" | "queue" | "join" | "parts" | "approval-2" | "last" | "ask" | "list" | "list-replaced" | "two-lists" | "two-lists-replaced" | "short-rows" | "tall-card" | "tall-card-gone" | "reading" | "reading-list" | "reading-under-list" | "list-above-moves" | "ends-with-list" | "reading-after-list" | "first-row-moves-list";
+export type Scene = "first" | "take-on" | "take-on-answered" | "approval" | "long" | "queue" | "join" | "parts" | "approval-2" | "last" | "ask" | "list" | "list-replaced" | "two-lists" | "two-lists-replaced" | "short-rows" | "tall-card" | "tall-card-gone" | "reading" | "reading-list" | "reading-under-list" | "list-above-moves" | "ends-with-list" | "reading-after-list" | "first-row-moves-list" | "stopped-saved" | "stopped-saved-later" | "stopped-never-saved" | "stopped-after-step" | "stopped-after-step-short" | "stopped-by-hand";
 export type SmoothChatControl = { play(scene: Scene): Promise<void> };
 
 const RUN = "run-smooth";
@@ -128,6 +128,10 @@ export function installSmoothChatRuntime(gateway: GatewayClient, sessionKey: str
         return ok(method, lists.get(typeof params.list === "string" ? params.list : "") ?? { status: "ok", revision: 0, updatedAt: null, items: [] });
       case "exec.approval.list":
         return ok(method, { approvals: [] });
+      case "chat.abort":
+        await wait(30);
+        onAbort?.();
+        return ok(method, { ok: true, aborted: true });
       case "exec.approval.resolve":
         return ok(method, {});
       default:
@@ -160,6 +164,38 @@ export function installSmoothChatRuntime(gateway: GatewayClient, sessionKey: str
       from = at;
       await wait(STEP_MS);
     }
+  }
+  /**
+   * A long reply that is stopped at its twentieth point. As in the gateway, the page hears of the stop first; the words
+   * so far are written down as a stopped attempt, `savedAfter` ms later, with the gateway's own copy and the notice, and
+   * pushed. Null: only the notice is written. `byHand`: the page itself asks for the stop (`chat.abort`), and the reply
+   * goes on until it does. `points`: how long the reply is; a short one is written at the usual pace.
+   */
+  let onAbort: (() => void) | null = null;
+  async function stopped(savedAfter: number | null, byHand = false, points = 20) {
+    const text = reading("").slice(0, points).join("\n\n");
+    const asked = new Promise<void>((resolve) => (onAbort = resolve));
+    await write(text, points < 20 ? 0 : 4600);
+    if (byHand) await asked;
+    onAbort = null;
+    const save = () => [
+      ...(savedAfter === null
+        ? []
+        : [
+            add("assistant", text, { stopReason: "aborted" }),
+            add("assistant", text, { playerOneAbort: { aborted: true, origin: "rpc", runId: RUN } }),
+          ]),
+      add("assistant", "[Response interrupted by user]", {
+        playerOneSystem: { type: "abort", severity: "info", data: { reason: "user_stop", interruptedAt: Date.now() } },
+      }),
+    ];
+    const saved = savedAfter === 0 ? save() : null;
+    running = false;
+    emit("chat", { sessionKey, runId: RUN, state: "aborted", stopReason: "rpc", abortReason: "user_stop" });
+    if (!saved) await wait(savedAfter ?? 150);
+    for (const row of saved ?? save()) push(row);
+    ended();
+    await wait(700);
   }
   const push = (row: Row, numbered = true) => {
     const { id, seq } = row.__playerOne as { id: string; seq: number };
@@ -198,6 +234,15 @@ export function installSmoothChatRuntime(gateway: GatewayClient, sessionKey: str
   const say = async (role: string, text: string) => {
     push(add(role, text));
     await wait(700);
+  };
+  const stoppedAfterStep = async (points: number) => {
+    running = true;
+    emit("agent", { sessionKey, runId: RUN, stream: "lifecycle", data: { phase: "start" } });
+    emit("sessions.changed", { sessionKey, phase: "start", runId: RUN, sessionActivity: activity() });
+    push(add("assistant", "", { content: [{ type: "text", text: "I'll read the reports first." }, { type: "toolCall", id: "step-1", name: "exec", arguments: { command: "cat reports/december.csv" } }], stopReason: "toolUse" }));
+    push(add("toolResult", "", { toolCallId: "step-1", toolName: "exec", content: [{ type: "text", text: "21 rows" }] }));
+    await wait(700);
+    await stopped(150, false, points);
   };
   const SCENES: Record<Scene, () => Promise<void>> = {
     first: () => reply(FIRST),
@@ -267,6 +312,14 @@ export function installSmoothChatRuntime(gateway: GatewayClient, sessionKey: str
       ended();
       await wait(700);
     },
+    "stopped-saved": () => stopped(0),
+    "stopped-saved-later": () => stopped(150),
+    "stopped-never-saved": () => stopped(null),
+    // The usual shape of an agent's reply: a step first, then the words.
+    "stopped-after-step": () => stoppedAfterStep(20),
+    // Short enough for the step's card to stay near the view as the words leave it.
+    "stopped-after-step-short": () => stoppedAfterStep(3),
+    "stopped-by-hand": () => stopped(150, true),
     "list-above-moves": async () => {
       await work("Stock", 2);
       running = false;

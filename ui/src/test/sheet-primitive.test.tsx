@@ -53,6 +53,12 @@ describe("the sheet from the bottom", () => {
     expect(full.className).toContain("h-[calc(100%-var(--safe-top))]");
   });
 
+  it("has a square, opaque backing below its round corners, so that its text keeps ClearType on Windows", () => {
+    const sheet = openDrawer(() => {});
+    expect(sheet).toHaveClass("rounded-t-[10px]", "before:top-[10px]", "before:inset-x-0", "before:bottom-0");
+    expect(sheet).toHaveClass("isolate", "before:absolute", "before:-z-10", "before:bg-inherit", "before:content-['']");
+  });
+
   it("closes on the phone's Back, and leaves the history as it found it", async () => {
     const onOpenChange = vi.fn();
     openDrawer(onOpenChange);

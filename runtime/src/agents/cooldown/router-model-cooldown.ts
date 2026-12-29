@@ -26,6 +26,8 @@ export type ClientKeyRouterFailureClassification =
       kind: "model_cooldown";
       modelId: string;
       retryAt: number;
+      /** True only when the router/provider actually stated the reset time (not Arc's default cooldown). */
+      untilGiven?: true;
       reason: string;
       upstreamError?: string;
     }
@@ -518,6 +520,7 @@ export function classifyClientKeyRouterFailure(params: {
       kind: "model_cooldown",
       modelId,
       retryAt: retryAt ?? params.now + DEFAULT_ROUTER_MODEL_COOLDOWN_MS,
+      ...(retryAfterSec !== undefined ? { untilGiven: true as const } : {}),
       reason,
       ...(upstreamError ? { upstreamError } : {}),
     };

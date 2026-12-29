@@ -1,3 +1,5 @@
+import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { backfillAccountProfiles } from "../../agents/auth-profiles/account-identity.js";
 import { virtualAccountProfilesOf } from "../../agents/auth-profiles/adapter-sync.js";
 import { handleOnboardOAuthRefresh } from "../../agents/auth-profiles/auth-refresh.js";
@@ -26,6 +28,7 @@ import {
 import { beginProviderPoolRemoval } from "../../agents/auth-profiles/pool-members.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
 import { getAuthStoreLoadError, loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { formatVirtualAccountPlanLabel } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { removeProviderFromModelsJson } from "../../agents/models-config.js";
@@ -33,6 +36,12 @@ import { normalizeProviderId, normalizeProviderIdForAuth } from "../../agents/pr
 import { managedAccountsConnectionProblem } from "../../agents/providers/connect-checks.js";
 import { forgetProviderDiscovery, maybeRefreshProviderDiscovery } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
+import {
+  hasStoredPlayerOneTrial,
+  type OwnChatContext,
+  readSwitchedOffProviderIds,
+  reconnectAccountEndsTrial,
+} from "../../agents/providers/player-one-plans-own-chat.js";
 import { recordRemovedPlayerOnePlan } from "../../agents/providers/player-one-plans.js";
 import type { RouterUpstream } from "../../agents/providers/router-provider.types.js";
 import { deleteProvider, getProvider } from "../../agents/providers/store.js";
@@ -46,6 +55,7 @@ import {
   cleanRoutingAfterProviderRemoved,
   upstreamProvidersOfVirtualProfiles,
 } from "../../agents/routing/removed-account-entries.js";
+import { appCannotRestoreBeforeAccount } from "../../apps/permissions/index.js";
 import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
@@ -73,6 +83,7 @@ import { isCliProxyProviderRecord, isLinkedRouterProvider } from "../router-pane
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
 import { invalidateHelloOnboardingCache } from "../server/ws-connection/hello-onboarding-cache.js";
+import { resolvePreAccountRestoreFields } from "../server/ws-connection/hello-onboarding.js";
 import { isInternalLoopbackToolCaller, isOwnerOperatorCaller } from "./agent-config-writer.js";
 import {
   accountDependentsGate,
@@ -327,6 +338,62 @@ export function withLastSignInAttempts(
     providers: status.providers.map((row) => {
       const lastSignIn = row.source === "profile" ? attempts.get(row.id) : undefined;
       return lastSignIn ? { ...row, lastSignIn } : row;
+    }),
+  };
+}
+
+/**
+ * Each stored profile row with whether reconnecting it via `providers.connect` (which lifts `operatorDisabled` and
+ * runs `afterChatUseMayHaveStarted`) would end a stored free Player One AI trial — from the exact same own-chat rule.
+ * When the auth store cannot be read, marks profile rows with `reconnectEndsTrialUnknown` instead of staying silent.
+ */
+export function withReconnectEndsTrial(status: OnboardStatus): OnboardStatus {
+  const agentDir = resolvePlayerOneCodingAgentDir();
+  const context: OwnChatContext = { switchedOffProviders: readSwitchedOffProviderIds(), now: Date.now() };
+  let store: AuthProfileStore | undefined;
+  let unknown = false;
+  try {
+    store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    if (getAuthStoreLoadError(agentDir)) {
+      unknown = true;
+    }
+  } catch {
+    unknown = true;
+  }
+  if (unknown) {
+    return {
+      ...status,
+      providers: status.providers.map((row) =>
+        row.source === "profile" ? { ...row, reconnectEndsTrialUnknown: true as const } : row,
+      ),
+    };
+  }
+  if (!store || !hasStoredPlayerOneTrial(store)) {
+    return status;
+  }
+  return {
+    ...status,
+    providers: status.providers.map((row) => {
+      if (row.source !== "profile") {
+        return row;
+      }
+      const provider = row.canonicalProvider ?? row.provider;
+      const account = curatedProviderAccount(provider);
+      const asksPlan = Boolean(account?.accountPlan || (account?.plan === "always" && account?.planUnlessDeclined));
+      if (asksPlan) {
+        const endsWhenOff = reconnectAccountEndsTrial(store, row.id, { onPlan: false }, context);
+        const endsWhenOn = reconnectAccountEndsTrial(store, row.id, { onPlan: true }, context);
+        if (endsWhenOff) {
+          return { ...row, reconnectEndsTrial: true as const };
+        }
+        if (endsWhenOn) {
+          return { ...row, reconnectEndsTrialIfOnPlan: true as const };
+        }
+        return row;
+      }
+      return reconnectAccountEndsTrial(store, row.id, {}, context)
+        ? { ...row, reconnectEndsTrial: true as const }
+        : row;
     }),
   };
 }
@@ -902,7 +969,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
    * cooldown-guarded inside, so once captured (or recently attempted) it is a
    * cheap no-op rather than a provider round-trip on every status read.
    */
-  "onboard.status": async ({ respond, context }) => {
+  "onboard.status": async ({ respond, context, client }) => {
     const startedAt = Date.now();
     try {
       // Fire-and-forget discovery nudge so opening Accounts refreshes stale router/custom
@@ -918,12 +985,26 @@ export const onboardHandlers: GatewayRequestHandlers = {
           `[onboard.status] slow: ${elapsed}ms hasCredentials=${result?.hasCredentials} sources=${result?.sources?.length ?? 0}`,
         );
       }
-      respond(
-        true,
-        withUsageMetadata(
-          withAccountUses(withAgentUse(withLastSignInAttempts(withCatalogueAccounts(withVirtualUsagePlans(result))))),
+      const restoreFields = resolvePreAccountRestoreFields({
+        hasCredentials: result.hasCredentials, // secret-scan-ok: boolean readiness flag
+        role: typeof client?.connect?.role === "string" ? client.connect.role : "",
+        scopes: Array.isArray(client?.connect?.scopes) ? client.connect.scopes : [],
+        deviceId: client?.connect?.device?.id,
+        isAppSession: appCannotRestoreBeforeAccount(client),
+        isLocalRuntimeCapability: Boolean(client?.internal?.localRuntimeCapability),
+        isPlatformToken: Boolean(client?.internal?.platformToken), // secret-scan-ok: boolean connection mark
+        isPlatformCaller: Boolean(client?.internal?.platformCaller),
+        isLocalHostOperator: Boolean(client?.internal?.localHostOperator),
+        isApiKeyCaller: Boolean(client?.internal?.apiKeyCaller),
+      });
+      respond(true, {
+        ...withUsageMetadata(
+          withReconnectEndsTrial(
+            withAccountUses(withAgentUse(withLastSignInAttempts(withCatalogueAccounts(withVirtualUsagePlans(result))))),
+          ),
         ),
-      );
+        ...restoreFields,
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       context.logGateway.error(`[onboard.status] failed after ${Date.now() - startedAt}ms: ${message}`);

@@ -79,6 +79,8 @@ export async function maybeHandleHarnessModelDirective(
     initiatedBy?: "agent";
     /** The operator wrote it themselves (`operators-own-message.ts`): only then may it name an account. */
     fromOperator?: boolean;
+    /** Omit account names, pool transition notes, and detailed refusals when accounts stay hidden in this chat. */
+    hideAccount?: boolean;
   },
   deps: HarnessModelDirectiveDeps = DEFAULT_DEPS,
 ): Promise<ReplyPayload | undefined> {
@@ -133,7 +135,12 @@ export async function maybeHandleHarnessModelDirective(
             ? await deps.accountRefusal({ cfg, sessionKey, agentId, harness, ref: outcome.ref, account })
             : undefined;
         if (message) {
-          return { outcome: { kind: "refused", message } };
+          return {
+            outcome: {
+              kind: "refused",
+              message: params.hideAccount ? "Model not changed: that account can't be used in this chat." : message,
+            },
+          };
         }
         store[storedKey] = next;
         const pickEnd = pickedAccountEnd(existing, next);
@@ -151,13 +158,21 @@ export async function maybeHandleHarnessModelDirective(
     return { text: outcome.message };
   }
   if (outcome.kind === "pin-refused") {
+    if (params.hideAccount) {
+      const candidate = stripHarnessDisplayRef(outcome.refusal.candidate) ?? "the selected model";
+      return { text: `Can't switch to \`${candidate}\`: it can't be used in this chat. Pick another model.` };
+    }
     return { text: outcome.refusal.message };
   }
   if (decided.written) {
     adoptWritten(sessionEntry, decided.written);
     params.sessionStore[sessionKey] = sessionEntry;
   }
-  const model = `${outcome.ref ?? raw}${account ? ` with account ${account}` : ""}`;
+  const showAccount = Boolean(account && !params.hideAccount);
+  const showPickEnd = Boolean(decided.pickEnd && !params.hideAccount);
+  const rawModelRef = outcome.ref ?? raw;
+  const modelRef = params.hideAccount ? (stripHarnessDisplayRef(rawModelRef) ?? "the selected model") : rawModelRef;
+  const model = `${modelRef}${showAccount ? ` with account ${account}` : ""}`;
   const effort = outcome.effort ?? level;
   const set =
     raw && level
@@ -166,8 +181,19 @@ export async function maybeHandleHarnessModelDirective(
         ? `Model set to ${model}`
         : `Effort set to ${effort}`;
   return {
-    text: `${set} for this chat on ${name}: it takes ${raw && (level || account) ? "them" : "it"} from its next turn.${decided.pickEnd ? ` ${decided.pickEnd}` : ""}`,
+    text: `${set} for this chat on ${name}: it takes ${raw && (level || showAccount) ? "them" : "it"} from its next turn.${showPickEnd ? ` ${decided.pickEnd}` : ""}`,
   };
+}
+
+function stripHarnessDisplayRef(raw: string | undefined): string | undefined {
+  const t = raw?.trim();
+  return !t
+    ? undefined
+    : t.startsWith("@")
+      ? t.includes("/")
+        ? displayHarnessModelRef(`_/${t}`)?.slice(2)
+        : undefined
+      : displayHarnessModelRef(t);
 }
 
 /** What a harness chat runs and may use, for `/model` or `/think` alone. */

@@ -58,7 +58,7 @@ const { runEmbeddedPiAgent } = await import("./run.js");
 const PICKED = "anthropic:picked";
 const OTHER = "anthropic:other";
 const SESSION_KEY = "agent:main:lookup-after-wait";
-const MODEL = "claude-opus-5-5";
+const MODEL = "claude-opus-5-6";
 
 describe("the model lookup of a turn on a picked account whose provider's extension can't be read", () => {
   let dir = "";

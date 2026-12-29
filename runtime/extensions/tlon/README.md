@@ -1,3 +1,3 @@
-# Tlon (Player One plugin)
+# Tlon (Arc plugin)
 
-Tlon/Urbit channel plugin for Player One. Supports DMs, group mentions, and thread replies.
+Tlon/Urbit channel for Arc. Supports DMs, group mentions, and thread replies.

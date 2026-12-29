@@ -15,6 +15,7 @@ import {
 import { getOrchestrationDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/store.js";
 import { leadLinkOf } from "../sessions/session-lineage.js";
+import { scheduleChatPictureSweep } from "../sidebar/chat-picture-files.js";
 import { deleteNeverRunChatRows, isNeverRunChat } from "./never-run-chat.js";
 import { REPORT_PRUNE_SEED_SQL } from "./report-prune.js";
 import { bumpTrashStoreRevision, getTrashItem, putTrashItem } from "./store.js";
@@ -696,6 +697,7 @@ function clearAuthoritativelyAbsentChats(prepared: Array<{ input: TrashItemInput
     db.exec("ROLLBACK");
     throw error;
   }
+  scheduleChatPictureSweep();
   return keys;
 }
 
@@ -1141,6 +1143,7 @@ function hardDeleteUntrashedChat(sessionKey: string, agentId: string): TrashChat
     db.exec("ROLLBACK");
     throw error;
   }
+  scheduleChatPictureSweep();
   return { purgedKeys: [sessionKey], deletedIndexKeys: [sessionKey], preservedIndexKeys: [] };
 }
 
@@ -1340,6 +1343,7 @@ export function trashChatPurgeTreeResult(
     db.exec("ROLLBACK");
     throw error;
   }
+  scheduleChatPictureSweep();
   return {
     purgedKeys: items.map((item) => item.sessionKey),
     deletedIndexKeys,

@@ -11,6 +11,7 @@ import { PROVIDER_USAGE_POLICIES } from "../../infra/provider-usage.orchestrator
 import { resolveUsageProviderId } from "../../infra/provider-usage.shared.js";
 import type { ProviderUsageSnapshot, UsageWindow } from "../../infra/provider-usage.types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { reconcileProviderUsageCooldowns } from "../cooldown/reconcile.js";
 
 const log = createSubsystemLogger("auth/placement");
 
@@ -56,7 +57,8 @@ const lastAskedAt = new Map<string, number>();
 
 /**
  * Asks the coordinator, without waiting and without forcing, to read a provider's accounts: the same load every other
- * reader makes, so the provider's floor, backoff and one-at-a-time rule hold. Never throws.
+ * reader makes, so the provider's floor, backoff and one-at-a-time rule hold. What it says of a full account, or of one
+ * with room again, is written as the usage page's own read writes it, so the next turn goes by it. Never throws.
  */
 export function requestUsageRead(provider: string, cfg?: PlayerOneConfig, now = Date.now()): void {
   const usageId = resolveUsageProviderId(provider);
@@ -68,10 +70,12 @@ export function requestUsageRead(provider: string, cfg?: PlayerOneConfig, now = 
   }
   lastAskedAt.set(usageId, now);
   setImmediate(() => {
-    loadProviderUsageSummary({ providers: [usageId], ...(cfg ? { config: cfg } : {}) }).catch((error: unknown) => {
-      log.warn(
-        `evt=placement_usage_read_failed provider=${usageId} error=${error instanceof Error ? error.name : typeof error}`,
-      );
-    });
+    loadProviderUsageSummary({ providers: [usageId], ...(cfg ? { config: cfg } : {}) })
+      .then((summary) => reconcileProviderUsageCooldowns(summary))
+      .catch((error: unknown) => {
+        log.warn(
+          `evt=placement_usage_read_failed provider=${usageId} error=${error instanceof Error ? error.name : typeof error}`,
+        );
+      });
   });
 }

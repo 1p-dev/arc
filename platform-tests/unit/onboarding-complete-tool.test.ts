@@ -53,7 +53,11 @@ import { closeSessionsDb, setSessionsDbPathForTests } from "../../runtime/src/co
 import type { SessionEntry } from "../../runtime/src/config/sessions/types.js";
 import { createOnboardingCompleteTool } from "../../runtime/src/agents/tools/onboarding-complete.js";
 import { createOperatorNotesTool } from "../../runtime/src/agents/tools/operator-notes.js";
+import type { NewsItem } from "../../runtime/src/catalog/catalogue-format.js";
+import { bundledCatalogue, replaceCatalogue } from "../../runtime/src/catalog/catalogue-holder.js";
+import { curatedCatalogueNewsSince } from "../../runtime/src/catalog/curated-models.js";
 import { onContactsChanged } from "../../runtime/src/flowdown/runtime/contact-events.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   getContact,
@@ -70,6 +74,7 @@ import {
 import { resetOperatorTimeZoneForTests } from "../../runtime/src/infra/operator-time-zone.js";
 import { applySignUpWelcome } from "../../runtime/src/platform/sign-up-welcome.js";
 import { getLoadedSkills } from "../../runtime/src/sessions/session-skill-state.js";
+import { readUiPrefs, updateUiPref } from "../../runtime/src/ui-prefs/store.js";
 
 let ws: string;
 
@@ -85,6 +90,7 @@ beforeEach(() => {
   siteAdmin.fail = null;
   siteAdmin.changed = [];
   setOrchestrationDbPathForTests(":memory:");
+  setPlayerOneDbPathForTests(":memory:");
   resetOperatorLanguageForTests();
   resetOperatorTimeZoneForTests();
 });
@@ -92,6 +98,9 @@ beforeEach(() => {
 afterEach(() => {
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
+  replaceCatalogue(bundledCatalogue());
   resetOperatorLanguageForTests();
   resetOperatorTimeZoneForTests();
   fs.rmSync(ws, { recursive: true, force: true });
@@ -551,5 +560,122 @@ describe("onboarding_complete pins the guide with the save", () => {
     expect(out).toMatchObject({ ok: true });
     expect(out).not.toHaveProperty("guidePinned");
     expect(loaded()).toEqual([]);
+  });
+});
+
+describe("onboarding_complete seeds modelNews.seenRevision on a fresh install", () => {
+  const CHAT = "agent:main:aa:onboarding";
+  const MODEL_NEWS_SEEN_KEY = "modelNews.seenRevision";
+
+  const newsItem = (revision: number): NewsItem => ({
+    revision,
+    text: `## Revision ${revision}\n\nFixture model news.`,
+  });
+
+  function setCatalogueInHand(revision: number, news: string | null, newsHistory: NewsItem[]): void {
+    const bundled = bundledCatalogue();
+    replaceCatalogue({
+      ...bundled,
+      revision,
+      news,
+      index: { ...bundled.index, revision, news, newsHistory },
+    });
+  }
+
+  function unseenNewsForUi(): { revision: number; items: NewsItem[] } {
+    const stored = readUiPrefs()[MODEL_NEWS_SEEN_KEY];
+    const seen = typeof stored === "number" && Number.isFinite(stored) ? stored : 0;
+    return curatedCatalogueNewsSince(seen);
+  }
+
+  it("seeds the current catalogue revision on a new install so no past model news shows", async () => {
+    setCatalogueInHand(300, newsItem(300).text, [newsItem(295), newsItem(290)]);
+    fs.writeFileSync(path.join(ws, "BOOTSTRAP.md"), "# first run");
+
+    const t = createOnboardingCompleteTool("main", CHAT, ws);
+    const out = payload(await t.execute("t", { operator: { language: "en" } }));
+    expect(out).toMatchObject({ ok: true, deleted: ["BOOTSTRAP.md"] });
+    expect(readUiPrefs()[MODEL_NEWS_SEEN_KEY]).toBe(300);
+    expect(unseenNewsForUi()).toEqual({ revision: 300, items: [] });
+  });
+
+  it("shows only news published in a later revision on that new install", async () => {
+    setCatalogueInHand(300, newsItem(300).text, [newsItem(295), newsItem(290)]);
+    fs.writeFileSync(path.join(ws, "BOOTSTRAP.md"), "# first run");
+
+    const t = createOnboardingCompleteTool("main", CHAT, ws);
+    const out = payload(await t.execute("t", { operator: { language: "en" } }));
+    expect(out).toMatchObject({ ok: true });
+
+    setCatalogueInHand(301, newsItem(301).text, [newsItem(300), newsItem(295)]);
+    expect(unseenNewsForUi()).toEqual({ revision: 301, items: [newsItem(301)] });
+  });
+
+  it("keeps an existing install with a seen mark unchanged", async () => {
+    setCatalogueInHand(300, newsItem(300).text, [newsItem(295), newsItem(290)]);
+    updateUiPref(MODEL_NEWS_SEEN_KEY, () => 290);
+
+    const out = payload(await createOnboardingCompleteTool("main", "agent:main:main", ws).execute("t", {}));
+    expect(out).toMatchObject({ ok: true });
+    expect(readUiPrefs()[MODEL_NEWS_SEEN_KEY]).toBe(290);
+    expect(unseenNewsForUi()).toEqual({ revision: 300, items: [newsItem(300), newsItem(295)] });
+
+    // Even if BOOTSTRAP.md is present, never overwrite an existing mark.
+    fs.writeFileSync(path.join(ws, "BOOTSTRAP.md"), "# first run");
+    const retry = payload(
+      await createOnboardingCompleteTool("main", CHAT, ws).execute("t", { operator: { language: "en" } }),
+    );
+    expect(retry).toMatchObject({ ok: true });
+    expect(readUiPrefs()[MODEL_NEWS_SEEN_KEY]).toBe(290);
+  });
+
+  it("leaves an existing install without a mark untouched so all past news still shows", async () => {
+    setCatalogueInHand(300, newsItem(300).text, [newsItem(295), newsItem(290)]);
+
+    const noBootstrap = payload(await createOnboardingCompleteTool("main", "agent:main:main", ws).execute("t", {}));
+    expect(noBootstrap).toMatchObject({ ok: true });
+    expect(readUiPrefs()[MODEL_NEWS_SEEN_KEY]).toBeUndefined();
+
+    fs.writeFileSync(path.join(ws, "BOOTSTRAP.md"), "# hosted");
+    const hosted = payload(await createOnboardingCompleteTool("main", "agent:main:a2a:abc-123", ws).execute("t", {}));
+    expect(hosted).toMatchObject({ ok: true });
+    expect(readUiPrefs()[MODEL_NEWS_SEEN_KEY]).toBeUndefined();
+
+    fs.writeFileSync(path.join(ws, "BOOTSTRAP.md"), "# missing language");
+    const refused = payload(await createOnboardingCompleteTool("main", CHAT, ws).execute("t", {}));
+    expect(refused).toMatchObject({ ok: false, reason: "language_required" });
+    expect(readUiPrefs()[MODEL_NEWS_SEEN_KEY]).toBeUndefined();
+
+    fs.writeFileSync(path.join(ws, "BOOTSTRAP.md"), "# non-main");
+    const nonMain = payload(
+      await createOnboardingCompleteTool("helper", "agent:helper:aa:1", ws).execute("t", {
+        operator: { language: "en" },
+      }),
+    );
+    expect(nonMain).toMatchObject({ ok: true });
+    expect(readUiPrefs()[MODEL_NEWS_SEEN_KEY]).toBeUndefined();
+
+    expect(unseenNewsForUi()).toEqual({ revision: 300, items: [newsItem(300), newsItem(295), newsItem(290)] });
+  });
+
+  it("rolls back a newly seeded mark on failure while preserving a pre-existing mark", async () => {
+    setCatalogueInHand(300, newsItem(300).text, [newsItem(295)]);
+    fs.writeFileSync(path.join(ws, "BOOTSTRAP.md"), "# first run");
+    siteAdmin.fail = "config locked";
+
+    const t = createOnboardingCompleteTool("main", CHAT, ws);
+    const failedFresh = payload(await t.execute("t", { name: "Nova", operator: { language: "en" } }));
+    expect(failedFresh.ok).toBe(false);
+    expect(readUiPrefs()[MODEL_NEWS_SEEN_KEY]).toBeUndefined();
+
+    updateUiPref(MODEL_NEWS_SEEN_KEY, () => 290);
+    const failedExisting = payload(await t.execute("t", { name: "Nova", operator: { language: "en" } }));
+    expect(failedExisting.ok).toBe(false);
+    expect(readUiPrefs()[MODEL_NEWS_SEEN_KEY]).toBe(290);
+  });
+
+  it("shares the exact ui.prefs key with ui/src/lib/modelNews.ts", () => {
+    const uiModelNews = fs.readFileSync(path.join(__dirname, "../../ui/src/lib/modelNews.ts"), "utf-8");
+    expect(uiModelNews).toContain(`const SEEN_REVISION_KEY = "${MODEL_NEWS_SEEN_KEY}";`);
   });
 });

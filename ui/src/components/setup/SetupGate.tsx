@@ -2,7 +2,17 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { isConfigured, loadConfig, saveConfig } from "@/gateway/settings";
 import { clearAllDeviceTokens } from "@/gateway/device-identity";
+import { clearFileDrafts } from "@/lib/file-tab-drafts";
 import { SetupForm } from "./SetupForm";
+
+/**
+ * The login form. Whoever signs in next may be someone else, so the unsaved file edits kept in this browser tab go
+ * once it shows: every sign-out, and a session that ran out, ends here.
+ */
+function LoginForm({ initialError }: { initialError: string | null }) {
+  useEffect(() => clearFileDrafts(), []);
+  return <SetupForm initialError={initialError} />;
+}
 
 /**
  * Pairing-required fallback. The web UI authenticates through the Player One auth API, which
@@ -20,7 +30,7 @@ function PairingRequiredFallback() {
     saveConfig({ ...cfg, token: "", bootstrapToken: "" });
     gateway.disconnect();
   }, [gateway]);
-  return <SetupForm initialError={null} />;
+  return <LoginForm initialError={null} />;
 }
 
 /**
@@ -56,7 +66,7 @@ export function SetupGate({ children }: { children: ReactNode }) {
   // Not configured (initial setup, or after logout/credential clear) -- show
   // the login form regardless of whether the app was previously mounted.
   if (!isConfigured()) {
-    return <SetupForm initialError={status === "error" ? error : null} />;
+    return <LoginForm initialError={status === "error" ? error : null} />;
   }
 
   // Connected, or previously connected and now riding out a drop: render the

@@ -218,7 +218,9 @@ async function disarmNow(params: {
       allowCommands: uniqSorted([...allow]),
       denyCommands: uniqSorted([...deny]),
     });
-    await api.runtime.config.writeConfigFile(next);
+    await api.runtime.config.writeConfigFile(next, {
+      writerLabel: "extension/phone-control.disarm",
+    });
   }
   await writeArmState(statePath, null);
   api.logger.info(`phone-control: disarmed (${reason}) stateDir=${stateDir}`);
@@ -416,7 +418,9 @@ export default definePluginEntry({
             allowCommands: uniqSorted([...allowSet]),
             denyCommands: uniqSorted([...denySet]),
           });
-          await api.runtime.config.writeConfigFile(next);
+          await api.runtime.config.writeConfigFile(next, {
+            writerLabel: "extension/phone-control.arm",
+          });
 
           await writeArmState(statePath, {
             version: STATE_VERSION,

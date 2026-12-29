@@ -24,6 +24,7 @@ import {
   updateThreadNewMessageCounter,
   type ThreadNavigationMetrics,
 } from "@/components/assistant-ui/thread/thread-navigation";
+import { STOPPED_BODY } from "@/components/assistant-ui/thread/stopped-words";
 
 const baseMetrics: ThreadNavigationMetrics = {
   scrollTop: 1_000,
@@ -613,6 +614,113 @@ describe("thread navigation", () => {
     places.read = [-60, 300];
     expect(getThreadReaderAnchorAdjustment(viewport, anchor)).toBe(-100);
     expect(renewThreadReaderAnchor(viewport, anchor).messageId).toBe("reply-written-down");
+  });
+
+  describe("the words of a stopped reply that had steps before them", () => {
+    /** A running reply of a step and `words`, read from `reading` on; then stopped and written down as `written`. */
+    const stopped = (words: string[], reading: number, written = words, mark = STOPPED_BODY) => {
+      const line = (text: string, id: string) => `<p id="${id}">${text}</p>`;
+      const places: Record<string, [number, number]> = { message: [-400, 900], body: [-380, 880], step: [-380, -360] };
+      words.forEach((_, i) => (places[`w${i}`] = [40 + (i - reading) * 100, 130 + (i - reading) * 100]));
+      const { viewport, at } = placed(
+        `<div id="body" data-glide-body><p id="step">Reading first.</p>${words.map((text, i) => line(text, `w${i}`)).join("")}</div>`,
+        places,
+      );
+      const anchor = captureThreadReaderAnchor(viewport)!;
+      expect(anchor.block?.element).toBe(at(`w${reading}`));
+      return {
+        viewport,
+        anchor,
+        at,
+        /** The words leave the card and stand 60 px further down, in one of their own. */
+        writeDown() {
+          words.forEach((_, i) => at(`w${i}`).remove());
+          const card = document.createElement("article");
+          card.dataset.messageId = "stopped";
+          card.innerHTML = `<div id="note">Stopped attempt</div><div ${mark}>${written.map((text, i) => line(text, `n${i}`)).join("")}</div>`;
+          viewport.append(card);
+          const put = (element: Element, top: number, bottom: number) => {
+            element.getBoundingClientRect = () => ({ top, bottom } as DOMRect);
+          };
+          put(card, 0, 1000);
+          put(card.children[0], 0, 40);
+          put(card.children[1], 40, 1000);
+          written.forEach((_, i) => put(at(`n${i}`), 100 + (i - reading) * 100, 190 + (i - reading) * 100));
+        },
+      };
+    };
+
+    it("are found in the card they are written down in, and held there from then on", () => {
+      const { viewport, anchor, at, writeDown } = stopped(["One.", "Two.", "Three."], 1);
+      writeDown();
+      expect(getThreadReaderAnchorAdjustment(viewport, anchor)).toBe(60);
+      const renewed = renewThreadReaderAnchor(viewport, anchor);
+      expect(renewed).toMatchObject({ messageId: "stopped", viewportOffset: -160 });
+      expect(renewed.block?.element).toBe(at("n1"));
+    });
+
+    it("are found when the last of them was a few words short on screen", () => {
+      const { viewport, anchor, writeDown } = stopped(["One.", "Two and"], 1, ["One.", "Two and a half."]);
+      writeDown();
+      expect(getThreadReaderAnchorAdjustment(viewport, anchor)).toBe(60);
+    });
+
+    it("are not looked for while the block is still there", () => {
+      const { viewport, anchor, at, writeDown } = stopped(["One.", "Two."], 1);
+      const held = at("w1");
+      writeDown();
+      at("body").append(held);
+      expect(getThreadReaderAnchorAdjustment(viewport, anchor)).toBe(0);
+    });
+
+    it("are not looked for in a reply that was not stopped", () => {
+      const { viewport, anchor, writeDown } = stopped(["One.", "Two."], 1, undefined, "data-other");
+      writeDown();
+      // As before: the path leads nowhere, and the first card has not moved.
+      expect(getThreadReaderAnchorAdjustment(viewport, anchor)).toBe(0);
+    });
+
+    it("go by the next words that stand once when the reader's own stand twice", () => {
+      const { viewport, anchor, at, writeDown } = stopped(["Done.", "Done.", "Then the rota."], 1);
+      writeDown();
+      expect(getThreadReaderAnchorAdjustment(viewport, anchor)).toBe(60);
+      expect(renewThreadReaderAnchor(viewport, anchor).block?.element).toBe(at("n2"));
+    });
+
+    it("are found when the card they left is gone as well", () => {
+      const { viewport, anchor, at, writeDown } = stopped(["One.", "Two."], 1);
+      writeDown();
+      at("message").remove();
+      expect(getThreadReaderAnchorAdjustment(viewport, anchor)).toBe(60);
+      const renewed = renewThreadReaderAnchor(viewport, anchor);
+      expect(renewed).toMatchObject({ messageId: "stopped", viewportOffset: -160 });
+      expect(renewed.block?.element).toBe(at("n1"));
+    });
+
+    it("are not taken from a reply that had been stopped before", () => {
+      const { viewport, at } = stopped(["One.", "Two."], 1);
+      const earlier = document.createElement("article");
+      earlier.dataset.messageId = "stopped-earlier";
+      earlier.innerHTML = `<div ${STOPPED_BODY}><p>Two.</p></div>`;
+      for (const element of [earlier, ...earlier.querySelectorAll("*")]) {
+        element.getBoundingClientRect = () => ({ top: -900, bottom: -800 } as DOMRect);
+      }
+      viewport.prepend(earlier);
+      const anchor = captureThreadReaderAnchor(viewport)!;
+      expect(anchor.messageId).toBe("reply");
+      at("message").remove();
+      expect(getThreadReaderAnchorAdjustment(viewport, anchor)).toBeNull();
+    });
+
+    it("are left to the path when none of them stands once", () => {
+      const twice = stopped(["Done.", "Done."], 1);
+      twice.writeDown();
+      expect(getThreadReaderAnchorAdjustment(twice.viewport, twice.anchor)).toBe(0);
+      // The step above has the same words as the reader's line.
+      const step = stopped(["Reading first."], 0);
+      step.writeDown();
+      expect(getThreadReaderAnchorAdjustment(step.viewport, step.anchor)).toBe(0);
+    });
   });
 
   it("holds the list item, not a bold word in it", () => {

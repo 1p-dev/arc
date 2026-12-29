@@ -1,50 +1,13 @@
 /** @vitest-environment jsdom */
 
-import { useRef, useState, type ReactElement } from "react";
+import { useRef, useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import NavMenu from "@/components/nav/NavMenu";
-import { MAIN_NAV, activeNavRoute, type NavNode } from "@/components/nav/nav-tree";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MAIN_NAV, activeNavRoute } from "@/components/nav/nav-tree";
 import { DeletePageAlertDialog } from "./PageConfirmDialogs";
-import { buildDefaultDashboardPage, type AppPage } from "./page-types";
 import { SidebarPageRowMenu } from "./SidebarPageRowMenu";
-import { pageIdFromSidebarNavKey, sidebarPageNavNodes } from "./useSidebarPages";
-
-beforeAll(() => {
-  if (typeof globalThis.DOMRect === "undefined") {
-    class PolyfillDOMRect {
-      x: number;
-      y: number;
-      width: number;
-      height: number;
-      top: number;
-      left: number;
-      right: number;
-      bottom: number;
-      constructor(x = 0, y = 0, width = 0, height = 0) {
-        this.x = x;
-        this.y = y;
-        this.width = width;
-        this.height = height;
-        this.top = y;
-        this.left = x;
-        this.right = x + width;
-        this.bottom = y + height;
-      }
-      static fromRect(rect?: { x?: number; y?: number; width?: number; height?: number }) {
-        return new PolyfillDOMRect(rect?.x, rect?.y, rect?.width, rect?.height);
-      }
-      toJSON() {
-        return { x: this.x, y: this.y, width: this.width, height: this.height };
-      }
-    }
-    (globalThis as unknown as { DOMRect: typeof PolyfillDOMRect }).DOMRect = PolyfillDOMRect;
-  } else if (!globalThis.DOMRect.fromRect) {
-    globalThis.DOMRect.fromRect = (rect?: { x?: number; y?: number; width?: number; height?: number }) =>
-      new DOMRect(rect?.x ?? 0, rect?.y ?? 0, rect?.width ?? 0, rect?.height ?? 0);
-  }
-});
+import { buildDefaultDashboardPage, type AppPage } from "./page-types";
+import { sidebarPageNavNodes } from "./useSidebarPages";
 
 const P1 = "5c1f2a8e-3b4d-4e6f-8a9b-0c1d2e3f4a5b";
 const P2 = "6d2e3b9f-4c5e-4f7a-9b0c-1d2e3f4a5b6c";
@@ -71,66 +34,52 @@ const PAGES: AppPage[] = [
   },
 ];
 
-function SidebarPageMenuHarness({
-  onEdit,
-  onHide,
-  onDelete,
-}: {
-  onEdit: (pageId: string) => void;
-  onHide: (pageId: string) => void;
-  onDelete: (pageId: string) => void;
-}) {
-  const [deletingPage, setDeletingPage] = useState<AppPage | null>(null);
-  const returnFocusRef = useRef<HTMLElement | null>(null);
-  const nodes = sidebarPageNavNodes(PAGES, { enabled: true, allProjects: true });
-  const pagesById = new Map(PAGES.map((p) => [p.id, p]));
-
+/** Something that asks before it deletes the page "Spend", as an entry on the app rail does. */
+function DeleteSpend({ onDelete }: { onDelete: () => void }) {
+  const [open, setOpen] = useState(false);
+  const asked = useRef<HTMLElement | null>(null);
   return (
     <>
-      <NavMenu
-        tree={nodes}
-        pathname="/pages/spend"
-        onToggle={vi.fn()}
-        onNavigate={vi.fn()}
-        shape="row"
-        renderRowWrapper={(node: NavNode, row) => {
-          const pageId = pageIdFromSidebarNavKey(node.key);
-          const page = pageId ? pagesById.get(pageId) : null;
-          if (!page) return row;
-          return (
-            <SidebarPageRowMenu
-              page={page}
-              onEdit={(target) => onEdit(target.id)}
-              onHide={(target) => onHide(target.id)}
-              onRequestDelete={(target, rowEl) => {
-                returnFocusRef.current = rowEl;
-                setDeletingPage(target);
-              }}
-            >
-              {row as ReactElement}
-            </SidebarPageRowMenu>
-          );
-        }}
-      />
+      <button type="button" ref={(element) => { asked.current = element; }} onClick={() => setOpen(true)}>Spend</button>
       <DeletePageAlertDialog
-        open={Boolean(deletingPage)}
-        pageTitle={deletingPage?.title ?? ""}
-        returnFocusTo={returnFocusRef}
-        onOpenChange={(open) => {
-          if (!open) setDeletingPage(null);
-        }}
+        open={open}
+        pageTitle="Spend"
+        returnFocusTo={asked}
+        onOpenChange={setOpen}
         onConfirm={() => {
-          if (!deletingPage) return;
-          const id = deletingPage.id;
-          setDeletingPage(null);
-          onDelete(id);
+          setOpen(false);
+          onDelete();
         }}
       />
     </>
   );
 }
 
-describe("sidebar own page rows and right-click menu", () => {
+describe("the person's own pages", () => {
+  beforeEach(() => {
+    if (typeof globalThis.DOMRect === "undefined") {
+      class DOMRectStub {
+        constructor(
+          public x = 0,
+          public y = 0,
+          public width = 0,
+          public height = 0,
+        ) {}
+        get left() { return this.x; }
+        get top() { return this.y; }
+        get right() { return this.x + this.width; }
+        get bottom() { return this.y + this.height; }
+        static fromRect(rect: DOMRectInit = {}) {
+          return new DOMRectStub(rect.x ?? 0, rect.y ?? 0, rect.width ?? 0, rect.height ?? 0);
+        }
+        toJSON() {
+          return { x: this.x, y: this.y, width: this.width, height: this.height, left: this.left, top: this.top, right: this.right, bottom: this.bottom };
+        }
+      }
+      vi.stubGlobal("DOMRect", DOMRectStub);
+    }
+  });
+
   afterEach(cleanup);
 
   it("appends onMenu own pages opening /pages/<pageId>, filters single-project pages by project, and marks active row", () => {
@@ -154,49 +103,51 @@ describe("sidebar own page rows and right-click menu", () => {
     expect(activeNavRoute(tree, "/pages/spend/weekly")).toBe("/pages/spend");
   });
 
-  it("confirms Delete page from the sidebar right-click menu, returns focus on Cancel, and deletes on confirm", async () => {
-    const onEdit = vi.fn();
-    const onHide = vi.fn();
+  it("asks before a page is deleted, gives the focus back on Cancel, and deletes on confirm", async () => {
     const onDelete = vi.fn();
+    render(<DeleteSpend onDelete={onDelete} />);
+    const spend = screen.getByRole("button", { name: "Spend" });
 
-    render(
-      <MemoryRouter initialEntries={["/pages/spend"]}>
-        <SidebarPageMenuHarness onEdit={onEdit} onHide={onHide} onDelete={onDelete} />
-      </MemoryRouter>,
-    );
-
-    const spendLink = screen.getByRole("link", { name: "Spend" });
-    expect(spendLink).toHaveAttribute("href", "/pages/spend");
-    expect(spendLink).toHaveAttribute("data-sidebar-navigation-current", "true");
-
-    // Edit page and Hide from sidebar act directly
-    fireEvent.contextMenu(spendLink);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Edit page" }));
-    expect(onEdit).toHaveBeenCalledWith("spend");
-
-    fireEvent.contextMenu(spendLink);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Hide from sidebar" }));
-    expect(onHide).toHaveBeenCalledWith("spend");
-
-    // Delete page opens AlertDialog; Cancel does not delete and returns focus to the sidebar row
-    fireEvent.contextMenu(spendLink);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Delete page" }));
+    fireEvent.click(spend);
     const dialog = screen.getByRole("alertdialog");
     expect(within(dialog).getByText("Delete Spend?")).toBeInTheDocument();
     expect(within(dialog).getByText("Its tabs go with it. The apps stay.")).toBeInTheDocument();
-    expect(onDelete).not.toHaveBeenCalled();
-
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(onDelete).not.toHaveBeenCalled();
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(spendLink));
+    await waitFor(() => expect(document.activeElement).toBe(spend));
 
-    // Reopen and confirm Delete -> calls onDelete once
-    fireEvent.contextMenu(spendLink);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Delete page" }));
-    const confirmDialog = screen.getByRole("alertdialog");
-    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Delete" }));
-    expect(onDelete).toHaveBeenCalledWith("spend");
+    fireEvent.click(spend);
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" }));
     expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("exposes Edit, Hide from sidebar, and Delete in the Compact Sidebar right-click menu", async () => {
+    const onEdit = vi.fn();
+    const onHide = vi.fn();
+    const onRequestDelete = vi.fn();
+    const spendPage = PAGES.find((p) => p.id === "spend")!;
+    render(
+      <SidebarPageRowMenu
+        page={spendPage}
+        onEdit={onEdit}
+        onHide={onHide}
+        onRequestDelete={onRequestDelete}
+      >
+        <a data-sidebar-navigation-row href="/pages/spend">Spend</a>
+      </SidebarPageRowMenu>,
+    );
+    const link = screen.getByRole("link", { name: "Spend" });
+    fireEvent.contextMenu(link);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit page" }));
+    expect(onEdit).toHaveBeenCalledWith(spendPage);
+
+    fireEvent.contextMenu(link);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Hide from sidebar" }));
+    expect(onHide).toHaveBeenCalledWith(spendPage);
+
+    fireEvent.contextMenu(link);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete page" }));
+    expect(onRequestDelete).toHaveBeenCalledWith(spendPage, link);
   });
 });

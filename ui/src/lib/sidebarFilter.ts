@@ -157,6 +157,22 @@ export function isUnreadOnlySidebarFilter(filter: SidebarFilter): boolean {
   return effectiveSidebarFilter(filter).status === "unread";
 }
 
+/** The filters with a chip of their own above the list. */
+export type QuickFilter = "mine" | "unread" | "all";
+
+/** What pressing a chip chooses: both axes. */
+export const QUICK_FILTERS: Record<QuickFilter, SidebarFilter> = {
+  mine: { chats: "participated", status: "any" },
+  unread: { chats: "participated", status: "unread" },
+  all: { chats: "all", status: "any" },
+};
+
+/** The chip that says the whole filter, or null for one that only the menu can set. */
+export function quickFilterOf(filter: SidebarFilter): QuickFilter | null {
+  const key = sidebarFilterScopeKey(filter);
+  return (Object.keys(QUICK_FILTERS) as QuickFilter[]).find((quick) => sidebarFilterScopeKey(QUICK_FILTERS[quick]) === key) ?? null;
+}
+
 /** Cache scope key. Two filters that fetch the same rows must key the same. */
 export function sidebarFilterScopeKey(filter: SidebarFilter): string {
   const effective = effectiveSidebarFilter(filter);

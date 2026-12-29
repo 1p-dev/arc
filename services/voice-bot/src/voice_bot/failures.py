@@ -30,6 +30,19 @@ _OPENAI_REALTIME_VOICES = frozenset(
     }
 )
 
+# A provider's refusal of the model or voice asked for. OpenAI's code for a
+# model it no longer serves is `model_not_found`, whose message has no
+# "model not found" in it.
+_SELECTION_REFUSED_MARKERS = (
+    "voice not found",
+    "model not found",
+    "model_not_found",
+    "unknown model",
+    "invalid model",
+    "invalid voice",
+    "unsupported model",
+)
+
 
 @dataclass(frozen=True)
 class VoiceFailure:
@@ -255,17 +268,7 @@ def classify_voice_failure(
             terminal=terminal,
         )
 
-    if any(
-        marker in error_text
-        for marker in (
-            "voice not found",
-            "model not found",
-            "unknown model",
-            "invalid model",
-            "invalid voice",
-            "unsupported model",
-        )
-    ):
+    if any(marker in error_text for marker in _SELECTION_REFUSED_MARKERS):
         return VoiceFailure(
             code="voice_provider_selection_invalid",
             message=f"{label} does not support the selected voice model or voice.",
@@ -349,12 +352,7 @@ def is_terminal_provider_error(error: BaseException | str) -> bool:
             "status code 403",
             "status_code=403",
             "http 403",
-            "voice not found",
-            "model not found",
-            "unknown model",
-            "invalid model",
-            "invalid voice",
-            "unsupported model",
+            *_SELECTION_REFUSED_MARKERS,
         )
     )
 
@@ -429,9 +427,13 @@ def validate_voice_session_configuration(session: Any, config: Any) -> None:
             )
 
     _validate_model_provider("stt", stt_provider, getattr(session, "stt_model", ""))
-    _validate_model_provider("tts", tts_provider, getattr(session, "tts_model", ""))
+    realtime_mode = getattr(session, "realtime_mode", False)
+    # OpenAI speaks with a model of the voice-bot's own (speech_models), and a
+    # realtime call's voice is its realtime model's: neither reads tts_model.
+    if tts_provider != "openai" and not realtime_mode:
+        _validate_model_provider("tts", tts_provider, getattr(session, "tts_model", ""))
 
-    if getattr(session, "realtime_mode", False):
+    if realtime_mode:
         # A realtime call runs on one provider both ways: OpenAI's Realtime, or
         # xAI's (wire.CAPABILITY_REALTIME_XAI).
         realtime_provider = stt_provider if stt_provider in _REALTIME_PROVIDERS else "openai"

@@ -47,6 +47,7 @@ import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { DEFAULT_ACCOUNT_ID } from "../routing/session-key.js";
 import { toSqlValue } from "./boot-restore.js";
 import { isSafeRelativePath, restoreStagingDir, type HeldItem } from "./full-contracts.js";
+import { scrubBackupStatusText } from "./progress.js";
 import { assertNoSymlinkBelow, resolveUnderRoot } from "./restore-roots.js";
 
 /** Collects what the appliers of one full restore disabled. Present on `ApplyContext.hold` only for a full restore. */
@@ -166,6 +167,32 @@ export function asStoredIntegers(values: readonly unknown[]): unknown[] {
   }
 }
 
+/** Most characters kept on a held item's display name, matching other archive-supplied names. */
+export const MAX_HELD_ITEM_NAME = 200;
+
+/**
+ * Display name for a held item: control/format chars and credential/file
+ * tokens scrubbed, whitespace collapsed, capped at `MAX_HELD_ITEM_NAME`, and
+ * omitted when blank or identical to `fallbackId`.
+ */
+export function heldItemName(value: unknown, fallbackId?: string): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const cleaned = scrubBackupStatusText(value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " "))
+    .replace(/\s+/gu, " ")
+    .trim();
+  if (!cleaned) {
+    return undefined;
+  }
+  const capped =
+    cleaned.length > MAX_HELD_ITEM_NAME ? `${cleaned.slice(0, MAX_HELD_ITEM_NAME - 1).trimEnd()}…` : cleaned;
+  if (fallbackId !== undefined && capped === fallbackId) {
+    return undefined;
+  }
+  return capped;
+}
+
 /**
  * Writes every staged `webhook_endpoints` row disabled, in place, and returns
  * the endpoints that were live at the source: enabled (a left-out `enabled`
@@ -182,7 +209,8 @@ export function holdWebhookRows(rows: Array<Record<string, unknown>>): HeldItem[
       (revokedAt[index] === undefined || revokedAt[index] === null);
     row.enabled = 0;
     if (live && typeof row.id === "string") {
-      held.push({ kind: "webhook", id: row.id });
+      const name = heldItemName(row.name, row.id);
+      held.push({ kind: "webhook", id: row.id, ...(name ? { name } : {}) });
     }
   });
   return held;

@@ -1,8 +1,10 @@
 import { type ReactNode } from "react";
 import { useEditorRef } from "platejs/react";
+import { QuietScroller } from "@/components/QuietScroller";
 import { cn } from "@/lib/utils";
 
 interface EditorBodyProps {
+  /** The body's place in the note: its height, or how it fills what is left. */
   className?: string;
   children: ReactNode;
 }
@@ -15,7 +17,10 @@ interface EditorBodyProps {
 export function EditorBody({ className, children }: EditorBodyProps) {
   const editor = useEditorRef();
   return (
-    <div
+    <QuietScroller
+      // `isolate` keeps the bar under a sticker's resize handle, which lies over the body's corner.
+      frameClassName={cn("isolate flex-1", className)}
+      className="cursor-text overflow-y-auto"
       onMouseDown={(e) => {
         const target = e.target as HTMLElement;
         // Only intervene when the click landed outside the editable surface
@@ -26,12 +31,8 @@ export function EditorBody({ className, children }: EditorBodyProps) {
           editor.tf.focus({ edge: "end" });
         }
       }}
-      className={cn(
-        "flex-1 overflow-y-auto scrollbar-thin cursor-text",
-        className,
-      )}
     >
       {children}
-    </div>
+    </QuietScroller>
   );
 }

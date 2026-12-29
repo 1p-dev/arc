@@ -121,7 +121,9 @@ export function registerSlackChannelEvents(params: { ctx: SlackMonitorContext; t
           oldChannelId,
           newChannelId,
         });
-        await writeConfigFile(currentConfig);
+        await writeConfigFile(currentConfig, {
+          writerLabel: "extension/slack.channel-migrate",
+        });
         ctx.runtime.log?.(warn("[slack] Channel config migrated and saved successfully."));
       } else if (migration.skippedExisting) {
         ctx.runtime.log?.(

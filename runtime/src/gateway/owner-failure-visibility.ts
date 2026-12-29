@@ -10,6 +10,8 @@ import {
   filterTranscriptMessageForNonOwner,
   filterTranscriptMessagesForNonOwner,
   hasModelWalkErrorText,
+  isAccountFailoverSystemEntry,
+  isNonOwnerHiddenSystemEntry,
   redactModelFailureForNonOwner,
   sanitizeCronFailureAlertError,
 } from "../sessions/owner-failure-redaction.js";
@@ -23,6 +25,9 @@ import type { GatewayWsClient } from "./server/ws-types.js";
 type VisibilityClient = GatewayClient | GatewayWsClient | null | undefined;
 
 const ownerFailureChatErrorPayloads = new WeakSet<object>();
+const ownerFailureAgentErrorPayloads = new WeakSet<object>();
+const ownerFailureRunIds = new Set<string>();
+const MAX_TRACKED_OWNER_FAILURE_RUN_IDS = 1_000;
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
@@ -31,6 +36,50 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 /** Marks a `"chat"` `state: "error"` broadcast payload whose error text came from a structured model failure. */
 export function markOwnerFailureChatErrorPayload(payload: object): void {
   ownerFailureChatErrorPayloads.add(payload);
+}
+
+/** Marks an `"agent"` `lifecycle` `phase: "error"` payload (or its `data`) whose error text is owner-only. */
+export function markOwnerFailureAgentErrorPayload(payload: object): void {
+  ownerFailureAgentErrorPayloads.add(payload);
+}
+
+/** Whether an `"agent"` `lifecycle` `phase: "error"` payload or its `data` was marked as owner-only failure detail. */
+export function isMarkedOwnerFailureAgentErrorPayload(payload: unknown): boolean {
+  const rec = asRecord(payload);
+  if (!rec) {
+    return false;
+  }
+  const data = asRecord(rec.data);
+  return ownerFailureAgentErrorPayloads.has(rec) || (data !== undefined && ownerFailureAgentErrorPayloads.has(data));
+}
+
+/** Tracks an in-flight run (such as a gateway-restart resume) whose terminal error detail is owner-only. */
+export function markOwnerFailureRunId(runId: string): void {
+  const trimmed = runId.trim();
+  if (!trimmed) {
+    return;
+  }
+  if (ownerFailureRunIds.size >= MAX_TRACKED_OWNER_FAILURE_RUN_IDS) {
+    const oldest = ownerFailureRunIds.values().next().value;
+    if (oldest !== undefined) {
+      ownerFailureRunIds.delete(oldest);
+    }
+  }
+  ownerFailureRunIds.add(trimmed);
+}
+
+/** Stops tracking a run id once its terminal failure has been emitted and cached. */
+export function clearOwnerFailureRunId(runId: string): void {
+  const trimmed = runId.trim();
+  if (trimmed) {
+    ownerFailureRunIds.delete(trimmed);
+  }
+}
+
+/** Whether a run id is tracked as carrying owner-only terminal failure detail. */
+export function isMarkedOwnerFailureRunId(runId: string | undefined): boolean {
+  const trimmed = runId?.trim();
+  return Boolean(trimmed && ownerFailureRunIds.has(trimmed));
 }
 
 /**
@@ -137,13 +186,24 @@ export function filterMessagesForClient<T>(messages: readonly T[], client: Visib
   return filterTranscriptMessagesForNonOwner(messages) as T[];
 }
 
-/** Whether a live broadcast event carries a `cardOnly` message that must not be sent to non-owner clients. */
+/** Whether a live broadcast event carries an owner-only entry that must not be sent to non-owner clients. */
 export function isCardOnlyBroadcastEvent(event: string, payload: unknown): boolean {
-  if (event !== "session.message") {
+  const rec = asRecord(payload);
+  if (!rec) {
     return false;
   }
-  const rec = asRecord(payload);
-  return rec !== undefined && isCardOnlySystemEntry(rec.message);
+  if (event === "session.message") {
+    return (
+      isCardOnlySystemEntry(rec.message) ||
+      isNonOwnerHiddenSystemEntry(rec.message) ||
+      isAccountFailoverSystemEntry(rec.message)
+    );
+  }
+  if (event === "agent" && rec.stream === "lifecycle") {
+    const phase = asRecord(rec.data)?.phase;
+    return phase === "provider_wait" || phase === "account_failover";
+  }
+  return false;
 }
 
 /** A live event as a client without the owner's rights reads it: its known fields, then any text that holds a led reason. */
@@ -172,12 +232,22 @@ function redactKnownEventForNonOwner(event: string, payload: unknown): { changed
   if (event === "agent") {
     const data = asRecord(rec.data);
     const hasStructuredModelFailure = data !== undefined && asRecord(data.modelFailure) !== undefined;
+    const hasMarkedOwnerFailure =
+      data !== undefined &&
+      data.phase === "error" &&
+      (ownerFailureAgentErrorPayloads.has(rec) ||
+        ownerFailureAgentErrorPayloads.has(data) ||
+        isMarkedOwnerFailureRunId(typeof rec.runId === "string" ? rec.runId : undefined));
     const hasUnmarkedWalkError =
       data !== undefined &&
       data.phase === "error" &&
       (hasModelWalkErrorText(typeof data.error === "string" ? data.error : undefined) ||
         hasModelWalkErrorText(typeof data.rawError === "string" ? data.rawError : undefined));
-    if (rec.stream === "lifecycle" && data && (hasStructuredModelFailure || hasUnmarkedWalkError)) {
+    if (
+      rec.stream === "lifecycle" &&
+      data &&
+      (hasStructuredModelFailure || hasMarkedOwnerFailure || hasUnmarkedWalkError)
+    ) {
       const nextData: Record<string, unknown> = {
         ...data,
         ...(hasStructuredModelFailure ? { modelFailure: redactModelFailureForNonOwner() } : {}),

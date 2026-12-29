@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isGatewayMethodClassified } from "../../gateway/method-scopes.js";
-import { APP_ACT_METHODS } from "./index.js";
+import type { AppConnectionMark } from "../app-credential.js";
+import { APP_ACT_METHODS, appCannotRestoreBeforeAccount } from "./index.js";
 
 /**
  * The methods that start agent work (`APP_ACT_METHODS`) are the ones layer 3's access levels will gate. A name that
@@ -17,5 +18,22 @@ describe("an app's act methods", () => {
     for (const method of ["sessions.send", "chat.send", "agent", "chat.appendMessage"]) {
       expect(APP_ACT_METHODS.has(method), method).toBe(true);
     }
+  });
+});
+
+describe("appCannotRestoreBeforeAccount", () => {
+  const mark: AppConnectionMark = {
+    source: "arc",
+    name: "arc-live",
+    scopeProjectId: "aaaaaaaa-0000-4000-8000-00000000000a",
+    credential: `appcred_${"a".repeat(32)}`, // secret-scan-ok: test mark, not a value
+  };
+
+  it("matches whether client.internal.app is present", () => {
+    expect(appCannotRestoreBeforeAccount(undefined)).toBe(false);
+    expect(appCannotRestoreBeforeAccount(null)).toBe(false);
+    expect(appCannotRestoreBeforeAccount({})).toBe(false);
+    expect(appCannotRestoreBeforeAccount({ internal: {} })).toBe(false);
+    expect(appCannotRestoreBeforeAccount({ internal: { app: mark } })).toBe(true);
   });
 });

@@ -187,7 +187,7 @@ export function buildOpenWaitText(waits: readonly CheckedWait[]): string {
   return [
     `Your run has ended, and your journal shows ${waits.length === 1 ? "a task" : `${waits.length} tasks`} waiting that nothing will wake you for:`,
     waitLines(waits),
-    "For each, write a new journal entry for that task: still waiting, with waitsOn naming what will wake you (a session, another session's task, a run_notice endpoint, an operator question, a lock, a time or a report); or completed, stopped or failed if it is over. If you can do the work now, do it. This notice comes from the runtime, not from a person, and comes once per task: if the task is still open and unnamed after your next run, your manager is told.",
+    "For each, write a new journal entry for that task: still waiting, with waitsOn naming what will wake you (a session, a review, another session's task, a run_notice endpoint, an operator question, a lock, a time or a report); or completed, stopped or failed if it is over. If you can do the work now, do it. This notice comes from the runtime, not from a person, and comes once per task: if the task is still open and unnamed after your next run, your manager is told.",
   ].join("\n");
 }
 

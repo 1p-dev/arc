@@ -157,14 +157,15 @@ describe("configurable pages pure parsing, mirroring and reconciliation", () => 
     expect(mirrorPageRefs(pages)).toEqual([arc("arc-live"), mine("standup")]);
   });
 
-  it("defines the built-in Dashboard page with Dashboard plus Live arc's four views and ensures it is always onMenu", () => {
+  it("defines the built-in Dashboard page with Board, Running, plus Live arc's four views and ensures it is always onMenu", () => {
     const dash = defaultDashboardPage();
     expect(dash).toEqual({
       id: "dashboard",
       title: "Dashboard",
       onMenu: true,
       items: [
-        { id: "dashboard", title: "Dashboard", scope: "project", what: { kind: "arc", page: "dashboard" } },
+        { id: "board", title: "Board", scope: "project", what: { kind: "arc", page: "board" } },
+        { id: "running", title: "Running", scope: "project", what: { kind: "arc", page: "dashboard" } },
         {
           id: "activity",
           title: "Activity",
@@ -246,6 +247,7 @@ describe("apps.pages storage, transactional v1 mirror, and rollback survival", (
     const storedPages = prefs[APP_PAGES_PREFS_KEY] as AppPagesState;
     expect(storedPages).toEqual({
       v: 1,
+      boardMigrated: true,
       pages: [defaultDashboardPage(), singleAppPage(arc("arc-live"), { id: "arc-live", title: "Live arc" })],
     });
   });

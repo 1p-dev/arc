@@ -56,6 +56,15 @@ vi.mock("@/components/dashboard/DashboardHome", () => ({
   DashboardHome: () => <div data-testid="dashboard-home">Dashboard Home</div>,
 }));
 
+vi.mock("@/components/dashboard/board/KanbanBoardHome", () => ({
+  KanbanBoardHome: () => <div data-testid="kanban-board-home">Kanban Board</div>,
+}));
+
+vi.mock("@/components/dashboard/board/DashboardDataProvider", () => ({
+  DashboardDataProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  useSharedDashboardData: () => null,
+}));
+
 vi.mock("@/components/apps/AppView", () => ({
   AppInProject: ({ children }: { children: (projectId: string) => React.ReactNode }) => <>{children("5c1f2a8e-3b4d-4e6f-8a9b-0c1d2e3f4a5b")}</>,
   AppView: ({

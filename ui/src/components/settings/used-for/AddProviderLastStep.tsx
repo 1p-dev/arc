@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { QuietScroller } from "@/components/QuietScroller";
 import { FRAME_SCROLLER } from "@/components/add-account/frame";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -139,7 +140,7 @@ export function AddProviderLastStep({ gateway, profileId, accountName, keyJustAd
         </DialogHeader>
         {close}
       </div>
-      <div className={`min-h-0 flex-1 space-y-4 px-[var(--add-account-gutter,1.5rem)] py-5 ${FRAME_SCROLLER}`}>
+      <QuietScroller frameClassName="flex-1" className={`space-y-4 px-[var(--add-account-gutter,1.5rem)] py-5 ${FRAME_SCROLLER}`}>
         {answer === undefined ? (
           <div aria-busy="true" className="min-h-32 space-y-2">
             {showSkeleton ? (
@@ -180,7 +181,7 @@ export function AddProviderLastStep({ gateway, profileId, accountName, keyJustAd
             {error}
           </p>
         ) : null}
-      </div>
+      </QuietScroller>
 
       {nothingOn || billingLine || endsTrialLine ? (
         <p id={noteId} aria-live="polite" className="shrink-0 px-[var(--add-account-gutter,1.5rem)] pb-3 text-sm text-muted-foreground">

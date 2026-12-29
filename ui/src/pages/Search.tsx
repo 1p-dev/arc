@@ -40,6 +40,7 @@ import { SEARCH_SCOPES, type SearchScope } from "@/lib/search-scopes";
 import { useProject } from "@/contexts/ProjectContext";
 import { useProjectScopedAgents } from "@/hooks/useProjectLinks";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
+import { relativeTime } from "@/lib/relativeTime";
 import { chatRoute, type EntryNavigationLocator } from "@/components/assistant-ui/entry-navigation";
 
 const EMPTY_GROUP_KEYS: ReadonlySet<string> = new Set();
@@ -48,16 +49,16 @@ const AGENT_COLOURS = [
   { bg: "bg-sky-100 dark:bg-sky-900/40", text: "text-[hsl(var(--status-running))] dark:text-[hsl(var(--status-running))]", border: "border-t-sky-400" },
   { bg: "bg-teal-100 dark:bg-teal-900/40", text: "text-teal-700 dark:text-teal-300", border: "border-t-teal-400" },
   { bg: "bg-purple-100 dark:bg-purple-900/40", text: "text-brand-icon dark:text-brand-icon", border: "border-t-purple-400" },
-  { bg: "bg-amber-100 dark:bg-amber-900/40", text: "text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]", border: "border-t-amber-400" },
+  { bg: "bg-amber-100 dark:bg-amber-900/40", text: "text-[hsl(var(--tone-warning-fg))]", border: "border-t-amber-400" },
   { bg: "bg-rose-100 dark:bg-rose-900/40", text: "text-rose-700 dark:text-rose-300", border: "border-t-rose-400" },
-  { bg: "bg-emerald-100 dark:bg-emerald-900/40", text: "text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))]", border: "border-t-emerald-400" },
+  { bg: "bg-emerald-100 dark:bg-emerald-900/40", text: "text-[hsl(var(--tone-success-fg))]", border: "border-t-emerald-400" },
   { bg: "bg-indigo-100 dark:bg-indigo-900/40", text: "text-indigo-700 dark:text-indigo-300", border: "border-t-indigo-400" },
-  { bg: "bg-orange-100 dark:bg-orange-900/40", text: "text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]", border: "border-t-orange-400" },
+  { bg: "bg-orange-100 dark:bg-orange-900/40", text: "text-[hsl(var(--tone-warning-fg))]", border: "border-t-orange-400" },
 ];
 
 const MSG_COLOURS = [
   "bg-sky-100 text-[hsl(var(--status-running))] dark:bg-sky-900/40 dark:text-[hsl(var(--status-running))]",
-  "bg-amber-100 text-[hsl(var(--status-warn))] dark:bg-amber-900/40 dark:text-[hsl(var(--status-warn))]",
+  "bg-amber-100 text-[hsl(var(--tone-warning-fg))] dark:bg-amber-900/40",
   "bg-purple-100 text-brand-icon dark:bg-purple-900/40 dark:text-brand-icon",
   "bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300",
   "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300",
@@ -76,17 +77,6 @@ const HIT_TYPE_META: Record<string, { icon: typeof Bot; label: string }> = {
   session_message: { icon: MessageSquare, label: "Message" },
   compaction_report: { icon: Sparkles, label: "Summary" },
 };
-
-function timeAgo(value: string | number): string {
-  const diff = Date.now() - new Date(value).getTime();
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
-}
 
 function hashStr(s: string): number {
   let h = 0;
@@ -323,7 +313,7 @@ function SearchHitRow({ hit, onOpen }: { hit: SearchHit; onOpen: (hit: SearchHit
           {ts && (
             <span className="flex items-center gap-1">
               <Clock className="h-3 w-3" />
-              {timeAgo(ts)}
+              {relativeTime(ts)}
             </span>
           )}
         </div>
@@ -377,7 +367,7 @@ function SearchHitMoreRow({
         {ts && (
           <span className="flex items-center gap-1">
             <Clock className="h-3 w-3" />
-            {timeAgo(ts)}
+            {relativeTime(ts)}
           </span>
         )}
       </div>
@@ -956,7 +946,7 @@ function ResolvedSearchPage() {
                           <PublicChatBadge hit={firstHit} />
                           {agentName && <span>{agentName}</span>}
                           {agentName && ts && <span>&middot;</span>}
-                          {ts && <span>{timeAgo(ts)}</span>}
+                          {ts && <span>{relativeTime(ts)}</span>}
                         </div>
                       )}
                       {/* Body snippet */}
@@ -999,7 +989,7 @@ function ResolvedSearchPage() {
                                     <span className="text-[11px] text-muted-foreground/50">Turn {turnNo}</span>
                                   )}
                                   {msgTs && (
-                                    <span className="text-[11px] text-muted-foreground/50">{timeAgo(msgTs)}</span>
+                                    <span className="text-[11px] text-muted-foreground/50">{relativeTime(msgTs)}</span>
                                   )}
                                 </div>
                                 {msgBody && (
@@ -1300,7 +1290,7 @@ function ResolvedSearchPage() {
                           {isUnread && <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />}
                         </div>
                         <div className="text-xs text-muted-foreground">
-                          {agentName} &middot; {timeAgo(msg.sentAt)}
+                          {agentName} &middot; {relativeTime(msg.sentAt)}
                         </div>
                       </div>
                       {msg.inputNeeded && isUnread && (

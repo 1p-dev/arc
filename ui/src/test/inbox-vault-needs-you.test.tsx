@@ -23,7 +23,15 @@ const stableGateway = vi.hoisted(() => ({
   status: "connected",
   httpBaseUrl: "https://gateway.example.test",
   token: "t",
-  request: vi.fn(async () => ({ ok: true })),
+  request: vi.fn(
+    async (
+      _method: string,
+      _params?: Record<string, unknown>,
+    ): Promise<{ ok: boolean; payload?: Record<string, unknown>; error?: { code?: string; message?: string } }> => ({
+      ok: true,
+      payload: { marked: 0 },
+    }),
+  ),
   on: vi.fn(() => () => {}),
 }));
 
@@ -184,6 +192,8 @@ beforeEach(() => {
   mocks.claimOperatorRequestAction.mockClear();
   mocks.finaliseOperatorRequestAction.mockClear();
   mocks.releaseOperatorRequestAction.mockClear();
+  stableGateway.request.mockReset();
+  stableGateway.request.mockResolvedValue({ ok: true, payload: { marked: 0 } });
 });
 
 afterEach(() => {
@@ -194,7 +204,21 @@ describe("Vault access and capability requests under Needs you", () => {
   it("lists both pending access and capability requests under Needs you with clean text, counts them, and pressing opens the Vault page without claiming/finalising", async () => {
     mockAccessRecords([vaultAccessRecord("vreq-access-1")]);
     mockCapabilityRecords([vaultCapabilityRecord("vreq-cap-1")]);
-    setInboxEntries([fixtureEntry("access"), fixtureEntry("capability")]);
+    const entries = [fixtureEntry("access"), fixtureEntry("capability")];
+    const readIds = new Set<string>();
+    stableGateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "operator.markNoticesRead") {
+        for (const id of (params?.requestIds as string[] | undefined) ?? []) readIds.add(id);
+        setInboxEntries(
+          entries.map((entry) =>
+            readIds.has(entry.id) ? { ...entry, unread: false, readAt: "2026-12-27T22:00:00.000Z" } : entry,
+          ),
+        );
+        return { ok: true, payload: { marked: 1 } };
+      }
+      return { ok: true, payload: {} };
+    });
+    setInboxEntries(entries);
     renderInboxApp();
 
     await waitFor(() => expect(mocks.accessRequests).toHaveBeenCalledTimes(1));
@@ -217,15 +241,17 @@ describe("Vault access and capability requests under Needs you", () => {
     expect(capRow.textContent).not.toContain("https://");
     expect(capRow.textContent).not.toContain("capabilityId");
 
-    // Pressing the access request opens the Vault page, closes the Inbox, never claims/finalises, never opens VaultRequestDetail, and leaves it waiting.
+    // Pressing the access request opens the Vault page, closes the Inbox, never claims/finalises, never opens
+    // VaultRequestDetail, marks it read, and keeps it under Needs you.
     fireEvent.click(within(accessRow).getByRole("button"));
     await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/manage/vault?request=vreq-access-1"));
     expect(mocks.claimOperatorRequestAction).not.toHaveBeenCalled();
     expect(mocks.finaliseOperatorRequestAction).not.toHaveBeenCalled();
     expect(document.querySelector("[data-vault-request-detail]")).toBeNull();
-    expect(tray()).toHaveAccessibleName("Inbox, 2 unread, 2 waiting for you");
+    expect(stableGateway.request).toHaveBeenCalledWith("operator.markNoticesRead", { requestIds: ["op-vault-access-1"] });
+    await waitFor(() => expect(tray()).toHaveAccessibleName("Inbox, 1 unread, 2 waiting for you"));
 
-    // Pressing the capability request behaves the same way.
+    // Pressing the capability request marks it read too: both stay under Needs you, badge turns regular colour.
     openPanel();
     const capRowAgain = section("Needs you").querySelector<HTMLElement>('[data-inbox-row="entry:op-vault-cap-1"]')!;
     fireEvent.click(within(capRowAgain).getByRole("button"));
@@ -233,7 +259,65 @@ describe("Vault access and capability requests under Needs you", () => {
     expect(mocks.claimOperatorRequestAction).not.toHaveBeenCalled();
     expect(mocks.finaliseOperatorRequestAction).not.toHaveBeenCalled();
     expect(document.querySelector("[data-vault-request-detail]")).toBeNull();
-    expect(tray()).toHaveAccessibleName("Inbox, 2 unread, 2 waiting for you");
+    expect(stableGateway.request).toHaveBeenCalledWith("operator.markNoticesRead", { requestIds: ["op-vault-cap-1"] });
+    await waitFor(() => expect(tray()).toHaveAccessibleName("Inbox, 2 waiting for you"));
+    expect(tray().querySelector("[data-inbox-badge]")).not.toHaveClass("bg-destructive");
+  });
+
+  it("does not show a clicked Vault request as read when markRead fails, and persists read state from server across reload when it succeeds", async () => {
+    mockAccessRecords([vaultAccessRecord("vreq-access-1")]);
+    const entry = fixtureEntry("access");
+    setInboxEntries([entry]);
+    let failMarkRead = true;
+    stableGateway.request.mockImplementation(async (method: string) => {
+      if (method === "operator.markNoticesRead") {
+        if (failMarkRead) return { ok: false, error: { code: "error", message: "offline" } };
+        setInboxEntries([{ ...entry, unread: false, readAt: "2026-12-27T22:00:00.000Z" }]);
+        return { ok: true, payload: { marked: 1 } };
+      }
+      return { ok: true, payload: {} };
+    });
+    const first = renderInboxApp();
+
+    await waitFor(() => expect(mocks.accessRequests).toHaveBeenCalledTimes(1));
+    expect(tray()).toHaveAccessibleName("Inbox, 1 unread, 1 waiting for you");
+
+    openPanel();
+    const rowEl = section("Needs you").querySelector<HTMLElement>('[data-inbox-row="entry:op-vault-access-1"]')!;
+    fireEvent.click(within(rowEl).getByRole("button"));
+    await waitFor(() => expect(stableGateway.request).toHaveBeenCalledWith("operator.markNoticesRead", { requestIds: ["op-vault-access-1"] }));
+    // Failed markRead must leave the row and badge unread.
+    expect(tray()).toHaveAccessibleName("Inbox, 1 unread, 1 waiting for you");
+    openPanel();
+    expect(section("Needs you").querySelector('[data-inbox-row="entry:op-vault-access-1"] button[aria-label^="Unread: "]')).not.toBeNull();
+
+    // Now markRead succeeds: server stamps readAt and clears unread; stays read across a fresh browser/reload.
+    failMarkRead = false;
+    fireEvent.click(within(section("Needs you").querySelector<HTMLElement>('[data-inbox-row="entry:op-vault-access-1"]')!).getByRole("button"));
+    await waitFor(() => expect(tray()).toHaveAccessibleName("Inbox, 1 waiting for you"));
+
+    first.unmount();
+    renderInboxApp();
+    await waitFor(() => expect(mocks.accessRequests).toHaveBeenCalledTimes(2));
+    expect(tray()).toHaveAccessibleName("Inbox, 1 waiting for you");
+    openPanel();
+    expect(section("Needs you").querySelector('[data-inbox-row="entry:op-vault-access-1"] button[aria-label^="Unread: "]')).toBeNull();
+  });
+
+  it("marks an unread Vault request under Updates read on click via operator.markNoticesRead", async () => {
+    // Vault record gone -> sits under Updates, while server still reports unread: true.
+    mockAccessRecords([]);
+    const unreadUpdate = { ...fixtureEntry("access"), unread: true };
+    setInboxEntries([unreadUpdate]);
+    renderInboxApp();
+
+    await waitFor(() => expect(mocks.accessRequests).toHaveBeenCalledTimes(1));
+    openPanel();
+    const updateRow = section("Updates").querySelector<HTMLElement>('[data-inbox-row="entry:op-vault-access-1"]')!;
+    expect(updateRow.querySelector('button[aria-label^="Unread: "]')).not.toBeNull();
+
+    fireEvent.click(within(updateRow).getByRole("button"));
+    await waitFor(() => expect(stableGateway.request).toHaveBeenCalledWith("operator.markNoticesRead", { requestIds: ["op-vault-access-1"] }));
   });
 
   it("excludes expired and decided access and capability requests from Needs you and shows expired rows in Updates with expired text", async () => {

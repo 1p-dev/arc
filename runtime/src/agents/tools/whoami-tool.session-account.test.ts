@@ -128,6 +128,14 @@ vi.mock("../auth-profiles/onboard-status.js", async (importOriginal) => ({
           fetchedAt: 1,
         },
       },
+      {
+        id: "team-llm:config",
+        provider: "team-llm",
+        type: "api_key",
+        source: "config",
+        keyless: true,
+        endpointLocation: "llm.example.com",
+      },
     ],
     accountOrder: {},
     lastGood: { anthropic: "anthropic:d2" },
@@ -439,6 +447,8 @@ describe("providers_info for a sandboxed caller", () => {
       "router-label",
       "router-ref",
       '"D4"',
+      "llm.example.com",
+      "endpointLocation",
     ]) {
       expect(text, secret).not.toContain(secret);
     }
@@ -454,6 +464,9 @@ describe("providers_info for a sandboxed caller", () => {
     expect(plain.providers.find((entry) => entry.id === "anthropic:d4")).toMatchObject({
       customName: "D4",
       account: { email: "owner-d4@example.test" }, // pii-ok: fake address
+    });
+    expect(plain.providers.find((entry) => entry.id === "team-llm:config")).toMatchObject({
+      endpointLocation: "llm.example.com",
     });
     expect(await info(false)).toEqual(plain);
   });

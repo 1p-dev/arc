@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import { readFileSync } from "node:fs";
 import { createElement, createRef, type ReactNode, type RefObject } from "react";
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -33,6 +34,7 @@ function chat(key: string): TaggedSessionRow {
 
 type Props = {
   serverPinnedSessions: TaggedSessionRow[];
+  allServerPinnedKeys?: ReadonlySet<string>;
   sessions: TaggedSessionRow[];
   pinnedOrder: string[];
 };
@@ -139,5 +141,26 @@ describe("pinned order across scopes (#761)", () => {
     expect(result.current.effectivePinnedKeys.has("pin-205")).toBe(true);
     expect(result.current.effectivePinnedKeys.has("regular")).toBe(false);
     expect(result.current.pinnedSessions.map((row) => row.key)).toEqual(["a", "b", "c", "d", "e", "f"]);
+  });
+
+  it("keeps read pins known as pinned when a filter hides them from Pinned, so their menu never offers Pin", async () => {
+    const unreadPin = { ...chat("pin-unread"), isPinned: true, unread: true, unreadAgentCount: 1 };
+    const readPin = { ...chat("pin-read"), isPinned: true, unread: false, unreadAgentCount: 0 };
+    const { result } = renderPinning({
+      serverPinnedSessions: [unreadPin],
+      allServerPinnedKeys: new Set([unreadPin.key, readPin.key]),
+      sessions: [],
+      pinnedOrder: [readPin.key, unreadPin.key],
+    });
+
+    expect(result.current.pinnedSessions.map((row) => row.key)).toEqual([unreadPin.key]);
+    expect(result.current.effectivePinnedKeys.has(readPin.key)).toBe(true);
+
+    await act(async () => { await result.current.unpinChats([readPin.key]); });
+    expect(request).toHaveBeenCalledWith("session_index.unpin", { sessionKey: readPin.key });
+    expect(result.current.effectivePinnedKeys.has(readPin.key)).toBe(false);
+
+    const source = readFileSync("src/components/sidebar/recent-chats/SidebarRecentChats.tsx", "utf8");
+    expect(source).toContain("allServerPinnedKeys");
   });
 });

@@ -2,9 +2,10 @@
 // streaming remounts, the hooks that read them, an animated collapse wrapper,
 // and a copy-to-clipboard <pre>.
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { Check, Copy, Loader2 } from "lucide-react";
-import { useHeightReveal } from "@/components/ui-cards/components/reveal";
+import { useHeightReveal, type HeightRevealHold } from "@/components/ui-cards/components/reveal";
+import { cn } from "@/lib/utils";
 
 // Expanded-state store (survives component remounts during streaming)
 
@@ -58,11 +59,93 @@ export function useCardExpanded(storeKey: string): [number | null, (idx: number 
 
 const COLLAPSE_S = 0.2;
 
-/** Opens and closes by its own height; at once under reduced motion (`useHeightReveal`). */
-export const AnimatedCollapse = ({ open, children }: { open: boolean; children: ReactNode }) => {
-  const { box, inner } = useHeightReveal(open, COLLAPSE_S);
+function isFocusableButton(el: Element | null): el is HTMLButtonElement {
+  return el instanceof HTMLButtonElement && !el.disabled && !el.closest("[inert], [hidden], [aria-hidden='true']");
+}
+
+function findInPrecedingSiblings(start: Element): HTMLButtonElement | null {
+  for (let sib = start.previousElementSibling; sib; sib = sib.previousElementSibling) {
+    if (isFocusableButton(sib)) return sib;
+    const expanded = Array.from(sib.querySelectorAll("button[aria-expanded]")).find(isFocusableButton);
+    if (expanded) return expanded;
+  }
+  return null;
+}
+
+/** Finds the toggle button that owns a collapsing body so closing never drops focus. */
+function findToggleButton(box: HTMLElement): HTMLButtonElement | null {
+  const controlledIds = new Set<string>();
+  if (box.id) controlledIds.add(box.id);
+  for (const node of box.querySelectorAll("[id]")) {
+    if (node.id) controlledIds.add(node.id);
+  }
+  if (controlledIds.size > 0) {
+    for (const btn of box.ownerDocument.querySelectorAll("button[aria-controls]")) {
+      if (box.contains(btn) || !isFocusableButton(btn)) continue;
+      const ids = (btn.getAttribute("aria-controls") ?? "").trim().split(/\s+/);
+      if (ids.some((id) => controlledIds.has(id))) return btn;
+    }
+  }
+  const direct = findInPrecedingSiblings(box);
+  if (direct) return direct;
+  const parent = box.parentElement;
+  if (parent && parent.children.length === 1) {
+    return findInPrecedingSiblings(parent);
+  }
+  return null;
+}
+
+/** Opens and closes by its own height; at once under reduced motion (`useHeightReveal`).
+ *  Pass `slideOnMount` when a lazily mounted body should start at 0 px and slide open on the next frame
+ *  while staying immediately accessible (`open` drives `inert` and `aria-hidden`, not the delayed slide state). */
+export const AnimatedCollapse = ({
+  open,
+  slideOnMount = false,
+  hold = false,
+  children,
+}: {
+  open: boolean;
+  slideOnMount?: boolean;
+  /** Keep the box's top in place on screen while it closes (`useHeightReveal` + `keepInPlace`). */
+  hold?: HeightRevealHold;
+  children: ReactNode;
+}) => {
+  const [slidOpen, setSlidOpen] = useState(false);
+  useEffect(() => {
+    if (!slideOnMount) return;
+    if (!open) {
+      setSlidOpen(false);
+      return;
+    }
+    const frame = requestAnimationFrame(() => setSlidOpen(true));
+    return () => cancelAnimationFrame(frame);
+  }, [open, slideOnMount]);
+  const visualOpen = slideOnMount ? open && slidOpen : open;
+  const { box, inner, collapsed } = useHeightReveal(visualOpen, COLLAPSE_S, hold);
+  // Manage `inert` and `aria-hidden` imperatively so focus inside a closing body can move
+  // back to its toggle before the browser blurs it or flags an aria-hidden focused descendant.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    if (open) {
+      el.removeAttribute("inert");
+      el.removeAttribute("aria-hidden");
+      return;
+    }
+    const active = el.ownerDocument.activeElement;
+    if (active && el.contains(active)) {
+      const toggle = findToggleButton(el);
+      if (toggle) toggle.focus({ preventScroll: true });
+      else if (active instanceof HTMLElement) active.blur();
+    }
+    el.setAttribute("inert", "");
+    el.setAttribute("aria-hidden", "true");
+  }, [open, box]);
   return (
-    <div ref={box} className="overflow-hidden">
+    // `overflow-clip`, not `overflow-hidden`: clips the height animation without
+    // creating a scroll container, so sticky controls inside an open body still
+    // stick to the thread viewport.
+    <div ref={box} className={cn("overflow-clip", !open && collapsed && "invisible")}>
       {/* A block formatting context, so a first or last child's margin stays inside and is measured: without it the
           margin collapsed through, was not in the measured height, and the box snapped by it when it went to auto. */}
       <div ref={inner} className="flow-root">

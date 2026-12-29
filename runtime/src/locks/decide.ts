@@ -9,8 +9,9 @@
  * - Waiters are served first in, first out. A waiter that cannot be admitted
  *   holds back every waiter behind it, so nobody jumps the queue.
  * - Only a release (a holder's own, the operator's break), a time-out or a
- *   renewal that states new seats moves the queue, and the rows it changes
- *   carry the notice that wakes their sessions.
+ *   new seat count (a renewal's, or a harness agent's changed setting) moves
+ *   the queue, and the rows it changes carry the notice that wakes their
+ *   sessions.
  */
 
 import type { LockEndReason, LockKind, LockNotice, LockRow } from "./types.js";

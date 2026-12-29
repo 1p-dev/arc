@@ -220,6 +220,8 @@ export type ProjectGraphProject = {
   defaultWorkspaceSourceId: string | null;
   avatar?: ProjectAvatar;
   isDefault: boolean;
+  /** Whether the project is pinned; always exported as a boolean, absent only in older archives. */
+  isPinned?: boolean;
   /** Source-side parent. Portable import maps it through the archive's own project map. */
   parentSourceId: string | null;
   /** Optional account pool IDs allowed for this project. */
@@ -279,6 +281,8 @@ export type ProjectGraphApplyProject = {
   allowedPoolsUnreadable?: true;
   /** Undefined leaves default pool as-is; null clears. */
   defaultPoolId?: string | null;
+  /** Undefined leaves pinned state as-is on existing projects (unpinned on create); boolean sets `projects.is_pinned`. */
+  isPinned?: boolean;
 };
 
 export type ProjectGraphApplyMembership = {

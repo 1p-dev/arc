@@ -1,7 +1,7 @@
 {
   "name": "@1p-dev/zalouser",
   "version": "2026.3.22",
-  "description": "Player One Zalo Personal Account plugin via native zca-js integration",
+  "description": "Zalo Personal Account plugin for Arc via native zca-js integration",
   "type": "module",
   "dependencies": {
     "@sinclair/typebox": "0.34.48",

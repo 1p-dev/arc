@@ -243,26 +243,118 @@ export const HELD_ITEM_WORDS: Record<HeldItem["kind"], { one: string; many: stri
   a2aGrant: { one: "A2A pairing", many: "A2A pairings" },
 };
 
+/** Longest archive-supplied name shown inline before it is cut with an ellipsis. */
+export const BACKUP_NAME_LIMIT = 40;
+
+/**
+ * Cleans an archive-supplied name the same way the confirm card's `quoted()`
+ * does: NFKC, control/format/bidi/separator chars replaced with spaces,
+ * markdown/link syntax and quote characters stripped, URLs removed, whitespace
+ * collapsed, and length capped at 40 code points.
+ */
+export function cleanBackupName(name: string): string {
+  // Preserve a single trailing ellipsis across NFKC (which otherwise expands
+  // `\u2026` to `...` and turns an already-capped 40-char name into `.…`).
+  const trimmed = name.trimEnd();
+  const trailingEllipsis = trimmed.endsWith("\u2026");
+  const source = trailingEllipsis ? trimmed.slice(0, -1) : name;
+  const plain = source
+    .normalize("NFKC")
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/[*_`[\]()<>#|~\\!"'\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u00AB\u00BB\u2039\u203A]/gu, "")
+    // After markdown is gone, so "ht*tp://" cannot become a link once "*" is dropped.
+    .replace(/https?:\/\/\S*|www\.\S*/giu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  const points = [...plain];
+  if (points.length > BACKUP_NAME_LIMIT) {
+    return `${points.slice(0, BACKUP_NAME_LIMIT - 1).join("").trimEnd()}\u2026`;
+  }
+  if (trailingEllipsis && points.length > 0) {
+    const stem =
+      points.length >= BACKUP_NAME_LIMIT ? points.slice(0, BACKUP_NAME_LIMIT - 1).join("").trimEnd() : plain;
+    return `${stem}\u2026`;
+  }
+  return plain;
+}
+
+/** Wraps a cleaned archive-supplied name in curly quotation marks (“ ”). */
+export function quoteBackupName(name: string): string {
+  return `\u201C${cleanBackupName(name) || "unnamed"}\u201D`;
+}
+
+function quoteHeldTarget(name: string | undefined, fallbackId: string): string {
+  const fromName = name ? cleanBackupName(name) : "";
+  return fromName ? `\u201C${fromName}\u201D` : quoteBackupName(fallbackId);
+}
+
+const GO_LIVE_QUOTED_ITEM =
+  /^(scheduled task|flow|webhook|plugin|hook|A2A pairing|channel)\s+\u201C([^\u201D]*)\u201D:\s*(.*)$/;
+const GO_LIVE_ITEM_PREFIX = /^(scheduled task|flow|webhook|plugin|hook|A2A pairing|channel)\s+/;
+const GO_LIVE_OWN_GROUP_PREFIX = /^(channels|phone lines|hooks|hosted apps|tidying up|restart):\s*(.*)$/;
+
+function cleanGoLiveReason(reason: string): string {
+  return reason
+    .normalize("NFKC")
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/[*_`[\]()<>#|~\\]/gu, "")
+    .replace(/https?:\/\/\S*|www\.\S*/giu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
+/** Ensures Go live failure strings keep backup item names and fallback ids cleaned and in “ ”. */
+export function formatGoLiveFailure(entry: string): string {
+  const normalized = entry.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").trim();
+  const alreadyQuoted = GO_LIVE_QUOTED_ITEM.exec(normalized);
+  if (alreadyQuoted) {
+    const [, kind, rawName, rawReason] = alreadyQuoted;
+    const reason = cleanGoLiveReason(rawReason);
+    return reason ? `${kind} ${quoteBackupName(rawName)}: ${reason}` : `${kind} ${quoteBackupName(rawName)}`;
+  }
+  const ownGroup = GO_LIVE_OWN_GROUP_PREFIX.exec(normalized);
+  if (ownGroup) {
+    const [, label, rawReason] = ownGroup;
+    const reason = cleanGoLiveReason(rawReason);
+    return reason ? `${label}: ${reason}` : label;
+  }
+  const itemPrefix = GO_LIVE_ITEM_PREFIX.exec(normalized);
+  if (itemPrefix) {
+    const kind = itemPrefix[1];
+    const rest = normalized.slice(itemPrefix[0].length);
+    const sep = rest.indexOf(": ");
+    const colon = sep >= 0 ? sep : rest.indexOf(":");
+    if (colon >= 0) {
+      const rawName = rest.slice(0, colon);
+      const rawReason = rest.slice(colon + 1);
+      const reason = cleanGoLiveReason(rawReason);
+      return reason ? `${kind} ${quoteBackupName(rawName)}: ${reason}` : `${kind} ${quoteBackupName(rawName)}`;
+    }
+    return `${kind} ${quoteBackupName(rest)}`;
+  }
+  return quoteBackupName(normalized);
+}
+
 /** The name of one held item, as the Done screen lists it. */
 export function describeHeldItem(item: HeldItem): string {
   switch (item.kind) {
     case "channelAccount":
-      return `${item.channel} (${item.accountId})`;
+      return `${quoteBackupName(item.channel)} (${quoteBackupName(item.accountId)})`;
     case "scheduledTask":
     case "webhook":
     case "phoneLine":
     case "hostedApp":
-      return item.id;
+      return quoteHeldTarget(item.name, item.id);
     case "flowTrigger":
-      return item.flowId;
+      return quoteHeldTarget(item.name, item.flowId);
     case "hooks":
       return item.flags.map((flag) => (flag === "enabled" ? "incoming hooks" : "event hooks")).join(" and ");
     case "installedCode":
-      return `${item.name} (${item.store === "plugins" ? "plugin" : "hook"})`;
+      return `${quoteBackupName(item.name)} (${item.store === "plugins" ? "plugin" : "hook"})`;
     case "secretProvider":
-      return item.name;
+      return quoteBackupName(item.name);
     case "a2aGrant":
-      return item.grantId;
+      return quoteBackupName(item.grantId);
   }
 }
 

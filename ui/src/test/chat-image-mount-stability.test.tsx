@@ -56,10 +56,13 @@ vi.mock("@assistant-ui/react", async () => {
   };
 });
 
-vi.mock("@assistant-ui/store", () => ({
-  useAuiState: (selector: (state: { thread: { isRunning: boolean } }) => unknown) =>
-    selector({ thread: { isRunning: thread.isRunning } }),
-}));
+vi.mock("@assistant-ui/store", async () => {
+  const { useContext } = await import("react");
+  return {
+    useAuiState: (selector: (state: { thread: { isRunning: boolean }; message: unknown }) => unknown) =>
+      selector({ thread: { isRunning: thread.isRunning }, message: useContext(holder.MessageContext) }),
+  };
+});
 
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   useChatComposer: () => ({ agentName: "main", sessionKey: "agent:main:aa:image-mounts" }),

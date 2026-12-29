@@ -246,6 +246,20 @@ describe("a shared chat, as the provider knows it", () => {
     expect(screen.getByTestId("hosted-view")).toHaveTextContent("not shared");
   });
 
+  it("gives the hook the default agent's workspace for recordings when the chat's agent runs on another installation", () => {
+    state.roster = [
+      { id: "wanda", name: "Wanda", executionKind: "a2a" },
+      { id: "home", name: "Home", isDefault: true, executionKind: "embedded" },
+    ];
+    mount("agent:wanda:aa:0d3c1a52-6b1f-4c2d-9e8a-7b3c6b1f0c2d");
+    expect(state.chatSyncOptions).toMatchObject({ agentId: "wanda", uploadAgentId: "home" });
+    cleanup();
+
+    state.roster = LOCAL_ROSTER;
+    mount("agent:wanda:aa:0d3c1a52-6b1f-4c2d-9e8a-7b3c6b1f0c2d");
+    expect(state.chatSyncOptions).toMatchObject({ agentId: "wanda", uploadAgentId: "wanda" });
+  });
+
   it("CONTROL: an ordinary chat is untouched: not told, the same rows, no view, no peer list read", () => {
     // Only the operator and the agent have spoken, which is every ordinary chat
     // until something else writes into it.

@@ -79,8 +79,10 @@ function RichEditorAnchor({ scrollerRef, opening }: { scrollerRef: RefObject<HTM
     const point =
       (anchor?.caret != null ? platePointAt(editor, groups, text, anchor.caret) : plateFirstPointInView(editor, scroller)) ??
       platePointAt(editor, groups, text, offsetAtY(segments, scroller.scrollTop + scroller.clientHeight / 3));
-    if (point) editor.tf.select(point);
-    editor.tf.focus();
+    if (!handoff || handoff.takeFocus()) {
+      if (point) editor.tf.select(point);
+      editor.tf.focus();
+    }
     return handoff?.register({
       capture: () => {
         const markdown = editor.getApi(MarkdownPlugin).markdown.serialize();

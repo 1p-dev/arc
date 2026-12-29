@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   VoiceSettingsProvider,
@@ -44,7 +44,30 @@ function SettingsProbe() {
   );
 }
 
+function AutoSendDefaultProbe() {
+  const { settings, update, reset } = useVoiceSettings();
+  return (
+    <>
+      <output aria-label="Auto send enabled">{String(settings.autoSubmitEnabled)}</output>
+      <output aria-label="STT language">{settings.sttLanguage}</output>
+      <button type="button" onClick={() => update({ autoSubmitEnabled: true })}>
+        Turn auto send on
+      </button>
+      <button type="button" onClick={() => update({ autoSubmitEnabled: false })}>
+        Turn auto send off
+      </button>
+      <button type="button" onClick={() => update({ sttLanguage: "de" })}>
+        Change language
+      </button>
+      <button type="button" onClick={() => reset()}>
+        Reset voice settings
+      </button>
+    </>
+  );
+}
+
 afterEach(() => {
+  vi.restoreAllMocks();
   localStorage.clear();
   setVoiceModelsForTest(null);
 });
@@ -178,5 +201,161 @@ describe("voice settings persistence", () => {
     expect(settings.voiceShortcut).toEqual(savedShortcut);
     expect(screen.queryByText("Advanced")).not.toBeInTheDocument();
     expect(screen.queryByText("Stream mic in chunks")).not.toBeInTheDocument();
+  });
+
+  it("defaults Auto send off, preserves stored on/off choices, and never writes the migration mark", () => {
+    const MIGRATED_KEY = "aa:voice-settings:auto-submit-default-on";
+
+    // Empty browser starts off; loading, changing another setting, and resetting never write the mark.
+    localStorage.clear();
+    const emptyMount = render(
+      <VoiceSettingsProvider>
+        <AutoSendDefaultProbe />
+      </VoiceSettingsProvider>,
+    );
+    expect(screen.getByLabelText("Auto send enabled")).toHaveTextContent("false");
+    expect(localStorage.getItem(MIGRATED_KEY)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Change language" }));
+    expect(screen.getByLabelText("STT language")).toHaveTextContent("de");
+    expect(screen.getByLabelText("Auto send enabled")).toHaveTextContent("false");
+    expect(localStorage.getItem(MIGRATED_KEY)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset voice settings" }));
+    expect(screen.getByLabelText("Auto send enabled")).toHaveTextContent("false");
+    expect(localStorage.getItem(MIGRATED_KEY)).toBeNull();
+    emptyMount.unmount();
+
+    // Stored settings with Auto send on stay on.
+    localStorage.clear();
+    localStorage.setItem("aa:voice-settings", JSON.stringify({
+      autoSubmitEnabled: true,
+      sttLanguage: "fr",
+    }));
+    const onMount = render(
+      <VoiceSettingsProvider>
+        <AutoSendDefaultProbe />
+      </VoiceSettingsProvider>,
+    );
+    expect(screen.getByLabelText("Auto send enabled")).toHaveTextContent("true");
+    expect(screen.getByLabelText("STT language")).toHaveTextContent("fr");
+    expect(localStorage.getItem(MIGRATED_KEY)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Change language" }));
+    expect(screen.getByLabelText("Auto send enabled")).toHaveTextContent("true");
+    expect(localStorage.getItem(MIGRATED_KEY)).toBeNull();
+    onMount.unmount();
+
+    // Stored settings with Auto send off stay off across load, changing another setting, and reset.
+    localStorage.clear();
+    localStorage.setItem("aa:voice-settings", JSON.stringify({
+      autoSubmitEnabled: false,
+      sttLanguage: "es",
+    }));
+    const offMount = render(
+      <VoiceSettingsProvider>
+        <AutoSendDefaultProbe />
+      </VoiceSettingsProvider>,
+    );
+    expect(screen.getByLabelText("Auto send enabled")).toHaveTextContent("false");
+    expect(screen.getByLabelText("STT language")).toHaveTextContent("es");
+    expect(localStorage.getItem(MIGRATED_KEY)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Change language" }));
+    expect(screen.getByLabelText("Auto send enabled")).toHaveTextContent("false");
+    expect(JSON.parse(localStorage.getItem("aa:voice-settings") ?? "{}").autoSubmitEnabled).toBe(false);
+    expect(localStorage.getItem(MIGRATED_KEY)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset voice settings" }));
+    expect(screen.getByLabelText("Auto send enabled")).toHaveTextContent("false");
+    expect(localStorage.getItem(MIGRATED_KEY)).toBeNull();
+    offMount.unmount();
+  });
+
+  it("writes the chosen mark when switching Auto send on", () => {
+    const CHOSEN_KEY = "aa:voice-settings:auto-submit-chosen";
+    const MIGRATED_KEY = "aa:voice-settings:auto-submit-default-on";
+    localStorage.clear();
+
+    render(
+      <VoiceSettingsProvider>
+        <AutoSendDefaultProbe />
+      </VoiceSettingsProvider>,
+    );
+
+    expect(localStorage.getItem(CHOSEN_KEY)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Turn auto send on" }));
+    expect(screen.getByLabelText("Auto send enabled")).toHaveTextContent("true");
+    expect(localStorage.getItem(CHOSEN_KEY)).toBe("1");
+    expect(localStorage.getItem(MIGRATED_KEY)).toBeNull();
+  });
+
+  it("writes the chosen mark when switching Auto send off", () => {
+    const CHOSEN_KEY = "aa:voice-settings:auto-submit-chosen";
+    const MIGRATED_KEY = "aa:voice-settings:auto-submit-default-on";
+    localStorage.setItem("aa:voice-settings", JSON.stringify({ autoSubmitEnabled: true }));
+
+    render(
+      <VoiceSettingsProvider>
+        <AutoSendDefaultProbe />
+      </VoiceSettingsProvider>,
+    );
+
+    expect(localStorage.getItem(CHOSEN_KEY)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Turn auto send off" }));
+    expect(screen.getByLabelText("Auto send enabled")).toHaveTextContent("false");
+    expect(localStorage.getItem(CHOSEN_KEY)).toBe("1");
+    expect(localStorage.getItem(MIGRATED_KEY)).toBeNull();
+  });
+
+  it("does not write the chosen mark on load, other setting changes, arriving models, or reset", () => {
+    const CHOSEN_KEY = "aa:voice-settings:auto-submit-chosen";
+    const MIGRATED_KEY = "aa:voice-settings:auto-submit-default-on";
+    localStorage.setItem("aa:voice-settings", JSON.stringify({
+      sttProvider: "openai",
+      ttsProvider: "openai",
+      ttsVoiceId: "nova",
+      autoSubmitEnabled: false,
+    }));
+
+    render(
+      <VoiceSettingsProvider>
+        <AutoSendDefaultProbe />
+      </VoiceSettingsProvider>,
+    );
+    expect(localStorage.getItem(CHOSEN_KEY)).toBeNull();
+    expect(localStorage.getItem(MIGRATED_KEY)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Change language" }));
+    expect(screen.getByLabelText("STT language")).toHaveTextContent("de");
+    expect(localStorage.getItem(CHOSEN_KEY)).toBeNull();
+    expect(localStorage.getItem(MIGRATED_KEY)).toBeNull();
+
+    act(() => setVoiceModelsForTest({ revision: 1, providers: { openai: openaiVoices } }));
+    expect(localStorage.getItem(CHOSEN_KEY)).toBeNull();
+    expect(localStorage.getItem(MIGRATED_KEY)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset voice settings" }));
+    expect(screen.getByLabelText("Auto send enabled")).toHaveTextContent("false");
+    expect(localStorage.getItem(CHOSEN_KEY)).toBeNull();
+    expect(localStorage.getItem(MIGRATED_KEY)).toBeNull();
+  });
+
+  it("keeps the Auto send switch working when localStorage throws on write", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("QuotaExceededError");
+    });
+
+    render(
+      <VoiceSettingsProvider>
+        <AutoSendDefaultProbe />
+      </VoiceSettingsProvider>,
+    );
+
+    expect(() => fireEvent.click(screen.getByRole("button", { name: "Turn auto send on" }))).not.toThrow();
+    expect(screen.getByLabelText("Auto send enabled")).toHaveTextContent("true");
+
+    expect(() => fireEvent.click(screen.getByRole("button", { name: "Turn auto send off" }))).not.toThrow();
+    expect(screen.getByLabelText("Auto send enabled")).toHaveTextContent("false");
   });
 });

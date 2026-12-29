@@ -193,4 +193,27 @@ describe("notify_operator", () => {
     expect(result.text).toBe("Notified the operator on in-app, telegram.");
     expect(() => args(definition, { text: "x", urgency: "whenever" })).toThrow();
   });
+
+  it("reports Inbox recording and active mode when no alert channel was pinged", async () => {
+    const definition = tool("notify_operator");
+    const note =
+      "Recorded in the operator's Inbox. No channel was pinged because the operator's active mode (Sleep) does not send alerts for low notices. Do not resend.";
+    const { ctx } = fakeContext({
+      notified: true,
+      inInbox: true,
+      channels: [],
+      mode: "Sleep",
+      note,
+    });
+
+    const result = await definition.run(ctx, args(definition, { text: "Quiet note", urgency: "low" }));
+    expect(result.text).toBe(note);
+    expect(result.structured).toEqual({
+      notified: true,
+      inInbox: true,
+      channels: [],
+      mode: "Sleep",
+      note,
+    });
+  });
 });

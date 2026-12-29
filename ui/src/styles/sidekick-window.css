@@ -1,0 +1,144 @@
+/*
+ * Sidekick desktop window titlebar integration.
+ *
+ * Every rule in this file is scoped under html[data-sidekick-titlebar="1"],
+ * which SidekickWindowBridge sets only when `?presentation=desktop` is active.
+ * In a normal browser or the browser extension nothing here matches.
+ */
+
+/* Unified 48 px top row: every top-row control sits centred on y = 24. */
+html[data-sidekick-titlebar="1"] {
+  --subtab-height: 47px;
+  --shell-bell-top: 8px;
+}
+
+html[data-sidekick-titlebar="1"] [data-shell-corner-anchor] {
+  transform: translateY(8px);
+}
+
+html[data-sidekick-titlebar="1"] [data-shell-search-layer] > div {
+  top: 8px;
+}
+
+html[data-sidekick-titlebar="1"] [data-thread-top-left] {
+  top: 8px;
+}
+
+/* Align side-tab labels and actions onto y = 24 inside the 48 px band. */
+html[data-sidekick-titlebar="1"] [data-panels-band] [data-tab-header-tabs] > button {
+  padding-top: 2px;
+  padding-bottom: 0;
+}
+
+html[data-sidekick-titlebar="1"] [data-panels-band] [data-tab-header-persistent-actions] {
+  padding-top: 1px;
+}
+
+/* ProjectSelector ends at its chevron so bare space beside it drags the window. */
+html[data-sidekick-titlebar="1"] [data-testid="project-selector-shell"] {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+html[data-sidekick-titlebar="1"] [data-testid="project-selector-anchor"] > button {
+  width: auto;
+}
+
+html[data-sidekick-titlebar="1"] [data-sidebar-title-row] {
+  justify-content: space-between;
+}
+
+/* Windows: keep top-right controls clear of the native Tall caption buttons. */
+html[data-sidekick-window="windows"][data-sidekick-titlebar="1"] [data-shell-corner-anchor] {
+  right: max(12px, calc(var(--sidekick-caption-right, 144px) + 8px));
+}
+
+html[data-sidekick-window="windows"][data-sidekick-titlebar="1"][data-sidekick-fullscreen="1"] [data-shell-corner-anchor] {
+  right: 12px;
+}
+
+/* Mac Way 1 (non-fullscreen, normal & list-closed): toggle under traffic lights at y = 61, rail entries at 82. */
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"]):not([data-sidekick-tight="1"]) [data-sidebar-toggle-holder] {
+  top: 0;
+  left: 27px;
+  transform: translateY(46px);
+}
+
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"]):not([data-sidekick-tight="1"]) [data-sidebar-toggle] {
+  margin-top: 0;
+}
+
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"]):not([data-sidekick-tight="1"]) [data-app-rail="desktop"] {
+  padding-top: 82px;
+}
+
+/* Mac Way 1 beside a tab (<= 1280, tight mode): traffic lights at 0..84, toggle fixed at 87..119 (centre y = 24). */
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"])[data-sidekick-tight="1"] [data-sidebar-toggle-holder] {
+  top: 0;
+  left: 87px;
+  z-index: 60;
+  transform: translateY(8px);
+}
+
+/* Squeezed chat header on Mac clears traffic lights + toggle (0..122). */
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"])[data-sidekick-tight="1"] [data-thread-corner-band] {
+  padding-left: 122px;
+}
+
+/* Floated-out Mac ribbon entries start at y = 48 right under the traffic lights. */
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"])[data-sidekick-tight="1"] [data-app-rail="desktop"] {
+  padding-top: 48px;
+}
+
+/* List title row indents past the unmoving toggle (84 + 39 = 123 px). */
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"])[data-sidekick-tight="1"] [data-sidebar-title-row] {
+  padding-left: 39px;
+}
+
+/* While ribbon + list float out in Mac tight mode, toggle drops its floating card surface. */
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"])[data-sidekick-tight="1"][data-sidekick-peeking="1"] [data-sidebar-toggle] {
+  background: transparent;
+  box-shadow: none;
+  border-color: transparent;
+}
+
+html[data-sidekick-window="macos"][data-sidekick-titlebar="1"]:not([data-sidekick-fullscreen="1"])[data-sidekick-tight="1"][data-sidekick-peeking="1"] [data-sidebar-toggle]::before {
+  display: none;
+}
+
+/* Chat text and avatars fade cleanly under the 48 px draggable top row. */
+html[data-sidekick-titlebar="1"] [data-chat-transcript-region][data-chat-top-fade="full"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 76px;
+  pointer-events: none;
+  z-index: 35;
+  background: linear-gradient(to bottom, hsl(var(--background)) 52px, hsl(var(--background) / 0));
+}
+
+/* Beside tabs, chat controls sit in flow inside their 48 px band, so fade starts below it. */
+html[data-sidekick-titlebar="1"] [data-chat-transcript-region][data-chat-top-fade="squeezed"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 24px;
+  pointer-events: none;
+  z-index: 35;
+  background: linear-gradient(to bottom, hsl(var(--background)) 4px, hsl(var(--background) / 0));
+}
+
+html[data-sidekick-titlebar="1"] [data-shell-corner-layer] {
+  z-index: 55;
+}
+
+/* Native drag / no-drag CSS region hints for web views that read app-region. */
+html[data-sidekick-titlebar="1"] [data-sidekick-drag] {
+  app-region: drag;
+  -webkit-app-region: drag;
+}
+
+html[data-sidekick-titlebar="1"] [data-sidekick-no-drag] {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+}

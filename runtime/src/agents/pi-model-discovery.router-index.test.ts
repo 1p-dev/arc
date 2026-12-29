@@ -37,7 +37,7 @@ const { registerDiscoveredProviders, sanitizeEnrichedRouterModels } = await impo
 const { clearDiscoveredModelMetadata, discoveredRowsServingCanonical, getDiscoveredModelMetadata } =
   await import("./providers/discovered-model-metadata.js");
 
-const OPUS = "anthropic/claude-opus-5-5";
+const OPUS = "anthropic/claude-opus-5-6";
 
 const record = (id: string, over: Partial<ProviderRecord> = {}): ProviderRecord => ({
   id,
@@ -73,11 +73,11 @@ describe("a discovery pass keeps no rows of a router it does not record again", 
     clearDiscoveredModelMetadata();
     inputs.records = [record("router-a"), record("router-b")];
     inputs.discovered = new Map([
-      ["router-a", [opusRow("claude-opus-5-5")]],
-      ["router-b", [opusRow("claude-opus-5-5")]],
+      ["router-a", [opusRow("claude-opus-5-6")]],
+      ["router-b", [opusRow("claude-opus-5-6")]],
     ]);
     pass();
-    expect(serving()).toEqual(["router-a/claude-opus-5-5", "router-b/claude-opus-5-5"]);
+    expect(serving()).toEqual(["router-a/claude-opus-5-6", "router-b/claude-opus-5-6"]);
   });
   afterEach(() => {
     inputs.unreadable = false;
@@ -97,20 +97,20 @@ describe("a discovery pass keeps no rows of a router it does not record again", 
   ])("drops a router %s", (_how, change) => {
     change();
     pass();
-    expect(serving()).toEqual(["router-b/claude-opus-5-5"]);
-    expect(getDiscoveredModelMetadata("router-a", "claude-opus-5-5")).toBeUndefined();
+    expect(serving()).toEqual(["router-b/claude-opus-5-6"]);
+    expect(getDiscoveredModelMetadata("router-a", "claude-opus-5-6")).toBeUndefined();
   });
 
   it("drops a model the router no longer lists", () => {
-    inputs.discovered.set("router-a", [opusRow("claude-opus-5-5-other")]);
+    inputs.discovered.set("router-a", [opusRow("claude-opus-5-6-other")]);
     pass();
-    expect(serving()).toEqual(["router-a/claude-opus-5-5-other", "router-b/claude-opus-5-5"]);
+    expect(serving()).toEqual(["router-a/claude-opus-5-6-other", "router-b/claude-opus-5-6"]);
   });
 
   it("keeps every row when the providers store cannot be read", () => {
     inputs.unreadable = true;
     pass();
-    expect(serving()).toEqual(["router-a/claude-opus-5-5", "router-b/claude-opus-5-5"]);
+    expect(serving()).toEqual(["router-a/claude-opus-5-6", "router-b/claude-opus-5-6"]);
   });
 });
 
@@ -167,7 +167,7 @@ describe("display-only maker sanitization on unmapped router rows", () => {
       rawModels: [
         { id: "claude-opus-4-8", ownedBy: "anthropic" },
         { id: "codex-auto-review", ownedBy: "openai" },
-        { id: "claude-opus-5-5", ownedBy: "anthropic" },
+        { id: "claude-opus-5-6", ownedBy: "anthropic" },
         { id: "local-custom", ownedBy: "local" },
         { id: "proto-key", ownedBy: "toString" },
         { id: "gpt-oss-120b-medium", ownedBy: "antigravity" },
@@ -182,8 +182,8 @@ describe("display-only maker sanitization on unmapped router rows", () => {
         // Unmapped row with no hook-supplied maker still receives display-only maker from rawModel.ownedBy.
         baseRow("codex-auto-review"),
         // Verified curated row carries canonicalRef and omits display-only maker even if hook set one.
-        baseRow("claude-opus-5-5", {
-          canonicalRef: "anthropic/claude-opus-5-5",
+        baseRow("claude-opus-5-6", {
+          canonicalRef: "anthropic/claude-opus-5-6",
           mappingStatus: "catalogue-match",
           maker: "anthropic",
         }),
@@ -206,8 +206,8 @@ describe("display-only maker sanitization on unmapped router rows", () => {
     expect(byId.get("codex-auto-review")?.canonicalRef).toBeUndefined();
     expect(byId.get("codex-auto-review")?.maker).toBe("openai");
 
-    expect(byId.get("claude-opus-5-5")?.canonicalRef).toBe("anthropic/claude-opus-5-5");
-    expect(byId.get("claude-opus-5-5")?.maker).toBeUndefined();
+    expect(byId.get("claude-opus-5-6")?.canonicalRef).toBe("anthropic/claude-opus-5-6");
+    expect(byId.get("claude-opus-5-6")?.maker).toBeUndefined();
 
     expect(byId.get("local-custom")?.maker).toBeUndefined();
     expect(byId.get("proto-key")?.maker).toBeUndefined();

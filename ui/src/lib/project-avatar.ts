@@ -19,6 +19,11 @@ export function getProjectAvatarImageUrl(
   );
 }
 
+/** The image of a chat's picture, by the name its row carries. A new image has a new name. */
+export function getChatPictureImageUrl(name: string): string {
+  return gatewayAssetUrl(`/__avatars__/chats/${encodeURIComponent(name)}.webp`);
+}
+
 export function getProjectIconAssetUrl(iconRef: string): string | null {
   const match = /^(mdi|ph|tabler):([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(iconRef);
   if (!match) return null;

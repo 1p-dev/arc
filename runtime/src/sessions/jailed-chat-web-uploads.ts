@@ -16,14 +16,14 @@ import {
   type ChatAttachmentManifestRef,
   extractAttachmentManifestFromText,
 } from "./chat-attachment-manifest-codec.js";
-import { WEB_CHAT_UPLOADS_DIR } from "./inbound-media-dir.js";
+import { WEB_CHAT_UPLOADS_DIR, webUploadOwnFolder } from "./inbound-media-dir.js";
 
 /**
  * A file the operator attaches in the web chat with a JAILED agent goes to that
  * chat's own folder (A4 review, round 2).
  *
  * The browser uploads a chat attachment to the agent's workspace under
- * `attachments/<year>/<month>/<day>/` before the message is sent, and names it
+ * `attachments/<year>/<month>/<day>/<random>/` before the message is sent, and names it
  * in the message's `<chat-attachments>` manifest. A jailed agent's run never
  * sees `attachments/` (every chat of the agent shares one jail, and that folder
  * holds every web chat's files), so the agent could not open what the operator
@@ -31,7 +31,7 @@ import { WEB_CHAT_UPLOADS_DIR } from "./inbound-media-dir.js";
  * the server can name it (`agents/sandbox/chat-folder-name.ts`). So when the
  * server accepts the message, each file the manifest names under `attachments/`
  * of the agent's own workspace is copied into the chat's folder, under its
- * operator subfolder, `media/inbound/<chat>/operator/`, and the manifest is
+ * operator subfolder, `media/inbound/<chat>/operator/<random>/`, and the manifest is
  * rewritten to name the copy: the agent reads it there, the web chat draws it
  * from there, and no other chat sees it. The original stays where the browser put it, so a bubble drawn
  * before the message came back still loads, and a retried send finds the same
@@ -104,11 +104,14 @@ async function placeWebUpload(workspaceDir: string, chatDir: string, refPath: st
   ) {
     return null;
   }
+  // The copy keeps the upload's own random folder. Pasted pictures are all called image.png, and one folder takes only
+  // so many files of one name (`MAX_NAME_ATTEMPTS` in `inbound-media-placement.ts`).
+  const ownFolder = webUploadOwnFolder(path.posix.dirname(normalised));
   try {
     const placed = await placeInboundFile({
       source,
       workspaceDir,
-      relativeDir: chatDir,
+      relativeDir: ownFolder ? path.posix.join(chatDir, ownFolder) : chatDir,
       maxBytes: stat.size,
       refuseLinkedFolders: true,
     });

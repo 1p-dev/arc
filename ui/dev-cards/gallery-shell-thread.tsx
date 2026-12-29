@@ -141,7 +141,8 @@ export function createGalleryThreads({ model, when }: GalleryThreadOptions = {})
     createdAt: at,
     status: { type: "complete", reason: "stop" },
     metadata: {
-      custom: { model: replyModel, provider: replyModel.split("/")[0], usage: USAGE, usageAccounting: ACCOUNTING, ...transcript(id) },
+      // Who wrote it: with no agent named, its picture is asked of a server the galleries don't have.
+      custom: { agentId: "main", model: replyModel, provider: replyModel.split("/")[0], usage: USAGE, usageAccounting: ACCOUNTING, ...transcript(id) },
     },
   });
   const long = [

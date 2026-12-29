@@ -87,7 +87,7 @@ describe("linePlugin gateway.logoutAccount", () => {
 
     expect(result.cleared).toBe(true);
     expect(result.loggedOut).toBe(true);
-    expect(mocks.writeConfigFile).toHaveBeenCalledWith({});
+    expect(mocks.writeConfigFile).toHaveBeenCalledWith({}, { writerLabel: "extension/line.logout" });
   });
 
   it("clears tokenFile/secretFile on account logout", async () => {
@@ -110,7 +110,7 @@ describe("linePlugin gateway.logoutAccount", () => {
 
     expect(result.cleared).toBe(true);
     expect(result.loggedOut).toBe(true);
-    expect(mocks.writeConfigFile).toHaveBeenCalledWith({});
+    expect(mocks.writeConfigFile).toHaveBeenCalledWith({}, { writerLabel: "extension/line.logout" });
   });
 
   it("does not write config when account has no token/secret fields", async () => {

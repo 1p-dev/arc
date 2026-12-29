@@ -228,6 +228,9 @@ export async function resolveExecApproval(
   return { ok: false, expiredAtMs: readExpiredAtMs(response.payload) };
 }
 
+/** The longest delay a browser's timer holds, about 24.8 days; it fires at once when given more. */
+const LONGEST_TIMER_MS = 2_147_483_647;
+
 export function useExecApprovals() {
   const gateway = useGateway();
   const [records, setRecords] = useState<PendingExecApproval[]>([]);
@@ -315,7 +318,7 @@ export function useExecApprovals() {
     const timer = window.setTimeout(() => {
       setRecords((current) => pruneVisible(current, Date.now()));
       setClockTick((tick) => tick + 1);
-    }, next - now);
+    }, Math.min(next - now, LONGEST_TIMER_MS));
     return () => window.clearTimeout(timer);
   }, [records, clockTick]);
 

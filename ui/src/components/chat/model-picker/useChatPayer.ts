@@ -14,7 +14,13 @@ import { useHarnessChatModels, type HarnessChatModels } from "@/lib/harness-chat
 import { useAgentList } from "@/monitors/hooks";
 import { useCoderSessionWhy, type CoderSessionRowMeta } from "@/pages/admin/harnesses/coder-session-why";
 import { harnessTransportMode } from "@/pages/admin/harnesses/model";
-import { chatPayer, type ChatPayer, type ChatPayerFacts, type HarnessTargetView } from "./chatPayer";
+import {
+  chatPayer,
+  type ChatPayer,
+  type ChatPayerFacts,
+  type HarnessTargetView,
+  type RestingAccounts,
+} from "./chatPayer";
 
 /** The computers' sign-ins for a harness that runs on them; null until read, and empty when they can't be. */
 function useMachineSignIns(harness: string | null): MachineSignInRecord[] | null {
@@ -53,14 +59,27 @@ const ACCOUNTS: LiveRead<ProviderAccountsMap> = {
  * The accounts that can't serve now: those resting at a limit, and those with an open issue, which alone says that a
  * sign-in is dead. Asked for directly: the header's reads answer a failure with an empty list or an older copy.
  */
-const RESTING: LiveRead<ReadonlySet<string>> = {
+const RESTING: LiveRead<RestingAccounts> = {
   read: async (gw) => {
     const [resting, health] = await Promise.all([gw.request("cooldowns.list", {}), gw.request("providers.health", {})]);
     const rows = (resting?.payload as { cooldowns?: ProviderAccountCooldown[] } | undefined)?.cooldowns;
     const issues = (health?.payload as { issues?: ProviderAccountIssue[] } | undefined)?.issues;
     if (!resting?.ok || !health?.ok || !Array.isArray(rows) || !Array.isArray(issues)) return null;
     const now = Date.now();
-    return new Set([...rows.filter((row) => row.until > now), ...issues].map((row) => row.profileId));
+    const active = rows.filter((row) => row.until > now);
+    const any = new Set([...active, ...issues].map((row) => row.profileId));
+    const wholeAccount = new Set(
+      [...active.filter((row) => row.scope !== "model"), ...issues].map((row) => row.profileId),
+    );
+    const byModel = new Map<string, ReadonlySet<string>>();
+    for (const row of active) {
+      if (row.scope === "model" && Array.isArray(row.models) && row.models.length > 0) {
+        const next = new Set(byModel.get(row.profileId));
+        for (const model of row.models) next.add(model);
+        byModel.set(row.profileId, next);
+      }
+    }
+    return { any, wholeAccount, byModel };
   },
   subscribe: (gw, again) => gw.on("cooldowns.changed", again),
 };
@@ -106,12 +125,16 @@ function agentOf(
  * ask for the agent's default: clearing one puts the chat there, while the session still runs the model it leaves.
  *
  * While the runtime's answer isn't read, the picker has a stand-in for it that names no running model. The model that
- * answered last is then all there is, and it doesn't say what the next message asks for.
+ * answered last is then all there is, and it doesn't say what the next message asks for. Conversely, when the runtime
+ * has answered `running` and `useStartedHarnessChat` cleared the display `running` because no model-named reply has
+ * landed in the thread yet, the runtime's own `running` still stands for direct accounts; router accounts additionally
+ * require a model-named reply (`models.readAs` + `models.running`, `useStartedHarnessChat.ts:192`) because raw
+ * `models.running` without `readAs` is only what the runtime expects, not proof the router lists it.
  */
 function nextModels(models: HarnessChatModels | null | undefined, storedPick: string | null): string[] {
   const answer = models?.readAs ?? models;
-  if (!models?.running || !answer?.running) return [];
-  const refs = [models.running, answer.running, storedPick ?? answer.agentDefault];
+  if (!answer?.running) return [];
+  const refs = [models?.running, answer.running, storedPick ?? answer.agentDefault];
   return refs.filter((ref): ref is string => Boolean(ref));
 }
 
@@ -151,6 +174,8 @@ export function useChatPayer(params: {
     (!why.data && !why.error);
   if (waiting) return null;
 
+  const models = harness ?? asked.models;
+  const answer = models?.readAs ?? models;
   return chatPayer({
     target,
     meta,
@@ -161,7 +186,12 @@ export function useChatPayer(params: {
     accounts: accounts.value,
     resting: resting.value,
     signIns: signIns ?? [],
-    nextModels: nextModels(harness ?? asked.models, storedPick),
+    nextModels: nextModels(models, storedPick),
+    // `useStartedHarnessChat.ts:192` wraps with `readAs` when a model-named reply has arrived (or the chat moved off
+    // its usual harness). Without `readAs`, `models.running` is only what the runtime expects, not an answered model.
+    answeredModel: models?.readAs ? (models.running ?? null) : null,
+    entryAccounts: answer?.entryAccounts,
+    routeUnreadable: Boolean(answer && (answer.source === "unreadable" || answer.routeUnreadable === true)),
     now: Date.now(),
   });
 }

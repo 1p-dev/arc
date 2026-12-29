@@ -6,8 +6,10 @@ import {
   serializeTerminalModelFailure,
 } from "../agents/model-fallback-failure.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
+import { withholdsMemoryNotes, withholdsOperatorFacts } from "../agents/prompt/operator-section.js";
+import { sessionSandboxedOrUnknown } from "../agents/sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
-import { isDrainRefusalHeldByQueue } from "../agents/session-input/drain-hold.js";
+import { isDrainRefusalHeldByQueue, isRetryableSessionInputHeldByQueue } from "../agents/session-input/drain-hold.js";
 import { isSamePath } from "../canon/paths.js";
 import { getChat } from "../chat-catalog/store.js";
 import {
@@ -19,6 +21,7 @@ import {
 import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
 import { isAcpSessionKey } from "../routing/session-key.js";
+import { originOfSessionRow } from "../sessions/session-origin.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import { type ChatRequestRows, findChatRequestRows, findChatRequestRowsInTail } from "./chat-request-failure-rows.js";
 import { buildRestartResumeFailedEntry, isFailedRestartResume } from "./gateway-restart-resume-failed.js";
@@ -86,6 +89,10 @@ type PersistChatRequestFailureParams = {
   startRefused?: true;
   /** The run was stopped (Stop, or an operator turn that superseded it), not failed. */
   stopped?: boolean;
+  /** True when dispatched from the durable `session-input` queue. */
+  sessionInputDispatch?: boolean;
+  /** True when the turn had already started a tool call, visible answer, or unobservable external run. */
+  workStarted?: boolean;
   /**
    * A channel's run whose outside contact was told one sentence: write the entry alone, for the owner's eyes only
    * (`isCardOnlySystemEntry`). The contact's message stays the runner's to write.
@@ -110,11 +117,20 @@ function writesUserRow(params: PersistChatRequestFailureParams, heldByQueue: boo
  * the held input without running it.
  */
 function isHeldByQueue(params: PersistChatRequestFailureParams, sessionKey: string): boolean {
-  return isDrainRefusalHeldByQueue({
-    failure: params.failure,
-    sessionKey,
-    clientMessageId: params.clientMessageId,
-  });
+  return (
+    isDrainRefusalHeldByQueue({
+      failure: params.failure,
+      sessionKey,
+      clientMessageId: params.clientMessageId,
+    }) ||
+    isRetryableSessionInputHeldByQueue({
+      sessionInputDispatch: params.sessionInputDispatch,
+      stopped: params.stopped,
+      workStarted: params.workStarted,
+      sessionKey,
+      clientMessageId: params.clientMessageId,
+    })
+  );
 }
 
 /** Persist a server-owned request failure in transcript order. If the normal
@@ -129,6 +145,7 @@ function persistChatRequestFailureToTranscript(
   heldByQueue: boolean,
   // The request's rows found in the whole transcript, by a caller that could wait for that read.
   found?: ChatRequestRows,
+  includeRawErrorInRestartText = true,
 ): PersistChatRequestFailureResult {
   // Read here as well, for a row that landed since `found` was read.
   const tail = findChatRequestRowsInTail(transcriptPath, params.idempotencyKey);
@@ -181,6 +198,7 @@ function persistChatRequestFailureToTranscript(
           systemEntry: params.systemEntry,
           rawError: params.rawError,
           resumeRunId: params.idempotencyKey,
+          includeRawErrorInText: includeRawErrorInRestartText,
         })
       : {
           ...classified,
@@ -209,6 +227,7 @@ function admitChatFailureGeneration(sessionKey: string):
       identity: SessionGenerationIdentity;
       createGeneration: boolean;
       requireCatalogueRow: boolean;
+      includeRawErrorInRestartText: boolean;
     }
   | { ok: false; error: string } {
   const loaded = loadSessionEntry(sessionKey);
@@ -233,10 +252,21 @@ function admitChatFailureGeneration(sessionKey: string):
     };
   }
   try {
+    const entryStartedBy = typeof loaded.entry?.startedBy === "string" ? loaded.entry.startedBy.trim() : "";
+    const entryOrigin = originOfSessionRow(loaded.canonicalKey, loaded.entry);
+    const entryBelongsToNonOwner =
+      entryStartedBy.toLowerCase().startsWith("software:") || (entryOrigin !== undefined && entryOrigin !== "operator");
+    const includeRawErrorInRestartText = !(
+      withholdsOperatorFacts({ agentId, sessionKey: loaded.canonicalKey }) ||
+      withholdsMemoryNotes({ agentId, sessionKey: loaded.canonicalKey }) ||
+      entryBelongsToNonOwner ||
+      sessionSandboxedOrUnknown({ cfg: loaded.cfg, sessionKey: loaded.canonicalKey, sessionId })
+    );
     return {
       ok: true,
       createGeneration,
       requireCatalogueRow: getChat(loaded.canonicalKey) !== null,
+      includeRawErrorInRestartText,
       identity: resolveSessionGenerationIdentity({
         sessionKey: loaded.canonicalKey,
         sessionId,
@@ -332,6 +362,8 @@ export function persistChatRequestFailure(params: PersistChatRequestFailureParam
     admitted.identity.transcriptPath,
     admitted.identity.sessionKey,
     isHeldByQueue(params, admitted.identity.sessionKey),
+    undefined,
+    admitted.includeRawErrorInRestartText,
   );
 }
 
@@ -381,6 +413,7 @@ export function persistChatRequestFailureInSessionLane(
         admitted.identity.sessionKey,
         heldByQueue,
         found,
+        admitted.includeRawErrorInRestartText,
       );
     },
     { allowWhileDraining: true },

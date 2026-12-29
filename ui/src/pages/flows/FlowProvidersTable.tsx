@@ -5,6 +5,7 @@ import { AlertTriangle, ChevronDown, ChevronRight, Lock, Play, RefreshCw, Search
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ExpandingBody } from "@/components/ui/ExpandingBody";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -27,11 +28,13 @@ import {
   type FlowProviderRun,
   type FlowProviderState,
 } from "@/hooks/useFlowProviders";
+import { relativeTime } from "@/lib/relativeTime";
+import { toWorkspaceRelative } from "./flow-model";
 
 const STATE_CLASS: Record<FlowProviderState, string> = {
-  active: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] border-[hsl(var(--status-done)/0.3)]",
-  draft: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] border-[hsl(var(--status-warn)/0.3)]",
-  disabled: "bg-slate-500/12 text-slate-500 border-slate-500/30",
+  active: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--tone-success-fg))] border-[hsl(var(--status-done)/0.3)]",
+  draft: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--tone-warning-fg))] border-[hsl(var(--status-warn)/0.3)]",
+  disabled: "bg-slate-500/[0.12] text-slate-500 border-slate-500/30",
 };
 
 export interface FlowProvidersTableProps {
@@ -250,7 +253,7 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
       </div>
 
       {error && (
-        <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/8 px-4 py-3 text-sm text-rose-700">
+        <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/[0.08] px-4 py-3 text-sm text-[hsl(var(--tone-danger-fg))]">
           {error}
         </div>
       )}
@@ -356,10 +359,11 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
                         />
                       </td>
                     </tr>
-                    {isOpen && (
-                      <tr className="border-b bg-muted/10">
-                        <td></td>
-                        <td className="px-3 py-3 align-top" colSpan={6}>
+                    {/* Always in the table, so it can slide shut: a row of no height, left out of what is read aloud,
+                        while it is closed. Its line, fill and space are in the body, which starts under the names. */}
+                    <tr aria-hidden={!isOpen || undefined}>
+                      <td className="p-0" colSpan={7}>
+                        <ExpandingBody open={isOpen} className="border-b bg-muted/10 py-3 pl-[52px] pr-3">
                           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
                             <div className="space-y-3 min-w-0">
                               <DetailBlock label="Description">
@@ -381,9 +385,9 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
                                     <Link
                                       to={workspaceHref(provider.workspaceId)}
                                       className="text-primary underline-offset-2 hover:underline break-all"
-                                      title={provider.path}
+                                      title={toWorkspaceRelative(provider.path)}
                                     >
-                                      {formatProviderPath(provider.path)}
+                                      {toWorkspaceRelative(provider.path)}
                                     </Link>
                                   </KV>
                                   {providerConfigDescription(provider) && (
@@ -448,9 +452,9 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
                               <ProviderEventsList events={providerEvents} />
                             </div>
                           </div>
-                        </td>
-                      </tr>
-                    )}
+                        </ExpandingBody>
+                      </td>
+                    </tr>
                   </Fragment>
                 );
               })}
@@ -591,7 +595,7 @@ function ProviderEventsList({ events }: { events: FlowProviderEvent[] }) {
                 ) : "No matched flow"}
               </div>
               {event.droppedReason && (
-                <div className="mt-1.5 rounded border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] px-2 py-1 text-[11px] text-[hsl(var(--status-warn))]">
+                <div className="mt-1.5 rounded border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] px-2 py-1 text-[11px] text-[hsl(var(--tone-warning-fg))]">
                   <span className="font-medium">Blocked: </span>
                   {formatDroppedReason(event.droppedReason)}
                 </div>
@@ -608,7 +612,7 @@ function StartedRunLinks({ runIds }: { runIds: string[] }) {
   if (runIds.length === 1) {
     return (
       <Link to={`/manage/flows/${encodeURIComponent(runIds[0])}`}>
-        <Badge variant="outline" className="bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] border-[hsl(var(--status-done)/0.3)] text-[10px] px-1.5 py-0 hover:bg-[hsl(var(--status-done)/0.12)]">
+        <Badge variant="outline" className="bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--tone-success-fg))] border-[hsl(var(--status-done)/0.3)] text-[10px] px-1.5 py-0 hover:bg-[hsl(var(--status-done)/0.12)]">
           1 run started
         </Badge>
       </Link>
@@ -620,7 +624,7 @@ function StartedRunLinks({ runIds }: { runIds: string[] }) {
       {runIds.map((runId, index) => (
         <Link
           key={runId}
-          className="text-[hsl(var(--status-done))] underline-offset-2 hover:underline"
+          className="text-[hsl(var(--tone-success-fg))] underline-offset-2 hover:underline"
           to={`/manage/flows/${encodeURIComponent(runId)}`}
         >
           #{index + 1}
@@ -713,16 +717,6 @@ function shortId(id: string): string {
   return id.length > 12 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
 }
 
-function formatProviderPath(path: string): string {
-  const marker = "/workspaces/";
-  const idx = path.indexOf(marker);
-  if (idx >= 0) {
-    const parts = path.slice(idx + marker.length).split("/");
-    if (parts.length > 1) return parts.slice(1).join("/");
-  }
-  return path;
-}
-
 function formatDroppedReason(reason: string): string {
   const known: Record<string, string> = {
     no_matching_flow_trigger: "No active flow trigger matched this provider event.",
@@ -736,14 +730,5 @@ function formatDroppedReason(reason: string): string {
 }
 
 function formatRelative(iso: string | null): string {
-  if (!iso) return "—";
-  const diff = Date.now() - new Date(iso).getTime();
-  if (diff < 0) return "just now";
-  const s = Math.floor(diff / 1000);
-  if (s < 45) return `${s}s ago`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
+  return relativeTime(iso) || "—";
 }

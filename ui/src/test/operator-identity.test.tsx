@@ -23,7 +23,7 @@ vi.mock("@/contexts/SiteSettingsContext", () => ({
   }),
 }));
 
-import { SidebarUserCard } from "@/components/sidebar/SidebarUserCard";
+import { SidebarRailCard } from "@/components/sidebar/SidebarRailCard";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   notifyOperatorCardChanged,
@@ -141,32 +141,14 @@ describe("the operator's identity comes from their contact card", () => {
     expect(screen.getByTestId("picture")).toHaveTextContent("");
   });
 
-  it("the sidebar's user card shows the card's name, line and picture", () => {
-    render(
-      <MemoryRouter>
-        <SidebarUserCard
-          drawer={false}
-          userAvatar={<span>AE</span>}
-          operatorName="Ada Example"
-          operatorDescription="Head of AI"
-          operatorCardPath="/manage/contacts"
-          trashCount={0}
-          gateway={{} as never}
-          setEmptyTrashOpen={() => undefined}
-          navigateAfterSidebarReveal={() => undefined}
-        />
-      </MemoryRouter>,
-    );
-    expect(screen.getByText("Ada Example")).toBeInTheDocument();
-    expect(screen.getByText("Head of AI")).toBeInTheDocument();
-    // The picture the frame resolved (card picture, Gravatar, initials) is
-    // rendered as given, decorative beside the name, inside the card's
-    // account-panel trigger: nothing here hides the sidebar any more.
-    const avatar = screen.getByText("AE").closest("[data-sidebar-user-avatar]");
-    expect(avatar).toHaveAttribute("aria-hidden", "true");
-    expect(avatar?.closest("button")).toHaveAttribute("title", "Account and Admin");
-    expect(screen.queryByRole("button", { name: /sidebar/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Admin" })).toBeNull();
+  it("the person's entry on the app rail shows their first name and picture, and opens the panel with the rest", async () => {
+    const client = gateway([{ contactId: "contact_card", displayName: "Ada Example", description: "Head of AI", avatarRef: CARD_PICTURE }]);
+    render(<Tree client={client}><nav data-app-rail="desktop"><SidebarRailCard presentation="desktop" onNavigate={() => undefined} /></nav></Tree>);
+    const entry = await screen.findByRole("button", { name: "Ada, account and Admin" });
+    expect(entry.querySelector("[data-app-rail-name]")).toHaveTextContent(/^Ada$/);
+    expect(entry).toHaveAttribute("title", "Account and Admin");
+    expect(entry).toHaveAttribute("aria-haspopup", "dialog");
+    expect(entry.querySelector("img")?.getAttribute("src")).toContain(CARD_PICTURE);
   });
 });
 

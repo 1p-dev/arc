@@ -72,6 +72,7 @@ const state = vi.hoisted(() => {
       case "session_index.list":
         return { ok: true, payload: { sessions: [] } };
       case "session_index.get":
+      case "sidebar.chats.get":
         return { ok: true, payload: { session: row(String(params.sessionKey)) } };
       case "session_group.get":
         return {

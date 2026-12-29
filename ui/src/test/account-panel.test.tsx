@@ -52,13 +52,15 @@ vi.mock("@/gateway/device-identity", async (importOriginal) => ({
   clearAllDeviceTokens: state.clearAllDeviceTokens, // secret-scan-ok: a mocked function, not a token
 }));
 
+import { RAIL_STRIP_PX } from "@/components/app-rail/app-rail-measures";
 import { ADMIN_NAV, type NavNode } from "@/components/nav/nav-tree";
-import { SidebarUserCard } from "@/components/sidebar/SidebarUserCard";
+import { SidebarAccountSheet } from "@/components/sidebar/SidebarAccountSheet";
 import {
   ACCOUNT_PANEL_ROW_KEYS,
   ACCOUNT_PANEL_TILE_KEYS,
   accountPanelPages,
 } from "@/components/sidebar/account-panel/account-panel-pages";
+import { PANEL_NUB_REACH_PX } from "@/components/sidebar/account-panel/account-panel-place";
 import { defaultConfig } from "@/gateway/settings";
 
 const CARD_PATH = "/manage/contacts?list=list_main&contact=op-card";
@@ -69,18 +71,18 @@ function renderCard({ drawer = false, navigate = vi.fn(), onNavigate = vi.fn() }
   render(
     <MemoryRouter>
       <aside data-sidebar-navigation-scope>
-        <SidebarUserCard
+        <SidebarAccountSheet
           drawer={drawer}
           userAvatar={<span>AE</span>}
           operatorName="Ada Example"
           operatorDescription="Head of AI"
           operatorCardPath={CARD_PATH}
-          trashCount={0}
           gateway={{ disconnect: state.disconnect } as never}
-          setEmptyTrashOpen={() => undefined}
-          navigateAfterSidebarReveal={navigate}
+          onOpen={navigate}
           onNavigate={onNavigate}
-        />
+        >
+          <button type="button">Ada Example</button>
+        </SidebarAccountSheet>
       </aside>
       <button type="button">Elsewhere</button>
     </MemoryRouter>,
@@ -139,6 +141,87 @@ describe("the pages it offers", () => {
   });
 });
 
+describe("opening it from the app rail", () => {
+  const windowHeight = window.innerHeight;
+  afterEach(() => {
+    window.innerHeight = windowHeight;
+  });
+
+  /** The rail's foot: his entry ends 12.5px before the strip does, is 64px tall and ends 8px above the window's foot, or below it in a very low window. */
+  function renderOnRail({ height = 900, belowFoot = 0, drawer = false } = {}) {
+    const open = vi.fn();
+    const at = { belowFoot };
+    window.innerHeight = height;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const right = this.hasAttribute("data-app-rail") ? RAIL_STRIP_PX.desktop : this.textContent === "Ada" ? RAIL_STRIP_PX.desktop - 12.5 : 0;
+      const bottom = this.textContent === "Ada" ? window.innerHeight - 8 + at.belowFoot : 0;
+      const top = bottom ? bottom - 64 : 0;
+      return { x: 0, y: top, top, left: 0, bottom, right, width: right, height: bottom - top, toJSON: () => ({}) } as DOMRect;
+    });
+    render(
+      <MemoryRouter>
+        <nav data-app-rail="desktop">
+          <SidebarAccountSheet
+            drawer={drawer}
+            userAvatar={<span>AE</span>}
+            operatorName="Ada Example"
+            operatorCardPath={CARD_PATH}
+            gateway={{ disconnect: state.disconnect } as never}
+            onOpen={open}
+          >
+            <button type="button">Ada</button>
+          </SidebarAccountSheet>
+        </nav>
+      </MemoryRouter>,
+    );
+    return { open, at, entry: screen.getByRole("button", { name: "Ada" }) };
+  }
+  // Not by ":scope >": jsdom's selector engine can't read it on an element with Radix's id (":r0:").
+  const nubOf = (panel: HTMLElement) => ([...panel.children].find((child) => child.matches("[data-popup-arrow]")) ?? null) as SVGElement | null;
+  /** The nub's point in the window: the panel starts 8px down, and the nub is 10px tall as it is laid out. */
+  const pointsAt = (panel: HTMLElement) => 8 + Number.parseFloat(nubOf(panel)!.style.top) + 5;
+
+  it("points at the middle of the entry with the menus' nub, and follows it when the window's height changes", async () => {
+    const { entry } = renderOnRail();
+    const panel = await openPanel(entry);
+    expect(pointsAt(panel)).toBe(900 - 8 - 32);
+    // Nothing clips the nub, and what scrolls starts below the panel's round corners.
+    expect(panel).toHaveClass("rounded-[20px]", "pt-4");
+    expect(panel).not.toHaveClass("overflow-hidden");
+    window.innerHeight = 640;
+    fireEvent(window, new Event("resize"));
+    expect(pointsAt(panel)).toBe(640 - 8 - 32);
+  });
+
+  it("has no nub where it would leave the panel's straight side, and gets it back when there is room", async () => {
+    const { at, entry } = renderOnRail({ height: 420, belowFoot: 30 });
+    const panel = await openPanel(entry);
+    expect(nubOf(panel)).toBeNull();
+    at.belowFoot = 0;
+    window.innerHeight = 900;
+    fireEvent(window, new Event("resize"));
+    expect(pointsAt(panel)).toBe(900 - 8 - 32);
+  });
+
+  it("has no nub on a phone, where the sheet covers the entry", async () => {
+    const { entry } = renderOnRail({ drawer: true });
+    expect(nubOf(await openPanel(entry))).toBeNull();
+  });
+
+  it("stands clear of the rail's edge with the nub touching it, over a page dimmed from the same edge, and a page picked in it goes straight to whoever opened it", async () => {
+    const { open, entry } = renderOnRail();
+    const panel = await openPanel(entry);
+    const expectedLeft = RAIL_STRIP_PX.desktop + PANEL_NUB_REACH_PX;
+    expect(panel.style.left).toBe(`${expectedLeft}px`);
+    expect(expectedLeft).toBeGreaterThan(RAIL_STRIP_PX.desktop);
+    expect(expectedLeft - PANEL_NUB_REACH_PX).toBe(RAIL_STRIP_PX.desktop);
+    expect(panel.style.maxWidth).toBe(`calc(100vw - ${expectedLeft + 8}px)`);
+    expect(document.querySelector<HTMLElement>("[data-player-one-modal-layer] > div:not([role='dialog'])")!.style.left).toBe(`${RAIL_STRIP_PX.desktop}px`);
+    fireEvent.click(within(panel).getByRole("link", { name: "Usage" }));
+    expect(open).toHaveBeenCalledWith("/admin/usage");
+  });
+});
+
 describe("opening it from the card", () => {
   it("is a dialog the card controls, beside the sidebar's edge on the desktop, the dim starting at that edge", async () => {
     const { card } = renderCard();
@@ -150,6 +233,8 @@ describe("opening it from the card", () => {
     expect(panel).toHaveAttribute("data-presentation", "desktop");
     expect(panel.style.left).toBe(`${EDGE + 8}px`);
     expect(panel.style.width).toBe("400px");
+    // The nub is the app rail's: from the sidebar's card the panel is as it was.
+    expect(panel.querySelector("[data-popup-arrow]")).toBeNull();
     const overlay = document.querySelector<HTMLElement>("[data-player-one-modal-layer] > div:not([role='dialog'])")!;
     expect(overlay.style.left).toBe(`${EDGE}px`);
     // Focus is inside it.
@@ -193,6 +278,28 @@ describe("opening it from the card", () => {
     expect(body.contains(foot)).toBe(false);
     expect(foot.contains(within(panel).getByRole("button", { name: "Log out" }))).toBe(true);
     expect(body.contains(panel.querySelector("[data-account-panel-admin]"))).toBe(true);
+  });
+
+  it.each([
+    ["on the desktop", false],
+    ["on a phone", true],
+  ])("stands its text on square, opaque fills clear of the round corners, so that it keeps ClearType on Windows, %s", async (_where, drawer) => {
+    const { card } = renderCard({ drawer });
+    const panel = await openPanel(card);
+    expect(panel).toHaveClass("pt-4", "pb-4");
+    // A clip at the round corners would take it away again.
+    expect(panel).not.toHaveClass("overflow-hidden");
+    for (const part of ["body", "foot"]) {
+      const box = panel.querySelector(`[data-account-panel-${part}]`)!;
+      expect(box).toHaveClass("bg-background");
+      expect(box.className).not.toMatch(/rounded|\bp[tb]-4\b/);
+      expect(box).not.toHaveAttribute("style");
+    }
+    // Close touches the top of what scrolls, so its keyboard ring is drawn inside it, and a finger's 44px (32 and 12)
+    // all lie below that edge.
+    const close = within(panel).getByRole("button", { name: "Close" });
+    expect(close).toHaveClass("focus-visible:outline-offset-[-2px]");
+    expect(close.querySelector("[data-shell-touch-reach]")).toHaveClass("top-0", "-bottom-3");
   });
 
   it("gives each tile its hub's live hint, by the page's key", async () => {
@@ -297,11 +404,19 @@ describe("Log out", () => {
 });
 
 describe("on a phone", () => {
-  it("is a full-height sheet from the side, with 44px targets", async () => {
+  it("keeps the clock's room once and ends at the screen's foot, both by the sheet's own rule", async () => {
+    const { card } = renderCard({ drawer: true });
+    const panel = await openPanel(card);
+    expect(panel).toHaveClass("top-safe-top", "bottom-0", "pt-4");
+    // A top or a height of its own would put its foot below the screen, and Log out with it.
+    expect(panel.className).not.toMatch(/(^|\s)(top-0|h-\S+)/);
+    expect(panel.className).not.toContain("--safe-top");
+  });
+
+  it("is a sheet from the side, with 44px targets", async () => {
     const { card } = renderCard({ drawer: true });
     const panel = await openPanel(card);
     expect(panel).toHaveAttribute("data-presentation", "phone");
-    expect(panel.className).toContain("h-dvh");
     expect(panel.className).toContain("left-0");
     expect(panel.className).toContain("slide-in-from-left");
     expect(within(panel).getByRole("link", { name: "Open your contact card" }).className).toContain("min-h-11");

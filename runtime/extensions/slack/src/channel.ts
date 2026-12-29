@@ -516,7 +516,9 @@ export const slackPlugin: ChannelPlugin<ResolvedSlackAccount, SlackProbe> = crea
           fields: ["botToken", "appToken", "userToken", "signingSecret"],
         });
         if (result.changed) {
-          await getSlackRuntime().config.writeConfigFile(result.cfg);
+          await getSlackRuntime().config.writeConfigFile(result.cfg, {
+            writerLabel: "extension/slack.logout",
+          });
         }
         // A token from the environment stays: only the person who set it can take it away.
         const left = inspectSlackAccount({ cfg: result.cfg, accountId });

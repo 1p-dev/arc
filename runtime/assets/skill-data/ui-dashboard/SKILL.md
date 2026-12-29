@@ -1,7 +1,7 @@
 ---
 name: ui-dashboard
-description: "The Dashboard (/dashboard): status cards, health warnings and one list of work, running now on top and the last 24 hours below, with a progress bar where there is something to measure. Load when the operator asks what is running, what ran or failed today, or what a bar or dot means."
-tags: [dashboard, home, running, active, completed, failed, history, progress, bar, jobs, flows, scheduled, tasks, agents, queued, stop, status, kind, filter, automations, background, ran, live-work, needs-attention, system-resources, cpu, memory-usage, memory-sleep, fix-with-assistant, show-more]
+description: "The Dashboard (/dashboard): the Board (what needs attention, active agents, the last 7 days, and work in Next, Working, Checking and Done today) and Running (status cards, health warnings, running work and the last 24 hours). Load when the operator asks what is on the board, what is running, what ran or failed today, or what a column, bar or dot means."
+tags: [dashboard, home, board, kanban, checking, running, active, completed, failed, history, progress, bar, jobs, flows, scheduled, tasks, agents, queued, stop, status, kind, filter, automations, background, ran, live-work, needs-attention, system-resources, cpu, memory-usage, memory-sleep, fix-with-assistant, show-more]
 parent: ui-assistant
 metadata:
   player-one:
@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Dashboard (/dashboard)
 
-The operator's overview. Status cards across the top, then any health warnings as cards in the same row, then one list of work: what is running now at the top, then what finished in the last 24 hours. It is the single answer to "what is my instance doing on its own right now, and what just finished or failed". Talk to the operator about "the things running for you", not the subsystems underneath.
+The operator's overview, in tabs they can add, rename or remove. **Board:** what needs attention, active agents, moves and completions of the last 7 days, and four columns. Next: not begun, or a paused job. Working: begun, with waiting work below. Checking: waiting for a run, a report or a review. Done today: completed since midnight. Scheduled tasks are not on it. **Running:** status cards, health warnings, then running work and the last 24 hours. It is the single answer to "what is my instance doing on its own right now, and what just finished or failed". Talk to the operator about "the things running for you", not the subsystems underneath.
 
 The status cards, each figure a link to the page behind it:
 
@@ -38,7 +38,7 @@ What a bar or dot means, from what its source reports:
 - An agent at work, a running flow (whose path branches) or a scheduled task on its first run: there is no total, so there is no bar. A pulsing blue dot beside the status says it is busy. The detail is the agent's latest line or the flow's current step, and a flow also says how many steps are done. "No message to show" means Arc has no readable message from that chat to quote.
 - In the last 24 hours, a failed or stopped bar ends where the work stopped.
 
-Two dropdowns filter the list, and both live in the URL so a link can open it filtered: **Status** (All, Active, Completed, Failed; Failed holds what was stopped too) and **Kind** (Agents, Jobs, Flows, Scheduled). `/dashboard?status=failed` opens the failures; `/dashboard?status=active&kind=job` the running jobs.
+Two dropdowns filter the list, and both live in the URL so a link can open it filtered: **Status** (All, Active, Completed, Failed; Failed holds what was stopped too) and **Kind** (Agents, Jobs, Flows, Scheduled). `/dashboard?status=failed` and `/dashboard?status=active&kind=job` open Running with that filter, while the Dashboard has that tab.
 
 The operator can see the list, so lead with what it does not show at a glance: why something failed, what a waiting one is waiting on, what is armed but has not fired yet.
 

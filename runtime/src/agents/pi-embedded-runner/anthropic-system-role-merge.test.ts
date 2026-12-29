@@ -119,7 +119,7 @@ function sent(messages: AgentMessage[]): Sent[] {
     }),
   );
   void chain(
-    { api: "anthropic-messages", provider: "anthropic", id: "claude-opus-5-5" } as Model<"anthropic-messages">,
+    { api: "anthropic-messages", provider: "anthropic", id: "claude-opus-5-6" } as Model<"anthropic-messages">,
     { messages } as unknown as Context,
     {},
   );

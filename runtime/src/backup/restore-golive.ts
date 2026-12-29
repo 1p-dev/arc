@@ -26,6 +26,7 @@ import { dirname } from "node:path";
 import { writeAudit } from "./audit.js";
 import type { FinishChecklistItem, HeldItem, ImportGoLiveResponse } from "./full-contracts.js";
 import { RestoreRequestError } from "./import-background.js";
+import { cleanBackupName, quoteBackupName, scrubBackupStatusText } from "./progress.js";
 import { getImport, updateImportStatus } from "./registry.js";
 import {
   WORKSPACE_PLUGINS_DIR,
@@ -200,13 +201,13 @@ async function placeHeldCode(
   let label: string;
   if (item.workspaceId !== undefined) {
     if (!isSafeSegment(item.name)) {
-      throw new Error(`unsafe plugin name ${item.name}`);
+      throw new Error(`unsafe plugin name ${quoteBackupName(item.name)}`);
     }
     from = resolveUnderRoot(roots.home, heldWorkspacePluginDir(importId, item.workspaceId, item.name));
     assertNoSymlinkBelow(roots.home, from);
     const dir = await workspaceDir(item.workspaceId);
     if (!dir) {
-      throw new Error(`the Workspace ${item.workspaceId} is gone`);
+      throw new Error(`the Workspace ${quoteBackupName(item.workspaceId)} is gone`);
     }
     to = resolveUnderRoot(dir, `${WORKSPACE_PLUGINS_DIR}/${item.name}`);
     assertNoSymlinkBelow(dir, to);
@@ -224,7 +225,7 @@ async function placeHeldCode(
     throw new Error("the kept-aside copy is missing");
   }
   if (existsSync(to)) {
-    throw new Error(`${label} already exists here, so the restored one was left out`);
+    throw new Error(`${quoteBackupName(label)} already exists here, so the restored one was left out`);
   }
   moveIntoPlace(from, to);
 }
@@ -274,7 +275,11 @@ export async function goLive(
     try {
       await work();
     } catch (error) {
-      failures.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+      const reason = scrubBackupStatusText(error instanceof Error ? error.message : String(error))
+        .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+        .replace(/\s+/gu, " ")
+        .trim();
+      failures.push(`${label}: ${reason}`);
     }
   };
 
@@ -288,12 +293,17 @@ export async function goLive(
     });
   }
 
+  const failureTargetName = (name: string | undefined, fallbackId: string): string => {
+    const fromName = name ? cleanBackupName(name) : "";
+    return fromName ? `\u201C${fromName}\u201D` : quoteBackupName(fallbackId);
+  };
+
   for (const item of hold.items) {
     switch (item.kind) {
       case "channelAccount":
         break;
       case "scheduledTask":
-        await attempt(`scheduled task ${item.id}`, async () => {
+        await attempt(`scheduled task ${failureTargetName(item.name, item.id)}`, async () => {
           const adapter = use.scheduledTasks();
           const job = adapter.getJob(item.id);
           if (job && job.enabled === false) {
@@ -303,15 +313,20 @@ export async function goLive(
         });
         break;
       case "flowTrigger":
-        await attempt(`flow ${item.flowId}`, async () => {
+        await attempt(`flow ${failureTargetName(item.name, item.flowId)}`, async () => {
           const ids = await use.enableFlowTriggers(item.flowId, item.subscriptionIds);
           if (ids.length > 0) {
-            enabled.push({ kind: "flowTrigger", flowId: item.flowId, subscriptionIds: ids });
+            enabled.push({
+              kind: "flowTrigger",
+              flowId: item.flowId,
+              ...(item.name ? { name: item.name } : {}),
+              subscriptionIds: ids,
+            });
           }
         });
         break;
       case "webhook":
-        await attempt(`webhook ${item.id}`, async () => {
+        await attempt(`webhook ${failureTargetName(item.name, item.id)}`, async () => {
           if (await use.enableWebhook(item.id)) {
             enabled.push(item);
           }
@@ -338,11 +353,14 @@ export async function goLive(
         });
         break;
       case "installedCode":
-        await attempt(`${item.store === "plugins" ? "plugin" : "hook"} ${item.name}`, async () => {
-          await placeHeldCode(importId, item, roots, use.workspaceDir);
-          enabled.push(item);
-          needsRestart = true;
-        });
+        await attempt(
+          `${item.store === "plugins" ? "plugin" : "hook"} ${failureTargetName(item.name, item.name)}`,
+          async () => {
+            await placeHeldCode(importId, item, roots, use.workspaceDir);
+            enabled.push(item);
+            needsRestart = true;
+          },
+        );
         break;
       case "hostedApp":
         // Started with the rest once the marker goes, below.
@@ -354,7 +372,7 @@ export async function goLive(
         needsRestart = true;
         break;
       case "a2aGrant":
-        await attempt(`A2A pairing ${item.grantId}`, async () => {
+        await attempt(`A2A pairing ${failureTargetName(undefined, item.grantId)}`, async () => {
           if (await use.enableA2aGrant(item.grantId)) {
             enabled.push(item);
           }
@@ -404,7 +422,13 @@ export async function goLive(
   const releasedAt = now().toISOString();
   patchRestoreState(importId, (current) => ({
     ...current,
-    hold: current.hold ? { ...current.hold, releasedAt } : current.hold,
+    hold: current.hold
+      ? {
+          ...current.hold,
+          releasedAt,
+          ...(failures.length > 0 ? { failed: failures } : {}),
+        }
+      : current.hold,
     checklist: [
       ...current.checklist.map((item) => (item.kind === "goLive" ? { ...item, done: true } : item)),
       ...checklistAdditions.filter(

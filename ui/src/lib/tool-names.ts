@@ -271,6 +271,7 @@ const TOOL_PROGRESS_LABELS: Record<string, string> = {
   project_membership: "Managing project members",
   project_sessions: "Listing project chats",
   project_skills: "Listing project skills",
+  chat_picture: "Changing the chat's picture",
   usage: "Checking usage",
   providers_info: "Checking providers",
   models: "Checking models",

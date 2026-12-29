@@ -532,6 +532,64 @@ export function collapseProviderRows<
   return map;
 }
 
+function pickerProviderRowPriority(row: {
+  source?: string;
+  place?: "routable" | "not_routable";
+  routable?: boolean;
+  uses?: { arc?: { allowed?: boolean } };
+}): number {
+  if (row.source && row.source !== "profile") return -1;
+  const usableInArc = row.uses?.arc?.allowed !== false;
+  const placedForChat = row.place !== "not_routable";
+  if (usableInArc && placedForChat && row.routable !== false) return 4;
+  if (usableInArc && placedForChat) return 3;
+  if (placedForChat) return 2;
+  if (usableInArc) return 1;
+  return 0;
+}
+
+/**
+ * Collapse `onboard.status` rows for the two model pickers. Unlike
+ * `collapseProviderRows` (whose callers need an on-in-Arc key to outrank an
+ * off-in-Arc plan next to active chat switches), the pickers draw an "Off in
+ * Arc" badge and keep a placed plan switched off in Arc (`routable: false`)
+ * ahead of an only-when-picked key while letting any active account win.
+ */
+export function collapsePickerProviderRows<
+  T extends {
+    provider: string;
+    source?: string;
+    type?: string;
+    accountPlan?: boolean;
+    accountKind?: AccountKind;
+    place?: "routable" | "not_routable";
+    routable?: boolean;
+    uses?: { arc?: { allowed?: boolean } };
+  },
+>(
+  rows: readonly T[] | null | undefined,
+): Map<string, T> {
+  const map = new Map<string, T>();
+  for (const row of rows ?? []) {
+    const key = normaliseProviderId(row.provider);
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, row);
+      continue;
+    }
+    const rowPriority = pickerProviderRowPriority(row);
+    const existingPriority = pickerProviderRowPriority(existing);
+    if (rowPriority !== existingPriority) {
+      if (rowPriority > existingPriority) map.set(key, row);
+      continue;
+    }
+    if (credentialRank(row) > credentialRank(existing)) {
+      map.set(key, row);
+    }
+  }
+  return map;
+}
+
 /** Read a collapsed map. Goes through the same normalisation the keys were
  *  built with, so a caller cannot miss a row by case alone. */
 export function providerRow<T>(map: Map<string, T>, provider: string): T | undefined {

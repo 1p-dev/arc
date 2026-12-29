@@ -150,6 +150,7 @@ function renderPins({
       <PinnedChatsSection
         rowCtx={rowContext(activeKey, anchor.parentKey, openSession)}
         pinnedSessions={pins}
+        pinKeysInOrder={pins.map((pin) => pin.key)}
         visiblePins={pins}
         draggedUnpinnedChatKeys={[]}
         pinnedDropTarget={null}
@@ -217,10 +218,12 @@ describe("a pinned helper whose root is not listed", () => {
     expect(label?.className).toContain("color-mix(in_srgb,currentColor_70%,transparent)");
     expect(label?.className).not.toMatch(/opacity-/);
     expect(opener.querySelector("svg")).toBeNull();
-    // Indented with the open chat's helpers, under the open chat.
+    // Indented with the open chat's helpers, under the open chat's title (relative depth 1).
     const helper = screen.getAllByTestId("team-row-helper")[0]!;
-    expect(opener.style.paddingLeft).toBe(helper.style.paddingLeft);
-    expect(Number.parseInt(opener.style.paddingLeft, 10)).toBeGreaterThan(8);
+    expect(opener.style.marginLeft).toBe(helper.style.marginLeft);
+    expect(Number.parseInt(opener.style.marginLeft, 10)).toBe(51);
+    expect(opener.style.width).toBe("calc(100% - 51px)");
+    expect(screen.getByTestId("sidebar-team-guide").style.left).toBe("28px");
   });
 
   it("opens the parent through the sidebar's own opener", () => {
@@ -232,7 +235,7 @@ describe("a pinned helper whose root is not listed", () => {
     expect(openSession).toHaveBeenCalledWith(JOB_KEY, opener);
   });
 
-  it("keeps the Opened by line when the helper list is folded away", () => {
+  it("keeps the Opened by line and drops the vertical guide when the helper list is folded away", () => {
     renderPins({ pins: [INTERRUPT_PIN, REMOVE_PIN], openKey: REMOVE_KEY, team: REMOVE_TEAM, helpersFolded: true });
 
     expect(drawnRows()).toEqual([
@@ -240,6 +243,8 @@ describe("a pinned helper whose root is not listed", () => {
       "row: REMOVE NOTES",
       "opener: Opened by Build GitHub Email Triage Flow",
     ]);
+    expect(screen.queryByTestId("sidebar-team-helpers")).toBeNull();
+    expect(screen.queryByTestId("sidebar-team-guide")).toBeNull();
   });
 
   it("draws nothing at all around a pin that is not the open chat's anchor", () => {

@@ -143,7 +143,7 @@ describe("Settings > Model on a harness agent", () => {
     // No account to choose: every harness runs through Arc, on its harness's own list.
     expect(screen.queryByRole("group", { name: "Account" })).toBeNull();
     const profile = await screen.findByRole("combobox", { name: "Routing profile" });
-    expect(profile).toHaveValue("claude-code");
+    await waitFor(() => expect(profile).toHaveValue("claude-code"));
     expect(within(profile).getByRole("option", { name: "Claude Code (its harness's own)" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Manage profiles" }).getAttribute("href")).toBe("/admin/routing/profiles");
     expect(defaultButton()).toHaveTextContent("Automatic");
@@ -160,6 +160,7 @@ describe("Settings > Model on a harness agent", () => {
   it("sends another routing profile, says it restarts its open sessions, and its harness's own as none", async () => {
     const request = renderSection();
     const profile = await screen.findByRole("combobox", { name: "Routing profile" });
+    await waitFor(() => expect(profile).toHaveValue("claude-code"));
     fireEvent.change(profile, { target: { value: "gpt-coding" } });
     expect(screen.getByText(/Runs on .*then 1 more\./u)).toBeInTheDocument();
     expect(screen.getByText("Saving restarts its open sessions at their next message.")).toBeInTheDocument();
@@ -170,7 +171,7 @@ describe("Settings > Model on a harness agent", () => {
   it("sends none for its harness's own profile, from another", async () => {
     const request = renderSection({ harness: { routingProfile: "gpt-coding" } });
     const profile = await screen.findByRole("combobox", { name: "Routing profile" });
-    expect(profile).toHaveValue("gpt-coding");
+    await waitFor(() => expect(profile).toHaveValue("gpt-coding"));
     fireEvent.change(profile, { target: { value: "claude-code" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(lastSet(request)).toEqual({ agentId: "robin", harness: { routingProfile: null } }));
@@ -419,6 +420,6 @@ describe("Settings > Model on an agent whose harness has its own sign-in", () =>
     renderSection({ harness: { routingProfile: "removed-list" } });
 
     const profile = await screen.findByRole("combobox", { name: "Routing profile" });
-    expect(within(profile).getByRole("option", { name: "removed-list (no longer there)" })).toBeInTheDocument();
+    expect(await within(profile).findByRole("option", { name: "removed-list (no longer there)" })).toBeInTheDocument();
   });
 });

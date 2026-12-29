@@ -2052,6 +2052,74 @@ export function dbCountEntriesNewerThan(storePath: string, updatedAt: number): n
   return row ? row.n : 0;
 }
 
+export type SessionBatchField = "sessionId" | "haltedAt" | "status" | "todos" | "todoLists";
+export type SessionBatchFields = Partial<{
+  sessionId: string;
+  haltedAt: number;
+  status: string;
+  todos: unknown;
+  todoLists: unknown;
+}>;
+
+const BATCH_SQL: Record<SessionBatchField, string> = {
+  sessionId: "json_extract(s.data_json, '$.sessionId') AS sessionId",
+  haltedAt: "json_extract(s.data_json, '$.haltedAt') AS haltedAt",
+  status: "json_extract(s.data_json, '$.status') AS status",
+  todos: "json_extract(s.data_json, '$.todos') AS todos",
+  todoLists: "json_extract(s.data_json, '$.todoLists') AS todoLists",
+};
+
+/** Read selected JSON fields for `(storePath, sessionKey)` pairs in ONE PK join; throws if DB is unavailable. */
+export function dbReadSessionFieldsByKeys(
+  targets: ReadonlyArray<{ storePath: string; sessionKey: string }>,
+  fields: readonly SessionBatchField[],
+): Map<string, SessionBatchFields> {
+  const out = new Map<string, SessionBatchFields>();
+  if (targets.length === 0 || fields.length === 0) {
+    return out;
+  }
+  const s = open();
+  if (!s) {
+    throw new Error("sessions database is unavailable");
+  }
+  const uniqueFields = [...new Set(fields)];
+  const pairMap = new Map<string, [string, string]>();
+  for (const t of targets) {
+    const ns = sessionStoreNamespace(t.storePath);
+    pairMap.set(`${ns}\0${t.sessionKey}`, [ns, t.sessionKey]);
+  }
+  const selectCols = uniqueFields.map((f) => BATCH_SQL[f]).join(", ");
+  const rows = stmt(
+    s,
+    `WITH wanted(agent_id, session_key) AS (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))
+     SELECT s.agent_id, s.session_key, ${selectCols}
+       FROM sessions s JOIN wanted w ON s.agent_id = w.agent_id AND s.session_key = w.session_key`,
+  ).all(JSON.stringify([...pairMap.values()])) as Array<Record<string, unknown>>;
+  for (const row of rows) {
+    const picked: SessionBatchFields = {};
+    for (const f of uniqueFields) {
+      const v = row[f];
+      if (f === "todos" || f === "todoLists") {
+        if (typeof v === "string" && v) {
+          try {
+            picked[f] = JSON.parse(v);
+          } catch {
+            // Corrupt field value omitted; other fields still returned.
+          }
+        }
+      } else if (f === "haltedAt") {
+        if (typeof v === "number" && Number.isFinite(v)) {
+          picked.haltedAt = v;
+        }
+      } else if (typeof v === "string" && v) {
+        picked[f] = v;
+      }
+    }
+    out.set(`${String(row.agent_id)}\0${String(row.session_key)}`, picked);
+  }
+  return out;
+}
+
 /**
  * Read multiple entries by key in one query (bounded multi-point). Returns only
  * the keys that exist, keyed by the `session_key` as stored. O(k), never O(N) --

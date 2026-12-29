@@ -52,6 +52,12 @@ export const SIDEBAR_PRESENTATION = "sidebar";
  * path.
  */
 export const VIEWER_PRESENTATION = "viewer";
+/**
+ * The full Arc web app hosted inside Sidekick's desktop window: all routes stay
+ * available, the top 48 px row integrates with the system's window controls,
+ * and surface presence reports `sidekick-desktop` plus host env identifiers.
+ */
+export const DESKTOP_PRESENTATION = "desktop";
 export const SURFACE_PARAM = "surface";
 
 /** Presence surfaces a compact window may claim. Anything else is ignored, so
@@ -94,6 +100,8 @@ export type Presentation = {
   sidebar: boolean;
   /** One file on its own, for a native viewer window: no shell, no chat. */
   viewer: boolean;
+  /** The full web app hosted inside Sidekick's desktop window. */
+  desktop: boolean;
   /** The presence surface this window reports, when it named a known one. */
   surface: PresentationSurface | null;
   /** The host environment, or null when the URL described none. */
@@ -105,14 +113,14 @@ export const NO_PRESENTATION: Presentation = {
   compact: false,
   sidebar: false,
   viewer: false,
+  desktop: false,
   surface: null,
   env: null,
 };
 
-/** True in any Sidekick presentation -- each is a window the companion opened, and
- *  each keeps every destination but its own out of its web view. */
+/** True in any Sidekick presentation -- compact, sidebar, viewer, or the full desktop window. */
 export function isSidekickPresentation(presentation: Presentation): boolean {
-  return presentation.compact || presentation.sidebar || presentation.viewer;
+  return presentation.compact || presentation.sidebar || presentation.viewer || presentation.desktop;
 }
 
 function readEnv(params: URLSearchParams): PresentationEnv | null {
@@ -140,7 +148,8 @@ export function parsePresentation(pathname: string, search: string): Presentatio
   if (
     value !== COMPACT_PRESENTATION &&
     value !== SIDEBAR_PRESENTATION &&
-    value !== VIEWER_PRESENTATION
+    value !== VIEWER_PRESENTATION &&
+    value !== DESKTOP_PRESENTATION
   ) {
     return NO_PRESENTATION;
   }
@@ -158,12 +167,17 @@ export function parsePresentation(pathname: string, search: string): Presentatio
   //
   // Viewer: `/sidekick/view` exactly, which is the one path the companion turns
   // into a native viewer window rather than handing to the default browser.
+  //
+  // Desktop: valid on every route -- Sidekick's desktop window hosts the full
+  // web app.
   const onOwnRoute =
-    value === VIEWER_PRESENTATION
-      ? isSidekickViewPath(pathname)
-      : value === SIDEBAR_PRESENTATION
-        ? isSidekickPath(pathname)
-        : pathname !== "/" && !isSidekickPath(pathname) && parseChatRoute(pathname).kind !== "outside";
+    value === DESKTOP_PRESENTATION
+      ? true
+      : value === VIEWER_PRESENTATION
+        ? isSidekickViewPath(pathname)
+        : value === SIDEBAR_PRESENTATION
+          ? isSidekickPath(pathname)
+          : pathname !== "/" && !isSidekickPath(pathname) && parseChatRoute(pathname).kind !== "outside";
   if (!onOwnRoute) return NO_PRESENTATION;
 
   const surfaceParam = params.get(SURFACE_PARAM)?.trim() ?? "";
@@ -175,6 +189,7 @@ export function parsePresentation(pathname: string, search: string): Presentatio
     compact: value === COMPACT_PRESENTATION,
     sidebar: value === SIDEBAR_PRESENTATION,
     viewer: value === VIEWER_PRESENTATION,
+    desktop: value === DESKTOP_PRESENTATION,
     surface,
     env: readEnv(params),
   };
@@ -212,7 +227,7 @@ const PRESENTATION_PARAMS: readonly string[] = [
 export function withPresentationSearch(target: string, search: string): string {
   const carried = new URLSearchParams(search);
   const value = carried.get(PRESENTATION_PARAM);
-  if (value !== COMPACT_PRESENTATION && value !== SIDEBAR_PRESENTATION) return target;
+  if (value !== COMPACT_PRESENTATION && value !== SIDEBAR_PRESENTATION && value !== DESKTOP_PRESENTATION) return target;
   const [rawPath, query = ""] = target.split("?");
   // The side panel has exactly one allowed destination, its own page
   // (SIDEBAR.md, "Navigation policy"), so a chat URL the page builds for

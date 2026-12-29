@@ -292,6 +292,9 @@ describe("SystemResources page", () => {
     fireEvent.click(screen.getByRole("button", { name: /Installed tools/ }));
     await waitFor(() => expect(screen.getByText("dotnet")).toBeInTheDocument());
     expect(screen.getByText("npm-cache")).toBeInTheDocument();
+    // Beside the categories, not inside its own: its longer names would push the next ones aside.
+    expect(screen.getByRole("button", { name: /Installed tools/ }).closest("li")).not.toHaveTextContent("dotnet");
+    expect(screen.getByRole("list", { name: "Installed tools" })).toHaveTextContent("dotnet");
   });
 
   it("names the storage residual for what it is, and marks a truncated category", () => {

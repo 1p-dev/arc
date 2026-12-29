@@ -264,6 +264,88 @@ describe("AccountStatusDetail badge row stability", () => {
     expect(container.querySelector("[data-plan-tag]")?.textContent).toBe(tag);
   });
 
+  it.each<[string, string, string | undefined, string | undefined, string | undefined]>([
+    ["openai-codex", "ChatGPT", "ChatGPT Pro ($4.20)", "ChatGPT Pro ($4.20)", "Pro"],
+    ["openai-codex", "ChatGPT", "pro ($4.20)", "ChatGPT Pro ($4.20)", "Pro"],
+    ["openai-codex", "ChatGPT", "pro ($4.20)", "pro ($4.20)", "Pro"],
+    ["openai-codex", "ChatGPT", "pro_lite ($4.20)", "pro_lite ($4.20)", "Pro Lite"],
+    ["openai-codex", "ChatGPT", "$4.20", "$4.20", undefined],
+    ["openai-codex", "ChatGPT", "$4.20", undefined, undefined],
+    ["openai-codex", "ChatGPT", "pro ($4.20)", undefined, "Pro"],
+    ["openai-codex", "ChatGPT", "pro_lite ($4.20)", undefined, "Pro Lite"],
+    ["openai-codex", "ChatGPT", "pro_lite", undefined, "Pro Lite"],
+    ["openai-codex", "ChatGPT", "ChatGPT Pro", "$4.20", "Pro"],
+    ["openai-codex", "ChatGPT", "plus", undefined, "Plus"],
+    ["anthropic", "Claude", "max_20x", "max_20x", "Max 20x"],
+    ["anthropic", "Claude", "max_20x", undefined, "Max 20x"],
+    ["google-antigravity", "Antigravity", "ultra-lite", "ultra-lite", "Ultra Lite"],
+    ["xai", "Grok", "SuperGrok", undefined, "SuperGrok"],
+  ])(
+    "tags an account with stored plan and label by its tier without credits (%s, %s: plan=%s, label=%s)",
+    (provider, family, plan, planLabel, tag) => {
+      const [tab] = buildHeaderStatusTabs([
+        {
+          key: `${provider}:work`,
+          family,
+          providerId: provider,
+          profileId: `${provider}:work`,
+          provider: { provider, displayName: family, windows: [{ label: "Week", usedPercent: 40 }] },
+          percents: [40, 0],
+          max: 40,
+          tokenUsage: null,
+          account: {
+            provider,
+            profileId: `${provider}:work`,
+            profileSource: "oauth",
+            email: "work@example.com",
+            ...(plan !== undefined ? { plan } : {}),
+            ...(planLabel !== undefined ? { planLabel } : {}),
+            fetchedAt: NOW,
+          },
+        },
+      ]);
+      const { container } = renderDetail(tab!, undefined);
+      expect(container.querySelector("[data-plan-tag]")?.textContent).toBe(tag);
+    },
+  );
+
+  it.each<[string, string | undefined]>([
+    ["pro ($4.20)", "Pro"],
+    ["$4.20", undefined],
+  ])(
+    "falls back to the cleaned usage snapshot plan (%s) when stored plan and planLabel hold only a credit balance",
+    (snapshotPlan, tag) => {
+      const [tab] = buildHeaderStatusTabs([
+        {
+          key: "openai-codex:work",
+          family: "ChatGPT",
+          providerId: "openai-codex",
+          profileId: "openai-codex:work",
+          provider: {
+            provider: "openai-codex",
+            displayName: "ChatGPT",
+            plan: snapshotPlan,
+            windows: [{ label: "Week", usedPercent: 40 }],
+          },
+          percents: [40, 0],
+          max: 40,
+          tokenUsage: null,
+          account: {
+            provider: "openai-codex",
+            profileId: "openai-codex:work",
+            profileSource: "oauth",
+            email: "work@example.com",
+            plan: "$4.20",
+            planLabel: "$4.20",
+            fetchedAt: NOW,
+          },
+        },
+      ]);
+      const { container } = renderDetail(tab!, undefined);
+      expect(container.querySelector("[data-plan-tag]")?.textContent).toBe(tag);
+    },
+  );
+
   it("omits the reserved badge row for a keyless provider with no account or profileId", () => {
     const [tab] = buildHeaderStatusTabs([
       {

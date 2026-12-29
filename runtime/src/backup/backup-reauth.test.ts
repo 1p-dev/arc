@@ -8,7 +8,16 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPlayerOneAuthService, type PlayerOneAuthService } from "../gateway/player-one-auth-service.js";
 import { deriveCodeChallenge } from "../infra/device-code.js";
-import { REAUTH_REFUSAL_MESSAGES, resetReauthLimiterForTests, signedInUserId, verifyReauthProof } from "./reauth.js";
+import {
+  BROWSER_ADMIN_RESTORE_REQUIRED_MESSAGE,
+  NO_SIGN_IN_RESTORE_MESSAGE,
+  REAUTH_REFUSAL_MESSAGES,
+  SIGN_IN_REQUIRED_RESTORE_MESSAGE,
+  resetReauthLimiterForTests,
+  signedInUserId,
+  verifyReauthProof,
+  verifySignedInAdminRestoreCaller,
+} from "./reauth.js";
 
 const PASSWORD = "operator reauth canary 41"; // secret-scan-ok: test credential
 
@@ -178,6 +187,78 @@ describe("the password re-check", () => {
     ]);
     expect(JSON.stringify(results)).not.toContain(PASSWORD);
     expect(JSON.stringify(REAUTH_REFUSAL_MESSAGES)).not.toMatch(/canary/);
+  });
+
+  it("refuses non-browser internal marks without checking the password", async () => {
+    const spy = vi.spyOn(service, "validateCredentials");
+    const markedClients = [
+      { ...signedIn, internal: { localHostOperator: true } },
+      { ...signedIn, internal: { localRuntimeCapability: { scope: "local" } } },
+      { ...signedIn, internal: { app: { source: "arc", name: "arc-live", credential: "appcred_0000" } } },
+      { ...signedIn, internal: { apiKeyCaller: { keyId: "k1" } } },
+      { ...signedIn, internal: { platformToken: { claims: { subject: "sub-1" } } } },
+      { ...signedIn, internal: { platformCaller: { actor: "svc-1" } } },
+    ];
+    for (const client of markedClients) {
+      await expect(verifyReauthProof({ proof: { password: PASSWORD }, client, service })).resolves.toEqual({
+        ok: false,
+        refusal: "reauth_unavailable",
+      });
+    }
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("checks scope, admin identity, and browser marks in verifySignedInAdminRestoreCaller", async () => {
+    const adminClient = { connect: { device: { id: "browser-1" }, scopes: ["operator.admin"] } };
+    expect(verifySignedInAdminRestoreCaller({ client: adminClient, service })).toEqual({
+      ok: true,
+      userId: "seed-user",
+    });
+
+    expect(
+      verifySignedInAdminRestoreCaller({
+        client: { connect: { device: { id: "browser-1" }, scopes: ["operator.read", "operator.write"] } },
+        service,
+      }),
+    ).toEqual({ ok: false, code: "INVALID_REQUEST", message: "missing scope: operator.admin" });
+
+    expect(verifySignedInAdminRestoreCaller({ client: adminClient, service: null })).toEqual({
+      ok: false,
+      code: "sign_in_required",
+      message: NO_SIGN_IN_RESTORE_MESSAGE,
+    });
+
+    expect(
+      verifySignedInAdminRestoreCaller({
+        client: { connect: { device: { id: "unsigned-device" }, scopes: ["operator.admin"] } },
+        service,
+      }),
+    ).toEqual({ ok: false, code: "sign_in_required", message: SIGN_IN_REQUIRED_RESTORE_MESSAGE });
+
+    const member = await service.createUser("member-check", PASSWORD);
+    expect(await service.login("member-check", PASSWORD, "browser-member")).not.toBeNull();
+    expect(member?.role).toBe("user");
+    expect(
+      verifySignedInAdminRestoreCaller({
+        client: { connect: { device: { id: "browser-member" }, scopes: ["operator.admin"] } },
+        service,
+      }),
+    ).toEqual({ ok: false, code: "browser_operator_required", message: BROWSER_ADMIN_RESTORE_REQUIRED_MESSAGE });
+
+    for (const internal of [
+      { localHostOperator: true },
+      { localRuntimeCapability: { scope: "local" } },
+      { app: { source: "arc", name: "arc-live", credential: "appcred_0000" } },
+      { apiKeyCaller: { keyId: "k1" } },
+      { platformToken: { claims: { subject: "sub-1" } } },
+      { platformCaller: { actor: "svc-1" } },
+    ]) {
+      expect(verifySignedInAdminRestoreCaller({ client: { ...adminClient, internal }, service })).toEqual({
+        ok: false,
+        code: "browser_operator_required",
+        message: BROWSER_ADMIN_RESTORE_REQUIRED_MESSAGE,
+      });
+    }
   });
 });
 

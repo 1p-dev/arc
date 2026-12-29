@@ -7,6 +7,11 @@
 // one of them: the converter drops them from the thread, never from the wire.
 
 import { isGatewayRestartAbort } from "./abort-notice";
+import {
+  parseTerminalModelFailure,
+  type ModelFailureAttempt,
+  type TerminalModelFailurePresentation,
+} from "./llm-error-classifier";
 import type { ChatContentBlock, RawChatMessage } from "./message-converter";
 
 /** The few facts about a converted content part these checks read. */
@@ -29,12 +34,83 @@ export function isInterruptionNotice(message: RawChatMessage): boolean {
 }
 
 /**
+ * The last attempt when a draining gateway refused it, matching
+ * `drainRefusalOf` in `runtime/src/agents/model-fallback-failure.ts`.
+ */
+function drainRefusalOf(failure: TerminalModelFailurePresentation): ModelFailureAttempt | undefined {
+  const last = failure.attempts[failure.attempts.length - 1];
+  return last?.reason === "gateway_restarting" ? last : undefined;
+}
+
+type InterruptionNoticeKind = "other" | "passive" | "action-recovery" | "action-refusal";
+
+/**
+ * Classifies an interruption notice by the structured fields it carries, never
+ * by its words, matching the branch precedence in `SystemNoticeCard`
+ * (`cards.tsx`):
+ * - `action-recovery`: boot recovery stopped or failed (`resumeFailed`,
+ *   `recoveryStopped`, `resumeExpired`), so the person has to press Retry or
+ *   send a message to continue. Overtakes earlier passive notices of the same
+ *   interruption, and is never hidden by a later notice.
+ * - `action-refusal`: a draining gateway refused a turn (`modelFailure`) and
+ *   cannot promise to answer it on its own (`nothingRan: false`,
+ *   `messageHeld: false`, or `messageHeld` absent). Never hidden by a later
+ *   notice, and does not overtake earlier passive notices, so passive notices
+ *   on either side fold on their own.
+ * - `passive`: asks nothing of the person (stop/restart/boot/orphan/reset
+ *   notices, restart abort badges, and a drain refusal with
+ *   `nothingRan !== false && messageHeld === true`). Folds into the latest
+ *   overtaking notice as today.
+ */
+function classifyInterruptionNotice(message: RawChatMessage): InterruptionNoticeKind {
+  const system = message.system;
+  if (system === undefined) {
+    return "other";
+  }
+  if (isGatewayRestartAbort(system)) {
+    return "passive";
+  }
+  if (system.type !== "gateway-restart") {
+    return "other";
+  }
+  const data = system.data;
+  if (data?.resumeFailed === true) {
+    return "action-recovery";
+  }
+  const failure = parseTerminalModelFailure(data?.modelFailure);
+  if (failure) {
+    const refusal = drainRefusalOf(failure);
+    return refusal !== undefined && refusal.nothingRan !== false && refusal.messageHeld === true
+      ? "passive"
+      : "action-refusal";
+  }
+  if (data?.recoveryStopped === true || data?.resumeExpired === true) {
+    return "action-recovery";
+  }
+  return "passive";
+}
+
+/**
+ * Whether an interruption notice asks the person to do something and must stay
+ * visible even when another restart notice follows directly after it.
+ */
+export function interruptionNoticeAsksOperatorToAct(message: RawChatMessage): boolean {
+  const kind = classifyInterruptionNotice(message);
+  return kind === "action-recovery" || kind === "action-refusal";
+}
+
+function overtakesInterruptionNotice(kind: InterruptionNoticeKind): boolean {
+  return kind === "passive" || kind === "action-recovery";
+}
+
+/**
  * One interruption is written twice on purpose: the drain notes that the turn
  * was cut short as the instance stops, and the next boot writes its own entry
  * when it resumes the turn (a duplicate key never calls the model, so the two
  * cannot share one). Read together they say the same thing twice, and the first
- * is overtaken by the second. Of notices that sit next to each other the chat
- * keeps the latest.
+ * is overtaken by the second. Of passive notices that sit next to each other
+ * the chat keeps the latest; a card that asks the person to do something is
+ * never hidden by a later notice.
  *
  * "Next to each other" is the order the operator sees: rows that draw nothing
  * (`rendersRow` false) do not separate them, and anything that draws does -- a
@@ -50,32 +126,33 @@ export function collapseInterruptionNotices(
   let droppedSeqs: number[] = [];
   for (let index = 0; index < messages.length; index++) {
     const message = messages[index];
-    if (!isInterruptionNotice(message)) {
-      kept.push(message);
-      continue;
-    }
-    if (isFollowedByInterruptionNotice(messages, index, rendersRow)) {
+    const kind = classifyInterruptionNotice(message);
+    if (kind === "passive" && isFollowedByOvertakingInterruptionNotice(messages, index, rendersRow)) {
       droppedSeqs.push(...(message.coveredSeqs ?? []), ...(message.transcriptSeqs ?? []));
       continue;
     }
-    kept.push(
-      droppedSeqs.length > 0
-        ? { ...message, coveredSeqs: [...droppedSeqs, ...(message.coveredSeqs ?? [])] }
-        : message,
-    );
-    droppedSeqs = [];
+    if (overtakesInterruptionNotice(kind) && droppedSeqs.length > 0) {
+      kept.push({ ...message, coveredSeqs: [...droppedSeqs, ...(message.coveredSeqs ?? [])] });
+      droppedSeqs = [];
+      continue;
+    }
+    kept.push(message);
   }
   return kept;
 }
 
-function isFollowedByInterruptionNotice(
+function isFollowedByOvertakingInterruptionNotice(
   messages: RawChatMessage[],
   index: number,
   rendersRow: (message: RawChatMessage, index: number) => boolean,
 ): boolean {
   for (let next = index + 1; next < messages.length; next++) {
-    if (isInterruptionNotice(messages[next])) return true;
-    if (rendersRow(messages[next], next)) return false;
+    if (overtakesInterruptionNotice(classifyInterruptionNotice(messages[next]))) {
+      return true;
+    }
+    if (rendersRow(messages[next], next)) {
+      return false;
+    }
   }
   return false;
 }

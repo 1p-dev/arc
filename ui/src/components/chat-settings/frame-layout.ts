@@ -34,8 +34,9 @@ export const FRAME_PHONE =
   "data-[state=closed]:!slide-out-to-bottom-full data-[state=closed]:!slide-out-to-right-0 data-[state=closed]:!zoom-out-100 " +
   "motion-reduce:data-[state=closed]:animate-none motion-reduce:data-[state=open]:animate-none";
 
-/** The rail: the sidebar's tone, its title row's type, its rows. */
-export const RAIL = "flex w-56 shrink-0 flex-col gap-5 overflow-y-auto bg-sidebar px-3 pb-4 pt-6";
+/** The rail: the sidebar's tone, its title row's type, its rows. A `QuietScroller`, in its frame. */
+export const RAIL_FRAME = "w-56 shrink-0";
+export const RAIL = "flex flex-col gap-5 overflow-y-auto bg-sidebar px-3 pb-4 pt-6";
 
 /**
  * The rail's menu, flat (Frank, 2026-11-16: "bit too spacious vertically", then the sections' pages moved into tabs
@@ -98,10 +99,10 @@ export const PANE_TABS_PHONE = "mt-2 shrink-0 bg-background px-4";
 export const PANE_TABS_ROW = "-ml-2.5 sm:-ml-4";
 
 /**
- * Every scroller in the frame (the open tab's body, a step's body) paints the pane's own opaque tone. Chrome keeps LCD
- * text only over an opaque paint, so at 100 % (Windows' default) it scrolls a transparent scroller without a layer of
- * its own and paints it again, every card, chip and shadow in it, on each frame of the scroll: the Add an account
- * cards stuttered so (Frank, 2026-11-15; ui-performance, "Scrollers").
+ * Every scroller in the frame (the open tab's body, a step's body) is a `QuietScroller`, whose bar takes no room, and
+ * paints the pane's own opaque tone. Chrome keeps LCD text only over an opaque paint, so at 100 % (Windows' default)
+ * it scrolls a transparent scroller without a layer of its own and paints it again, every card, chip and shadow in it,
+ * on each frame of the scroll: the Add an account cards stuttered so.
  */
 export const FRAME_SCROLLER = "overflow-y-auto overscroll-contain bg-background";
 

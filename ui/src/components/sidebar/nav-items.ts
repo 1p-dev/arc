@@ -1,13 +1,8 @@
-import {
-  MAIN_NAV,
-  navTreeForPresentation,
-  openGroupForPath,
-  type NavNode,
-} from "@/components/nav/nav-tree";
+import { MAIN_NAV, navTreeForPresentation, openGroupForPath, type NavNode } from "@/components/nav/nav-tree";
 
 export { isNewChatPath, sessionKeyFromChatPath } from "@/lib/chat-routes";
 
-/** localStorage key for the main menu's open section. Admin keeps its own. */
+/** localStorage key for the main menu's open section in Compact Sidebar. Admin keeps its own. */
 export const OPEN_MENU_KEY = "aa:openMenu";
 
 /** The nav rows this presentation shows. The drawer drops the rows the mobile bottom bar already carries. */

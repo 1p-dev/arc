@@ -32,13 +32,14 @@ import {
   sessionIndexGetProjectId,
   sessionIndexSetProjectIdsAsync,
 } from "../chat-catalog/session-index.js";
-import { getChat } from "../chat-catalog/store.js";
+import { getChat, importChats } from "../chat-catalog/store.js";
 import { resolveSessionTranscriptPath, SessionStore } from "../config/sessions.js";
 import {
   clearSessionTranscriptKeyCache,
   getSessionTranscriptKeyCacheStatus,
   resolveSessionKeyForTranscriptFile,
 } from "../gateway/session-transcript-key.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { createProject } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
@@ -302,6 +303,27 @@ describe("oc_sessions_adopt on the sanctioned session-restore seam", () => {
         label: "Operator Named Chat",
       }),
     );
+  });
+
+  it("takes the picture and the last reply of the chat that had the key before off its row", async () => {
+    const key = `agent:main:aa:reused-${testNo}`;
+    const sid = `sid-reused-${testNo}`;
+    const at = "2026-11-27T12:00:00.000Z";
+    writeTranscript(sid);
+    importChats([{ sessionKey: key, sessionId: "sid-before", agentId: "main", createdAt: at, updatedAt: at }]);
+    getPlayerOneDb()
+      .prepare(
+        `UPDATE session_index SET avatarKind = 'icon', avatarValue = 'lucide:flask', lastReply = 'Old words', lastReplyAt = ?
+          WHERE sessionKey = ?`,
+      )
+      .run(at, key);
+
+    expect(await tool.execute("call-reused", { key, sessionId: sid })).toMatchObject({ status: "ok" });
+    expect(
+      getPlayerOneDb()
+        .prepare("SELECT sessionId, avatarKind, avatarValue, lastReply FROM session_index WHERE sessionKey = ?")
+        .get(key),
+    ).toEqual({ sessionId: sid, avatarKind: null, avatarValue: null, lastReply: null });
   });
 
   it("refuses missing transcripts unless skipExistenceCheck is true, unregistered agents, and path-traversal sessionIds", async () => {

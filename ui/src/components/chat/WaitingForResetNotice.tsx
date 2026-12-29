@@ -36,6 +36,12 @@ export interface WaitingForResetNoticeProps {
   account?: string | null;
   /** Reset timestamp (epoch ms or ISO 8601 string) or already-formatted clock time. */
   until: number | string;
+  /** No model could answer and no reset is known: `until` is when Arc tries again. */
+  outage?: boolean;
+  /** Omit "Switch model" on surfaces with no model picker (Inbox entry). */
+  hideSwitchModel?: boolean;
+  /** Optional clock formatter (e.g. Inbox 24-hour clock); defaults to the user's locale format. */
+  formatClock?: (until: number) => string;
   /** Optional clock reference for formatting (defaults to `Date.now()`). */
   now?: number;
   onSwitchModel?: () => void;
@@ -54,13 +60,16 @@ export interface WaitingForResetNoticeProps {
 export function WaitingForResetNotice({
   account,
   until,
+  outage,
+  hideSwitchModel = false,
+  formatClock,
   now = Date.now(),
   onSwitchModel,
   onRunNow,
   className,
 }: WaitingForResetNoticeProps) {
   const accountLabel = typeof account === "string" && account.trim() ? account.trim() : null;
-  const { prefix, timeText, exactTitle } = formatResetPhrase(until, now);
+  const { prefix, timeText, exactTitle } = formatResetPhrase(until, now, formatClock);
 
   return (
     <div
@@ -77,7 +86,8 @@ export function WaitingForResetNotice({
       <div className="flex min-w-0 items-center gap-2.5">
         <Clock className="h-4 w-4 shrink-0 text-[hsl(var(--tone-warning-fg))]" aria-hidden="true" />
         <p className="min-w-0 text-[13px] leading-snug text-foreground">
-          Waiting for {accountLabel ? <span className="font-medium">{accountLabel}</span> : "the account"} to reset{" "}
+          {outage && "No model can answer this chat right now. Arc tries again "}
+          {!outage && <>Waiting for {accountLabel ? <span className="font-medium">{accountLabel}</span> : "the account"} to reset </>}
           {prefix}
           <span className="whitespace-nowrap font-medium tabular-nums" title={exactTitle}>
             {timeText}
@@ -85,17 +95,19 @@ export function WaitingForResetNotice({
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-1.5 max-sm:w-full">
+        {!hideSwitchModel && (
+          <Button
+            type="button"
+            variant="default"
+            onClick={onSwitchModel}
+            className="h-11 px-4 text-xs sm:h-8 sm:px-3 max-sm:flex-1"
+          >
+            Switch model
+          </Button>
+        )}
         <Button
           type="button"
-          variant="default"
-          onClick={onSwitchModel}
-          className="h-11 px-4 text-xs sm:h-8 sm:px-3 max-sm:flex-1"
-        >
-          Switch model
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
+          variant={hideSwitchModel ? "default" : "outline"}
           onClick={onRunNow}
           className="h-11 px-4 text-xs sm:h-8 sm:px-3 max-sm:flex-1"
         >
@@ -111,13 +123,16 @@ function ChatWaitingForResetLineInner({ cooldownWait }: { cooldownWait: Cooldown
   return (
     <div
       data-waiting-for-reset-slot="true"
-      className="relative z-[45] px-3 pb-2 sm:px-0 group-has-[[data-agent-strip-visible]]/above-composer:pt-5 sm:group-has-[[data-agent-strip-visible]]/above-composer:pt-4"
+      className="relative z-[45] px-3 py-2 sm:px-0 sm:pt-0 group-has-[[data-agent-strip-visible]]/above-composer:pt-5 sm:group-has-[[data-agent-strip-visible]]/above-composer:pt-4"
     >
       <WaitingForResetNotice
         account={cooldownWait.account}
         until={cooldownWait.until}
+        outage={cooldownWait.outage}
+        hideSwitchModel={cooldownWait.hideSwitchModel}
+        formatClock={cooldownWait.formatClock}
         onSwitchModel={requestModelSelection}
-        onRunNow={resumeQueue}
+        onRunNow={cooldownWait.onRunNow ?? (() => resumeQueue())}
       />
     </div>
   );

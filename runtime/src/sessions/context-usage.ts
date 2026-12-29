@@ -27,6 +27,8 @@
  */
 
 import { harnessTurnModel } from "../agents/harness-chat-model/chat-models.js";
+import { splitTrailingAuthProfile } from "../agents/model-ref-profile.js";
+import { splitTrailingThinkingLevel } from "../canon/chain-entry.js";
 import {
   SESSION_USAGE_SCHEMA_VERSION,
   sessionIndexGetUsage,
@@ -92,9 +94,68 @@ function normalizeOptionalText(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+function stripProfileSuffix(value: string): string {
+  const bare = splitTrailingAuthProfile(value).model.trim();
+  if (!bare.includes("@")) {
+    return bare;
+  }
+  let cursor = bare.startsWith("@") ? 1 : 0;
+  while (cursor < bare.length) {
+    const at = bare.indexOf("@", cursor);
+    if (at <= 0 || at >= bare.length - 1) {
+      break;
+    }
+    if (bare[at - 1] === "/") {
+      const nextSlash = bare.indexOf("/", at + 1);
+      if (nextSlash > at + 1 && !bare.slice(at + 1, nextSlash).includes(":")) {
+        cursor = nextSlash + 1;
+        continue;
+      }
+    }
+    if (/^\d{8}(?:@|$)/.test(bare.slice(at + 1))) {
+      cursor = at + 9;
+      continue;
+    }
+    const before = bare.slice(0, at).trim();
+    if (before && !before.endsWith("/")) {
+      return before;
+    }
+    break;
+  }
+  return bare;
+}
+
+function stripContextModelProfile(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || !trimmed.includes("@")) {
+    return trimmed;
+  }
+  const parsed = splitTrailingThinkingLevel(trimmed);
+  const bracket = parsed.ref !== trimmed ? trimmed.slice(parsed.ref.length).trim() : "";
+  if (
+    bracket.slice(1, -1).trim().length > 0 &&
+    parsed.invalidThinking === undefined &&
+    parsed.invalidHarness === undefined
+  ) {
+    const strippedBase = stripProfileSuffix(parsed.ref);
+    if (strippedBase !== parsed.ref) {
+      return `${strippedBase}${bracket}`;
+    }
+  }
+  return stripProfileSuffix(trimmed);
+}
+
+function normalizeContextModelId(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const stripped = stripContextModelProfile(value);
+  return stripped || null;
+}
+
 function policyModelKey(provider?: string | null, model?: string | null): string {
   const p = normalizeOptionalText(provider)?.toLowerCase() ?? "";
-  const m = normalizeOptionalText(model)?.toLowerCase() ?? "";
+  const m = normalizeContextModelId(model)?.toLowerCase() ?? "";
   return `${p}\0${m}`;
 }
 
@@ -133,7 +194,7 @@ export function recordSessionCompactionPolicy(params: RecordSessionCompactionPol
     return;
   }
   const provider = normalizeOptionalText(params.provider);
-  const model = normalizeOptionalText(params.model);
+  const model = normalizeContextModelId(params.model) ?? undefined;
   const modelKey = policyModelKey(provider, model);
 
   const existing = sessionCompactionPolicies.get(sessionKey);
@@ -186,13 +247,14 @@ function readSessionCompactionPolicy(params: {
   if (!perSession || perSession.size === 0) {
     return undefined;
   }
+  const normalizedModel = normalizeContextModelId(params.model);
   const matches = (entry: StoredSessionCompactionPolicy): boolean => {
     if (params.sessionId && entry.sessionId !== params.sessionId) {
       return false;
     }
-    return sameOptionalRef(entry.provider, params.provider) && sameOptionalRef(entry.model, params.model);
+    return sameOptionalRef(entry.provider, params.provider) && sameOptionalRef(entry.model, normalizedModel);
   };
-  const exactKey = policyModelKey(params.provider, params.model);
+  const exactKey = policyModelKey(params.provider, normalizedModel);
   const exact = perSession.get(exactKey);
   let matched: StoredSessionCompactionPolicy | undefined = exact && matches(exact) ? exact : undefined;
   if (!matched) {
@@ -423,16 +485,16 @@ export async function getSessionContextUsage(sessionKey: string): Promise<Sessio
     const meta = await loadSessionMeta(sessionKey);
     if (meta) {
       hasSessionEntry = true;
-      model = typeof meta.model === "string" ? meta.model : null;
+      model = normalizeContextModelId(meta.model);
       modelProvider = typeof meta.modelProvider === "string" ? meta.modelProvider : null;
-      modelOverride = typeof meta.modelOverride === "string" && meta.modelOverride ? meta.modelOverride : null;
+      modelOverride = normalizeContextModelId(meta.modelOverride);
       providerOverride =
         typeof meta.providerOverride === "string" && meta.providerOverride ? meta.providerOverride : null;
       authProfileId =
         typeof meta.authProfileOverride === "string" && meta.authProfileOverride ? meta.authProfileOverride : null;
       thinkingLevel = typeof meta.thinkingLevel === "string" && meta.thinkingLevel ? meta.thinkingLevel : null;
       fastMode = shownChatFastMode(meta) ?? null;
-      usageModel = typeof meta.usageModel === "string" && meta.usageModel.trim() ? meta.usageModel.trim() : null;
+      usageModel = normalizeContextModelId(meta.usageModel);
       usageModelProvider =
         typeof meta.usageModelProvider === "string" && meta.usageModelProvider.trim()
           ? meta.usageModelProvider.trim()
@@ -445,7 +507,7 @@ export async function getSessionContextUsage(sessionKey: string): Promise<Sessio
       // A harness chat's turns write no model on its row: its ACP record and its open session say what it runs.
       if (meta.acp && !model) {
         const ran = await harnessTurnModel({ cfg: loadConfig(), sessionKey, meta: meta.acp as SessionAcpMeta });
-        model = ran?.model ?? null;
+        model = normalizeContextModelId(ran?.model);
         modelProvider = ran?.provider ?? modelProvider;
       }
     }

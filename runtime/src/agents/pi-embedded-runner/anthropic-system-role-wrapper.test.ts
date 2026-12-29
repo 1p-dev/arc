@@ -72,7 +72,7 @@ function runWrapper(params: {
     {
       api: params.api ?? "anthropic-messages",
       provider: params.provider ?? "anthropic",
-      id: params.modelId ?? "claude-opus-5-5",
+      id: params.modelId ?? "claude-opus-5-6",
       baseUrl: params.baseUrl,
     } as Model<"anthropic-messages">,
     { messages: params.messages } as unknown as Context,
@@ -91,7 +91,7 @@ function textOf(message: PayloadMessage): string {
 
 describe("curatedSystemRoleMessages (catalogue gate)", () => {
   it("flags the supported Anthropic rows, dated snapshots included", () => {
-    for (const id of ["claude-opus-5-5", "claude-fable-5-2", "claude-opus-5-5-20260922"]) {
+    for (const id of ["claude-opus-5-6", "claude-fable-5-2", "claude-opus-5-6-20261221"]) {
       expect(curatedSystemRoleMessages("anthropic", id), id).toBe(true);
     }
   });

@@ -264,7 +264,9 @@ export const nextcloudTalkPlugin: ChannelPlugin<ResolvedNextcloudTalkAccount> = 
         const loggedOut = resolved.secretSource === "none";
 
         if (changed) {
-          await getNextcloudTalkRuntime().config.writeConfigFile(nextCfg);
+          await getNextcloudTalkRuntime().config.writeConfigFile(nextCfg, {
+            writerLabel: "extension/nextcloud-talk.logout",
+          });
         }
 
         return {

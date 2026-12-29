@@ -33,7 +33,6 @@ import {
 } from "@/gateway/routerPanelApi";
 import { captureVaultMaterial } from "@/gateway/vaultApi";
 import { extractHeldRouterAccounts } from "@/lib/routerHeldAccounts";
-import { DETAIL_CARD } from "./DetailSection";
 
 export function RouterPanelSection({
   instanceId,
@@ -199,7 +198,8 @@ export function RouterPanelSection({
   return (
     <section className="space-y-2" data-router-panel-section>
       <h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Router management panel</h3>
-      <div className={`${DETAIL_CARD} space-y-3 p-4`}>
+      {/* Not `DETAIL_CARD`: that one parts every child with a line, and here the paragraphs and the reasons have none. */}
+      <div className="space-y-3 rounded-xl bg-card p-4 shadow-surface">
         <p className="text-xs text-muted-foreground">
           Opens CLIProxyAPI&apos;s Management Center in a new tab. The router decides which account serves each
           request, in the order set in its priority list. The management key stays in your Vault.
@@ -227,7 +227,7 @@ export function RouterPanelSection({
 
         {showClientKeyRow ? (
           <div
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-3 py-2 text-xs"
+            className="flex flex-wrap items-center justify-between gap-2 border-t border-[hsl(var(--divider))] pt-3 text-xs"
             data-router-client-key-row
           >
             <span className="flex items-center gap-1.5 font-medium text-foreground">
@@ -296,7 +296,7 @@ export function RouterPanelSection({
         ) : null}
 
         {status.managementKeyLinked ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[hsl(var(--divider))] pt-3 text-xs">
             <span className="flex items-center gap-1.5 font-medium text-foreground">
               <KeyRound className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
               {status.managementKeyItem
@@ -352,7 +352,7 @@ export function RouterPanelSection({
         ) : null}
 
         {managementHref || priorityHref ? (
-          <div className="flex flex-wrap items-center gap-2" data-router-management-links>
+          <div className="flex flex-wrap items-center gap-2 border-t border-[hsl(var(--divider))] pt-3" data-router-management-links>
             {managementHref ? (
               <Button asChild size="sm" className="h-8 text-xs">
                 <a
@@ -380,7 +380,7 @@ export function RouterPanelSection({
 
         {heldAccounts.length > 0 ? (
           <ul
-            className="space-y-1.5 border-t border-border/60 pt-3"
+            className="space-y-1.5 border-t border-[hsl(var(--divider))] pt-3"
             aria-label="Router accounts held by a direct sign-in"
             data-router-panel-held-accounts
           >
@@ -398,7 +398,7 @@ export function RouterPanelSection({
 
         {showAutoNamingPrompt ? (
           <div
-            className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3"
+            className="flex flex-wrap items-center justify-between gap-2 border-t border-[hsl(var(--divider))] pt-3"
             data-router-auto-naming-consent
           >
             <p className="min-w-0 flex-1 text-xs text-muted-foreground">

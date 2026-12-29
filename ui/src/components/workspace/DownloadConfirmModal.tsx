@@ -62,8 +62,8 @@ export default function DownloadConfirmModal({
           </p>
 
           {summary.sample.length > 0 && (
-            <div className="rounded-xl border border-border bg-background overflow-hidden">
-              <div className="px-3 py-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground bg-muted/40 border-b border-border">
+            <div className="border-y border-[hsl(var(--divider))]">
+              <div className="px-3 py-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground border-b border-[hsl(var(--divider))]">
                 {summary.fileCount === 1 ? "File" : "Largest files"}
               </div>
               <div className="max-h-44 overflow-y-auto">
@@ -71,7 +71,7 @@ export default function DownloadConfirmModal({
                   const name = file.path.split("/").pop() ?? file.path;
                   const Glyph = fileKindIcon(name);
                   return (
-                    <div key={file.path} className="flex items-center gap-2 px-3 py-1.5 text-xs border-b border-border last:border-b-0">
+                    <div key={file.path} className="flex items-center gap-2 px-3 py-1.5 text-xs border-b border-[hsl(var(--divider))] last:border-b-0">
                       <Glyph className="h-3.5 w-3.5 shrink-0 text-brand-icon" />
                       <span className="flex-1 truncate font-mono" title={file.path}>{file.path}</span>
                       <span className="shrink-0 text-muted-foreground tabular-nums">{formatBytes(file.size)}</span>
@@ -80,7 +80,7 @@ export default function DownloadConfirmModal({
                 })}
               </div>
               {moreCount > 0 && (
-                <div className="px-3 py-1.5 text-[11px] text-muted-foreground border-t border-border">
+                <div className="px-3 py-1.5 text-[11px] text-muted-foreground border-t border-[hsl(var(--divider))]">
                   …and {moreCount.toLocaleString()}{summary.truncated ? "+" : ""} more file{moreCount !== 1 ? "s" : ""}
                 </div>
               )}

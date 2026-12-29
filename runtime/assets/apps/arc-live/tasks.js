@@ -53,6 +53,13 @@
     var search = h("input", { type: "search", class: "rc-search", placeholder: "Search tasks", "aria-label": "Search tasks", autocomplete: "off", spellcheck: "false" });
     var division = h("select", null, h("option", { value: "" }, "All divisions"));
     var note = h("p", { class: "quiet rc-note", role: "status", hidden: true });
+    var retryBtn = h("button", { type: "button", class: "btn btn-outline btn-sm rc-retry", hidden: true }, "Try again");
+    var noteRow = h("div", { class: "rc-note-row", hidden: true }, note, retryBtn);
+    retryBtn.addEventListener("click", function () {
+      ask();
+      readAll(true);
+      draw(true);
+    });
     var box = h("div", { class: "rc-lists" });
     var empty = h("p", { class: "quiet rc-empty", hidden: true });
     var fold = h("button", { type: "button", class: "btn btn-outline btn-sm rc-fold", "aria-expanded": "false", "aria-controls": "tk-rows-done" });
@@ -86,7 +93,7 @@
       runningWrap,
       holdsWrap,
       h("div", { class: "rc-tools" }, search, h("label", { class: "rc-pick" }, h("span", null, "Division"), division)),
-      note,
+      noteRow,
       h("div", { class: "rc-held" }, hold.pill, box),
       empty,
     );
@@ -246,7 +253,7 @@
       var out = [];
       readers.forEach(function (reader) {
         var state = reader.state();
-        if (state.phase !== "ok" || (reader === done && !doneOpen())) return;
+        if (!Array.isArray(state.items) || (reader === done && !doneOpen())) return;
         state.items.forEach(function (r) {
           var key = (r.source ? r.source.repo : "") + "\u0000" + r.id;
           if (seen.has(key)) return;
@@ -261,10 +268,12 @@
     function drawNote() {
       var state = open.state();
       var words = records.noteOf(state, "task");
-      if ((state.phase === "refused" || state.phase === "unavailable") && words !== records.FEED_LATER) words += " " + JOURNAL_ONLY;
+      if ((state.phase === "refused" || state.phase === "unavailable") && words !== records.FEED_LATER && !Array.isArray(state.items)) words += " " + JOURNAL_ONLY;
       // A status line says it again only when it changed.
       if (note.textContent !== words) note.textContent = words;
       note.hidden = !words;
+      retryBtn.hidden = !records.canRetry(state);
+      noteRow.hidden = note.hidden && retryBtn.hidden;
     }
 
     function draw(now) {
@@ -304,10 +313,10 @@
       });
       // A count asked with other words or another division than now shows what it was asked: the rows count until the
       // read asked with these comes.
-      if (state.phase !== "ok" || !state.sections || answeredFor.get(reader) !== filterKey()) return shown.length;
+      if (!Array.isArray(state.items) || !state.sections || answeredFor.get(reader) !== filterKey()) return shown.length;
       var filedThere = state.sections[section] || 0;
       var namedState = named.state();
-      var moved = namedState.phase === "ok" ? namedState.items : [];
+      var moved = Array.isArray(namedState.items) ? namedState.items : [];
       var out = moved.filter(function (r) {
         var row = byKey.get("rec:" + r.id);
         return r.section === section && row && row.section !== section;
@@ -322,7 +331,7 @@
       var record = null;
       readers.forEach(function (reader) {
         var state = reader.state();
-        if (record || state.phase !== "ok") return;
+        if (record || !Array.isArray(state.items)) return;
         record = state.items.find(function (r) {
           return r.id === row.id;
         });
@@ -337,7 +346,7 @@
     function drawDivisions() {
       var names = [];
       // Every division the files hold, as the feed counts them, by the name the rows show; then the journal's places.
-      var counted = open.state().phase === "ok" ? open.state().divisions || {} : {};
+      var counted = Array.isArray(open.state().items) ? open.state().divisions || {} : {};
       Object.keys(counted).forEach(function (id) {
         var name = records.divisionName(index.names, id);
         if (!name) return;
@@ -419,7 +428,7 @@
       ].forEach(function (pair) {
         var state = pair[0].state();
         var current = answeredFor.get(pair[0]) === filterKey();
-        var left = current && state.phase === "ok" && typeof state.total === "number" ? state.total - state.items.length : 0;
+        var left = current && Array.isArray(state.items) && typeof state.total === "number" ? state.total - state.items.length : 0;
         pair[1].hidden = !pair[2] || left <= 0;
         pair[1].textContent = left + " more";
       });
@@ -432,10 +441,11 @@
       if (ctx.recount) ctx.recount();
       // A linked task the named read has now brought opens.
       if (pendingReveal && byKey.has(pendingReveal)) window.setTimeout(reveal.bind(null, pendingReveal), 0);
-      var phase = open.state().phase;
+      var openState = open.state();
+      var phase = openState.phase;
       var words = "";
       if (!applied.length && phase === "ok") words = "No task is filed yet, and the journal names none.";
-      else if (!applied.length && (phase === "refused" || phase === "unavailable")) words = "The journal names no task yet.";
+      else if (!applied.length && (phase === "refused" || (phase === "unavailable" && !Array.isArray(openState.items)))) words = "The journal names no task yet.";
       else if (applied.length && !visible.length) words = "No task matches.";
       empty.textContent = words;
       empty.hidden = !words;
@@ -647,6 +657,7 @@
     function onProjectChange() {
       last = null;
       root = null;
+      readers.forEach(function (r) { r.forArc(null); });
       if (runningWrap) runningWrap.hidden = true;
       if (holdsWrap) holdsWrap.hidden = true;
     }

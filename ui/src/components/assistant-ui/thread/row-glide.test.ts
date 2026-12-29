@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { hasSelfMoves, writeOwnHeight } from "@/lib/self-moving-height";
+import { clearOwnRemainder, hasSelfMoves, writeOwnHeight } from "@/lib/self-moving-height";
 import { createRowGlide, type RowGlide } from "./row-glide";
+import { STOPPED_BODY } from "./stopped-words";
 
 /** jsdom lays nothing out: the reply's blocks and its footer stand one under the other, each 40 px tall unless said. */
 const TALL = 40;
@@ -147,6 +148,64 @@ describe("createRowGlide", () => {
     expect(again.style.opacity).toBe("");
   });
 
+  describe("a stopped reply that had a step before its words, followed at the end", () => {
+    /** Its words leave the first card and are written down as `written` in one of their own, at the same place on screen. */
+    const writeDown = (words: [string, string], { written = words, mark = STOPPED_BODY } = {}) => {
+      const card = (id: string, before: string, attribute: string, lines: string[]) =>
+        `<div data-message-id="${id}">${before}<div data-glide-body ${attribute}><div data-chat-text-part="reply"><div class="prose">${lines.map((line) => `<p>${line}</p>`).join("")}</div></div></div><div data-progress-slot></div></div>`;
+      const viewport = document.createElement("div");
+      viewport.innerHTML = `<div>${card("r", "", "", ["step", ...words])}</div>`;
+      document.body.append(viewport);
+      const content = viewport.firstElementChild as HTMLElement;
+      const place = (el: Element, top: number, bottom: number) => (el.getBoundingClientRect = () => rect(top, bottom - top));
+      place(viewport, 0, 600);
+      const first = content.children[0];
+      const [step, ...said] = [...first.querySelectorAll("p")];
+      const footer = first.querySelector<HTMLElement>("[data-progress-slot]")!;
+      place(first, 100, 280);
+      place(step, 100, 140);
+      place(said[0], 150, 190);
+      place(said[1], 200, 240);
+      place(footer, 250, 280);
+      glide = createRowGlide(viewport, content, viewport);
+      glide.land();
+
+      said.forEach((line) => line.remove());
+      content.insertAdjacentHTML("beforeend", card("s", "<i>Stopped attempt</i>", mark, written));
+      const second = content.children[1];
+      const lines = [...second.querySelectorAll("p")];
+      place(first, 10, 90);
+      place(step, 10, 50);
+      place(footer, 60, 90);
+      place(second, 100, 280);
+      place(second.querySelector("i")!, 100, 140);
+      place(lines[0], 150, 190);
+      place(lines[1], 200, 240);
+      place(second.querySelector("[data-progress-slot]")!, 250, 280);
+      glide.moved(true);
+      return { step, footer, note: second.querySelector("i")!, lines };
+    };
+
+    it("keeps the words in full sight and at their place, and the lines above ease up", () => {
+      const { step, footer, note, lines } = writeDown(["One.", "Two"], { written: ["One.", "Two and a half."] });
+      expect(lines.map((line) => [line.style.opacity, line.style.transform])).toEqual([["", ""], ["", ""]]);
+      expect(step.style.transform).toBe("translateY(90px)");
+      // What comes in above the words waits for its room, the first card's footer too, which stood under them.
+      expect([footer.style.opacity, note.style.opacity]).toEqual(["0", "0"]);
+      expect(footer.style.transform).toBe("");
+    });
+
+    it("brings the words in as new when two that left fit", () => {
+      const { lines } = writeDown(["Done.", "Done."]);
+      expect(lines.map((line) => line.style.opacity)).toEqual(["0", "0"]);
+    });
+
+    it("brings the words in as new in a reply that was not stopped", () => {
+      const { lines } = writeDown(["One.", "Two."], { mark: "data-other" });
+      expect(lines.map((line) => line.style.opacity)).toEqual(["0", "0"]);
+    });
+  });
+
   it("tells the thread's range and a row's place while rows are drawn away from theirs", () => {
     const { viewport, content, prose, footer, layOut } = reply("text", "more");
     const row = content.firstElementChild!;
@@ -202,6 +261,54 @@ describe("createRowGlide", () => {
     layOut();
     glide.moved(true);
     expect(third.style.opacity).toBe("0");
+  });
+
+  it("absorbs a closing sibling box's sub-pixel rounding remainder so a pinned row does not turn back by 1 px", () => {
+    const calls: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (call: FrameRequestCallback) => calls.push(call));
+    vi.stubGlobal("cancelAnimationFrame", () => void calls.splice(0));
+    const root = document.createElement("div");
+    const viewport = document.createElement("div");
+    viewport.innerHTML = '<div><div data-message-id="m"><p>older line</p></div></div>';
+    const queue = document.createElement("div");
+    queue.style.height = "1px";
+    Object.defineProperty(queue, "offsetHeight", {
+      configurable: true,
+      get: () => Number.parseFloat(queue.style.height) || 0,
+    });
+    root.append(viewport, queue);
+    document.body.append(root);
+    const content = viewport.firstElementChild as HTMLElement;
+    const row = content.firstElementChild as HTMLElement;
+    Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: () => 800 });
+    Object.defineProperty(viewport, "clientHeight", { configurable: true, get: () => 600 });
+    viewport.getBoundingClientRect = () => rect(0, 600);
+    const place = (top: number) => {
+      row.getBoundingClientRect = () => rect(top, 40);
+      content.getBoundingClientRect = () => rect(0, 800);
+    };
+    place(400);
+    glide = createRowGlide(viewport, content, root);
+    glide.land();
+    try {
+      // Simulate the tail of a join: row has 0.635 px left (rounds to 1 px), while the queue box below snaps from
+      // 1 px to 0 px at exact height 0.394 px (pushing layout top down by +1 px). Without remainder absorption, the
+      // row would paint at 400 - 0.635 + 1 + 1 = +1 px backward; with it, translateY rounds 0.635 - 0.394 = 0.241 -> 0.
+      place(399.365);
+      glide.moved(true);
+      expect(row.style.transform).toBe("translateY(1px)");
+
+      writeOwnHeight(queue, "0px", false, 0.394);
+      place(400.365);
+      glide.moved(true);
+      expect(row.style.transform).toBe("");
+    } finally {
+      clearOwnRemainder(queue);
+      glide?.dispose();
+      glide = null;
+      for (let i = 0; i < 6 && calls.length > 0; i += 1) calls.shift()?.(0);
+      vi.unstubAllGlobals();
+    }
   });
 
   // Last: the pace is kept for the page, so moves are placed at once for whatever comes after this.

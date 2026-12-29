@@ -7,6 +7,7 @@ import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
 import { toast } from "sonner";
 import { useGateway } from "@/gateway/hooks";
 import { useJobsApi } from "@/gateway/jobsApi";
+import { relativeToNow } from "@/lib/relativeTime";
 import { FlowCanvas, type FlowCanvasHandle } from "@/components/flowdown/FlowCanvas";
 import { FlowDetailPanel } from "@/components/flowdown/FlowDetailPanel";
 import { FlowBreadcrumbs } from "@/components/flowdown/FlowBreadcrumbs";
@@ -167,28 +168,6 @@ function workspaceFolderHref(workspaceId: string, relPath: string): string {
 function workspaceFileHref(workspaceId: string, relPath: string): string {
   const norm = relPath.replace(/\\/g, "/");
   return `/workspaces/${encodeURIComponent(workspaceId)}?file=${encodeURIComponent(norm)}`;
-}
-
-function formatRel(ms: number | undefined | null): string {
-  if (!ms) return "—";
-  const diff = Date.now() - ms;
-  if (diff < 0) {
-    const f = Math.abs(diff);
-    const s = Math.floor(f / 1000);
-    if (s < 60) return `in ${s}s`;
-    const m = Math.floor(s / 60);
-    if (m < 60) return `in ${m}m`;
-    const h = Math.floor(m / 60);
-    if (h < 24) return `in ${h}h`;
-    return `in ${Math.floor(h / 24)}d`;
-  }
-  const s = Math.floor(diff / 1000);
-  if (s < 45) return `${s}s ago`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
 }
 
 export default function FlowdownPane({ frame, mode, onClose }: FlowdownPaneProps) {
@@ -778,8 +757,8 @@ export default function FlowdownPane({ frame, mode, onClose }: FlowdownPaneProps
                             </div>
                             <div className="fd-flow-info-trigger-meta">
                               {t.fireCount} fire{t.fireCount === 1 ? "" : "s"}
-                              {t.lastFiredAt ? ` · last ${formatRel(t.lastFiredAt)}` : ""}
-                              {t.nextFireAt ? ` · next ${formatRel(t.nextFireAt)}` : ""}
+                              {t.lastFiredAt ? ` · last ${relativeToNow(t.lastFiredAt)}` : ""}
+                              {t.nextFireAt ? ` · next ${relativeToNow(t.nextFireAt)}` : ""}
                             </div>
                           </div>
                           <button

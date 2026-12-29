@@ -6,7 +6,7 @@
  *
  * Nothing here touches React. The hooks next door own the fetching.
  */
-import { Archive, CheckSquare, GitFork, Pencil, Pin, Trash2 } from "lucide-react";
+import { Archive, CheckSquare, GitFork, Image as ImageIcon, Pencil, Pin, Trash2 } from "lucide-react";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { isAcpHarnessSession } from "@/lib/agent-detail-policy";
 import { type RowAction } from "@/components/RowActionsMenu";
@@ -100,6 +100,7 @@ export function groupByDay(sessions: TaggedSessionRow[], options: DayGroupOption
 // Sidebar sessions fetch via session index
 
 export const SIDEBAR_SESSIONS_LIMIT = 100;
+/** The pinned rows read while Pinned shows only its first few. */
 export const PINNED_FETCH_LIMIT = 200;
 /**
  * Ceiling for the expanded-pins pager. It walks pages serially and re-runs on
@@ -109,7 +110,9 @@ export const PINNED_FETCH_LIMIT = 200;
 export const PINNED_FETCH_MAX = 1_000;
 export const SIDEBAR_POLL_INTERVAL = 120_000; // refresh every 2 mins
 
-export type SidebarSession = TaggedSessionRow & { sessionId?: string; projectId: string; isPinned: boolean; unread: boolean; unreadAgentCount: number; pinLabel: string | null };
+export type SidebarSession = TaggedSessionRow & { sessionId?: string; projectId: string; isPinned: boolean; unread: boolean; unreadAgentCount: number; pinLabel: string | null;
+  /** The person has written in it; told by My chats and by the pinned rows alone. */
+  mine?: boolean };
 
 export type SessionIndexListRow = {
   sessionKey: string; sessionId?: string | null; agentId: string | null; projectId: string; title: string | null;
@@ -126,6 +129,12 @@ export type SessionIndexListRow = {
   room?: "shared" | "team" | null;
   /** The coding harness the chat runs on (runtime `gateway/chat-harness.ts`), absent on every other chat. */
   harness?: string | null;
+  /** The start of its agent's last reply (runtime `sidebar/last-reply.ts`), on the chat list's own reads. */
+  lastReply?: string | null;
+  /** The chat's picture and its number of agents (runtime `sidebar/chat-picture-fields.ts`, `sidebar/agent-count.ts`), on the same reads. */
+  avatarKind?: "initials" | "icon" | "image";
+  avatarValue?: string | null;
+  agentCount?: number | null;
 };
 export function rowToSidebarSession(
   r: SessionIndexListRow,
@@ -149,6 +158,12 @@ export function rowToSidebarSession(
     unread: unreadAgentCount > 0 || !!r.unread,
     unreadAgentCount,
     pinLabel: r.pinLabel ?? null,
+    mine: Boolean(r.lastOperatorAt),
+    // Always set: a row read again keeps what its new row leaves out, so a reply or a picture that is gone would stay.
+    lastReply: r.lastReply ?? null,
+    avatarKind: r.avatarKind ?? "initials",
+    avatarValue: r.avatarValue ?? null,
+    agentCount: r.agentCount ?? null,
     ...(r.room ? { room: r.room } : {}),
     ...(r.harness ? { harness: r.harness } : {}),
   };
@@ -380,6 +395,59 @@ export function sidebarTitlePatchFromIndexEvent(
 }
 
 /**
+ * Extract a project move from a session_index.updated event. Only project
+ * actions that carry the destination project qualify.
+ */
+export function sidebarProjectPatchFromIndexEvent(
+  event: Pick<OrchestrationEvent, "type" | "entityId" | "payload">,
+): { sessionKey: string; projectId: string } | null {
+  if (event.type !== "session_index.updated" || !event.entityId || event.entityId === "*") {
+    return null;
+  }
+  const payload = event.payload;
+  if (!payload || payload.action !== "project") return null;
+  const projectId = typeof payload.projectId === "string" ? payload.projectId.trim() : "";
+  return projectId ? { sessionKey: event.entityId, projectId } : null;
+}
+
+export function patchSidebarRowsProject(
+  rows: SidebarSession[],
+  sessionKey: string,
+  projectId: string,
+): SidebarSession[] {
+  let changed = false;
+  const next = rows.map((row) => {
+    if (row.key !== sessionKey || row.projectId === projectId) return row;
+    changed = true;
+    return { ...row, projectId };
+  });
+  return changed ? next : rows;
+}
+
+/**
+ * Drop a moved chat from any cached folder page whose row still carries an old
+ * project: folders are per project, so a chat moved elsewhere no longer belongs
+ * in its old project's folder page.
+ */
+export function removeMovedChatFromFolderSeeds(
+  pages: Record<string, SidebarFolderPageSeed>,
+  sessionKey: string,
+  projectId: string,
+): Record<string, SidebarFolderPageSeed> {
+  let changed = false;
+  const next = Object.fromEntries(
+    Object.entries(pages).map(([folderId, page]) => {
+      const sessions = page.sessions.filter(
+        (row) => !(row.key === sessionKey && row.projectId !== projectId),
+      );
+      if (sessions.length !== page.sessions.length) changed = true;
+      return [folderId, sessions.length === page.sessions.length ? page : { ...page, sessions }];
+    }),
+  );
+  return changed ? next : pages;
+}
+
+/**
  * What a read-state event from any client says to clear. `session_index.read`
  * names one chat; `session_index.read_scope` (Mark all read) names a project,
  * an agent and the chat kinds it covered, each optional.
@@ -457,7 +525,7 @@ export function displayTitle(raw: string): string {
   return raw === "..." || raw === "\u2026" ? "Unknown chat" : raw;
 }
 
-export type SessionMenuAction = "select" | "pin" | "unpin" | "rename" | "fork" | "hide" | "delete";
+export type SessionMenuAction = "select" | "pin" | "unpin" | "rename" | "picture" | "fork" | "hide" | "delete";
 
 // One action list drives both the hover ⋮ dropdown and the row's right-click
 // menu. Project and folder move actions slot in above Delete. A coding-harness
@@ -469,7 +537,7 @@ export function sessionRowActions(
   isPinned: boolean,
   onAction: (a: SessionMenuAction) => void,
   moveActions: RowAction[] = [],
-  options: { includePin?: boolean } = {},
+  options: { includePin?: boolean; includePicture?: boolean } = {},
 ): RowAction[] {
   return [
     { key: "select", label: "Select", icon: CheckSquare, onSelect: () => onAction("select") },
@@ -477,6 +545,9 @@ export function sessionRowActions(
       ? []
       : [{ key: "pin", label: isPinned ? "Unpin" : "Pin", icon: Pin, separatorBefore: true, onSelect: () => onAction(isPinned ? "unpin" : "pin") }]),
     { key: "rename", label: "Rename", icon: Pencil, onSelect: () => onAction("rename") },
+    ...(options.includePicture === false
+      ? []
+      : [{ key: "picture", label: "Change picture", icon: ImageIcon, onSelect: () => onAction("picture") }]),
     ...(isAcpHarnessSession(sessionKey)
       ? []
       : [{ key: "fork", label: "Fork", icon: GitFork, onSelect: () => onAction("fork") }]),

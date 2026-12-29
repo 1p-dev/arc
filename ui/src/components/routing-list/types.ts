@@ -150,6 +150,10 @@ export interface RoutingListProps {
    * beside its headings, and on a phone keeps a row's controls on one line.
    */
   flush?: boolean;
+  /** The surface under the list has a card's own colour, so the rows stand between lines. Unlike `flush`, it changes nothing else. */
+  flat?: boolean;
+  /** Classes on the element round the whole list, for a page that fits a `flush` list to the card it stands in. */
+  className?: string;
   /** Names the lists for assistive technology when the headings are not text. */
   label?: string;
   /**

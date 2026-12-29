@@ -101,6 +101,23 @@ describe("a chain on the routing list", () => {
     expect(onChange).toHaveBeenLastCalledWith(["anthropic/claude-fable-5[low]", "openai/gpt-x"]);
   });
 
+  it("draws its own card, and none in a page's card (`flushListClassName`)", () => {
+    const { unmount } = render(<ModelRoutingEditor modelList={CHAIN} onChange={vi.fn()} connectedModels={MODELS} />);
+    expect(screen.getByRole("list")).toHaveClass("bg-card", "shadow-surface");
+    unmount();
+
+    render(<ModelRoutingEditor modelList={CHAIN} onChange={vi.fn()} connectedModels={MODELS} flushListClassName="-mx-4" />);
+    const list = screen.getByRole("list");
+    expect(list).toHaveClass("border-y");
+    expect(list).not.toHaveClass("shadow-surface");
+    const fitted = list.closest('[class~="-mx-4"]');
+    expect(fitted).not.toBeNull();
+    // On a phone a row's controls wrap, so a state badge beside them never runs out of the card.
+    expect(fitted).toHaveClass("[&_[data-row-controls]]:flex-wrap");
+    expect(fitted?.querySelectorAll("[data-row-controls]")).toHaveLength(3);
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+  });
+
   it("an empty chain still offers to add the first model", () => {
     render(<ModelRoutingEditor modelList={[]} onChange={vi.fn()} connectedModels={MODELS} label="Default order" addLabel="Add a model" />);
     expect(screen.getByText("No models yet.")).toBeInTheDocument();

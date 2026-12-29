@@ -102,8 +102,10 @@ function minutesAgo(atMs: number | null | undefined, now: number): number {
  * when the Vault cannot be read).
  */
 export function entryNeedsYou(row: WaitingRow, vaultState?: VaultEntryState): boolean {
+  if (row.forOthers) return false;
+  if (row.state === "not_delivered") return true;
   const status = row.raw && typeof row.raw.status === "string" ? row.raw.status : "pending";
-  if (status !== "pending" || row.forOthers) return false;
+  if (status !== "pending") return false;
   if (vaultRequestIdOf(row.raw) !== null) return vaultState !== "expired" && vaultState !== "settled";
   return !row.isInfo;
 }
@@ -136,6 +138,7 @@ export const ASK_STATE: Readonly<Record<Exclude<WaitingRow["state"], "info">, { 
   waiting: { word: "Needs your answer", mark: "ask" },
   answering: { word: "You replied · working", mark: "working" },
   no_reply: { word: "You replied · no reply yet" },
+  not_delivered: { word: "Reply not sent", mark: "held" },
   replied: { word: "New reply", mark: "new" },
   updated: { word: "Updated", mark: "updated" },
 });
@@ -170,20 +173,25 @@ export function whenLabel(atMs: number, now: number): string {
 
 /** An ask's word, with the time of the agent's change on "Updated" (the entry's `updatedAt`). */
 function askStateOf(row: WaitingRow, now: number): { word: string; mark?: InboxStateMark } {
+  if (row.state === "answering" && row.raw?.nextAttemptAt) return { word: "You replied · waiting" };
   const state = ASK_STATE[row.state as keyof typeof ASK_STATE] ?? ASK_STATE.waiting;
   if (row.state === "updated" && row.updatedMs !== null) return { ...state, word: `Updated ${whenLabel(row.updatedMs, now)}` };
   return state;
 }
 
-export function itemFromEntry(row: WaitingRow, now: number, avatarOf?: AvatarOf, vaultState?: VaultEntryState): InboxListItem {
+export function itemFromEntry(
+  row: WaitingRow,
+  now: number,
+  avatarOf?: AvatarOf,
+  vaultState?: VaultEntryState,
+): InboxListItem {
   const vault = vaultRequestIdOf(row.raw) !== null;
   // How long ago it was asked or last updated: never its deadline, which is in the future while the entry waits.
   const atMs = row.updatedMs ?? row.createdMs ?? now;
   // An ask says where it stands; an update (a notice, information, an entry settled but unread) says what happened.
   const needs = entryNeedsYou(row, vaultState);
-  // The server keeps no read state for a Vault request (it always answers `unread: false`), so one that waits stays
-  // unread until it is decided. Every other entry's comes from the server.
-  const unread = row.unread || (vault && needs);
+  const serverRead = Boolean(row.raw && typeof row.raw.readAt === "string" && row.raw.readAt);
+  const unread = row.unread || (vault && needs && !serverRead);
   const state = needs
     ? askStateOf(row, now)
     : vault && vaultState === "expired"
@@ -219,11 +227,13 @@ export function itemFromHistory(row: HistoryRow, now: number, avatarOf?: AvatarO
   const vault = vaultRequestIdOf(row.raw) !== null;
   const atMs = row.settledMs ?? now;
   const avatar = avatarOf?.(row.agent.agentId);
+  const notDelivered = row.raw?.conversationState === "not_delivered";
   return {
     ...(avatar ? { avatar } : {}),
     id: `entry:${row.id}`,
     kind: vault ? "vault" : "question",
-    kindWord: row.outcomeLabel,
+    kindWord: notDelivered ? "Reply not sent" : row.outcomeLabel,
+    ...(notDelivered ? { stateMark: "held" as const } : {}),
     from: avatar?.name || row.agent.name || "Agent",
     project: row.project,
     ...(row.tag ? { tag: row.tag } : {}),
@@ -255,6 +265,7 @@ export function itemFromApproval(
   agentNameOf: (id: string | null | undefined) => string | undefined,
   now: number,
   avatarOf?: AvatarOf,
+  readLocally = false,
 ): InboxListItem {
   const request = approval.request;
   const avatar = avatarOf?.(request.agentId);
@@ -264,8 +275,8 @@ export function itemFromApproval(
   return {
     id: `approval:${approval.id}`,
     kind: takeOn ? "takeon" : "command",
-    // An approval has no read state of its own: it stays unread until it is answered.
-    ...(expired ? { kindWord: "Expired" } : { unread: true }),
+    // Approvals and take-on cards have no server read state; unread until clicked in this browser.
+    ...(expired ? { kindWord: "Expired" } : { unread: !readLocally }),
     from: name || "Agent",
     ...(avatar ? { avatar } : {}),
     project: "",
@@ -277,7 +288,7 @@ export function itemFromApproval(
   };
 }
 
-export function itemFromShareRequest(request: ShareRequestView, now: number): InboxListItem {
+export function itemFromShareRequest(request: ShareRequestView, now: number, readLocally = false): InboxListItem {
   const atMs = request.createdAt ?? now;
   return {
     id: `share:${request.requestId}`,
@@ -289,8 +300,8 @@ export function itemFromShareRequest(request: ShareRequestView, now: number): In
     title: `Asks to join the chat “${request.shareName}”`,
     preview: request.host ? `From ${request.host}` : "",
     ago: minutesAgo(atMs, now),
-    // A join request has no read state of its own: it stays unread until it is answered.
-    unread: true,
+    // Join requests have no server read state; unread until clicked in this browser.
+    unread: !readLocally,
     source: { type: "share", request },
     atMs,
   };
@@ -348,6 +359,7 @@ export function itemFromHeldQueue(
   now: number,
   avatarOf?: AvatarOf,
   projectNameOf?: (projectId: string | null | undefined) => string | undefined,
+  readLocally = false,
 ): InboxListItem {
   const sender = agentNameOf(alert.agentId) ?? "Agent";
   const avatar = avatarOf?.(alert.agentId);
@@ -363,7 +375,7 @@ export function itemFromHeldQueue(
     title: chatTitle ? `Message held in ${chatTitle}` : "Message held in chat",
     preview: formatInboxHeldPreview(alert.deliveryIssue, alert.hasAttachments),
     ago: minutesAgo(alert.updatedAt, now),
-    unread: true,
+    unread: !readLocally,
     source: { type: "held", alert },
     atMs: alert.updatedAt,
   };

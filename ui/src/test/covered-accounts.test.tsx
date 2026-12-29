@@ -58,7 +58,7 @@ describe("the accounts a yes covers", () => {
     [
       "of the same name and end",
       [{ id: "volcengine:default", customName: "Studio" }, { id: "volcengine:DEFAULT", customName: "Studio" }],
-      "Studio (volcengine) · volcengine:default",
+      "Studio (Volcengine) · volcengine:default",
     ],
   ])("are told from an account %s that the yes doesn't cover", (_label, rows, name) => {
     expect(coveredAccountNames(cover(rows.slice(0, 1)), stored(rows))).toEqual([name]);

@@ -1,5 +1,22 @@
-import { namedTodoResult, TodoListNotFoundError, todoResult, todoService } from "../../sessions/todos.js";
-import type { GatewayRequestHandlers } from "./types.js";
+import { appCascadeFilter } from "../../apps/permissions/index.js";
+import {
+  namedTodoResult,
+  type SessionTodoSummary,
+  TodoListNotFoundError,
+  todoResult,
+  todoService,
+} from "../../sessions/todos.js";
+import { appProjectLookup } from "../app-project-lookup.js";
+import { ErrorCodes, errorShape } from "../protocol/index.js";
+import type { GatewayClient, GatewayRequestHandlers } from "./types.js";
+
+export const MAX_TODO_SUMMARY_KEYS = 100;
+export type TodoSummaryResponse = { summaries: Record<string, SessionTodoSummary> };
+
+type TodoHandlerDeps = {
+  service?: Pick<typeof todoService, "summaryMany">;
+  mayReachForClient?: (client: GatewayClient | null) => ((sessionKey: string) => boolean) | undefined;
+};
 
 function shownTodoList(sessionKey: string, name: unknown) {
   if (typeof name !== "string") {
@@ -14,6 +31,50 @@ function shownTodoList(sessionKey: string, name: unknown) {
     }
     throw error;
   }
+}
+
+function createTodoSummaryHandler(deps: TodoHandlerDeps = {}): GatewayRequestHandlers["todo.summary"] {
+  const service = deps.service ?? todoService;
+  const mayReachForClient =
+    deps.mayReachForClient ?? ((client: GatewayClient | null) => appCascadeFilter(client, appProjectLookup));
+  return ({ params, respond, client }) => {
+    const rawKeys = params?.sessionKeys;
+    if (!Array.isArray(rawKeys) || rawKeys.some((entry) => typeof entry !== "string")) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "sessionKeys must be an array of session key strings."),
+      );
+      return;
+    }
+    if (rawKeys.length > MAX_TODO_SUMMARY_KEYS) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `sessionKeys exceeds the limit of ${MAX_TODO_SUMMARY_KEYS} keys per call.`,
+        ),
+      );
+      return;
+    }
+    const uniqueKeys = [...new Set(rawKeys.map((k) => k.trim()).filter(Boolean))];
+    const mayReach = mayReachForClient(client);
+    const allowedKeys = mayReach ? uniqueKeys.filter((key) => mayReach(key)) : uniqueKeys;
+    if (allowedKeys.length === 0) {
+      respond(true, { summaries: {} } satisfies TodoSummaryResponse);
+      return;
+    }
+    try {
+      respond(true, { summaries: service.summaryMany(allowedKeys) } satisfies TodoSummaryResponse);
+    } catch (error) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.UNAVAILABLE, error instanceof Error ? error.message : String(error)),
+      );
+    }
+  };
 }
 
 /**
@@ -48,4 +109,9 @@ export const todoHandlers: GatewayRequestHandlers = {
     }
     respond(true, namedTodoResult("view", shown));
   },
+  "todo.summary": createTodoSummaryHandler(),
 };
+
+export function createTodoHandlers(deps: TodoHandlerDeps = {}): GatewayRequestHandlers {
+  return { "todo.get": todoHandlers["todo.get"], "todo.summary": createTodoSummaryHandler(deps) };
+}

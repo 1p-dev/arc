@@ -78,6 +78,16 @@ const HEADER = /^(?:[-*]\s+)?\*\*([^*\n]{1,60}?):\*\*\s*([\s\S]*)$/;
 const RECORD_IDS = /\b([TD]-[0-9A-Za-z][0-9A-Za-z_-]{0,250})/g;
 /** Fixed width: at most ten characters are read from each start. */
 const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/;
+const MONTH_PREFIXES = "jan feb mar apr may jun jul aug sep oct nov dec";
+/** Day-first word date (`24 Dec 2026`, `7 December 2026`): bounded tokens, single spaces (`plainText` folded). */
+const WORD_DATE_DMY =
+  /\b(\d{1,2})(?:st|nd|rd|th)? (jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?,? (\d{4})\b/i;
+/** Month-first word date (`Dec 24, 2026`, `December 24 2026`): bounded tokens, single spaces. */
+const WORD_DATE_MDY =
+  /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})\b/i;
+/** Anchored file-name day: `20YY-MM-DD`, `20YYMMDD`, `YYMMDD`, or `MMDD[a-z]` (never a 6+ hex id). */
+const FILE_DATE =
+  /^[TD]-(?:(20\d{2})-(\d{2})-(\d{2})|(20\d{2})(\d{2})(\d{2})|(\d{2})(\d{2})(\d{2})|(\d{2})(\d{2})[A-Za-z]?)(?:-|\.md$)/;
 /**
  * Up to four words of a status, split by spaces or single hyphens: `in progress`, `done`; not `done - merged`.
  * Anchored; each word ends at a separator, which no word can contain, so each repeat starts where the last ended.
@@ -355,18 +365,62 @@ function presentText(header: Header, name: string): string | undefined {
   return value && !NOTHING.test(value) ? value : undefined;
 }
 
-/** The first `YYYY-MM-DD` in a header value when it is a day on the calendar, else null (`9999-99-99` is none). */
+const monthNum = (word: string): number => MONTH_PREFIXES.indexOf(word.slice(0, 3).toLowerCase()) / 4 + 1;
+
+/** Formats `(year, month, day)` as `YYYY-MM-DD` when it is a real day on the calendar, else null. */
+function calendarDate(year: number, month: number, day: number): string | null {
+  const date =
+    year >= 1 && month >= 1 && month <= 12 && day >= 1 && day <= 31 ? new Date(Date.UTC(year, month - 1, day)) : null;
+  const real =
+    date !== null && date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  return real
+    ? `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`
+    : null;
+}
+
+/** First `YYYY-MM-DD` in a header value, else a word date (`24 Dec 2026`, `Dec 24, 2026`), else null. */
 function dateOf(value: string | undefined): string | null {
-  const match = value ? ISO_DATE.exec(value) : null;
-  if (!match) {
+  if (!value) {
     return null;
   }
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  const real = date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-  return real ? match[0] : null;
+  const iso = ISO_DATE.exec(value);
+  const dmy = iso ? null : WORD_DATE_DMY.exec(value);
+  const mdy = iso || dmy ? null : WORD_DATE_MDY.exec(value);
+  return iso
+    ? calendarDate(Number(iso[1]), Number(iso[2]), Number(iso[3]))
+    : dmy
+      ? calendarDate(Number(dmy[3]), monthNum(dmy[2]), Number(dmy[1]))
+      : mdy
+        ? calendarDate(Number(mdy[3]), monthNum(mdy[1]), Number(mdy[2]))
+        : null;
+}
+
+/**
+ * Day from a record file name (`D-1228-…`, `D-1216c-…`, 6/8-digit, `20xx-MM-DD`); any day past `refMs + 1d` is none.
+ * Known limitation: a file edited or cloned afresh a year later can take the later year.
+ */
+function dateFromName(name: string, refMs: number): string | null {
+  const m = FILE_DATE.exec(name);
+  if (!m) {
+    return null;
+  }
+  const cutoff = refMs + 86_400_000;
+  if (m[1] || m[4] || m[7]) {
+    const year = m[1] ? Number(m[1]) : m[4] ? Number(m[4]) : 2000 + Number(m[7]);
+    const month = Number(m[2] ?? m[5] ?? m[8]);
+    const day = Number(m[3] ?? m[6] ?? m[9]);
+    const iso = calendarDate(year, month, day);
+    return iso && Date.UTC(year, month - 1, day) <= cutoff ? iso : null;
+  }
+  const [month, day] = [Number(m[10]), Number(m[11])];
+  const startYear = new Date(cutoff).getUTCFullYear();
+  for (let year = startYear; year >= startYear - 1; year -= 1) {
+    const iso = calendarDate(year, month, day);
+    if (iso && Date.UTC(year, month - 1, day) <= cutoff) {
+      return iso;
+    }
+  }
+  return null;
 }
 
 /**
@@ -379,6 +433,8 @@ export function parseRecord(params: {
   file: string;
   name: string;
   text: string;
+  now?: number;
+  stats?: { mtimeMs: number };
 }): ParsedRecord | null {
   const { kind, division, file, name, text } = params;
   const id = recordIdOfFile(kind, name);
@@ -387,6 +443,10 @@ export function parseRecord(params: {
   }
   const header = readHeader(text);
   const fields = header.fields;
+  const refMs =
+    params.now ??
+    (params.stats && Number.isFinite(params.stats.mtimeMs) ? Math.min(Date.now(), params.stats.mtimeMs) : Date.now());
+  const dateField = kind === "task" ? (fields.get("raised") ?? fields.get("date")) : fields.get("date");
   const item: ParsedRecord = {
     id,
     kind,
@@ -394,7 +454,7 @@ export function parseRecord(params: {
     status: kind === "task" ? statusOf(fields.get("status")) : decisionStatus(header),
     owner: (kind === "task" ? fields.get("owner") : fields.get("decided by")) || null,
     division,
-    date: dateOf(kind === "task" ? (fields.get("raised") ?? fields.get("date")) : fields.get("date")),
+    date: dateOf(dateField) ?? dateFromName(name, refMs),
     summary: header.summary,
     file,
   };
@@ -419,6 +479,9 @@ export const RECORD_PATTERNS_FOR_TEST = {
   HEADER,
   RECORD_IDS,
   ISO_DATE,
+  WORD_DATE_DMY,
+  WORD_DATE_MDY,
+  FILE_DATE,
   STATUS_PHRASE,
   NOTHING,
   LINE_CHARS,

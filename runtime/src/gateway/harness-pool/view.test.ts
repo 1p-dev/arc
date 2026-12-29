@@ -1,6 +1,15 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import {
+  closeProvidersStore,
+  setProviderEnabled,
+  setProvidersDbPathForTests,
+  upsertProvider,
+} from "../../agents/providers/store.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
 import type { RoutingRule } from "../../config/types.model-routing.js";
 import { harnessPoolList, type HarnessPoolRecord } from "./list.js";
@@ -616,5 +625,166 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
     });
     expect(byId.get("anthropic:via:cliproxy:a2")?.planLabel).toBeUndefined();
     expect(byId.get("anthropic:via:cliproxy:a3")?.planLabel).toBe("Claude Free");
+  });
+
+  it("marks accounts of switched-off providers and routers across all pool providers and restores ready when turned back on", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "harness-view-provider-off-"));
+    setProvidersDbPathForTests(join(dir, "providers.db"));
+    try {
+      const mixedStore = (): AuthProfileStore =>
+        ({
+          version: 1,
+          profiles: {
+            "openai-codex:work": {
+              type: "oauth",
+              provider: "openai-codex",
+              access: "tok-codex",
+              refresh: "r",
+              expires: NOW + HOUR,
+              metadata: { displayName: "Work ChatGPT" },
+            },
+            "anthropic:work": {
+              type: "oauth",
+              provider: "anthropic",
+              access: "tok-anthropic",
+              refresh: "r",
+              expires: NOW + HOUR,
+              metadata: { displayName: "Work Claude" },
+            },
+            "anthropic:via:cliproxy:a1": {
+              type: "api_key",
+              provider: "anthropic",
+              key: "inert-router-key",
+              accountKind: "subscription",
+              display: { status: "active" },
+              via: {
+                adapter: "cliproxy",
+                connectionProfileId: "cliproxy:default",
+                prefix: "a1",
+                ref: "ref-a1",
+                label: "CLIProxyAPI",
+              },
+            },
+            "cliproxy:default": {
+              type: "api_key",
+              provider: "cliproxy",
+              key: "inert-conn-key",
+            },
+          },
+          order: {
+            "openai-codex": ["openai-codex:work"],
+            anthropic: ["anthropic:work", "anthropic:via:cliproxy:a1"],
+          },
+        }) as unknown as AuthProfileStore;
+
+      // Switch off ChatGPT (Codex's own provider) and CLIProxyAPI (a router holding a pool member).
+      upsertProvider({ id: "openai-codex", type: "openai-codex", enabled: false, discovery: false }, "operator");
+      upsertProvider({ id: "cliproxy", type: "cliproxy", enabled: false, discovery: false }, "operator");
+
+      const offView = await readHarnessPoolView(
+        "codex",
+        deps({ store: mixedStore, readRecord: () => ({ accounts: [], poolId: "default" }) }),
+      );
+      const offById = new Map((offView.readyAccounts ?? []).map((a) => [a.profileId, a]));
+      expect(offView.poolHasOwnAccounts).toBe(true);
+      expect(offById.get("openai-codex:work")).toMatchObject({
+        state: "provider-switched-off",
+        switchedOffProvider: "openai-codex",
+        phrase: "in_your_plan",
+        served: true,
+      });
+      expect(offById.get("anthropic:work")).toMatchObject({ state: "ready", phrase: "in_your_plan", served: false });
+      expect(offById.get("anthropic:via:cliproxy:a1")).toMatchObject({
+        state: "provider-switched-off",
+        switchedOffProvider: "cliproxy",
+        served: false,
+      });
+
+      // Switch ChatGPT back on and switch off Anthropic (not Codex's own provider): view counts all pool providers.
+      setProviderEnabled("openai-codex", true, "operator");
+      upsertProvider({ id: "anthropic", type: "anthropic", enabled: false, discovery: false }, "operator");
+      const mixedView = await readHarnessPoolView(
+        "codex",
+        deps({ store: mixedStore, readRecord: () => ({ accounts: [], poolId: "default" }) }),
+      );
+      const mixedById = new Map((mixedView.readyAccounts ?? []).map((a) => [a.profileId, a]));
+      expect(mixedById.get("openai-codex:work")).toMatchObject({ state: "ready", served: true });
+      expect(mixedById.get("anthropic:work")).toMatchObject({
+        state: "provider-switched-off",
+        switchedOffProvider: "anthropic",
+        served: false,
+      });
+
+      // Own account cooling beside another provider's ready account: resting row carries restingUntil + served: true
+      // and poolHasOwnAccounts stays true so the UI reads it as cooling and does not count or name the other provider.
+      setProviderEnabled("anthropic", true, "operator");
+      const coolingOwnStore = (): AuthProfileStore => ({
+        ...mixedStore(),
+        usageStats: { "openai-codex:work": { usageCooldownUntil: NOW + HOUR, usageCooldownReason: "5h-limit" } },
+      });
+      const coolingOwnView = await readHarnessPoolView(
+        "codex",
+        deps({ store: coolingOwnStore, readRecord: () => ({ accounts: [], poolId: "default" }) }),
+      );
+      expect(coolingOwnView.poolHasOwnAccounts).toBe(true);
+      expect(coolingOwnView.readyAccounts?.find((a) => a.profileId === "openai-codex:work")).toMatchObject({
+        state: "cooling",
+        restingUntil: NOW + HOUR,
+        reason: "5h-limit",
+        served: true,
+      });
+      expect(coolingOwnView.readyAccounts?.find((a) => a.profileId === "anthropic:work")).toMatchObject({
+        state: "ready",
+        served: false,
+      });
+
+      // Harness with no account of its own provider in the pool: poolHasOwnAccounts is falsy (counts every row as today).
+      const noOwnStore = (): AuthProfileStore =>
+        ({
+          version: 1,
+          profiles: { "anthropic:work": mixedStore().profiles["anthropic:work"] },
+        }) as unknown as AuthProfileStore;
+      const noOwnView = await readHarnessPoolView(
+        "codex",
+        deps({ store: noOwnStore, readRecord: () => ({ accounts: [], poolId: "default" }) }),
+      );
+      expect(noOwnView.poolHasOwnAccounts).toBeFalsy();
+      expect(noOwnView.readyAccounts?.find((a) => a.profileId === "anthropic:work")).toMatchObject({
+        state: "ready",
+        served: false,
+      });
+    } finally {
+      closeProvidersStore();
+      setProvidersDbPathForTests(null);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("marks a billing key that waits for the operator as needs-ok, and lists a resting plan with when it is back", async () => {
+    const mixedStore = (): AuthProfileStore =>
+      ({
+        version: 1,
+        profiles: {
+          "anthropic:work": oauth("Work Claude"),
+          "anthropic:api": { type: "api_key", provider: "anthropic", key: "inert-anthropic-key" },
+          "anthropic:waiting": { type: "api_key", provider: "anthropic", key: "inert-waiting-key" },
+        },
+        accountPlace: { "anthropic:api": "routable" },
+        usageStats: { "anthropic:work": { usageCooldownUntil: NOW + 3 * HOUR, usageCooldownReason: "5h-limit" } },
+      }) as unknown as AuthProfileStore;
+    const view = await readHarnessPoolView(
+      "claude",
+      deps({ store: mixedStore, readRecord: () => ({ accounts: [], poolId: "default" }) }),
+    );
+    const byId = new Map((view.readyAccounts ?? []).map((a) => [a.profileId, a]));
+    expect(byId.get("anthropic:work")).toMatchObject({
+      state: "cooling",
+      restingUntil: NOW + 3 * HOUR,
+      reason: "5h-limit",
+      phrase: "in_your_plan",
+      served: true,
+    });
+    expect(byId.get("anthropic:api")).toMatchObject({ state: "ready", phrase: "pay_per_use", canBill: true });
+    expect(byId.get("anthropic:waiting")).toMatchObject({ state: "needs-ok", phrase: "pay_per_use", canBill: true });
   });
 });

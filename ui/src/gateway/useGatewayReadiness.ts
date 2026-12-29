@@ -12,6 +12,10 @@ export interface GatewayReadiness {
   onboarded?: boolean | null;
   /** True while a parallel onboarding.status probe started by ReadinessProvider is in flight. */
   onboardingPending?: boolean;
+  /** True only when the signed-in owner/admin may open Restore before any AI account exists. */
+  canRestoreBeforeAccount?: boolean;
+  /** Newest full restore still awaiting restart or Go live while no AI account exists. */
+  pendingRestoreImportId?: string | null;
   /** Error message from the readiness check, if any. */
   error: string | null;
   /** Re-run the readiness check (e.g. after config.patch + reconnect). */
@@ -100,6 +104,13 @@ export function useGatewayReadiness(): GatewayReadiness {
     typeof initialHelloOnboarding?.onboarded === "boolean"
       ? initialHelloOnboarding.onboarded
       : null;
+  const seedCanRestoreBeforeAccount =
+    initialHelloOnboarding?.hasCredentials === false &&
+    initialHelloOnboarding?.canRestoreBeforeAccount === true;
+  const seedPendingRestoreImportId =
+    seedCanRestoreBeforeAccount && typeof initialHelloOnboarding?.pendingRestoreImportId === "string"
+      ? initialHelloOnboarding.pendingRestoreImportId
+      : null;
   const [loading, setLoading] = useState(seedHasModels !== null ? false : true);
   const [hasModels, setHasModels] = useState<boolean | null>(seedHasModels);
   const [hasPlugin, setHasPlugin] = useState<boolean | null>(
@@ -107,6 +118,8 @@ export function useGatewayReadiness(): GatewayReadiness {
   );
   const [onboarded, setOnboarded] = useState<boolean | null>(seedOnboarded);
   const [onboardingPending, setOnboardingPending] = useState(false);
+  const [canRestoreBeforeAccount, setCanRestoreBeforeAccount] = useState(seedCanRestoreBeforeAccount);
+  const [pendingRestoreImportId, setPendingRestoreImportId] = useState<string | null>(seedPendingRestoreImportId);
   const [error, setError] = useState<string | null>(null);
 
   // Derive readiness from hello-ok's snapshot.onboarding at render time so
@@ -126,6 +139,14 @@ export function useGatewayReadiness(): GatewayReadiness {
     setAppliedOnboardingKey(helloOnboardingKey);
     setHasModels(helloOnboarding.hasCredentials);
     setOnboarded(helloOnboarding.onboarded);
+    const nextCanRestore =
+      helloOnboarding.hasCredentials === false && helloOnboarding.canRestoreBeforeAccount === true;
+    setCanRestoreBeforeAccount(nextCanRestore);
+    setPendingRestoreImportId(
+      nextCanRestore && typeof helloOnboarding.pendingRestoreImportId === "string"
+        ? helloOnboarding.pendingRestoreImportId
+        : null,
+    );
     setHasPlugin((gw.features?.methods ?? []).includes("job.list"));
     setOnboardingPending(false);
     setLoading(false);
@@ -181,7 +202,11 @@ export function useGatewayReadiness(): GatewayReadiness {
       }
 
       if (res.ok) {
-        const payload = res.payload as { hasCredentials?: boolean };
+        const payload = res.payload as {
+          hasCredentials?: boolean;
+          canRestoreBeforeAccount?: boolean;
+          pendingRestoreImportId?: string;
+        };
         const result = payload?.hasCredentials === true;
         console.debug("[useGatewayReadiness] onboard.status ok", {
           id,
@@ -189,6 +214,13 @@ export function useGatewayReadiness(): GatewayReadiness {
           hasCredentials: result,
         });
         setHasModels(result);
+        const nextCanRestore = !result && payload?.canRestoreBeforeAccount === true;
+        setCanRestoreBeforeAccount(nextCanRestore);
+        setPendingRestoreImportId(
+          nextCanRestore && typeof payload?.pendingRestoreImportId === "string"
+            ? payload.pendingRestoreImportId
+            : null,
+        );
         saveReadinessCache(result, pluginDetected);
       } else {
         // onboard.status not available (plugin not loaded yet?) -- keep
@@ -256,6 +288,7 @@ export function useGatewayReadiness(): GatewayReadiness {
   const forceSetup = useCallback(() => {
     try { localStorage.removeItem(READINESS_CACHE_KEY); } catch { /* best-effort */ }
     setHasModels(false);
+    setPendingRestoreImportId(null);
   }, []);
 
   // When blocked on the first-run provider gate (`hasModels === false`), a hosted
@@ -276,5 +309,16 @@ export function useGatewayReadiness(): GatewayReadiness {
     });
   }, [status, hasModels, gw, runLiveOnboardCheck]);
 
-  return { loading, hasModels, hasPlugin, onboarded, onboardingPending, error, recheck, forceSetup };
+  return {
+    loading,
+    hasModels,
+    hasPlugin,
+    onboarded,
+    onboardingPending,
+    canRestoreBeforeAccount,
+    pendingRestoreImportId,
+    error,
+    recheck,
+    forceSetup,
+  };
 }

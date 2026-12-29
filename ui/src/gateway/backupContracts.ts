@@ -128,6 +128,8 @@ export type ManifestProject = {
   };
   icon?: string | null;
   isDefault: boolean;
+  /** Whether the project was pinned on the source instance; absent only in older backups. */
+  isPinned?: boolean;
   /** The parent project's id in the source instance; absent or null for a top-level project. */
   parentSourceId?: string | null;
   /** Optional account pool IDs allowed for this project; absent allows only `defaultPoolId`, or Default Pool without one. */
@@ -349,12 +351,12 @@ export type FreshCheckResult =
 
 export type HeldItem =
   | { kind: "channelAccount"; channel: string; accountId: string }
-  | { kind: "scheduledTask"; id: string }
-  | { kind: "flowTrigger"; flowId: string; subscriptionIds: string[] }
-  | { kind: "webhook"; id: string }
-  | { kind: "phoneLine"; id: string }
+  | { kind: "scheduledTask"; id: string; name?: string }
+  | { kind: "flowTrigger"; flowId: string; name?: string; subscriptionIds: string[] }
+  | { kind: "webhook"; id: string; name?: string }
+  | { kind: "phoneLine"; id: string; name?: string }
   | { kind: "hooks"; flags: Array<"enabled" | "internal.enabled"> }
-  | { kind: "hostedApp"; id: string }
+  | { kind: "hostedApp"; id: string; name?: string }
   | { kind: "installedCode"; store: "plugins" | "hooks"; name: string; workspaceId?: string }
   | { kind: "secretProvider"; name: string }
   | { kind: "a2aGrant"; grantId: string };
@@ -364,6 +366,7 @@ export interface RestoreHold {
   createdAt: string;
   items: HeldItem[];
   releasedAt: string | null;
+  failed?: string[];
 }
 
 export type FinishChecklistKind =
@@ -751,6 +754,29 @@ export interface ImportExistingProject {
   defaultWorkspaceName?: string;
 }
 
+export interface RestoreItemNameGroup {
+  names: string[];
+  total: number;
+}
+
+export interface RestoreUnrestoredItem {
+  name: string;
+  problem?: PreviewItemProblemCode;
+}
+
+export interface RestoreUnrestoredGroup {
+  items: RestoreUnrestoredItem[];
+  total: number;
+}
+
+export interface FullRestoreLeftOut {
+  engram: RestoreItemNameGroup;
+  collidingChats?: RestoreItemNameGroup;
+  alreadyHere: RestoreItemNameGroup;
+  missingDep: RestoreItemNameGroup;
+  other: RestoreUnrestoredGroup;
+}
+
 export interface ImportStatusResponse {
   importId: string;
   status: ImportStatusV7;
@@ -774,6 +800,8 @@ export interface ImportStatusResponse {
   stoppedRestoreLeft?: StoppedRestoreLeft;
   /** Set when an agent started this full restore, it stopped, and `stoppedRestoreLeft` is absent: that chat can try again, while the page's stricter fresh check counts the chat itself. */
   tryAgainInChat?: true;
+  /** Every non-instance item a full restore did not restore, grouped by why (empty groups when every item came in; absent on merges and older records). */
+  notRestored?: FullRestoreLeftOut;
 }
 
 /**

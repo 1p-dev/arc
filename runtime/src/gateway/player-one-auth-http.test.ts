@@ -8,10 +8,12 @@ import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_ROLE_MAX_LENGTH, AUTH_USERNAME_MAX_LENGTH } from "../infra/auth-users.js";
+import { resolveCanonicalGatewayDeviceIdentity } from "../infra/canonical-gateway-device.js";
 import { verifyDeviceBootstrapToken } from "../infra/device-bootstrap.js";
 import { deriveCodeChallenge } from "../infra/device-code.js";
 import {
   approveDevicePairing,
+  markDevicePairingConnected,
   removePairedDevice,
   requestDevicePairing,
   revokeDeviceToken,
@@ -1502,13 +1504,23 @@ describe("device sign-in endpoints", () => {
       userId: "seed-user",
     });
 
-    // The renewal key mints tokens for that phone alone too.
+    // Even before phone-1 finishes pairing, first-connect renewal works within the initial window
+    // and stays strictly bound to phone-1; once paired, renewal continues until Revoke ends it.
+    const renewedBeforePair = parseJson(await companionBootstrap(handler, signedIn.companionKey)) as {
+      bootstrapToken: string;
+    };
+    expect(await pairs(renewedBeforePair.bootstrapToken, "phone-2", "operator")).toEqual(refused);
+    expect(await pairs(renewedBeforePair.bootstrapToken, "phone-1", "operator")).toEqual({
+      ok: true,
+      userId: "seed-user",
+    });
+
+    await pairDevice("phone-1");
+    clock += 60 * 60 * 1000;
     const renewed = parseJson(await companionBootstrap(handler, signedIn.companionKey)) as { bootstrapToken: string };
     expect(await pairs(renewed.bootstrapToken, "phone-2", "operator")).toEqual(refused);
     expect(await pairs(renewed.bootstrapToken, "phone-1", "operator")).toEqual({ ok: true, userId: "seed-user" });
 
-    // Revoke on the phone takes its renewal key with it.
-    await pairDevice("phone-1");
     const revoked = await dispatch(handler, {
       method: "POST",
       path: "/api/devices/phone-1/revoke",
@@ -1660,6 +1672,49 @@ describe("device sign-in endpoints", () => {
       body: { ...approval, platform: "browser", redirectUri: "https://instance.example/connect-device" },
     });
     expect(refused.status).toBe(400);
+  });
+
+  it("accepts loopback redirects only for desktop platforms and keeps loopback self-returns", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+
+    for (const platform of ["browser", "ios", "android"]) {
+      for (const redirectUri of ["http://127.0.0.1:53125/callback", "http://localhost:53125/callback"]) {
+        const refused = await dispatch(handler, {
+          method: "POST",
+          path: "/api/auth/device-code",
+          headers: { authorization: `Bearer ${sessionToken}`, origin: "https://instance.example" },
+          body: { ...approval, platform, redirectUri },
+        });
+        expect(refused.status, `${platform} -> ${redirectUri}`).toBe(400);
+        expect(parseJson(refused)).toEqual({ error: "Invalid request" });
+      }
+    }
+
+    // A local instance on loopback still admits the browser extension returning to its own /connect-device page,
+    // and refuses other loopback ports or paths on that host.
+    const localHeaders = { authorization: `Bearer ${sessionToken}`, origin: "http://localhost:18789" };
+    const selfReturn = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code",
+      headers: localHeaders,
+      body: { ...extensionApproval, redirectUri: "http://localhost:18789/connect-device" },
+    });
+    expect(selfReturn.status).toBe(200);
+    for (const redirectUri of [
+      "http://127.0.0.1:53125/callback",
+      "http://localhost:18789/callback",
+      "http://127.0.0.1:18789/connect-device",
+    ]) {
+      const refused = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-code",
+        headers: localHeaders,
+        body: { ...extensionApproval, redirectUri },
+      });
+      expect(refused.status, redirectUri).toBe(400);
+    }
   });
 
   it("mints nothing for a redirect that is not the companion's own loopback", async () => {
@@ -1845,6 +1900,210 @@ describe("device sign-in endpoints", () => {
     }
   });
 
+  it("refuses device-code routes for a revoked device, ends its session, and leaves codes untouched", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+
+    for (const deviceId of [
+      "revoked-issue",
+      "token-revoked-issue",
+      "revoked-status",
+      "revoked-decide",
+      "revoked-withdraw",
+      "healthy-browser",
+    ]) {
+      const pending = await requestDevicePairing(
+        { deviceId, publicKey: `pub-${deviceId}`, role: "operator", scopes: ["operator.admin"] },
+        baseDir,
+      );
+      await approveDevicePairing(pending.request.requestId, baseDir);
+    }
+
+    const revokedIssue = await service.login("admin", "admin-password", "revoked-issue");
+    const tokenRevokedIssue = await service.login("admin", "admin-password", "token-revoked-issue");
+    const revokedStatus = await service.login("admin", "admin-password", "revoked-status");
+    const revokedDecide = await service.login("admin", "admin-password", "revoked-decide");
+    const revokedWithdraw = await service.login("admin", "admin-password", "revoked-withdraw");
+    const healthy = await service.login("admin", "admin-password", "healthy-browser");
+    const unbound = await service.login("admin", "admin-password");
+    expect(revokedIssue && tokenRevokedIssue && revokedStatus && revokedDecide && revokedWithdraw).toBeTruthy();
+    expect(healthy && unbound).toBeTruthy();
+
+    // Mint and claim a QR code from the healthy browser so status/decide/withdraw have a live target.
+    const qrIssued = await requestCode(handler, healthy!.token, phoneApproval);
+    expect(qrIssued.status).toBe(200);
+    const { code: qrCode } = parseJson(qrIssued) as { code: string };
+    const claimed = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code: qrCode, codeVerifier: VERIFIER, deviceId: "phone-1", deviceName: "Alex's iPhone" },
+    });
+    expect(claimed.status).toBe(202);
+
+    // Denylist devices directly in the pairing store.
+    await removePairedDevice("revoked-issue", baseDir, { revoke: true });
+    await revokeDeviceToken({ deviceId: "token-revoked-issue", role: "operator", baseDir });
+    await removePairedDevice("revoked-status", baseDir, { revoke: true });
+    await removePairedDevice("revoked-decide", baseDir, { revoke: true });
+    await removePairedDevice("revoked-withdraw", baseDir, { revoke: true });
+
+    // Issuing a device code is refused 401 for both removed and token-revoked devices, and ends each session.
+    for (const session of [revokedIssue!, tokenRevokedIssue!]) {
+      const res = await requestCode(handler, session.token);
+      expect(res.status).toBe(401);
+      expect(res.body).toBe("");
+      expect(service.validateToken(session.token)).toBeNull();
+    }
+    expect(Object.keys(storedCodes())).toEqual([qrCode]);
+
+    // Status, decide, and withdraw are also refused 401 and end each revoked device's session without altering the QR code.
+    const routes: Array<{ path: string; token: string; body: Record<string, unknown> }> = [
+      { path: "/api/auth/device-code/status", token: revokedStatus!.token, body: { code: qrCode } },
+      { path: "/api/auth/device-code/decide", token: revokedDecide!.token, body: { code: qrCode, approve: true } },
+      { path: "/api/auth/device-code/withdraw", token: revokedWithdraw!.token, body: { code: qrCode } },
+    ];
+    for (const check of routes) {
+      const res = await dispatch(handler, {
+        method: "POST",
+        path: check.path,
+        headers: { authorization: `Bearer ${check.token}` },
+        body: check.body,
+      });
+      expect(res.status, check.path).toBe(401);
+      expect(res.body, check.path).toBe("");
+      expect(service.validateToken(check.token), check.path).toBeNull();
+    }
+
+    // The QR code is still waiting for a real decision from the healthy browser, and an unbound session still issues codes.
+    const status = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code/status",
+      headers: { authorization: `Bearer ${healthy!.token}` },
+      body: { code: qrCode },
+    });
+    expect(status.status).toBe(200);
+    expect(parseJson(status)).toMatchObject({ state: "claimed", deviceName: "Alex's iPhone" });
+    expect((await requestCode(handler, unbound!.token)).status).toBe(200);
+  });
+
+  it("refuses /api/auth/me, admin user/device routes, and /internal/validate-token for revoked devices", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service, allowInternal: true, internalSecret: "internal-secret" });
+
+    const targetUser = await service.createUser("alice", "alice-password", "user");
+    expect(targetUser).toBeTruthy();
+
+    for (const deviceId of [
+      "revoked-me",
+      "revoked-device-revoke",
+      "revoked-users-get",
+      "revoked-users-create",
+      "revoked-users-update",
+      "revoked-users-delete",
+      "revoked-internal",
+      "healthy-admin",
+    ]) {
+      const pending = await requestDevicePairing(
+        { deviceId, publicKey: `pub-${deviceId}`, role: "operator", scopes: ["operator.admin"] },
+        baseDir,
+      );
+      await approveDevicePairing(pending.request.requestId, baseDir);
+    }
+
+    const revokedMe = await service.login("admin", "admin-password", "revoked-me");
+    const revokedDevRevoke = await service.login("admin", "admin-password", "revoked-device-revoke");
+    const revokedUsersGet = await service.login("admin", "admin-password", "revoked-users-get");
+    const revokedUsersCreate = await service.login("admin", "admin-password", "revoked-users-create");
+    const revokedUsersUpdate = await service.login("admin", "admin-password", "revoked-users-update");
+    const revokedUsersDelete = await service.login("admin", "admin-password", "revoked-users-delete");
+    const revokedInternal = await service.login("admin", "admin-password", "revoked-internal");
+    const healthyAdmin = await service.login("admin", "admin-password", "healthy-admin");
+    expect(revokedMe && revokedDevRevoke && revokedUsersGet && revokedUsersCreate).toBeTruthy();
+    expect(revokedUsersUpdate && revokedUsersDelete && revokedInternal && healthyAdmin).toBeTruthy();
+
+    for (const deviceId of [
+      "revoked-me",
+      "revoked-device-revoke",
+      "revoked-users-get",
+      "revoked-users-create",
+      "revoked-users-update",
+      "revoked-users-delete",
+      "revoked-internal",
+    ]) {
+      await removePairedDevice(deviceId, baseDir, { revoke: true });
+    }
+
+    const meRes = await dispatch(handler, {
+      method: "GET",
+      path: "/api/auth/me",
+      headers: { authorization: `Bearer ${revokedMe!.token}` },
+    });
+    expect(meRes.status).toBe(401);
+    expect(service.validateToken(revokedMe!.token)).toBeNull();
+
+    const revokeRes = await dispatch(handler, {
+      method: "POST",
+      path: "/api/devices/healthy-admin/revoke",
+      headers: { authorization: `Bearer ${revokedDevRevoke!.token}` },
+    });
+    expect(revokeRes.status).toBe(401);
+    expect(service.validateToken(revokedDevRevoke!.token)).toBeNull();
+    expect(service.validateToken(healthyAdmin!.token)?.id).toBe("seed-user");
+
+    const userChecks: Array<{ method: string; path: string; token: string; body?: Record<string, unknown> }> = [
+      { method: "GET", path: "/api/users", token: revokedUsersGet!.token },
+      {
+        method: "POST",
+        path: "/api/users",
+        token: revokedUsersCreate!.token,
+        body: { username: "other", password: "other-password", role: "admin" },
+      },
+      {
+        method: "PUT",
+        path: `/api/users/${targetUser!.id}`,
+        token: revokedUsersUpdate!.token,
+        body: { role: "admin" },
+      },
+      { method: "DELETE", path: `/api/users/${targetUser!.id}`, token: revokedUsersDelete!.token },
+    ];
+    for (const check of userChecks) {
+      const res = await dispatch(handler, {
+        method: check.method,
+        path: check.path,
+        headers: { authorization: `Bearer ${check.token}` },
+        body: check.body,
+      });
+      expect(res.status, `${check.method} ${check.path}`).toBe(403);
+      expect(service.validateToken(check.token), `${check.method} ${check.path}`).toBeNull();
+    }
+    expect(service.getUserByUsername("other")).toBeNull();
+    expect(service.getUser(targetUser!.id)?.role).toBe("user");
+
+    const internalRes = await dispatch(handler, {
+      method: "POST",
+      path: "/internal/validate-token",
+      headers: { "x-internal-secret": "internal-secret" },
+      body: { token: revokedInternal!.token },
+    });
+    expect(internalRes.status).toBe(200);
+    expect(parseJson(internalRes)).toEqual({ valid: false });
+    expect(service.validateToken(revokedInternal!.token)).toBeNull();
+
+    // Healthy admin session still works on all of these routes.
+    const healthyMe = await dispatch(handler, {
+      method: "GET",
+      path: "/api/auth/me",
+      headers: { authorization: `Bearer ${healthyAdmin!.token}` },
+    });
+    expect(healthyMe.status).toBe(200);
+    const healthyUsers = await dispatch(handler, {
+      method: "GET",
+      path: "/api/users",
+      headers: { authorization: `Bearer ${healthyAdmin!.token}` },
+    });
+    expect(healthyUsers.status).toBe(200);
+  });
+
   /**
    * The companion renewal key: the standing authority a signed-in companion
    * keeps once both single-use bootstrap tokens from the exchange are gone.
@@ -1917,41 +2176,233 @@ describe("device sign-in endpoints", () => {
   });
 
   /**
-   * The exchange mints a key for any device id the caller names, before that
-   * device has connected. A key for an id nobody pairs must not mint operator
-   * bootstraps for ever, invisibly: it renews for a day after it was made, for
-   * someone who signed in and came back later that day, and after that the
-   * pairing has to exist.
+   * The exchange mints a key for the companion's device id before that device
+   * has connected. Desktop apps and phone apps can mint an operator bootstrap
+   * immediately while pairing settles, so an unpaired device renews within ten
+   * minutes (`COMPANION_KEY_UNPAIRED_GRACE_MS`) and is refused after that.
    */
-  it("renews a key for a device that has not paired yet, for a day after the key was made", async () => {
+  it("renews an unpaired key within ten minutes for desktop, extension, and phone flows", async () => {
     const service = await createDeviceCodeService();
     const handler = createPlayerOneAuthHttpHandler({ service });
-    const key = await signInCompanion(handler, "sidekick-device-1", { pair: false });
+    const sessionToken = await signIn(handler);
 
-    // Past the ten minutes a bootstrap token lives, which is the case of a
-    // connection that signed in and has not paired: it mints a node bootstrap
-    // from its key (the browser extension does) or an operator one.
-    clock += 60 * 60 * 1000;
-    expect((await companionBootstrap(handler, key, { role: "node" })).status).toBe(200);
-    clock += 22 * 60 * 60 * 1000 + 59 * 60 * 1000 + 59 * 1000;
-    expect((await companionBootstrap(handler, key)).status).toBe(200);
+    // Desktop app (macOS / Windows): immediately requests operator bootstrap before the node pairs,
+    // then pairs the node and continues renewing well past the initial ten-minute window.
+    for (const platform of ["macos", "windows"]) {
+      const { code } = parseJson(
+        await requestCode(handler, sessionToken, {
+          ...approval,
+          platform,
+          redirectUri: "http://127.0.0.1:53125/callback",
+        }),
+      ) as { code: string };
+      const exchanged = parseJson(
+        await dispatch(handler, {
+          method: "POST",
+          path: "/api/auth/device-exchange",
+          body: { code, codeVerifier: VERIFIER, deviceId: `${platform}-node-1` },
+        }),
+      ) as { companionKey: string };
+      expect((await companionBootstrap(handler, exchanged.companionKey)).status, platform).toBe(200);
+      expect((await companionBootstrap(handler, exchanged.companionKey, { role: "node" })).status, platform).toBe(200);
+      await pairDevice(`${platform}-node-1`);
+      // Sign in again while paired, and after self-unpair (unpaired again), both renew immediately.
+      const again = parseJson(
+        await requestCode(handler, sessionToken, {
+          ...approval,
+          platform,
+          redirectUri: "http://127.0.0.1:53125/callback",
+        }),
+      ) as { code: string };
+      const reExchanged = parseJson(
+        await dispatch(handler, {
+          method: "POST",
+          path: "/api/auth/device-exchange",
+          body: { code: again.code, codeVerifier: VERIFIER, deviceId: `${platform}-node-1` },
+        }),
+      ) as { companionKey: string };
+      expect((await companionBootstrap(handler, reExchanged.companionKey)).status, `${platform} re-sign-in`).toBe(200);
+      await removePairedDevice(`${platform}-node-1`, baseDir, { revoke: false });
+      const afterUnpair = parseJson(
+        await requestCode(handler, sessionToken, {
+          ...approval,
+          platform,
+          redirectUri: "http://127.0.0.1:53125/callback",
+        }),
+      ) as { code: string };
+      const unpairExchanged = parseJson(
+        await dispatch(handler, {
+          method: "POST",
+          path: "/api/auth/device-exchange",
+          body: { code: afterUnpair.code, codeVerifier: VERIFIER, deviceId: `${platform}-node-1` },
+        }),
+      ) as { companionKey: string };
+      const afterUnpairRes = await companionBootstrap(handler, unpairExchanged.companionKey);
+      expect(afterUnpairRes.status, `${platform} after unpair`).toBe(200);
+    }
+
+    // Browser extension: self-return sign-in renews operator and node while node pairing settles.
+    const extIssued = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code",
+      headers: { authorization: `Bearer ${sessionToken}`, origin: "https://instance.example" },
+      body: { ...extensionApproval, redirectUri: "https://instance.example/connect-device" },
+    });
+    const { code: extCode } = parseJson(extIssued) as { code: string };
+    const extExchanged = parseJson(
+      await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-exchange",
+        body: { code: extCode, codeVerifier: VERIFIER, deviceId: "ext-node-1" },
+      }),
+    ) as { companionKey: string };
+    expect((await companionBootstrap(handler, extExchanged.companionKey)).status).toBe(200);
+    await pairDevice("ext-node-1");
+
+    // Phone browser redirect (iOS / Android): pairs as an operator app (never node), supports
+    // unpaired first-connect fallback renewal, and continues renewing once paired.
+    for (const [platform, clientId] of [
+      ["ios", "player-one-ios"],
+      ["android", "player-one-android"],
+    ] as const) {
+      const { code } = parseJson(
+        await requestCode(handler, sessionToken, {
+          ...approval,
+          platform,
+          redirectUri: "https://1p.dev/sidekick-app/connect",
+        }),
+      ) as { code: string };
+      const exchanged = parseJson(
+        await dispatch(handler, {
+          method: "POST",
+          path: "/api/auth/device-exchange",
+          body: { code, codeVerifier: VERIFIER, deviceId: `${platform}-phone-1` },
+        }),
+      ) as { companionKey: string };
+      expect((await companionBootstrap(handler, exchanged.companionKey)).status, platform).toBe(200);
+      const pending = await requestDevicePairing(
+        {
+          deviceId: `${platform}-phone-1`,
+          publicKey: `${platform}-phone-1-key`,
+          clientId,
+          role: "operator",
+          scopes: [...PLAYER_ONE_AUTH_BOOTSTRAP_SCOPES],
+        },
+        baseDir,
+      );
+      await approveDevicePairing(pending.request.requestId, baseDir);
+      clock += 60 * 60 * 1000;
+      expect((await companionBootstrap(handler, exchanged.companionKey)).status, `${platform} paired`).toBe(200);
+    }
   });
 
-  it("refuses a key for a device nobody ever paired from a day on", async () => {
+  it("refuses a key for a device nobody ever paired from ten minutes on", async () => {
     const service = await createDeviceCodeService();
     const handler = createPlayerOneAuthHttpHandler({ service });
     const key = await signInCompanion(handler, "an-id-nobody-pairs", { pair: false });
 
-    clock += 24 * 60 * 60 * 1000 - 1;
+    clock += 10 * 60 * 1000 - 1;
     expect((await companionBootstrap(handler, key)).status).toBe(200);
+    expect((await companionBootstrap(handler, key, { role: "node" })).status).toBe(200);
     clock += 1;
     const refused = await companionBootstrap(handler, key);
     expect(refused.status).toBe(401);
     expect(refused.body).toBe("");
-    // Not for either role, and not a week later.
+    // Not for either role, and not a day later.
     expect((await companionBootstrap(handler, key, { role: "node" })).status).toBe(401);
-    clock += 7 * 24 * 60 * 60 * 1000;
+    clock += 24 * 60 * 60 * 1000;
     expect((await companionBootstrap(handler, key)).status).toBe(401);
+    expect((await companionBootstrap(handler, key, { role: "node" })).status).toBe(401);
+  });
+
+  it("binds node bootstrap tokens from device-exchange and companion/bootstrap to the device id", async () => {
+    const service = await createPlayerOneAuthService({
+      seedUsername: "admin",
+      seedPassword: "admin-password",
+      gatewayUrl: "wss://gateway.example.test",
+      deviceBootstrapBaseDir: baseDir,
+      now: () => clock,
+    });
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const { code } = parseJson(await requestCode(handler, sessionToken)) as { code: string };
+
+    const exchanged = parseJson(
+      await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-exchange",
+        body: { code, codeVerifier: VERIFIER, deviceId: "companion-node-1" },
+      }),
+    ) as { bootstrapToken: string; operatorBootstrapToken: string; companionKey: string };
+
+    const pairs = (token: string, deviceId: string, role: "node" | "operator") =>
+      verifyDeviceBootstrapToken({
+        token,
+        deviceId,
+        publicKey: `${deviceId}-public-key`,
+        role,
+        scopes: role === "node" ? [] : [...PLAYER_ONE_AUTH_BOOTSTRAP_SCOPES],
+        baseDir,
+      });
+
+    const refused = { ok: false, reason: "bootstrap_token_invalid" };
+    const paired = { ok: true, userId: "seed-user" };
+
+    // The node bootstrap pairs companion-node-1 and no other device; the operator bootstrap still seeds a separate chat window.
+    expect(await pairs(exchanged.bootstrapToken, "other-node", "node")).toEqual(refused);
+    expect(await pairs(exchanged.bootstrapToken, "companion-node-1", "node")).toEqual(paired);
+    expect(await pairs(exchanged.operatorBootstrapToken, "chat-window-1", "operator")).toEqual(paired);
+
+    // Renewing role: "node" via companion/bootstrap also binds the token to companion-node-1.
+    const renewedNode = parseJson(await companionBootstrap(handler, exchanged.companionKey, { role: "node" })) as {
+      bootstrapToken: string;
+    };
+    expect(await pairs(renewedNode.bootstrapToken, "other-node", "node")).toEqual(refused);
+    expect(await pairs(renewedNode.bootstrapToken, "companion-node-1", "node")).toEqual(paired);
+  });
+
+  it("mints no companion renewal key for reserved, non-companion, or other-user paired device ids", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+
+    const canonical = resolveCanonicalGatewayDeviceIdentity(baseDir);
+    const browserPending = await requestDevicePairing(
+      {
+        deviceId: "operator-browser-1",
+        publicKey: "operator-browser-1-key",
+        clientId: "player-one-control-ui",
+        role: "operator",
+        scopes: ["operator.admin"],
+      },
+      baseDir,
+    );
+    await approveDevicePairing(browserPending.request.requestId, baseDir);
+    await markDevicePairingConnected("operator-browser-1", undefined, baseDir, { signedInUserId: "seed-user" });
+
+    const bob = await service.createUser("bob", "bob-password", "user");
+    const bobPending = await requestDevicePairing(
+      { deviceId: "bob-node-1", publicKey: "bob-node-1-key", role: "node", scopes: [] },
+      baseDir,
+    );
+    await approveDevicePairing(bobPending.request.requestId, baseDir);
+    await markDevicePairingConnected("bob-node-1", undefined, baseDir, { signedInUserId: bob!.id });
+    const bobKey = await service.issueCompanionKey({ userId: bob!.id, deviceId: "bob-node-1" });
+    expect(bobKey).toBeTruthy();
+
+    for (const deviceId of [canonical.deviceId, "operator-browser-1", "bob-node-1"]) {
+      const { code } = parseJson(await requestCode(handler, sessionToken)) as { code: string };
+      const exchanged = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-exchange",
+        body: { code, codeVerifier: VERIFIER, deviceId },
+      });
+      expect(exchanged.status, deviceId).toBe(200);
+      expect(parseJson(exchanged), deviceId).not.toHaveProperty("companionKey");
+    }
+
+    // Bob's existing renewal key on his paired device was not overwritten.
+    expect((await companionBootstrap(handler, bobKey)).status).toBe(200);
   });
 
   it("keeps renewing a key for a device that is paired, however old the key", async () => {

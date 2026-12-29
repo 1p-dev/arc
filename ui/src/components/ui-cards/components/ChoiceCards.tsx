@@ -71,6 +71,11 @@ export type ChoiceCardsProps = {
    */
   children?: React.ReactNode;
   /**
+   * Set by the host when those children are only links and buttons (the canon's `childrenOnlyControls`): each is then
+   * drawn under the option's own fields, not in their place.
+   */
+  controlsOnly?: boolean;
+  /**
    * The rendered row detail (DECISIONS 67, the canon's `detail`), one per option in the options' order: the picked row's
    * unfolds under its words (the demo's places: a place's hours, its Menu, Map and Call) and folds away when another row
    * is picked, the picked one is pressed again, or the card is answered (DECISIONS 69, as the demo folds it; a reopened
@@ -171,7 +176,8 @@ let serial = 0;
  * the title, where the corner badge ran over long ones, nor over the overline, which shares its line and wraps
  * before it. With a row template child each option draws its slot of it
  * instead of its own fields (the flights grid); a key or a click on a control
- * inside a slot (a Fare rules toggle, a link) stays that control's.
+ * inside a slot (a Fare rules toggle, a link) stays that control's. A slot that
+ * is only a link or a button goes under the option's own fields instead.
  */
 /** A price that opens with its figure ("£5 a month", "£15/month"): the figure, then what follows it. */
 const PRICE_FIGURE = /^\s*([£$€¥]?\s?\d[\d.,]*)(\s.*|\/.*)$/;
@@ -197,7 +203,7 @@ function Price({ text }: { text: string }) {
 }
 
 export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
-  const { id, label, variant, columns, action, chooseLabel, prompt, min, max, autoSubmit, layout, answered, sending, busy, readOnly, density, weight } = props;
+  const { id, label, variant, columns, action, chooseLabel, prompt, min, max, autoSubmit, layout, answered, sending, busy, readOnly, density, weight, controlsOnly } = props;
   const multiple = variant === "multipleSelection";
   const underColumns = layout === "columns";
   // A one-tap question, or a button under each column, answers on the pick and draws no footer; a multi-pick, or a
@@ -343,6 +349,9 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
         {options.map((o, index) => {
           const selected = sel.includes(o.value);
           const slot = slots[index];
+          // A link or a button alone says nothing of the option, so it goes under the option's fields.
+          const replaces = slot !== undefined && !controlsOnly;
+          const under = slot !== undefined && controlsOnly ? <span className="uc-choice-slot">{slot}</span> : null;
           const b = bind(o.value);
           // Once the answer is shown: the right option ticked, a wrong pick crossed, the rest muted (DECISIONS 88).
           const verdict = shown ? verdictOf(o.value) : undefined;
@@ -399,7 +408,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                 onKeyDown={b.onKeyDown}
                 onFocus={b.onFocus}
               />
-              {slot !== undefined ? (
+              {replaces ? (
                 <>
                   {multiple && rows ? (
                     <span className="uc-choice-tick uc-round" aria-hidden="true">
@@ -425,6 +434,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                     </span>
                     {o.meta ? <span className="uc-choice-meta">{o.meta}</span> : null}
                     {o.description ? <span className="uc-choice-desc">{o.description}</span> : null}
+                    {under}
                     {details[index] !== undefined ? <RowDetail open={opened === o.value} hold={settled}>{details[index]}</RowDetail> : null}
                   </span>
                   {o.price ? <Price text={o.price} /> : null}
@@ -455,6 +465,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                   {o.price ? <Price text={o.price} /> : null}
                   {o.description ? <span className="uc-choice-desc">{o.description}</span> : null}
                   {pictured && badge ? <span className="uc-choice-meta">{badge}</span> : null}
+                  {under}
                   {mark}
                 </>
               )}

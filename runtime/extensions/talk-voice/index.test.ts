@@ -139,17 +139,20 @@ describe("talk-voice plugin", () => {
 
     const result = await command.handler(createCommandContext("set Claudia"));
 
-    expect(runtime.config.writeConfigFile).toHaveBeenCalledWith({
-      talk: {
-        provider: "elevenlabs",
-        providers: {
-          elevenlabs: {
-            voiceId: "voice-a",
+    expect(runtime.config.writeConfigFile).toHaveBeenCalledWith(
+      {
+        talk: {
+          provider: "elevenlabs",
+          providers: {
+            elevenlabs: {
+              voiceId: "voice-a",
+            },
           },
+          voiceId: "voice-a",
         },
-        voiceId: "voice-a",
       },
-    });
+      { writerLabel: "extension/talk-voice.set" },
+    );
     expect(result).toEqual({
       text: "✅ ElevenLabs Talk voice set to Claudia\nvoice-a",
     });
@@ -168,16 +171,19 @@ describe("talk-voice plugin", () => {
 
     await command.handler(createCommandContext("set Ava"));
 
-    expect(runtime.config.writeConfigFile).toHaveBeenCalledWith({
-      talk: {
-        provider: "microsoft",
-        providers: {
-          microsoft: {
-            voiceId: "en-US-AvaNeural",
+    expect(runtime.config.writeConfigFile).toHaveBeenCalledWith(
+      {
+        talk: {
+          provider: "microsoft",
+          providers: {
+            microsoft: {
+              voiceId: "en-US-AvaNeural",
+            },
           },
         },
       },
-    });
+      { writerLabel: "extension/talk-voice.set" },
+    );
   });
 
   it("returns provider lookup errors cleanly", async () => {

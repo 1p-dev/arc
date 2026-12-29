@@ -20,6 +20,7 @@ import {
 } from "@/hooks/useActiveAgentConversations";
 import { CHAT_PREVIEW_SOURCE_LABEL, chatPreview, chatPreviewText } from "@/lib/chat-preview-text";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { lastPlainLine } from "@/lib/plain-line";
 import { relativeTime } from "@/lib/relativeTime";
 import { useAgentList } from "@/monitors/hooks";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
@@ -46,11 +47,6 @@ const ACTIVE_AGENTS_ASSIST_DEF = defineAssist({
     placeholder: "Ask about the agents working now…",
   },
 });
-
-/** A preview's words on one line. */
-function oneLine(text: string | null | undefined): string {
-  return text?.replace(/\s+/g, " ").trim() ?? "";
-}
 
 /**
  * Who said the line shown on the card. A control event the runtime stored as a
@@ -121,12 +117,14 @@ function ActiveConversationCard({
 }) {
   const agentName = agent?.name || conversation.agentId || "Unknown agent";
   const title = conversation.session?.title?.trim() || "Untitled conversation";
-  const liveText = oneLine(chatPreviewText(conversation.liveText));
+  // The last line in plain words, as the Dashboard's "Running now" shows the same chat.
+  const liveText = lastPlainLine(chatPreviewText(conversation.liveText));
   const durable = durableLine(conversation);
-  const latestText = liveText || oneLine(durable?.text) || "Waiting for the next update…";
+  const durableText = lastPlainLine(durable?.text);
+  const latestText = liveText ?? durableText ?? "Waiting for the next update…";
   const role = liveText
     ? `${agentName} · live`
-    : durable
+    : durable && durableText
       ? speakerLabel(durable, agentName)
       : null;
   const updatedAt = conversation.liveUpdatedAt
@@ -140,7 +138,7 @@ function ActiveConversationCard({
         <Link
           to={href}
           aria-label={`Open ${title}`}
-          className="group grid min-w-0 gap-5 p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:grid-cols-[minmax(12rem,0.72fr)_minmax(0,1.5fr)] md:p-6"
+          className="group grid min-w-0 gap-5 p-5 transition-colors hover:bg-[color-mix(in_srgb,hsl(var(--button-hover))_50%,hsl(var(--card)))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:grid-cols-[minmax(12rem,0.72fr)_minmax(0,1.5fr)] md:p-6"
         >
           <div className="flex min-w-0 items-center gap-4 md:items-start">
             <div className="relative shrink-0">
@@ -180,10 +178,10 @@ function ActiveConversationCard({
             </div>
           </div>
 
-          {/* ClearType (ruling 4): an opaque tone, and since a rounded fill
-              directly under text still loses it, `shell-backed` lays a square
-              backing in the same tone 10px in; the text sits 15px in. */}
-          <div className="shell-backed min-w-0 rounded-xl border border-border/70 bg-background px-4 py-3.5 transition-colors group-hover:bg-muted">
+          {/* A line beside the message, not a box round it. ClearType: the words
+              stand on a square, opaque fill in the card's tone (a rounded one
+              loses it), which takes the link's hover tone with the link. */}
+          <div className="min-w-0 border-t border-[hsl(var(--divider))] bg-card pt-4 transition-colors group-hover:bg-[color-mix(in_srgb,hsl(var(--button-hover))_50%,hsl(var(--card)))] md:border-l md:border-t-0 md:pl-6 md:pt-0">
             <div className="flex min-w-0 items-center gap-2">
               <MessageSquareText className="h-4 w-4 shrink-0 text-brand-icon" />
               <h3 className="truncate text-sm font-semibold text-foreground">{title}</h3>
@@ -281,9 +279,8 @@ function pressureTone(state: string | null | undefined): string {
     case "critical":
       return "text-destructive";
     case "high":
-      return "text-amber-600";
     case "elevated":
-      return "text-amber-500";
+      return "text-[hsl(var(--tone-warning-fg))]";
     default:
       return "text-foreground";
   }
@@ -415,7 +412,7 @@ function TurnQueuePanel({
       <div className="flex flex-wrap items-center gap-3">
         <span
           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-            queue.backgroundHeld ? "bg-amber-500/15 text-amber-600" : "bg-brand-icon/10 text-brand-icon"
+            queue.backgroundHeld ? "bg-amber-500/15 text-[hsl(var(--tone-warning-fg))]" : "bg-brand-icon/10 text-brand-icon"
           }`}
         >
           {queue.backgroundHeld ? <Pause className="h-4.5 w-4.5" /> : <Hourglass className="h-4.5 w-4.5" />}
@@ -441,7 +438,7 @@ function TurnQueuePanel({
         </Button>
       </div>
       {systemHolds.length > 0 && operatorPaused ? (
-        <p className="mt-2 text-xs text-amber-600">
+        <p className="mt-2 text-xs text-[hsl(var(--tone-warning-fg))]">
           Also held by the system: {systemHolds.map((hold) => hold.reason).join("; ")}. Resuming lifts only the operator pause.
         </p>
       ) : null}

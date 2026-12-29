@@ -52,6 +52,7 @@ const project = {
 
 beforeEach(() => {
   localStorage.clear();
+  writeSidebarProjectScope("project");
   viewport.phone = false;
   vi.stubGlobal(
     "ResizeObserver",
@@ -652,6 +653,8 @@ describe("ProjectSelector", () => {
     expect(panel).toHaveAttribute("data-project-picker-sheet");
     expect(panel).toHaveAttribute("data-sheet-height", "content");
     expect(panel).toHaveClass("max-h-[85%]", "bg-popover");
+    // A clip at its round corners would take ClearType from its text on Windows (measured 2026-12-24).
+    expect(panel).not.toHaveClass("overflow-hidden");
     expect(panel?.querySelector("[data-sheet-foot]")).not.toBeNull();
     const secondProjectOption = screen.getByRole("option", {
       name: "Second Project",
@@ -704,6 +707,90 @@ describe("ProjectSelector", () => {
       secondProject.id,
     );
     expect(screen.getByTestId("location")).toHaveTextContent("/dashboard");
+  });
+
+  it.each(["/", "/chat", "/chat/helper-agent"])(
+    "on the new-chat page (%s), picking a project in the desktop menu returns focus to the message box",
+    async (newChatRoute) => {
+      const secondProject = {
+        ...project,
+        id: "project-2",
+        name: "Second Project",
+      };
+      state.value = {
+        ...state.value,
+        projects: [project, secondProject],
+        selectedProject: project,
+        selectedProjectId: project.id,
+      };
+      render(
+        <MemoryRouter initialEntries={[newChatRoute]}>
+          <ProjectSelector />
+          <main id="main-content">
+            <div className="composer-root">
+              <textarea aria-label="Message" />
+            </div>
+          </main>
+        </MemoryRouter>,
+      );
+
+      const messageBox = screen.getByLabelText("Message");
+      messageBox.focus();
+      expect(document.activeElement).toBe(messageBox);
+
+      fireEvent.click(getPickerTrigger("Client Launch"));
+      expect(document.activeElement).not.toBe(messageBox);
+
+      fireEvent.click(await screen.findByRole("option", { name: "Second Project" }));
+
+      expect(state.value.setSelectedProjectId).toHaveBeenCalledWith(secondProject.id);
+      expect(screen.queryByTestId("project-picker-inline")).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(messageBox);
+    },
+  );
+
+  it("outside the new-chat page or in the phone drawer, picking a project does not steal focus to a composer", async () => {
+    const secondProject = {
+      ...project,
+      id: "project-2",
+      name: "Second Project",
+    };
+    state.value = {
+      ...state.value,
+      projects: [project, secondProject],
+      selectedProject: project,
+      selectedProjectId: project.id,
+    };
+
+    const nonNewChat = render(
+      <MemoryRouter initialEntries={["/inbox"]}>
+        <ProjectSelector />
+        <main id="main-content">
+          <div className="composer-root">
+            <textarea aria-label="Inbox reply" />
+          </div>
+        </main>
+      </MemoryRouter>,
+    );
+    fireEvent.click(getPickerTrigger("Client Launch"));
+    fireEvent.click(await screen.findByRole("option", { name: "Second Project" }));
+    expect(document.activeElement).not.toBe(screen.getByLabelText("Inbox reply"));
+    nonNewChat.unmount();
+
+    viewport.phone = true;
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <ProjectSelector />
+        <main id="main-content">
+          <div className="composer-root">
+            <textarea aria-label="Phone message" />
+          </div>
+        </main>
+      </MemoryRouter>,
+    );
+    fireEvent.click(getPickerTrigger("Client Launch"));
+    fireEvent.click(await screen.findByRole("option", { name: "Second Project" }));
+    expect(document.activeElement).not.toBe(screen.getByLabelText("Phone message"));
   });
 
   it("selects a row and closes the picker before opening its Overview", async () => {

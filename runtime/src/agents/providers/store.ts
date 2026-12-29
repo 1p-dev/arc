@@ -37,6 +37,9 @@ const SCHEMA_VERSION = 3;
 export const PROVIDERS_SCHEMA_VERSION = SCHEMA_VERSION;
 const readProvidersSchema = readSettingsSchema("providers_settings", "value_json");
 
+/** On a row that exists only to hold the switch (`provider-switch.ts`). A connect or an edit writes its own meta over it. */
+export const SWITCH_ONLY_META_KEY = "switchOnly";
+
 export interface ProviderRecord {
   id: string;
   /** Provider type: anthropic / openai / openai-codex / google / cloud-ollama /

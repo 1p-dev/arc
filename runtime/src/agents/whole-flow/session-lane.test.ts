@@ -20,7 +20,7 @@
  * it holds).
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   clearCommandLane,
   CommandLaneClearedError,
@@ -33,6 +33,14 @@ import {
 } from "../../process/command-queue.js";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+function createGate(): { wait: Promise<void>; open: () => void } {
+  let open = () => {};
+  const wait = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { wait, open };
+}
 
 /** Fresh lane per test: lane state is a process-global singleton. */
 let laneSeq = 0;
@@ -50,16 +58,20 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
   it("L1: a second turn waits for the first and starts only after it ends", async () => {
     const lane = freshLane("serial");
     const events: Array<{ what: string; at: number }> = [];
+    const firstStarted = createGate();
+    const firstRelease = createGate();
 
     const first = enqueueCommandInLane(lane, async () => {
       events.push({ what: "first-start", at: Date.now() });
-      await sleep(40);
+      firstStarted.open();
+      await firstRelease.wait;
       events.push({ what: "first-end", at: Date.now() });
     });
-    await sleep(5); // first is running; now the user "types again"
+    await firstStarted.wait; // first is running; now the user "types again"
     const second = enqueueCommandInLane(lane, async () => {
       events.push({ what: "second-start", at: Date.now() });
     });
+    firstRelease.open();
 
     await Promise.all([first, second]);
     const order = events.map((e) => e.what);
@@ -72,12 +84,15 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
     let onQueuedInfo: { queuedAhead: number; activeCount: number } | null = null;
     let onWaitAt: number | null = null;
     let firstEndAt: number | null = null;
+    const firstStarted = createGate();
+    const firstRelease = createGate();
 
     const first = enqueueCommandInLane(lane, async () => {
-      await sleep(40);
+      firstStarted.open();
+      await firstRelease.wait;
       firstEndAt = Date.now();
     });
-    await sleep(5);
+    await firstStarted.wait;
     const second = enqueueCommandInLane(lane, async () => {}, {
       warnAfterMs: 0,
       onWait: () => {
@@ -97,10 +112,11 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
     expect(onQueuedInfo!.activeCount).toBeGreaterThanOrEqual(1);
     expect(onQueuedInfo!.queuedAhead).toBe(0);
 
-    // The retrospective hook is UNCHANGED: still silent mid-wait...
+    // The retrospective hook is UNCHANGED: still silent mid-wait while first is held open...
     await sleep(15);
     expect(onWaitAt).toBeNull();
 
+    firstRelease.open();
     await Promise.all([first, second]);
     // ...and still fires only at dequeue.
     expect(onWaitAt).not.toBeNull();
@@ -110,12 +126,14 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
   it("L2c: the live signal says where the turn stands now, and nothing once it has left the queue", async () => {
     const lane = freshLane("live-position");
     let readPosition: (() => { queuedAhead: number; activeCount: number } | undefined) | undefined;
-    let secondStarted = false;
+    const firstRelease = createGate();
+    const secondStarted = createGate();
+    const secondRelease = createGate();
 
-    const first = enqueueCommandInLane(lane, () => sleep(30));
+    const first = enqueueCommandInLane(lane, () => firstRelease.wait);
     const second = enqueueCommandInLane(lane, async () => {
-      secondStarted = true;
-      await sleep(150);
+      secondStarted.open();
+      await secondRelease.wait;
     });
     const third = enqueueCommandInLane(lane, async () => {}, {
       onQueued: (info) => {
@@ -124,10 +142,12 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
     });
 
     expect(readPosition?.()).toEqual({ queuedAhead: 1, activeCount: 1 });
+    firstRelease.open();
     await first;
-    await vi.waitFor(() => expect(secondStarted).toBe(true), { interval: 5 });
+    await secondStarted.wait;
     // The turn ahead of it started: one fewer ahead, still one running.
     expect(readPosition?.()).toEqual({ queuedAhead: 0, activeCount: 1 });
+    secondRelease.open();
     await Promise.all([second, third]);
     expect(readPosition?.()).toBeUndefined();
   });
@@ -148,9 +168,14 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
   it("L3: abandoning the wait does not withdraw the work", async () => {
     const lane = freshLane("abandon");
     let followupRan = false;
+    const firstStarted = createGate();
+    const firstRelease = createGate();
 
-    const first = enqueueCommandInLane(lane, () => sleep(40));
-    await sleep(5);
+    const first = enqueueCommandInLane(lane, async () => {
+      firstStarted.open();
+      await firstRelease.wait;
+    });
+    await firstStarted.wait;
     const second = enqueueCommandInLane(lane, async () => {
       followupRan = true;
     });
@@ -161,6 +186,7 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
     expect(gaveUp).toBe(true);
     expect(followupRan).toBe(false);
 
+    firstRelease.open();
     await first;
     await second; // the abandoned work runs anyway
     expect(followupRan).toBe(true);
@@ -170,12 +196,15 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
     const lane = freshLane("withdraw");
     let followupRan = false;
     let firstCompleted = false;
+    const firstStarted = createGate();
+    const firstRelease = createGate();
 
     const first = enqueueCommandInLane(lane, async () => {
-      await sleep(40);
+      firstStarted.open();
+      await firstRelease.wait;
       firstCompleted = true;
     });
-    await sleep(5);
+    await firstStarted.wait;
     const controller = new AbortController();
     const second = enqueueCommandInLane(
       lane,
@@ -201,6 +230,7 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
     expect(firstCompleted).toBe(false);
     expect(getQueuedCommandCount(lane)).toBe(0);
 
+    firstRelease.open();
     await first;
     expect(firstCompleted).toBe(true);
     expect(followupRan).toBe(false); // withdrawn work never runs
@@ -210,18 +240,22 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
   it("L6: aborting after the task started is a no-op at the queue layer", async () => {
     const lane = freshLane("late-abort");
     const controller = new AbortController();
+    const started = createGate();
+    const release = createGate();
     let ran = false;
     const task = enqueueCommandInLane(
       lane,
       async () => {
-        await sleep(20);
+        started.open();
+        await release.wait;
         ran = true;
         return "done";
       },
       { signal: controller.signal },
     );
-    await sleep(5); // task is running
+    await started.wait; // task is running
     controller.abort(); // in-flight work is the task's own concern (L4's boundary)
+    release.open();
     await expect(task).resolves.toBe("done");
     expect(ran).toBe(true);
   });
@@ -246,12 +280,15 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
   it("L4: clearing the lane rejects QUEUED work but cannot stop the RUNNING turn", async () => {
     const lane = freshLane("clear");
     let firstCompleted = false;
+    const firstStarted = createGate();
+    const firstRelease = createGate();
 
     const first = enqueueCommandInLane(lane, async () => {
-      await sleep(40);
+      firstStarted.open();
+      await firstRelease.wait;
       firstCompleted = true;
     });
-    await sleep(5);
+    await firstStarted.wait;
     const second = enqueueCommandInLane(lane, async () => {});
 
     // The one cancellation mechanism the queue offers.
@@ -261,6 +298,7 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
 
     // And the running turn is untouched by it: clear splices the queue only.
     // A cancel arriving mid-turn can prevent QUEUED work, never in-flight work.
+    firstRelease.open();
     await first;
     expect(firstCompleted).toBe(true);
   });

@@ -27,6 +27,7 @@ const { __testing: subagentControlTesting, steerControlledSubagentRun } = await 
 const { resetSubagentRegistryForTests } = await import("./subagent-registry.js");
 const { fencedSessions, liftHaltFence } = await import("./halt-fence.js");
 const { emitAgentEvent } = await import("../infra/agent-events.js");
+const { enqueueCommandInLane, isLaneClearedForRestart } = await import("../process/command-queue.js");
 
 const LEAD = "agent:main:subagent:lead";
 const HARNESS = "agent:claude:acp:11111111-1111-1111-1111-111111111111";
@@ -130,6 +131,22 @@ describe("a steer of a coding harness", () => {
     const runId = calls.find((call) => call.method === "agent")?.params?.idempotencyKey as string;
     emitAgentEvent({ runId, stream: "lifecycle", data: { phase: "start", startedAt: 1 } });
     expect(fencedSessions()).toEqual([]);
+  });
+
+  it("clears the turn that waited in the session's lane as one a restart took out, not a stop", async () => {
+    hoisted.steerIntoHarnessTurn.mockResolvedValue("no-turn");
+    let endTurn = () => {};
+    const atWork = enqueueCommandInLane(
+      `session:${HARNESS}`,
+      () => new Promise<void>((resolve) => (endTurn = resolve)),
+    );
+    const waiting = enqueueCommandInLane(`session:${HARNESS}`, async () => {}).catch((error: unknown) => error);
+
+    await steerControlledSubagentRun({ cfg, controller, entry, message: "stop the roll" });
+
+    expect(isLaneClearedForRestart(await waiting)).toBe(true);
+    endTurn();
+    await atWork;
   });
 
   it("lets the queue go when the restart fails", async () => {

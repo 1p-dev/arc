@@ -66,6 +66,7 @@ import {
 } from "./subagent-registry-state.js";
 import { loadSubagentRegistryFromDisk, saveSubagentRegistryToDisk } from "./subagent-registry.store.js";
 import type { SubagentRunRecord } from "./subagent-registry.types.js";
+import { unsentReportOf } from "./subagent-unsent-report.js";
 import { resolveAgentTimeoutMs } from "./timeout.js";
 
 export type { SubagentRunRecord } from "./subagent-registry.types.js";
@@ -1485,7 +1486,6 @@ export function replaceSubagentRunAfterSteer(params: {
         : undefined;
   const runTimeoutSeconds = params.runTimeoutSeconds ?? source.runTimeoutSeconds ?? 0;
   const waitTimeoutMs = resolveSubagentWaitTimeoutMs(cfg, runTimeoutSeconds);
-  const preserveFrozenResultFallback = params.preserveFrozenResultFallback === true;
   const sessionStartedAt = resolveSubagentSessionStartedAt(source) ?? now;
   const accumulatedRuntimeMs =
     getSubagentSessionRuntimeMs(source, typeof source.endedAt === "number" ? source.endedAt : now) ?? 0;
@@ -1504,8 +1504,7 @@ export function replaceSubagentRunAfterSteer(params: {
     outcome: undefined,
     frozenResultText: undefined,
     frozenResultCapturedAt: undefined,
-    fallbackFrozenResultText: preserveFrozenResultFallback ? source.frozenResultText : undefined,
-    fallbackFrozenResultCapturedAt: preserveFrozenResultFallback ? source.frozenResultCapturedAt : undefined,
+    ...unsentReportOf(source, params.preserveFrozenResultFallback === true),
     cleanupCompletedAt: undefined,
     cleanupHandled: false,
     suppressAnnounceReason: undefined,

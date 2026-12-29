@@ -5,6 +5,7 @@ import { FAST_MODE_COST_LINES, FAST_MODE_ON_TEXT } from "../config/sessions/chat
 import type { SessionsPatchResult } from "../gateway/protocol/index.js";
 import { formatRelativeTimestamp } from "../infra/format-time/format-relative.ts";
 import { normalizeAgentId } from "../routing/session-key.js";
+import { titleTextFromMessage } from "../sessions/chat-attachment-manifest-codec.js";
 import { helpText, parseCommand } from "./commands.js";
 import type { ChatLog } from "./components/chat-log.js";
 import { createFilterableSelectList, createSearchableSelectList, createSettingsList } from "./components/selectors.js";
@@ -154,7 +155,8 @@ export function createCommandHandlers(context: CommandHandlerContext) {
         );
       }
       const items = result.sessions.map((session) => {
-        const title = session.derivedTitle ?? session.displayName;
+        const derivedTitle = session.derivedTitle ? titleTextFromMessage(session.derivedTitle) || undefined : undefined;
+        const title = derivedTitle ?? session.displayName;
         const formattedKey = formatSessionKey(session.key);
         // Avoid redundant "title (key)" when title matches key
         const label = title && title !== formattedKey ? `${title} (${formattedKey})` : formattedKey;
@@ -162,20 +164,14 @@ export function createCommandHandlers(context: CommandHandlerContext) {
         const timePart = session.updatedAt
           ? formatRelativeTimestamp(session.updatedAt, { dateFallback: true, fallback: "" })
           : "";
-        const preview = session.lastMessagePreview?.replace(/\s+/g, " ").trim();
+        const rawPreview = session.lastMessagePreview ? titleTextFromMessage(session.lastMessagePreview) : "";
+        const preview = rawPreview.replace(/\s+/g, " ").trim() || undefined;
         const description = timePart && preview ? `${timePart} · ${preview}` : (preview ?? timePart);
         return {
           value: session.key,
           label,
           description,
-          searchText: [
-            session.displayName,
-            session.label,
-            session.subject,
-            session.sessionId,
-            session.key,
-            session.lastMessagePreview,
-          ]
+          searchText: [session.displayName, session.label, session.subject, session.sessionId, session.key, preview]
             .filter(Boolean)
             .join(" "),
         };

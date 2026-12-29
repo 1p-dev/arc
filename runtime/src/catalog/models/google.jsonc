@@ -10,8 +10,8 @@
 // Verified against https://ai.google.dev/gemini-api/docs/models (2026-09-24): Gemini 3.8 Flash and 3.5 Flash-Lite are
 // the current stable Flash models; 3.8 superseded 3.7, 3.6 and 3.5 Flash (see `superseded`). Gemini 3.1 Flash-Lite
 // and Gemini 3 Flash preview remain separately curated. Gemini 3.x effort = thinking_level (no true off anywhere in
-// the generation; "high" is dynamic thinking). Per-model level sets + provider defaults are verified in
-// 1p-architecture/1p/plans/models/details/effort-research.md.
+// the generation; "high" is dynamic thinking). Per-model level sets + provider defaults are
+// declared per row.
 //
 // Read again on 2026-11-12, on Google's pages at their final addresses: ai.google.dev/gemini-api/docs/* now answers
 // 301 and lands on https://aistudio.google.com/docs/* (the `links` below and the new rows use the final URLs; the

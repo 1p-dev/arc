@@ -33,7 +33,7 @@ export { chatUploadFolderName };
  *
  * THE OPERATOR'S WEB UPLOADS. A file attached in the web chat lands under
  * `attachments/` of the agent's workspace (the browser picks
- * `attachments/<year>/<month>/<day>/`), and for a jailed agent that is the tree
+ * `attachments/<year>/<month>/<day>/<random>/`), and for a jailed agent that is the tree
  * its jail mirrors, holding every web chat's files. So `attachments/` is
  * hidden whole from every jailed run, with no exception for "files this
  * chat's manifest names" (a manifest is transcript text a channel visitor can

@@ -35,6 +35,7 @@ import {
   appendUserTranscriptMessage,
 } from "../gateway/server-methods/chat-transcript-append.js";
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
+import { notePersonActivity } from "../infra/person-activity.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
 import { indexTranscriptMessage } from "../sessions/session-index-message.js";
@@ -211,6 +212,8 @@ function writeLine({ call, remote, line, text }: AcceptedLine): RealtimeTranscri
       startedByOrigin: call.startedByOrigin,
     })
   ) {
+    // The operator's words on a live Fast voice call they started, written once: a person using the install.
+    notePersonActivity(timestamp);
     void recordOperatorParticipation({
       sessionKey: canonicalKey,
       agentId,

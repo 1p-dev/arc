@@ -25,9 +25,11 @@ import {
   getGlobalLink,
   getProject,
   getProjectLink,
+  listPinnedProjectIds,
   setGlobalLink,
   setProjectDefaultWorkspace,
   setProjectLink,
+  setProjectPinned,
   updateProject,
 } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
@@ -65,6 +67,7 @@ interface ArchivedProject {
   sourceId: string;
   name: string;
   isDefault?: boolean;
+  isPinned?: boolean;
   home: string | null;
   /** Its pools in the backup; `BACKUP` when absent. */
   pools?: Pick<ManifestProject, "allowedPools" | "allowedPoolsUnreadable" | "defaultPoolId">;
@@ -200,6 +203,7 @@ async function stageArchive(importId: string, archive: Archive): Promise<void> {
       name: project.name,
       description: null,
       isDefault: project.isDefault === true,
+      ...(project.isPinned !== undefined ? { isPinned: project.isPinned } : {}),
       defaultWorkspaceSourceId: project.home,
       ...(project.pools ?? BACKUP),
     })),
@@ -640,5 +644,56 @@ describe("a full restore", () => {
     expect(status.status).toBe("needs_attention");
     expect(getProject(FRESH_PROJECT_ID)).toMatchObject({ allowedPoolsUnreadable: true });
     expect(status.checklist.map((item) => item.kind)).toEqual(Array(3).fill("chooseAccountPools"));
+  });
+
+  it("applies only isPinned on Default Project when no Default Project items are restored, keeping target pools intact", async () => {
+    updateProject(DEFAULT_PROJECT_ID, HERE);
+    expect(listPinnedProjectIds()).toEqual([]);
+
+    const archive: Archive = {
+      kind: "full",
+      projects: [
+        { sourceId: DEFAULT_PROJECT_ID, name: "Default", isDefault: true, home: null, isPinned: true, pools: BACKUP },
+        { sourceId: FRESH_PROJECT_ID, name: "Fresh", home: "fresh-home", isPinned: false, pools: BACKUP },
+      ],
+      workspaces: [{ id: "fresh-home", project: FRESH_PROJECT_ID, access: "manage" }],
+    };
+
+    const status = await runImport(archive, chosenItems({ selection: { mode: "all", except: [] } }));
+
+    expect(status.status).toBe("awaiting_restart");
+    expect(listPinnedProjectIds()).toEqual([DEFAULT_PROJECT_ID]);
+    expect(settingsOf(DEFAULT_PROJECT_ID)).toEqual({ ...HERE, defaultWorkspaceId: null });
+    expect(settingsOf(FRESH_PROJECT_ID)).toEqual({ ...BACKUP, defaultWorkspaceId: "fresh-home" });
+  });
+
+  it("also keeps target pools intact when clearing a Default Project pin with no Default Project items restored", async () => {
+    updateProject(DEFAULT_PROJECT_ID, HERE);
+    setProjectPinned(DEFAULT_PROJECT_ID, true);
+
+    const archive: Archive = {
+      kind: "full",
+      projects: [
+        {
+          sourceId: DEFAULT_PROJECT_ID,
+          name: "Default",
+          isDefault: true,
+          home: null,
+          isPinned: false,
+          pools: { defaultPoolId: BACKUP.defaultPoolId, allowedPoolsUnreadable: true as const },
+        },
+        { sourceId: FRESH_PROJECT_ID, name: "Fresh", home: "fresh-home", isPinned: true, pools: BACKUP },
+      ],
+      workspaces: [{ id: "fresh-home", project: FRESH_PROJECT_ID, access: "manage" }],
+    };
+
+    const status = await runImport(archive, chosenItems({ selection: { mode: "all", except: [] } }));
+
+    expect(status.status).toBe("awaiting_restart");
+    expect(listPinnedProjectIds()).toEqual([FRESH_PROJECT_ID]);
+    expect(settingsOf(DEFAULT_PROJECT_ID)).toEqual({ ...HERE, defaultWorkspaceId: null });
+    expect(getProject(DEFAULT_PROJECT_ID)?.allowedPoolsUnreadable).toBeUndefined();
+    expect(readProjectPoolPolicyStrict(DEFAULT_PROJECT_ID)).toEqual({ status: "present", ...HERE });
+    expect(settingsOf(FRESH_PROJECT_ID)).toEqual({ ...BACKUP, defaultWorkspaceId: "fresh-home" });
   });
 });

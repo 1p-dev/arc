@@ -92,7 +92,7 @@ const reply = (method: string, payload: unknown): ResponseFrame => ({ type: "res
     return reply(method, { entityIds: ids, linkedEntityIds: ids });
   }
   if (method === "sidebar.chats.list") {
-    if (requestParams.cursor || requestParams.folder) return reply(method, { sessions: [], nextCursor: null });
+    if (requestParams.cursor || requestParams.folder || requestParams.pinnedOnly) return reply(method, { sessions: [], nextCursor: null });
     const agentId = typeof requestParams.agentId === "string" ? requestParams.agentId : "all";
     const kinds = Array.isArray(requestParams.kinds) ? (requestParams.kinds as string[]) : [];
     const view: keyof Rows = kinds.includes("helper") ? "helper" : kinds.length > 0 ? "chat" : "all";

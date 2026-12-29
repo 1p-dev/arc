@@ -30,8 +30,11 @@
  *   a rest on the icon would (the real controller then owns it: a pointer leaving the sidebar's box closes it);
  *   `account` starts pinned with the account panel open; `corner` starts pinned with the corner's chevron menu ("Show in
  *   this corner") open. Both menus are opened as a press opens them.
+ * - `list=<px>`: the chat list's width, as if dragged to it; without it the default.
  * - `theme=dark`.
  * - `chats=0`: an empty chat list (the first-run look).
+ * - `pictures=1`: some chats have a picture of their own or several agents, and the unread counts are known.
+ * - `newer=<n>`: n more chats from the last minutes, so that the open chat starts below the list's fold.
  * - `projects=<n>`: n more projects after the two, so the project picker's list scrolls.
  * - `controls=0`: no control strip (for shots).
  * - `call=1`: a telephone call live on the chat, so the "Live call" badge leads its top-left pill.
@@ -78,13 +81,14 @@ import { ChatModelProvider } from "../src/contexts/ChatModelContext";
 import { VoiceSettingsProvider } from "../src/contexts/VoiceSettingsContext";
 import {
   SIDEBAR_HIDDEN_STORAGE_KEY,
+  SIDEBAR_WIDTH_STORAGE_KEY,
   SidebarCollapseProvider,
   useSidebarCollapse,
 } from "../src/contexts/SidebarCollapseContext";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 import { chatPathForSessionKey } from "../src/lib/chat-routes";
 import { usePanelsOpen } from "../src/lib/panels-open-store";
-import { createShellGateway, galleryBell, galleryExtraProjects } from "./gallery-shell-gateway";
+import { createShellGateway, galleryBell, galleryExtraProjects, publishGallerySay } from "./gallery-shell-gateway";
 import { ChatHeaderControls } from "../src/components/assistant-ui/thread/ChatHeaderControls";
 import { NewChatControls } from "../src/components/assistant-ui/thread/NewChatControls";
 import { GALLERY_SESSION_KEY, GalleryChat, createGalleryThreads, gallerySharing, publishGalleryCall } from "./gallery-shell-thread";
@@ -111,6 +115,9 @@ if (params.get("call") === "1") publishGalleryCall();
 // is its own origin on the dev server, so nothing of the app's is touched.
 try {
   localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, initialState === "hidden" || initialState === "peek" ? "1" : "0");
+  const listWidth = params.get("list");
+  if (listWidth) localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, listWidth);
+  else localStorage.removeItem(SIDEBAR_WIDTH_STORAGE_KEY);
 } catch {
   /* a blocked store: the sidebar starts pinned */
 }
@@ -118,7 +125,8 @@ try {
 /* ---------- fixtures ---------- */
 
 // The fixtures and the stand-in gateway are shared with the phone gallery's drawer (gallery-shell-gateway.ts).
-const gateway = createShellGateway({ chats: withChats, sharing: gallerySharing(params), projects: galleryExtraProjects(params), bell: galleryBell(params) });
+const gateway = createShellGateway({ chats: withChats, newerChats: Number(params.get("newer")) || 0, pictures: params.get("pictures") === "1", sharing: gallerySharing(params), projects: galleryExtraProjects(params), bell: galleryBell(params) });
+publishGallerySay(gateway);
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 /** The chat page's chat: the fixture list's "Pottery studio timetable", the conversation the fixture thread is. */
@@ -162,7 +170,11 @@ function PageColumn({ children }: { children: ReactNode }) {
               : "absolute right-3 top-0 translate-y-2.5 md:translate-y-[var(--shell-bell-top)] transition-transform duration-200 ease-out motion-reduce:transition-none"
           }
         >
-          <ShellCorner activeJobs={ACTIVE_JOBS} scheduledTasks={SCHEDULED_TASKS} />
+          <ShellCorner
+            activeJobs={ACTIVE_JOBS}
+            scheduledTasks={SCHEDULED_TASKS}
+            {...(shellSearch.showPill && shellSearch.pillFits ? {} : { onSearch: shellSearch.openSearch })}
+          />
         </div>
       </div>
       <main data-sidebar-page-surface className="flex-1 min-h-0 min-w-0 overflow-hidden relative z-10 outline-none">
@@ -279,7 +291,7 @@ function pressOpen(selector: string) {
 }
 
 /** The account panel, from the person's card: a dialog, which opens on the click a press makes. */
-const openAccountMenu = () => document.querySelector<HTMLElement>('[data-sidebar-user-row] [aria-haspopup="dialog"]')?.click();
+const openAccountMenu = () => document.querySelector<HTMLElement>('[data-app-rail-card] [aria-haspopup="dialog"]')?.click();
 /** The corner's "Show in this corner" menu, from its chevron. */
 const openCornerMenu = () => pressOpen("[data-shell-corner-chevron]");
 

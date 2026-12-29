@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useJobsApi } from "@/gateway/jobsApi";
 import type { AutomationsFeed, AutomationsFeedScope } from "@/hooks/useAutomationsFeed";
+import { useSharedDashboardData } from "./board/DashboardDataProvider";
 import { useActiveAgentConversations } from "@/hooks/useActiveAgentConversations";
 import { useRecentRuns } from "@/hooks/useRecentRuns";
 import { formatRelative, formatRuntime } from "@/lib/automations";
@@ -87,8 +88,36 @@ export function RunList({
   feed: AutomationsFeed;
   scope: AutomationsFeedScope & { refreshKey?: string };
 }) {
+  const shared = useSharedDashboardData();
+  if (shared) {
+    return <RunListInner feed={feed} scope={scope} agents={shared.activeAgents} recent={shared.recentRuns} />;
+  }
+  return <RunListStandalone feed={feed} scope={scope} />;
+}
+
+function RunListStandalone({
+  feed,
+  scope,
+}: {
+  feed: AutomationsFeed;
+  scope: AutomationsFeedScope & { refreshKey?: string };
+}) {
   const agents = useActiveAgentConversations();
   const recent = useRecentRuns(scope);
+  return <RunListInner feed={feed} scope={scope} agents={agents} recent={recent} />;
+}
+
+function RunListInner({
+  feed,
+  scope,
+  agents,
+  recent,
+}: {
+  feed: AutomationsFeed;
+  scope: AutomationsFeedScope & { refreshKey?: string };
+  agents: ReturnType<typeof useActiveAgentConversations>;
+  recent: ReturnType<typeof useRecentRuns>;
+}) {
   const { data: agentsData } = useAgentsMonitor();
   const api = useJobsApi();
   // Filters live in the URL, so a status card or an old Active page link can

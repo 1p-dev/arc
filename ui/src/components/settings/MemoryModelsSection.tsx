@@ -7,7 +7,7 @@ import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { testEmbeddingModel } from "@/components/settings/model-lists/embedding-model-test";
 import type { ModelTestState } from "@/components/settings/model-lists/model-test";
 import { listRowProviderTitle } from "@/components/settings/model-lists/purposes";
-import { meaningIndexTurnOffNote } from "@/components/routing-list/copy";
+import { activeBillingMeaningIndexRow, meaningIndexTurnOffNote } from "@/components/routing-list/copy";
 import { TestButton, TestResult } from "@/components/routing-list/TestControl";
 import { testAnswered } from "@/components/routing-list/test-state";
 import { defineAssist } from "@/site-assist/schema";
@@ -70,6 +70,7 @@ export function MemoryModelsSection() {
   const [tests, setTests] = useState<Record<string, ModelTestState>>({});
 
   const answer = purposes?.purposes.embedding;
+  const meaningIndexBelow = activeBillingMeaningIndexRow(answer?.lists) !== undefined;
 
   const test = useCallback(
     async (key: string, provider: string, model: string) => {
@@ -107,7 +108,7 @@ export function MemoryModelsSection() {
           use="Memory search"
           label="Embedding models"
           automaticHint="The first that can serve is the one used."
-          pickedHint="Never used by itself."
+          pickedHint={meaningIndexBelow ? "" : "Never used by itself."}
           automaticEmpty={<>No provider that embeds is connected yet. Connect one under Admin &gt; Accounts &amp; Pools.</>}
           rightNowEmpty="Nothing can embed right now. Connect a provider that embeds, or move a model up."
           turnOffNote={(row) =>

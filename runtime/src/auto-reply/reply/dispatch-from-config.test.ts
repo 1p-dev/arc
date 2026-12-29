@@ -401,6 +401,52 @@ describe("dispatchReplyFromConfig", () => {
       mode: "final",
     });
   });
+  describe("a person's message on a channel is noted as person activity (plugin-sdk/person-activity.ts)", () => {
+    const heardAfter = async (ctx: ReturnType<typeof buildTestCtx>): Promise<number> => {
+      const { listenToPersonActivity } = await import("../../test-helpers/person-activity.js");
+      let heard = 0;
+      const release = listenToPersonActivity(() => {
+        heard++;
+      });
+      try {
+        setNoAbort();
+        await dispatchReplyFromConfig({
+          ctx,
+          cfg: emptyConfig,
+          dispatcher: createDispatcher(),
+          replyResolver: async () => ({ text: "ok" }),
+        });
+      } finally {
+        release();
+      }
+      return heard;
+    };
+
+    for (const channel of ["telegram", "slack", "whatsapp", "discord"]) {
+      it(`notes a message on ${channel}, a stranger's included`, async () => {
+        expect(await heardAfter(buildTestCtx({ Provider: channel, Surface: channel, From: "stranger" }))).toBe(1);
+      });
+    }
+
+    it("notes nothing for the web chat, a stamped turn, email, an Arc app or a software caller", async () => {
+      expect(
+        await heardAfter(buildTestCtx({ Provider: "webchat", Surface: "webchat", SessionKey: "agent:main:main" })),
+      ).toBe(0);
+      expect(
+        await heardAfter(
+          buildTestCtx({ Provider: "telegram", Surface: "telegram", InputProvenance: { kind: "inter_session" } }),
+        ),
+      ).toBe(0);
+      expect(await heardAfter(buildTestCtx({ Provider: "email", Surface: "email" }))).toBe(0);
+      // A relayed turn: the surface carries where it came from, the provider the channel it is on.
+      expect(await heardAfter(buildTestCtx({ Provider: "webchat", Surface: "telegram" }))).toBe(0);
+      expect(await heardAfter(buildTestCtx({ Provider: "telegram", Surface: "telegram", SenderIsApp: true }))).toBe(0);
+      expect(
+        await heardAfter(buildTestCtx({ Provider: "telegram", Surface: "telegram", SenderIsSoftware: true })),
+      ).toBe(0);
+    });
+  });
+
   describe("progress notes, which only the web chat shows (infra/outbound/progress-notes.ts)", () => {
     const sentText = (send: ReplyDispatcher[keyof ReplyDispatcher]) =>
       (send as ReturnType<typeof vi.fn>).mock.calls.map((call) => (call[0] as ReplyPayload).text);

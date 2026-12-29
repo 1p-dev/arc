@@ -467,6 +467,28 @@ describe("resolveTelephonyTurn: every later turn", () => {
     expect(plan.kind === "turn" && plan.message.endsWith("second thing")).toBe(true);
   });
 
+  it("notes a caller's words as person activity, and nothing on a greeting turn", async () => {
+    const { listenToPersonActivity } = await import("../../test-helpers/person-activity.js");
+    let heard = 0;
+    const release = listenToPersonActivity(() => {
+      heard++;
+    });
+    try {
+      const live = session({});
+      const d = deps({ getVoiceSession: vi.fn(() => live), touchVoiceSession: vi.fn(() => live) });
+      await resolveTelephonyTurn({ line, body: vapiBody({ messages: [{ role: "system", content: "sys" }] }), deps: d });
+      expect(heard).toBe(0);
+      await resolveTelephonyTurn({
+        line,
+        body: vapiBody({ messages: [{ role: "user", content: "hello?" }] }),
+        deps: d,
+      });
+      expect(heard).toBe(1);
+    } finally {
+      release();
+    }
+  });
+
   it("keeps a control URL the provider reports later", async () => {
     const live = session({ metadata: { lineId: "line_1", direction: "inbound", provider: "vapi" } });
     const d = deps({

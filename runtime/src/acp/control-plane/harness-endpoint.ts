@@ -219,7 +219,7 @@ function stoppedEntryReason(models: HarnessEndpointModels | undefined, forOperat
   }
   return {
     why: `the routing entry for ${entry} names an account that can't be used for it now${models.stoppedBecause ? `: it ${models.stoppedBecause}` : ""}`,
-    fix: "Make that account usable on Admin, Accounts and in the chat's account pool, or take the account out of the entry.",
+    fix: "Make that account usable on Admin, Accounts & Pools and in the chat's account pool, or take the account out of the entry.",
   };
 }
 

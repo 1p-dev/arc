@@ -5,7 +5,7 @@
  * popover; on a phone the bell holds it, so the bell turns red on a provider alert and its sheet draws the same panel
  * (ProviderStatusPanel) in its place. `open` is whether the panel is on screen, wherever it is drawn.
  */
-import { useMemo, useState, useEffect, useRef, useCallback } from "react";
+import { useMemo, useState, useEffect, useRef, useCallback, type SetStateAction } from "react";
 import { useProjectOptional } from "@/contexts/ProjectContext";
 import {
   useProviderUsage,
@@ -27,6 +27,7 @@ import { firstDegradedProviderTabValue } from "@/lib/provider-status-tabs";
 import {
   isProviderAlertMuted,
   loadProviderAlertMutes,
+  migrateProviderAlertMuteKeys,
   reconcileProviderAlertMutes,
   saveProviderAlertMutes,
   withProviderAlertsSeen,
@@ -41,6 +42,7 @@ import {
   chipCooldown,
   headerChipAlertStateKey,
   headerStatusFreshness,
+  legacyHeaderChipMuteKeys,
   sortHeaderChipsByProviderOrder,
 } from "./header-chips";
 import { headerChipTileState, type HeaderTileState } from "./tile-state";
@@ -266,6 +268,20 @@ export function useProviderStatus() {
       ),
     [chips, cooldowns, healthIssues, nowTick],
   );
+  const legacyMuteKeys = useMemo(() => legacyHeaderChipMuteKeys(chips), [chips]);
+  const effectiveAlertMutes = useMemo(
+    () => migrateProviderAlertMuteKeys(alertMutes, legacyMuteKeys),
+    [alertMutes, legacyMuteKeys],
+  );
+  const updateAlertMutes = useCallback(
+    (updater: SetStateAction<ProviderAlertMutes>) => {
+      setAlertMutes((current) => {
+        const migrated = migrateProviderAlertMuteKeys(current, legacyMuteKeys);
+        return typeof updater === "function" ? updater(migrated) : updater;
+      });
+    },
+    [legacyMuteKeys],
+  );
   const { alertCount, mutedAlertCount, activeAlertKeys } = useMemo(() => {
     let active = 0;
     let muted = 0;
@@ -273,7 +289,7 @@ export function useProviderStatus() {
     for (const chip of chips) {
       const stateKey = alertStates[chip.key] ?? null;
       if (!stateKey) continue;
-      if (isProviderAlertMuted(alertMutes, chip.key, stateKey)) muted += 1;
+      if (isProviderAlertMuted(effectiveAlertMutes, chip.key, stateKey)) muted += 1;
       else {
         active += 1;
         nextActiveAlertKeys.push(JSON.stringify([chip.key, stateKey]));
@@ -284,7 +300,7 @@ export function useProviderStatus() {
       mutedAlertCount: muted,
       activeAlertKeys: nextActiveAlertKeys,
     };
-  }, [alertMutes, alertStates, chips]);
+  }, [effectiveAlertMutes, alertStates, chips]);
   const hasProviderAlert = alertCount > 0;
   const providerAlertsReady = providerData !== null && accounts !== null;
   const {
@@ -309,9 +325,13 @@ export function useProviderStatus() {
 
   useEffect(() => {
     setAlertMutes((current) =>
-      reconcileProviderAlertMutes(current, alertStates, providerAlertsReady),
+      reconcileProviderAlertMutes(
+        migrateProviderAlertMuteKeys(current, legacyMuteKeys),
+        alertStates,
+        providerAlertsReady,
+      ),
     );
-  }, [alertStates, providerAlertsReady]);
+  }, [alertStates, legacyMuteKeys, providerAlertsReady]);
 
   useEffect(() => {
     saveProviderAlertMutes(alertMutes);
@@ -488,11 +508,14 @@ export function useProviderStatus() {
     // The account with a warning is still the one shown, but the strip is not scrolled to it: it opens at its start.
     if (firstDegradedTab) setSelectedTab(firstDegradedTab);
     acknowledgeProviderAlerts();
-    setAlertMutes((current) => withProviderAlertsSeen(current, alertStates));
+    setAlertMutes((current) =>
+      withProviderAlertsSeen(migrateProviderAlertMuteKeys(current, legacyMuteKeys), alertStates),
+    );
   }, [
     acknowledgeProviderAlerts,
     alertStates,
     holdTileOrder,
+    legacyMuteKeys,
     refreshLocalProviderStatus,
     releaseTileOrder,
     tabs,
@@ -519,8 +542,8 @@ export function useProviderStatus() {
     activeTab,
     setSelectedTab,
     alertStates,
-    alertMutes,
-    setAlertMutes,
+    alertMutes: effectiveAlertMutes,
+    setAlertMutes: updateAlertMutes,
     tileStates,
     nowTick,
     tileBasis,

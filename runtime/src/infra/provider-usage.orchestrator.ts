@@ -25,6 +25,18 @@ export const USAGE_READ_SKIPPED_ERRORS: Readonly<Record<UsageReadSkip, string>> 
   paused_in_router: PAUSED_IN_ROUTER_USAGE_ERROR,
 };
 const MAX_BACKOFF_MS = 60 * MINUTE_MS;
+export const USAGE_MAX_BACKOFF_MS = MAX_BACKOFF_MS;
+
+/**
+ * Usage refresh's bounded rate-limit backoff ladder for one provider policy: starts at
+ * `max(minimumIntervalMs, rateLimitBackoffMs)` on failure 1, doubles per consecutive failure, and caps at
+ * `USAGE_MAX_BACKOFF_MS` (60 min). Shared with the free-trial long-pause probe so both obey one rate rule.
+ */
+export function computeUsageRateLimitBackoffMs(policy: ProviderUsagePolicy, failureCount: number): number {
+  const failures = Math.max(1, Math.floor(failureCount));
+  const adaptive = Math.min(USAGE_MAX_BACKOFF_MS, policy.rateLimitBackoffMs * 2 ** (failures - 1));
+  return Math.max(policy.minimumIntervalMs, adaptive);
+}
 /**
  * A just-connected account often fails its first usage read because data the
  * reader needs (account identity, entitlements) lands moments after the
@@ -751,8 +763,8 @@ export class ProviderUsageOrchestrator {
     state.refreshIssue = refreshIssue;
     if (isRateLimit(snapshot)) {
       state.rateLimitFailures += 1;
-      const adaptiveBackoff = Math.min(MAX_BACKOFF_MS, policy.rateLimitBackoffMs * 2 ** (state.rateLimitFailures - 1));
-      state.nextRefreshAt = Math.max(now + policy.minimumIntervalMs, now + adaptiveBackoff, refreshIssue.retryAt ?? 0);
+      const adaptiveBackoff = computeUsageRateLimitBackoffMs(policy, state.rateLimitFailures);
+      state.nextRefreshAt = Math.max(now + adaptiveBackoff, refreshIssue.retryAt ?? 0);
     } else if (!state.lastSuccessful && state.firstReadFailures < FIRST_READ_FAST_RETRIES) {
       // Still waiting on the very first reading: come back soon rather than
       // leaving a freshly connected account blank for the whole floor. A

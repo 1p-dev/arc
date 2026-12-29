@@ -33,7 +33,7 @@ vi.mock("@assistant-ui/react", () => ({
   useMessage: () => testState.message,
 }));
 vi.mock("@assistant-ui/store", () => ({
-  useAuiState: (selector: (state: { thread: { isRunning: boolean } }) => unknown) => selector({ thread: { isRunning: testState.threadRunning } }),
+  useAuiState: (selector: (state: { thread: { isRunning: boolean }; message: unknown }) => unknown) => selector({ thread: { isRunning: testState.threadRunning }, message: testState.message }),
 }));
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   useChatComposer: () => ({ agentName: "main", sessionKey: "agent:main:aa:test" }),

@@ -23,6 +23,7 @@ import { createDefaultDeps } from "../cli/deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import type { GatewayHttpChatCompletionsConfig } from "../config/types.gateway.js";
 import { emitAgentEvent, getAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
+import { notePersonActivity } from "../infra/person-activity.js";
 import { logInfo, logWarn } from "../logger.js";
 import { estimateBase64DecodedBytes } from "../media/base64.js";
 import {
@@ -1418,6 +1419,10 @@ export async function handleOpenAiHttpRequest(
     senderIsOwner &&
     isVoiceTunnelRequestMark(readWireHeader(wireHeaderReader(req), VOICE_TUNNEL_REQUEST_HEADER));
   const ownerAuthoritySource = operatorsVoiceTunnelTurn ? ("connection" as const) : undefined;
+  if (operatorsVoiceTunnelTurn) {
+    // The operator speaking on a live standard voice call: a person using the install.
+    notePersonActivity();
+  }
   const releaseOwnerVoiceRun = operatorsVoiceTunnelTurn ? markCliOwnerRun(runId, { kind: "browser-voice" }) : undefined;
   if (operatorsLiveCall) {
     void recordOperatorParticipation({

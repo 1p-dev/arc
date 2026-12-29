@@ -12,7 +12,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { importBlockerWords, MOVE_REFUSAL_WORDS, PREVIEW_BLOCKER_WORDS } from "./progress.js";
+import {
+  importBlockerWords,
+  MOVE_REFUSAL_WORDS,
+  PREVIEW_BLOCKER_WORDS,
+  PREVIEW_ITEM_PROBLEM_WORDS,
+} from "./progress.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const uiWordsPath = path.resolve(here, "..", "..", "..", "ui", "src", "gateway", "backupWords.ts");
@@ -60,6 +65,10 @@ function uiTable(name: string): Record<string, string> {
 describe("the runtime's backup words and the Backups page's agree", () => {
   it("words every preview blocker the same", () => {
     expect(PREVIEW_BLOCKER_WORDS).toEqual(uiTable("PREVIEW_BLOCKER_WORDS"));
+  });
+
+  it("words every preview item problem the same", () => {
+    expect(PREVIEW_ITEM_PROBLEM_WORDS).toEqual(uiTable("PREVIEW_ITEM_PROBLEM_WORDS"));
   });
 
   it("words every move and pull refusal the same", () => {

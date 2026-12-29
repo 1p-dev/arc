@@ -275,7 +275,7 @@ export function ModeTableEditor({
             />
           )}
           {isActive && (
-            <span className="rounded-full bg-[hsl(var(--status-done))/0.12] px-2.5 py-0.5 text-xs font-semibold text-[hsl(var(--status-done))]">
+            <span className="rounded-full bg-[hsl(var(--status-done)/0.12)] px-2.5 py-0.5 text-xs font-semibold text-[hsl(var(--tone-success-fg))]">
               Active
             </span>
           )}
@@ -341,7 +341,7 @@ export function ModeTableEditor({
       )}
 
       {/* 3-row routing table */}
-      <div className="divide-y divide-border rounded-lg border border-border overflow-hidden">
+      <div className="divide-y divide-[hsl(var(--divider))] border-b border-[hsl(var(--divider))]">
         {NOTIFICATION_LEVEL_ORDER.map((level) => {
           const meta = LEVEL_META[level];
           const rule = draft.routing[level];
@@ -354,7 +354,7 @@ export function ModeTableEditor({
             <div
               key={level}
               data-testid={`mode-level-${level}`}
-              className="p-4 space-y-3 bg-card"
+              className="py-4 space-y-3 first:pt-0"
             >
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div>

@@ -67,6 +67,8 @@
  * - `gateway/server-methods/onboard-device-sign-in.ts`: `appCallerKey`, so an app's device sign-in is its
  *   own starter: it holds its own cap of pending sign-ins and reads only its own, never the operator's or an agent's
  *   (security review of lane O3, finding 3).
+ * - `gateway/server-methods/onboard.ts`: `appCannotRestoreBeforeAccount`, so `onboard.status` never offers
+ *   pre-account restore to an Arc app connection.
  * - `arc-live/records/caller.ts`: `appConnectionOf`, so `arc.records.list` answers an app only for its own
  *   project's chats (the installation's own app for the chat's project), before it reads a record repo off the host.
  * - `notifications/web-ui.ts`: `appConnectionOf`, so an Arc app's connection is never counted as a web UI browser
@@ -104,6 +106,8 @@
  * - `auto-reply/reply/agent-runner.ts`: `SenderIsApp` never steers into a running turn, which may be the owner's.
  * - `auto-reply/reply/dispatch-acp.ts`, `auto-reply/reply/get-reply-run.ts` and `auto-reply/reply/get-reply.ts`:
  *   `appMessageIsOutside`, so an outside app's turn is never counted as inbound external-channel operator participation.
+ * - `auto-reply/reply/dispatch-from-config.ts`: `appMessageIsOutside`, so an outside app's message is never noted as a
+ *   person using the install (`infra/person-activity.ts`).
  *
  * A new door is added to this list in the change that adds it: `permissions.guard.test.ts` fails an app check (the
  * mark, `isAppClient`, `fromApp`, `SenderIsApp`) in any file this header does not name.
@@ -114,6 +118,7 @@ export {
   APP_CREDENTIAL_SCOPES,
   appActsAsOwner,
   appCannotApproveLimitReset,
+  appCannotRestoreBeforeAccount,
   appIsTheOperator,
   appIsThisInstallations,
   appScopesAtMint,
@@ -125,6 +130,7 @@ export {
   APP_ANSWER_METHODS,
   APP_OPERATOR_PROJECT_METHODS,
   APP_PAGE_WRITE_METHODS,
+  APP_RAIL_METHODS,
   APP_SESSION_METHODS,
   APP_SITE_WIDE_CONFIRM_METHOD,
   APP_METHOD_REFUSED_CODE,

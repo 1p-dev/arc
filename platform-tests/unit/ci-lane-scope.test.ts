@@ -421,6 +421,80 @@ describe("what the import graph cannot show", () => {
     );
     expect(r.hits.rooted).toContain("ui/src/components/ui-cards/components/Chart.test.tsx");
   }, 60_000);
+
+  it("peels full-triggering paths in a single --strip-full pass while preserving narrowed hits", async () => {
+    const work = tmp("strip-full-");
+    const paths = [
+      "scripts/test-all.sh",
+      "runtime/assets/compaction/cache-call-instruction.md",
+      "runtime/src/agents/compaction-cache-cut.ts",
+    ];
+    writeFileSync(join(work, "changed.txt"), `${paths.join("\n")}\n`);
+    const child = execFile("python3", [
+      join(ROOT, "scripts/lane-scope.py"),
+      "scope",
+      "--root",
+      ROOT,
+      "--changed",
+      join(work, "changed.txt"),
+      "--hits-out",
+      join(work, "hits.json"),
+      "--strip-full",
+    ]);
+    child.stdin!.end(
+      `runtime-unit\truntime\tpnpm vitest run --config vitest.config.ts\tgraph:${reach("RUNTIME_REACH")}\n`,
+    );
+    const scope = await new Promise<string>((done, fail) => {
+      let out = "";
+      child.stdout!.on("data", (c) => (out += c));
+      child.on("error", fail);
+      child.on("close", (code) => (code === 0 ? done(out.trim().split("\t")[1]!) : fail(new Error(`exit ${code}`))));
+    });
+    const hits = JSON.parse(readFileSync(join(work, "hits.json"), "utf8")) as Record<string, Record<string, string[]>>;
+    expect(scope).toBe("full:global-trigger=scripts/test-all.sh");
+    expect(hits["runtime-unit"]?.reference).toContain("runtime/src/agents/compaction-cache-cut.test.ts");
+    expect(hits["runtime-unit"]?.walker).toContain("runtime/src/agents/pi-headless-import-graph.test.ts");
+  }, 60_000);
+
+  it("matches fixed-string reference patterns identically between the GNU grep fast path and git grep", async () => {
+    const script = [
+      "import importlib.util, json, sys",
+      "spec = importlib.util.spec_from_file_location('lane_scope', sys.argv[1])",
+      "m = importlib.util.module_from_spec(spec)",
+      "spec.loader.exec_module(m)",
+      "root = sys.argv[2]",
+      "pats = set()",
+      "for p in [",
+      "  'runtime/src/agents/compaction-cache-cut.ts',",
+      "  'runtime/src/browser/locate/read.runtime.ts',",
+      "  'runtime/src/gateway/server.impl.ts',",
+      "  'runtime/src/config/io.ts',",
+      "  'runtime/src/sessions/system-entry.ts',",
+      "  'runtime/src/agents/tools/host-app/supervisor.ts',",
+      "  'runtime/src/agents/generated-avatar.ts',",
+      "  'ui/src/lib/tool-names.ts',",
+      "]:",
+      "  pats |= m.reference_patterns(p, 'runtime')",
+      "pats = sorted(pats)",
+      "assert len(pats) > 64, f'expected >64 patterns, got {len(pats)}'",
+      "m._HAS_GNU_GREP = None",
+      "pkg_fast = m.Package(root, 'runtime')",
+      "fast_hits = pkg_fast.grep(fixed=pats)",
+      "m._HAS_GNU_GREP = False",
+      "pkg_git = m.Package(root, 'runtime')",
+      "git_hits = pkg_git.grep(fixed=pats)",
+      "print(json.dumps({'count': len(pats), 'fast': fast_hits, 'git': git_hits}))",
+    ].join("\n");
+    const { stdout } = await run("python3", ["-c", script, join(ROOT, "scripts/lane-scope.py"), ROOT], {
+      cwd: ROOT,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    const parsed = JSON.parse(stdout) as { count: number; fast: string[]; git: string[] };
+    expect(parsed.count).toBeGreaterThan(64);
+    expect(parsed.fast.length).toBeGreaterThan(0);
+    expect(parsed.fast).toEqual(parsed.git);
+  }, 60_000);
 });
 
 /**

@@ -211,3 +211,48 @@ describe("providers list: account emails and identifiers", () => {
     expect(accounts[2]?.machineSignIn).toEqual({ status: "signed-in", statusAt: 1 });
   });
 });
+
+describe("providers list: keyless endpoint location", () => {
+  const KEYLESS_ROWS = [
+    {
+      id: "team-llm:config",
+      provider: "team-llm",
+      source: "config",
+      type: "api_key",
+      keyless: true,
+      endpointLocation: "llm.example.com",
+    },
+    {
+      id: "local-llm:config",
+      provider: "local-llm",
+      source: "config",
+      type: "api_key",
+      keyless: true,
+      endpointLocation: "this machine",
+    },
+  ];
+
+  async function listKeyless(sandboxed: boolean) {
+    mocks.onboardRows = KEYLESS_ROWS;
+    try {
+      return await list({ sandboxed });
+    } finally {
+      mocks.onboardRows = [];
+    }
+  }
+
+  it("passes endpointLocation to a trusted agent and withholds it from a sandboxed session", async () => {
+    const trusted = await listKeyless(false);
+    const trustedAccounts = trusted.accounts as Array<Record<string, unknown>>;
+    expect(trustedAccounts[0]?.endpointLocation).toBe("llm.example.com");
+    expect(trustedAccounts[1]?.endpointLocation).toBe("this machine");
+
+    const sandboxed = await listKeyless(true);
+    const sandboxedText = JSON.stringify(sandboxed);
+    expect(sandboxedText).not.toContain("llm.example.com");
+    expect(sandboxedText).not.toContain("endpointLocation");
+    const sandboxedAccounts = sandboxed.accounts as Array<Record<string, unknown>>;
+    expect(sandboxedAccounts[0]).not.toHaveProperty("endpointLocation");
+    expect(sandboxedAccounts[1]).not.toHaveProperty("endpointLocation");
+  });
+});

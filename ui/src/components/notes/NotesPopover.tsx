@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { QuietScroller } from "@/components/QuietScroller";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Tooltip,
@@ -277,7 +278,7 @@ function ListView({
         </div>
       </div>
 
-      <div className="h-[min(22rem,calc(100vh-14rem))] overflow-y-auto scrollbar-thin">
+      <QuietScroller frameClassName="h-[min(22rem,calc(100vh-14rem))]" className="overflow-y-auto">
         {notes.length === 0 ? (
           <p className="text-xs text-muted-foreground text-center py-8">
             {search.trim() ? "No matching notes" : "No notes yet"}
@@ -295,7 +296,7 @@ function ListView({
             />
           ))
         )}
-      </div>
+      </QuietScroller>
 
       {undoNoteId && (
         <div className="border-t border-border px-3 py-2 flex items-center gap-2 bg-muted/40">

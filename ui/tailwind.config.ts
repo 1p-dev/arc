@@ -124,6 +124,24 @@ export default {
          */
         "brand-icon": "hsl(var(--brand-icon))",
       },
+      /* Readable text tones: text-destructive, text-success and text-warning
+       * map to the --tone-*-fg shades (4.5:1 or more on the page, on a card
+       * and on their own tint in both themes), while backgrounds, borders,
+       * rings and *-foreground labels on solid fills keep colors.* unchanged. */
+      textColor: {
+        destructive: {
+          DEFAULT: "hsl(var(--tone-danger-fg))",
+          foreground: "hsl(var(--destructive-foreground))",
+        },
+        success: {
+          DEFAULT: "hsl(var(--tone-success-fg))",
+          foreground: "hsl(var(--success-foreground))",
+        },
+        warning: {
+          DEFAULT: "hsl(var(--tone-warning-fg))",
+          foreground: "hsl(var(--warning-foreground))",
+        },
+      },
       borderRadius: {
         "2xl": "calc(var(--radius) + 6px)",
         xl: "calc(var(--radius) + 2px)",
@@ -157,13 +175,14 @@ export default {
           },
         },
         // CollapsibleContent (components/ui/collapsible.tsx): the same, at Radix's measured height of a collapsible.
+        // The move carries its own clip, for a body that stands in none once it is open (`clipsAtRest={false}`).
         "collapsible-down": {
-          from: { height: "0" },
-          to: { height: "var(--radix-collapsible-content-height)" },
+          from: { height: "0", overflow: "hidden" },
+          to: { height: "var(--radix-collapsible-content-height)", overflow: "hidden" },
         },
         "collapsible-up": {
-          from: { height: "var(--radix-collapsible-content-height)" },
-          to: { height: "0" },
+          from: { height: "var(--radix-collapsible-content-height)", overflow: "hidden" },
+          to: { height: "0", overflow: "hidden" },
         },
         thinking: {
           "0%, 100%": { height: "0.75rem", opacity: "0.4" },

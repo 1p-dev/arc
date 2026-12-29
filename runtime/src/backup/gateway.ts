@@ -41,10 +41,11 @@ import {
   signedInUserId,
   verifyReauthProof,
   verifySignedInAdminBrowser,
+  verifySignedInAdminRestoreCaller,
   type ReauthClient,
 } from "./reauth.js";
 import { deleteExport, getExport, getImport } from "./registry.js";
-import { buildImportStatusResponse } from "./restore-state.js";
+import { buildImportStatusResponse, redactImportStatusForPlatformCaller } from "./restore-state.js";
 import type { SelectionExclusions } from "./scope.js";
 
 export interface GatewayApi {
@@ -518,7 +519,12 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // `expectedBytes` (the sum of the parts about to be sent) lets the server
   // refuse before anything moves, under the same storage policy each part's
   // upload is admitted by; `freeBytes` is what the staging area has now.
-  api.registerGatewayMethod("backup.import.create", async ({ params, respond, connection, client }) => {
+  api.registerGatewayMethod("backup.import.create", async ({ params, respond, client }) => {
+    const admin = verifySignedInAdminRestoreCaller({ client });
+    if (!admin.ok) {
+      respond(false, undefined, { code: admin.code, message: admin.message });
+      return;
+    }
     const { checkImportFits, createImportRecord, stagingFreeBytes } = await loadBackupRuntime();
     const request = (params ?? {}) as ImportCreateRequest;
     const expectedBytes = typeof request.expectedBytes === "number" ? request.expectedBytes : undefined;
@@ -540,8 +546,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         return;
       }
     }
-    const actor = actorOf(client, connection);
-    const rec = createImportRecord(actor);
+    const rec = createImportRecord(admin.userId);
     const response: ImportCreateResponse & {
       uploadTarget: { type: "backup-import"; importId: string };
     } = {
@@ -555,7 +560,12 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // The Restore tab follows one import through this: phase, progress, the
   // preview summary with its blockers, the hold and the Finish setting up
   // checklist (`ImportStatusResponse`).
-  api.registerGatewayMethod("backup.import.status", async ({ params, respond }) => {
+  api.registerGatewayMethod("backup.import.status", async ({ params, respond, client }) => {
+    const admin = verifySignedInAdminRestoreCaller({ client });
+    if (!admin.ok) {
+      respond(false, undefined, { code: admin.code, message: admin.message });
+      return;
+    }
     const id = textFromUnknown(params?.importId ?? "");
     const rec = getImport(id);
     if (!rec) {
@@ -563,16 +573,22 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       return;
     }
     const { listImportParts } = await loadBackupRuntime();
-    respond(true, {
+    const status: ImportStatusResponse = {
       ...(await buildImportStatusResponse(rec)),
       parts: listImportParts(id),
-    } satisfies ImportStatusResponse);
+    };
+    respond(true, isPlatformCallerClient(client) ? redactImportStatusForPlatformCaller(status) : status);
   });
 
   // Preview and apply run in the background and return at once: a full
   // backup's take minutes, and the browser gives up on a request after 30
   // seconds. Progress and the result land in backup.import.status.
-  api.registerGatewayMethod("backup.import.preview", async ({ params, respond }) => {
+  api.registerGatewayMethod("backup.import.preview", async ({ params, respond, client }) => {
+    const admin = verifySignedInAdminRestoreCaller({ client });
+    if (!admin.ok) {
+      respond(false, undefined, { code: admin.code, message: admin.message });
+      return;
+    }
     const { startPreview } = await loadBackupRuntime();
     const request = (params ?? {}) as Partial<ImportPreviewRequest>;
     try {
@@ -586,7 +602,12 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     }
   });
 
-  api.registerGatewayMethod("backup.import.plan", async ({ params, respond }) => {
+  api.registerGatewayMethod("backup.import.plan", async ({ params, respond, client }) => {
+    const admin = verifySignedInAdminRestoreCaller({ client });
+    if (!admin.ok) {
+      respond(false, undefined, { code: admin.code, message: admin.message });
+      return;
+    }
     const { planImportV7 } = await loadBackupRuntime();
     const request = (params ?? {}) as Partial<ImportPlanRequest>;
     try {
@@ -606,6 +627,11 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   });
 
   api.registerGatewayMethod("backup.import.apply", async ({ params, respond, client }) => {
+    const admin = verifySignedInAdminRestoreCaller({ client });
+    if (!admin.ok) {
+      respond(false, undefined, { code: admin.code, message: admin.message });
+      return;
+    }
     const { startApply, RestoreRequestError, resolveGatewayApplyApprovingTurn } = await loadBackupRuntime();
     const request = (params ?? {}) as Partial<ImportApplyRequest>;
     const id = textFromUnknown(request.importId ?? "");
@@ -646,12 +672,16 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   });
 
   // Go live: enable exactly what a full restore held.
-  api.registerGatewayMethod("backup.import.golive", async ({ params, respond, connection, context, client }) => {
+  api.registerGatewayMethod("backup.import.golive", async ({ params, respond, context, client }) => {
+    const admin = verifySignedInAdminRestoreCaller({ client });
+    if (!admin.ok) {
+      respond(false, undefined, { code: admin.code, message: admin.message });
+      return;
+    }
     const request = (params ?? {}) as Partial<ImportGoLiveRequest>;
     try {
       const { goLive } = await import("./restore-golive.js");
-      const actor = actorOf(client, connection);
-      const answer = await goLive(textFromUnknown(request.importId ?? ""), actor, {
+      const answer = await goLive(textFromUnknown(request.importId ?? ""), admin.userId, {
         // What the hold marker kept down starts as the boot starts it: every channel plugin.
         startChannels: async () => {
           const startChannel = context?.startChannel;
@@ -673,11 +703,16 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     }
   });
 
-  api.registerGatewayMethod("backup.import.cancel", async ({ params, respond, connection, client }) => {
+  api.registerGatewayMethod("backup.import.cancel", async ({ params, respond, client }) => {
+    const admin = verifySignedInAdminRestoreCaller({ client });
+    if (!admin.ok) {
+      respond(false, undefined, { code: admin.code, message: admin.message });
+      return;
+    }
     const { discardImport } = await loadBackupRuntime();
     const outcome = await discardImport({
       importId: textFromUnknown(params?.importId ?? ""),
-      actor: actorOf(client, connection),
+      actor: admin.userId,
     });
     if (!outcome.ok) {
       respond(false, undefined, { code: outcome.refusal, message: outcome.message });
@@ -689,7 +724,12 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // The passphrase of an encrypted import: checked against a part's age header
   // (a staged part's, or the move listing's before any part arrives) and held in
   // memory for this import only (import-unlock.ts). Never logged, stored or echoed.
-  api.registerGatewayMethod("backup.import.unlock", async ({ params, respond, connection, client }) => {
+  api.registerGatewayMethod("backup.import.unlock", async ({ params, respond, client }) => {
+    const admin = verifySignedInAdminRestoreCaller({ client });
+    if (!admin.ok) {
+      respond(false, undefined, { code: admin.code, message: admin.message });
+      return;
+    }
     const id = textFromUnknown(params?.importId ?? "");
     if (!getImport(id)) {
       respond(false, undefined, { code: "not_found", message: "import not found" });
@@ -701,7 +741,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         importId: id,
         passphrase: params?.passphrase,
         ageHeaderBase64: params?.ageHeaderBase64,
-        actor: actorOf(client, connection),
+        actor: admin.userId,
       });
       if (outcome.ok) {
         const response: ImportUnlockResponse = { unlocked: true };

@@ -44,6 +44,7 @@ interface MockServerQueueItem {
   processingKind?: "audio";
   steerRejectReason?: string;
   ownTurn?: true;
+  ownTurnStarted?: true;
   deliveryIssue?: string;
   attachmentAtFault?: true;
   cancellable: boolean;
@@ -336,11 +337,29 @@ class ServerQueueMockGateway {
     }
 
     if (method === "chat.queue.resume") {
+      const retryId = typeof params.idempotencyKey === "string" ? params.idempotencyKey : undefined;
+      if (retryId) {
+        this.composerQueue = {
+          ...this.composerQueue,
+          revision: this.composerQueue.revision + 1,
+          items: this.composerQueue.items.map((item) =>
+            item.idempotencyKey === retryId && item.state === "failed"
+              ? { ...item, state: "queued", deliveryIssue: undefined, attachmentAtFault: undefined }
+              : item,
+          ),
+        };
+        return { ok: true, payload: { ok: true, queue: this.composerQueue } };
+      }
       this.composerQueue = {
         ...this.composerQueue,
         paused: false,
         pauseReason: null,
         revision: this.composerQueue.revision + 1,
+        items: this.composerQueue.items.map((item) =>
+          item.state === "paused" || item.state === "failed"
+            ? { ...item, state: "queued", deliveryIssue: undefined, attachmentAtFault: undefined }
+            : item,
+        ),
       };
       return { ok: true, payload: { ok: true, queue: this.composerQueue } };
     }
@@ -852,6 +871,13 @@ describe("useChatSync server-held composer queue (T-1214)", () => {
           ownTurn: true,
         }),
         makeMessageItem({
+          idempotencyKey: "m-started",
+          text: "Running its own reply",
+          state: "delivering",
+          ownTurn: true,
+          ownTurnStarted: true,
+        }),
+        makeMessageItem({
           idempotencyKey: "m-failed",
           text: "Could not deliver",
           state: "failed",
@@ -866,10 +892,12 @@ describe("useChatSync server-held composer queue (T-1214)", () => {
       wrapper: createWrapper(gw),
     });
 
-    await waitFor(() => expect(result.current.queuedMessages).toHaveLength(2));
-    const [waiting, failed] = result.current.queuedMessages;
+    await waitFor(() => expect(result.current.queuedMessages).toHaveLength(3));
+    const [waiting, started, failed] = result.current.queuedMessages;
     expect(waiting).toMatchObject({ id: "m-wait", ownTurn: true });
+    expect(waiting).not.toHaveProperty("ownTurnStarted");
     expect(waiting).not.toHaveProperty("deliveryIssue", expect.anything());
+    expect(started).toMatchObject({ id: "m-started", ownTurn: true, ownTurnStarted: true });
     expect(failed).toMatchObject({
       id: "m-failed",
       deliveryIssue: "Voice note could not be transcribed.",
@@ -877,6 +905,7 @@ describe("useChatSync server-held composer queue (T-1214)", () => {
     });
     expect(waiting).not.toHaveProperty("attachmentAtFault");
     expect(failed).not.toHaveProperty("ownTurn");
+    expect(failed).not.toHaveProperty("ownTurnStarted");
   });
 
   it("handles typed stop while busy through chat.queue.enqueue without adding stop as a queued row", async () => {
@@ -1489,5 +1518,140 @@ describe("a settings change that leaves the chat's queue", () => {
     push(9, []);
     expect(onQueuedSessionSettingsApplied).toHaveBeenCalledTimes(expected.applied);
     expect(onQueuedSessionSettingsRemoved).toHaveBeenCalledTimes(expected.removed);
+  });
+});
+
+describe("waiting messages with manifest attachments keep attachment blocks on their preview", () => {
+  const SESSION = "agent:main:server-queue";
+  const PDF = {
+    workspaceId: "ws-main",
+    path: "attachments/brief.pdf",
+    fileName: "brief.pdf",
+    mimeType: "application/pdf",
+    size: 4096,
+  };
+  const NOTES = {
+    workspaceId: "ws-main",
+    path: "attachments/notes.txt",
+    fileName: "notes.txt",
+    mimeType: "text/plain",
+    size: 512,
+  };
+  const PHOTO = {
+    workspaceId: "ws-main",
+    path: "attachments/photo.png",
+    fileName: "photo.png",
+    mimeType: "image/png",
+    size: 2048,
+  };
+  const VOICE = {
+    workspaceId: "ws-main",
+    path: "attachments/recording.webm",
+    fileName: "recording.webm",
+    mimeType: "audio/webm",
+    size: 1024,
+    origin: "voice-recorder" as const,
+  };
+
+  function blockTypes(preview: { content: unknown }): string[] {
+    if (!Array.isArray(preview.content)) return [];
+    return (preview.content as Array<{ type?: string }>)
+      .map((block) => block.type ?? "")
+      .filter((type) => type === "file" || type === "image" || type === "audio");
+  }
+
+  it("keeps manifest-carried files, uploaded pictures, and mixed voice + draft files without double-counting", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.activityStatus = "running";
+    gw.activeRunId = "run-busy";
+    gw.composerQueue = {
+      sessionKey: SESSION,
+      paused: false,
+      pauseReason: null,
+      revision: 1,
+      items: [
+        makeMessageItem({
+          idempotencyKey: "q-one-pdf",
+          text: chatAttachmentStore.appendAttachmentManifest("Please review this", [PDF]),
+        }),
+        makeMessageItem({
+          idempotencyKey: "q-two-files",
+          text: chatAttachmentStore.appendAttachmentManifest("Two docs", [PDF, NOTES]),
+        }),
+        makeMessageItem({
+          idempotencyKey: "q-pdf-and-photo",
+          text: chatAttachmentStore.appendAttachmentManifest("Doc and picture", [PDF, PHOTO]),
+        }),
+        makeMessageItem({
+          idempotencyKey: "q-voice-and-pdf",
+          text: chatAttachmentStore.appendAttachmentManifest("Voice plus doc", [PDF, VOICE]),
+          attachments: [VOICE],
+        }),
+      ],
+    };
+
+    const { result } = renderHook(() => useChatSync(SESSION), { wrapper: createWrapper(gw) });
+    await waitFor(() => expect(result.current.queuedMessages).toHaveLength(4));
+
+    const rows = result.current.queuedMessages;
+    expect(rows[0]?.kind === "message" ? blockTypes(rows[0].preview) : []).toEqual(["file"]);
+    expect(rows[1]?.kind === "message" ? blockTypes(rows[1].preview) : []).toEqual(["file", "file"]);
+    expect(rows[2]?.kind === "message" ? blockTypes(rows[2].preview) : []).toEqual(["file", "image"]);
+    expect(rows[3]?.kind === "message" ? blockTypes(rows[3].preview) : []).toEqual(["audio", "file"]);
+  });
+
+  it("sends idempotencyKey on chat.queue.resume for one failed row and omits it for whole-queue resume", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.composerQueue = {
+      sessionKey: SESSION,
+      paused: false,
+      pauseReason: null,
+      revision: 1,
+      items: [
+        makeMessageItem({
+          idempotencyKey: "m-fail-1",
+          text: "First failed",
+          state: "failed",
+          deliveryIssue: "Rate limit reached",
+        }),
+        makeMessageItem({
+          idempotencyKey: "m-fail-2",
+          text: "Second failed",
+          state: "failed",
+          deliveryIssue: "Rate limit reached",
+        }),
+      ],
+    };
+
+    const { result } = renderHook(() => useChatSync(SESSION), { wrapper: createWrapper(gw) });
+    await waitFor(() => expect(result.current.queuedMessages).toHaveLength(2));
+
+    await act(async () => {
+      result.current.resumeQueue("m-fail-2");
+    });
+    await waitFor(() =>
+      expect(gw.requests.filter((r) => r.method === "chat.queue.resume")).toHaveLength(1),
+    );
+    expect(gw.requests.find((r) => r.method === "chat.queue.resume")?.params).toEqual({
+      sessionKey: SESSION,
+      idempotencyKey: "m-fail-2",
+    });
+    expect(result.current.queuedMessages.map((row) => row.kind === "message" ? [row.id, row.state] : [])).toEqual([
+      ["m-fail-1", "failed"],
+      ["m-fail-2", "queued"],
+    ]);
+
+    await act(async () => {
+      result.current.resumeQueue();
+    });
+    await waitFor(() =>
+      expect(gw.requests.filter((r) => r.method === "chat.queue.resume")).toHaveLength(2),
+    );
+    const secondResume = gw.requests.filter((r) => r.method === "chat.queue.resume")[1];
+    expect(secondResume?.params).toEqual({ sessionKey: SESSION });
+    expect(result.current.queuedMessages.map((row) => row.kind === "message" ? [row.id, row.state] : [])).toEqual([
+      ["m-fail-1", "queued"],
+      ["m-fail-2", "queued"],
+    ]);
   });
 });

@@ -102,10 +102,13 @@ describe("providers.setEnabled", () => {
     expect(readProviders()).toHaveLength(1);
   });
 
-  it("answers with an error and saves nothing when the provider isn't connected", async () => {
-    const [ok, , error] = await flip("anthropic", false);
-    expect(ok).toBe(false);
-    expect(error?.message).toContain("nothing was saved");
-    expect(readProviders()).toEqual([]);
-  });
+  it.each([false, true])(
+    "answers with an error and saves nothing for an unknown provider (on: %s)",
+    async (enabled) => {
+      const [ok, , error] = await flip("no-such-provider", enabled);
+      expect(ok).toBe(false);
+      expect(error?.message).toContain("nothing was saved");
+      expect(readProviders()).toEqual([]);
+    },
+  );
 });

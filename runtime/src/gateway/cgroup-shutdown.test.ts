@@ -224,6 +224,101 @@ describe("terminateSystemdCgroupChildren", () => {
     expect(killSpy).not.toHaveBeenCalled();
   });
 
+  it("skips live host cgroup sweeps under test runners (VITEST / NODE_ENV=test)", async () => {
+    const killSpy = vi.fn();
+    expect(resolveOwnSystemdServiceCgroupProcsPath({ platform: "linux", env: { VITEST: "true" } })).toBeNull();
+    expect(resolveOwnSystemdServiceCgroupProcsPath({ platform: "linux", env: { NODE_ENV: "test" } })).toBeNull();
+    expect(
+      await terminateSystemdCgroupChildren({
+        platform: "linux",
+        env: { VITEST: "true" },
+        killProcess: killSpy,
+      }),
+    ).toEqual({ cgroupProcsPath: null, signaledPids: [], remainingPids: [] });
+    expect(killSpy).not.toHaveBeenCalled();
+  });
+
+  it("refuses to sweep a foreign systemd .service cgroup when ancestors above parent live in it (e.g. CI runner)", async () => {
+    const runnerRel = "/system.slice/actions.runner.service";
+    const env = createFakeCgroupEnv({
+      procSelfCgroupContent: `0::${runnerRel}\n`,
+      serviceCgroupRelPath: runnerRel,
+      // Runner.Listener (500) -> Runner.Worker (600) -> bash (700) -> vitest (800) -> worker (801)
+      procsContent: "500\n600\n700\n800\n801\n802\n",
+    });
+    const parents = new Map<number, number>([
+      [801, 800],
+      [800, 700],
+      [700, 600],
+      [600, 500],
+      [500, 1],
+    ]);
+    const killSpy = vi.fn();
+
+    const result = await terminateSystemdCgroupChildren({
+      platform: "linux",
+      procSelfCgroupPath: env.procSelfCgroupPath,
+      cgroupRoot: env.cgroupRoot,
+      selfPid: 801,
+      parentPid: 800,
+      readParentPid: (pid) => parents.get(pid) ?? null,
+      killProcess: killSpy,
+    });
+
+    expect(result).toEqual({ cgroupProcsPath: null, signaledPids: [], remainingPids: [] });
+    expect(killSpy).not.toHaveBeenCalled();
+  });
+
+  it("enforces PLAYER_ONE_SYSTEMD_UNIT when set and still sweeps a 1-hop wrapper gateway service", async () => {
+    const runnerRel = "/system.slice/actions.runner.service";
+    const runnerEnv = createFakeCgroupEnv({
+      procSelfCgroupContent: `0::${runnerRel}\n`,
+      serviceCgroupRelPath: runnerRel,
+      procsContent: "100\n101\n200\n",
+    });
+    expect(
+      resolveOwnSystemdServiceCgroupProcsPath({
+        platform: "linux",
+        procSelfCgroupPath: runnerEnv.procSelfCgroupPath,
+        cgroupRoot: runnerEnv.cgroupRoot,
+        env: { PLAYER_ONE_SYSTEMD_UNIT: "player-one-gateway.service" },
+      }),
+    ).toBeNull();
+
+    // Real gateway under a 1-hop wrapper: systemd (50, outside cgroup) -> wrapper (100) -> gateway (101) -> child (200).
+    const gwEnv = createFakeCgroupEnv({
+      procSelfCgroupContent: `0::${serviceRel}\n`,
+      serviceCgroupRelPath: serviceRel,
+      procsContent: "100\n101\n200\n",
+    });
+    const parents = new Map<number, number>([
+      [101, 100],
+      [100, 50],
+      [50, 1],
+    ]);
+    const signaled: number[] = [];
+    const result = await terminateSystemdCgroupChildren({
+      platform: "linux",
+      procSelfCgroupPath: gwEnv.procSelfCgroupPath,
+      cgroupRoot: gwEnv.cgroupRoot,
+      env: { PLAYER_ONE_SYSTEMD_UNIT: "player-one-gateway.service" },
+      selfPid: 101,
+      parentPid: 100,
+      waitMs: 50,
+      pollMs: 10,
+      readParentPid: (pid) => parents.get(pid) ?? null,
+      killProcess: (pid, signal) => {
+        if (signal === "SIGTERM") {
+          signaled.push(pid);
+          fs.writeFileSync(gwEnv.procsPath!, "100\n101\n", "utf8");
+        }
+      },
+    });
+    expect(result.cgroupProcsPath).toBe(gwEnv.procsPath);
+    expect(signaled).toEqual([200]);
+    expect(result.remainingPids).toEqual([]);
+  });
+
   it("delivers a real SIGTERM to a child listed in fake cgroup.procs so it can clean up its lock file before exit", async () => {
     if (process.platform !== "linux") {
       return;

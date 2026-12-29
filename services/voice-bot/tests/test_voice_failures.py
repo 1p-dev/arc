@@ -103,6 +103,19 @@ class VoiceConfigurationValidationTests(unittest.TestCase):
         self.assertEqual(raised.exception.failure.code, "voice_provider_model_mismatch")
         self.assertEqual(raised.exception.failure.provider, "elevenlabs")
 
+    def test_an_openai_call_needs_no_speech_model_named(self):
+        # The voice-bot speaks OpenAI with a model of its own, so its session check
+        # does not ask for one, realtime or not.
+        validate_voice_session_configuration(make_session(tts_model=""), make_config())
+        validate_voice_session_configuration(
+            make_session(realtime_mode=True, realtime_voice="marin", tts_model=""), make_config()
+        )
+        with self.assertRaises(VoiceConfigurationError) as raised:
+            validate_voice_session_configuration(
+                make_session(tts_provider="elevenlabs", tts_model="", tts_voice_id="v"), make_config()
+            )
+        self.assertEqual(raised.exception.failure.code, "voice_provider_model_missing")
+
     def test_realtime_rejects_mixed_speech_providers(self):
         session = make_session(
             realtime_mode=True,
@@ -262,6 +275,15 @@ class VoiceFailureClassificationTests(unittest.TestCase):
             "OpenAI does not allow this API key to use the selected voice service.",
         )
         self.assertIn("Replace the OpenAI API key", failure.guidance)
+
+    def test_a_model_openai_no_longer_serves_ends_the_call_and_says_so(self):
+        # OpenAI's own words for one, code and message; no "model not found" in them.
+        error = (
+            "OpenAI Realtime TTS error [model_not_found]: The model `gpt-4o-mini-tts` does not exist "
+            "or you do not have access to it."
+        )
+        self.assertTrue(is_terminal_provider_error(error))
+        self.assertEqual(classify_voice_failure(error, make_session()).code, "voice_provider_selection_invalid")
 
     def test_missing_runtime_key_is_terminal(self):
         self.assertTrue(is_terminal_provider_error("Missing STT API key"))

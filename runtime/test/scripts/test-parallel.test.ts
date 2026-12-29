@@ -343,22 +343,27 @@ describe("scripts/test-parallel plan listing", () => {
     const slices = [1, 2, 3, 4].map((index) =>
       json({ PLAYER_ONE_TEST_SHARDS: "4", PLAYER_ONE_TEST_SHARD_INDEX: String(index) }),
     );
-    for (const [sliceIndex, plan] of slices.entries()) {
-      for (const entry of plan.filter((e) => e.includeFiles !== null && !e.skip)) {
-        for (const run of entry.shardArgs) {
-          const shard = run[run.indexOf("--shard") + 1];
-          if (shard === undefined) {
-            continue;
-          }
-          const ways = Number(shard.split("/")[1]);
-          expect(ways, `${entry.name} on slice ${String(sliceIndex + 1)}`).toBeLessThan(entry.includeFiles!.length);
+    // Match planEntryShards: k explicit files shard Math.min(4, Math.max(1, k - 1)) ways
+    // (1..2 files unsharded on slice 1; 3 files across 2 slices; 4 files across 3; 5+ across 4).
+    for (const entry of slices[0].filter((e) => e.includeFiles !== null)) {
+      const fileCount = entry.includeFiles!.length;
+      expect(fileCount, entry.id).toBeGreaterThan(0);
+      const expectedWays = Math.min(4, Math.max(1, fileCount - 1));
+      const perSlice = slices.map((plan) => plan.find((e) => e.id === entry.id)!);
+      for (const sliceEntry of perSlice) {
+        if (sliceEntry.skip) {
+          expect(sliceEntry.shardArgs, entry.id).toEqual([]);
         }
       }
-    }
-    const small = slices[0].filter((e) => e.includeFiles !== null && e.includeFiles.length < 4).map((e) => e.id);
-    for (const id of small) {
-      const running = slices.filter((plan) => plan.some((e) => e.id === id && !e.skip)).length;
-      expect(running, id).toBe(1);
+      const activeRuns = perSlice.filter((e) => !e.skip).map((e) => e.shardArgs);
+      if (expectedWays === 1) {
+        expect(activeRuns, entry.id).toEqual([[[]]]);
+      } else {
+        expect(expectedWays, entry.id).toBeLessThan(fileCount);
+        expect(activeRuns, entry.id).toEqual(
+          Array.from({ length: expectedWays }, (_, i) => [["--shard", `${String(i + 1)}/${String(expectedWays)}`]]),
+        );
+      }
     }
   });
 

@@ -12,6 +12,7 @@ import { useInboxApi, type InboxApi } from "@/gateway/inboxApi";
 import type { OperatorInboxThreadResult } from "@/gateway/inbox-conversation-wire";
 import { isEntrySettled } from "./inbox-entry-thread";
 import { isUpdatedEntry, type InboxRequest } from "./inbox-model";
+import { vaultRequestIdOf } from "./vault-request";
 import { INBOX_REREAD_DELAY_MS } from "./useInboxList";
 import {
   NO_REPLY_RUNS,
@@ -92,7 +93,7 @@ export type InboxEntryParams = {
    * badge. Not said for a settled entry (information): the badge never counts it, and once read it leaves the list,
    * which would take its row from under the pointer that just opened it.
    */
-  onRead?: () => void;
+  onRead?: (request?: InboxRequest) => void;
 };
 
 export function useInboxEntry(params: InboxEntryParams): InboxEntryState {
@@ -200,6 +201,7 @@ export function useInboxEntryFrom(
       replyTurnRunId?: unknown;
       replyTurnAt?: unknown;
       agentRepliedAt?: unknown;
+      readAt?: unknown;
     };
     const reply = typeof request.agentRepliedAt === "string" ? request.agentRepliedAt : "";
     const before = opened.current?.key === key ? opened.current : null;
@@ -207,20 +209,34 @@ export function useInboxEntryFrom(
     opened.current = { key, reply: reply || (before?.reply ?? "") };
     const unread = (before === null || newReply) && (thread.unread || request.unread === true);
     const edited = markedRead.current !== key && isUpdatedEntry(request);
-    if (keptUnread.current !== key && (unread || edited)) {
+    // Waiting Vault requests carry `noticeUnread = NULL` (`unread: false`) on the server, so opening one directly
+    // (`openInbox(id)`, `/inbox/<id>`, or a Vault row without a runnable action) must still mark it read once.
+    const vaultWaiting =
+      before === null &&
+      vaultRequestIdOf(request as InboxRequest) !== null &&
+      !isEntrySettled(request as InboxRequest) &&
+      !(typeof request.readAt === "string" && request.readAt);
+    if (keptUnread.current !== key && (unread || edited || vaultWaiting)) {
       markedRead.current = key;
       void api.markRead(entryId).then((read) => {
-        if (read.ok && !isEntrySettled(request as InboxRequest)) onReadRef.current?.();
+        if (read.ok && !isEntrySettled(request as InboxRequest)) onReadRef.current?.(request as InboxRequest);
       });
     }
     // The server's word on a reply: still being answered after a reload or from another device (its run is tracked
     // from here, as running, since its start may have gone by), or answered (no run of it shows any more).
     const conversationState = thread.conversationState ?? request.conversationState;
+    const hasHeldReplies = Array.isArray(thread.heldReplies) && thread.heldReplies.length > 0;
     const replyRunId = typeof request.replyTurnRunId === "string" ? request.replyTurnRunId.trim() : "";
     const replyAt = typeof request.replyTurnAt === "string" ? Date.parse(request.replyTurnAt) : NaN;
     updateRuns((prior) => {
       let next = dropRunsEndedBefore(prior, startedAt);
-      if (conversationState === "replied" || conversationState === "no_reply_yet" || conversationState === "no_reply") {
+      if (
+        hasHeldReplies ||
+        conversationState === "not_delivered" ||
+        conversationState === "replied" ||
+        conversationState === "no_reply_yet" ||
+        conversationState === "no_reply"
+      ) {
         next = NO_REPLY_RUNS;
       } else if (
         conversationState === "answering" &&

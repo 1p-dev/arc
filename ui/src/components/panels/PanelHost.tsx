@@ -2,6 +2,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type React
 import { ArrowLeft, ChevronRight, Expand, ExternalLink, MessageSquare, Plus, Shrink, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { usePresentation } from "@/contexts/PresentationContext";
 import { useGateway } from "@/gateway/hooks";
 import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
 import FilePreviewPane from "@/components/right-panel/FilePreviewPane";
@@ -19,6 +20,7 @@ import { fileTabTitle } from "./page-tabs-context";
 import { ScrollMemory } from "./scroll-memory";
 import { MessageCallbacksContext, type MessageCallbacks } from "@/components/assistant-ui/thread/contexts";
 import { CardTabBody } from "./CardTabBody";
+import { UnsavedMark } from "./UnsavedMark";
 import { TeamTabBody } from "@/components/team-view/TeamTabBody";
 import { AppTabBody } from "./AppTabBody";
 import { PageTabBody } from "./PageTabBody";
@@ -95,6 +97,7 @@ export default function PanelHost({
 }) {
   const { state, activeTab, focus, close } = panels;
   const isMobile = useIsMobile();
+  const desktopWindow = Boolean(usePresentation().desktop);
   const hostRef = useRef<HTMLDivElement>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [pagerSlot, setPagerSlot] = useState<HTMLElement | null>(null);
@@ -188,6 +191,7 @@ export default function PanelHost({
           its own close; the band's own close went with the bare title (operator, 2026-10-13). */}
       <ResponsiveTabHeader
         data-panels-band=""
+        data-sidekick-drag={desktopWindow && !isMobile ? "" : undefined}
         data-revealed={fullscreen ? String(bandRevealed) : undefined}
         role="group"
         aria-label="Tabs beside the chat"
@@ -265,6 +269,7 @@ export default function PanelHost({
           // DOM reloads it.
           ...[...state.tabs].reverse().map((tab) => {
             const active = tab.id === state.activeTabId;
+            const file = fileShown(tab);
             return (
               // The pages' tab (underline, type, overflow) holding a title button and its close button side by
               // side: one button cannot hold another. The wrapper is the shared tab; its padding is the title's.
@@ -286,7 +291,11 @@ export default function PanelHost({
                 <div data-panels-tab={tab.id}>
                   <button
                     type="button"
-                    className="min-w-0 max-w-[14rem] truncate text-left"
+                    className={cn(
+                      "min-w-0 max-w-[14rem] truncate text-left",
+                      // The mark's reason needs the room on a phone.
+                      isMobile && "group-has-[[data-no-draft]]/tab:max-w-[4.75rem]",
+                    )}
                     title={shownTitle(tab)}
                     data-panels-title={state.tabs.length === 1 ? "" : undefined}
                     aria-current={active ? "true" : undefined}
@@ -294,6 +303,7 @@ export default function PanelHost({
                   >
                     {shownTitle(tab)}
                   </button>
+                  {file ? <UnsavedMark workspaceId={file.workspaceId} path={file.path} narrow={isMobile} /> : null}
                   <button
                     type="button"
                     onClick={(event) => {
@@ -375,6 +385,13 @@ function shownFilePath(tab: PanelTab): string | undefined {
   return tab.kind === "file" && typeof tab.view?.selected === "string" && tab.view.selected ? tab.view.selected : tab.source.path;
 }
 
+/** The file a file tab or a Files tab has open. */
+function fileShown(tab: PanelTab): { workspaceId: string; path: string } | null {
+  const selected = typeof tab.view?.selected === "string" ? tab.view.selected : undefined;
+  const path = tab.kind === "file" ? shownFilePath(tab) : tab.kind === "folder" ? selected : undefined;
+  return tab.source.workspaceId && path ? { workspaceId: tab.source.workspaceId, path } : null;
+}
+
 /** A tab's name on the band: a file tab stepped on to another file is named by that file. */
 function shownTitle(tab: PanelTab): string {
   const shown = shownFilePath(tab);
@@ -447,6 +464,7 @@ function PanelTabContent({
             <FilePreviewPane
               target={{ workspaceId, path: shown }}
               mode="wide"
+              visible={visible}
               onClose={onClose}
               refreshNonce={refreshNonce}
               onOpenPath={openFileInTab}
@@ -467,7 +485,7 @@ function PanelTabContent({
     }
     case "folder":
       return workspaceId ? (
-        <FolderTab tab={tab} workspaceId={workspaceId} panels={panels} sessionKey={sessionKey} onChatAboutFile={onChatAboutFile} />
+        <FolderTab tab={tab} visible={visible} workspaceId={workspaceId} panels={panels} sessionKey={sessionKey} onChatAboutFile={onChatAboutFile} />
       ) : (
         <Unsupported tab={tab} />
       );
@@ -535,12 +553,14 @@ function PanelTabContent({
  */
 function FolderTab({
   tab,
+  visible,
   workspaceId,
   panels,
   sessionKey,
   onChatAboutFile,
 }: {
   tab: PanelTab;
+  visible: boolean;
   workspaceId: string;
   panels: PanelsApi;
   sessionKey?: string;
@@ -679,6 +699,7 @@ function FolderTab({
             <FilePreviewPane
               target={{ workspaceId, path: openFile }}
               mode="wide"
+              visible={visible}
               onClose={() => show(null)}
               onOpenPath={(next) => show(next)}
               onSaved={(saved) => panels.fileSaved(tab.id, saved)}

@@ -20,6 +20,7 @@ export interface SessionActivityCooldownWait {
   account?: string;
   /** Number of queued inputs waiting on the session. */
   queuedCount: number;
+  outage?: true;
 }
 
 export type SessionActivitySource =

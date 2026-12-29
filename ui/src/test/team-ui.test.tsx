@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -5,12 +6,15 @@ import { ShowHelpersButton, hasTeamLevels } from "@/components/chat/ShowHelpersB
 import { teamMembers } from "@/components/chat/AgentSlider";
 import { layoutTeam } from "@/components/chat/TeamTreeModal";
 import { SidebarFilterMenu } from "@/components/sidebar/recent-chats/SidebarFilterMenu";
+import { PinnedChatsSection } from "@/components/sidebar/recent-chats/PinnedChatsSection";
+import type { ChatRowContext } from "@/components/sidebar/recent-chats/ChatRow";
 import {
   SIDEBAR_DEFAULT_HELPER_LIMIT,
   SidebarTeamRows,
   rootAnchoredRows,
 } from "@/components/sidebar/recent-chats/SidebarTeamRows";
 import { inheritTeam, sidebarTeamQueryOptions } from "@/components/sidebar/recent-chats/SidebarRecentChats";
+import { chatSession } from "./helpers/sidebar-chat-rows";
 import { hasTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/useSessionTeam";
 import { DEFAULT_SIDEBAR_FILTER } from "@/lib/sidebarFilter";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -526,6 +530,178 @@ describe("the sidebar slide-open", () => {
       );
       expect(screen.queryByTestId("sidebar-team-helpers")).toBeNull();
       expect(screen.queryByTestId("sidebar-team-more-helpers")).toBeNull();
+      expect(screen.queryByTestId("sidebar-team-guide")).toBeNull();
+    });
+  });
+
+  describe("indented helper rows and vertical dotted guide", () => {
+    const ROOT = row();
+    const D1 = row({ key: "agent:main:subagent:d1", displayName: "Level 1", depth: 1, role: "child", parentKey: ROOT.key });
+    const D2 = row({ key: "agent:main:subagent:d2", displayName: "Level 2", depth: 2, role: "child", parentKey: D1.key });
+    const D3 = row({ key: "agent:main:subagent:d3", displayName: "Level 3", depth: 3, role: "child", parentKey: D2.key });
+    const D4 = row({ key: "agent:main:subagent:d4", displayName: "Level 4", depth: 4, role: "child", parentKey: D3.key });
+    const D5 = row({ key: "agent:main:subagent:d5", displayName: "Level 5", depth: 5, role: "child", parentKey: D4.key });
+
+    it("indents depth-1 helpers and More helpers under the lead title with a vertical dotted guide under the lead picture", () => {
+      render(
+        <MemoryRouter>
+          <SidebarTeamRows
+            team={team({ helpers: { active: [D1], moreCount: 11 }, totalHelpers: 12 })}
+          />
+        </MemoryRouter>,
+      );
+      const container = screen.getByTestId("sidebar-team-helpers");
+      expect(container.className).toContain("relative");
+      const guide = screen.getByTestId("sidebar-team-guide");
+      expect(guide.parentElement).toBe(container);
+      expect(guide.style.left).toBe("28px");
+      expect(guide.getAttribute("aria-hidden")).toBe("true");
+      expect(guide.style.backgroundSize).toBe("2px 5px");
+      expect(guide.style.backgroundRepeat).toBe("repeat-y");
+
+      const helperBtn = screen.getByTestId("team-row-helper");
+      expect(helperBtn.style.marginLeft).toBe("51px");
+      expect(helperBtn.style.width).toBe("calc(100% - 51px)");
+      expect(helperBtn.className).toContain("px-2");
+      expect(helperBtn.className).not.toContain("w-full");
+
+      const moreBtn = screen.getByTestId("sidebar-team-more-helpers");
+      expect(moreBtn.style.marginLeft).toBe("51px");
+      expect(moreBtn.className).toContain("px-2");
+    });
+
+    it("steps deeper helper levels cleanly (depth 2 +22px, depth 3-4 +12px, capped at depth 4) while keeping one guide", () => {
+      const rootTeam = team({ depthMax: 5, helpers: { active: [D1], moreCount: 0 }, totalHelpers: 5 });
+      const deepTeam = team({
+        leads: [ROOT, D1, D2, D3],
+        current: D4,
+        depthMax: 5,
+        helpers: { active: [D5], moreCount: 0 },
+        totalHelpers: 1,
+      });
+      render(
+        <MemoryRouter>
+          <SidebarTeamRows team={deepTeam} rootTeam={rootTeam} currentKey={D4.key} />
+        </MemoryRouter>,
+      );
+      expect(screen.getAllByTestId("sidebar-team-guide")).toHaveLength(1);
+      const buttons = screen.getAllByTestId("team-row-helper");
+      expect(buttons.map((el) => [el.textContent, el.style.marginLeft])).toEqual([
+        ["Level 1", "51px"],
+        ["Level 2", "73px"],
+        ["Level 3", "85px"],
+        ["Level 4", "97px"],
+        ["Level 5", "97px"],
+      ]);
+      // Selected depth-4 row stays inside its indented bounds and keeps its active tone.
+      expect(buttons[3]?.getAttribute("aria-current")).toBe("page");
+      expect(buttons[3]?.style.width).toBe("calc(100% - 97px)");
+    });
+
+    it("shifts guide, helpers and More helpers by a folder's indentOffset", () => {
+      const rootTeam = team({ depthMax: 2, helpers: { active: [D1], moreCount: 3 }, totalHelpers: 4 });
+      const helperTeam = team({ leads: [ROOT], current: D1, depthMax: 2, helpers: { active: [D2], moreCount: 0 }, totalHelpers: 1 });
+      render(
+        <MemoryRouter>
+          <SidebarTeamRows team={helperTeam} rootTeam={rootTeam} currentKey={D1.key} indentOffset={26} />
+        </MemoryRouter>,
+      );
+      expect(screen.getByTestId("sidebar-team-guide").style.left).toBe("54px");
+      const buttons = screen.getAllByTestId("team-row-helper");
+      expect(buttons.map((el) => el.style.marginLeft)).toEqual(["77px", "99px"]);
+      expect(screen.getByTestId("sidebar-team-more-helpers").style.marginLeft).toBe("77px");
+    });
+
+    it("keeps Sidekick's one-line panel at its original compact indent with no vertical guide", () => {
+      const rootTeam = team({ depthMax: 2, helpers: { active: [D1], moreCount: 3 }, totalHelpers: 4 });
+      const helperTeam = team({ leads: [ROOT], current: D1, depthMax: 2, helpers: { active: [D2], moreCount: 0 }, totalHelpers: 1 });
+      render(
+        <MemoryRouter>
+          <SidebarTeamRows team={helperTeam} rootTeam={rootTeam} currentKey={D1.key} oneLine />
+        </MemoryRouter>,
+      );
+      expect(screen.queryByTestId("sidebar-team-guide")).toBeNull();
+      const buttons = screen.getAllByTestId("team-row-helper");
+      expect(buttons.map((el) => el.style.paddingLeft)).toEqual(["16px", "24px"]);
+      expect(buttons.map((el) => el.style.marginLeft)).toEqual(["", ""]);
+      expect(buttons[0]?.className).toContain("w-full");
+      const moreBtn = screen.getByTestId("sidebar-team-more-helpers");
+      expect(moreBtn.className).toContain("pl-4");
+      expect(moreBtn.style.marginLeft).toBe("");
+    });
+
+    it("keeps the guide inside the helpers group when More helpers is opened or a pinned lead is dragged", () => {
+      const leadPin = chatSession(ROOT.key, "Lead chat", { isPinned: true } as never);
+      const otherPin = chatSession("agent:main:chat:other", "Other chat", { isPinned: true } as never);
+      const openTeam = team({ helpers: { active: [D1, D2], moreCount: 0 }, totalHelpers: 2 });
+      const ctx = {
+        activeKey: ROOT.key,
+        parentKey: null,
+        activeKeyLookup: new Set<string>(),
+        liveCallKeys: new Set<string>(),
+        effectivePinnedKeys: new Set([leadPin.key, otherPin.key]),
+        selectedKeys: new Set<string>(),
+        busyKeys: new Set<string>(),
+        draggedChatKeys: [leadPin.key],
+        selectionMode: false,
+        selectionActions: [],
+        rename: { editingKey: null, value: "", inputRef: { current: null }, setValue: vi.fn(), onKeyDown: vi.fn(), onBlur: vi.fn() },
+        menuClosedAtRef: { current: 0 },
+        folderActionFor: () => ({ key: "folder-picker", label: "Move to folder…", disabled: true }),
+        projectActionFor: () => ({ key: "project-picker", label: "Move to project…", disabled: true }),
+        canDragChat: () => true,
+        beginChatDrag: vi.fn(),
+        setDraggedChatKeys: vi.fn(),
+        onMenuAction: vi.fn(),
+        openSession: vi.fn(),
+        beginSelectionMode: vi.fn(async () => {}),
+        selectChat: vi.fn(),
+        cancelSelection: vi.fn(),
+        clickSelection: vi.fn(),
+        beginSelectionDrag: vi.fn(),
+        continueSelectionDrag: vi.fn(),
+        beginSelectionLongPress: vi.fn(),
+        moveSelectionLongPress: vi.fn(),
+        takeLongPressContextMenu: vi.fn(() => false),
+        takeLongPressClick: vi.fn(() => false),
+        projectOrganisation: true,
+      } satisfies ChatRowContext;
+
+      render(
+        <MemoryRouter>
+          <PinnedChatsSection
+            rowCtx={ctx}
+            pinnedSessions={[leadPin, otherPin]}
+            pinKeysInOrder={[leadPin.key, otherPin.key]}
+            visiblePins={[leadPin, otherPin]}
+            draggedUnpinnedChatKeys={[]}
+            pinnedDropTarget={{ key: leadPin.key, position: "after" }}
+            setPinnedDropTarget={vi.fn()}
+            pinnedModeLabel="All"
+            nextPinnedMode="minimized"
+            folders={{ pinnedMode: "expanded", pinnedOrder: [], setPinnedMode: vi.fn(), setPinnedOrder: vi.fn() } as never}
+            filterAgentName=""
+            pinChats={vi.fn(async () => {})}
+            pinnedPositionActions={() => []}
+            clearSelection={vi.fn()}
+            selectionBusyAction={null}
+            teamRowsFor={(key) => (key === leadPin.key ? <SidebarTeamRows team={openTeam} helpersRevealed /> : null)}
+          />
+        </MemoryRouter>,
+      );
+
+      const group = screen.getByTestId("sidebar-team-helpers");
+      const guide = screen.getByTestId("sidebar-team-guide");
+      expect(guide.parentElement).toBe(group);
+      expect(group.lastElementChild).toBe(screen.getAllByTestId("team-row-helper").at(-1));
+      expect(screen.queryByTestId("sidebar-team-more-helpers")).toBeNull();
+    });
+
+    it("wires Sidekick oneLine and folder padLeft into SidebarTeamRows from SidebarRecentChats", () => {
+      const source = readFileSync("src/components/sidebar/recent-chats/SidebarRecentChats.tsx", "utf8");
+      expect(source).toContain("oneLine={Boolean(sidekick)}");
+      expect(source).toContain("indentOffset={padLeft}");
+      expect(source).toContain("{teamRowsFor(s.key, padLeft)}");
     });
   });
 });
@@ -564,6 +740,36 @@ describe("the tree modal layout", () => {
 });
 
 describe("the sidebar cog menu", () => {
+  it("leaves the dot in the search box to what no chip shows, and names the whole filter all the same", () => {
+    const { rerender } = render(
+      <SidebarFilterMenu filter={{ chats: "participated", status: "unread" }} onChange={() => {}} onMarkAllRead={() => {}} />,
+    );
+    expect(screen.queryByTestId("sidebar-filter-badge")).toBeNull();
+    expect(screen.getByLabelText("Filter chats (My chats · Unread)")).toBeTruthy();
+    rerender(<SidebarFilterMenu filter={{ chats: "participated", status: "read" }} onChange={() => {}} onMarkAllRead={() => {}} />);
+    expect(screen.getByTestId("sidebar-filter-badge")).toBeTruthy();
+    // The panel has no chips, so there the dot tells of every filter.
+    rerender(<SidebarFilterMenu placement="heading" filter={{ chats: "participated", status: "unread" }} onChange={() => {}} onMarkAllRead={() => {}} />);
+    expect(screen.getByTestId("sidebar-filter-badge")).toBeTruthy();
+  });
+
+  it("leads with the agent, whose row closes the menu and opens the list of agents", async () => {
+    const onOpenList = vi.fn();
+    const menu = (agent?: { label: string; onOpenList: () => void }) => (
+      <SidebarFilterMenu filter={DEFAULT_SIDEBAR_FILTER} onChange={() => {}} onMarkAllRead={() => {}} agent={agent} />
+    );
+    const { rerender } = render(menu({ label: "All agents", onOpenList }));
+    fireEvent.click(screen.getByLabelText(/^Filter chats/));
+    fireEvent.click(await screen.findByRole("button", { name: "All agents" }));
+    expect(onOpenList).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText(/^Filter chats/)).toHaveAttribute("aria-expanded", "false");
+    // Sidekick's panel picks its agent in its own header.
+    rerender(menu());
+    fireEvent.click(screen.getByLabelText(/^Filter chats/));
+    await screen.findByRole("radio", { name: "Lead" });
+    expect(screen.queryByRole("group", { name: "Agent" })).toBeNull();
+  });
+
   it("shows no badge on the default selection, and one when off default", () => {
     const { rerender } = render(
       <SidebarFilterMenu filter={DEFAULT_SIDEBAR_FILTER} onChange={() => {}} onMarkAllRead={() => {}} />,
@@ -590,20 +796,18 @@ describe("the sidebar cog menu", () => {
     expect(screen.getByLabelText("Filter chats (Lead · Unread)")).toBeTruthy();
   });
 
-  it("is the scope row's 30px sliders button, and a heading's small glyph in the panel", () => {
-    // The demo's `.scope-row .icon-btn` (private-repo/1p/plans/ui-shell/ B37): 30px, 2px in
-    // from the row's end, so the 16px glyph ends on the pins' right edge.
+  it("is the search box's 28px sliders button, and a heading's small glyph in the panel", () => {
     const { rerender } = render(
       <SidebarFilterMenu filter={DEFAULT_SIDEBAR_FILTER} onChange={() => {}} onMarkAllRead={() => {}} />,
     );
     const button = screen.getByLabelText(/^Filter chats/);
-    expect(button).toHaveClass("h-[30px]", "w-[30px]", "mr-[2px]", "rounded-[8px]", "text-muted-foreground");
+    expect(button).toHaveClass("h-7", "w-7", "rounded-[8px]", "text-muted-foreground");
     expect(button.querySelector("svg")).toHaveClass("lucide-sliders-horizontal", "h-4", "w-4");
 
     rerender(
       <SidebarFilterMenu placement="heading" filter={DEFAULT_SIDEBAR_FILTER} onChange={() => {}} onMarkAllRead={() => {}} />,
     );
-    expect(screen.getByLabelText(/^Filter chats/)).not.toHaveClass("h-[30px]");
+    expect(screen.getByLabelText(/^Filter chats/)).not.toHaveClass("h-7");
   });
 
   it("offers every chat option, greys Status under All, and resets to default", async () => {

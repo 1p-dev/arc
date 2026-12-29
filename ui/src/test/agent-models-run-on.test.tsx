@@ -163,7 +163,43 @@ describe("Run on in an ordinary agent's own models", () => {
     const menu = await openRunOn("Claude Sonnet 5");
     const clock = formatAvailabilityUntil(until.getTime());
     expect(await within(menu).findByText(reason.replace(until.toISOString(), clock))).toBeInTheDocument();
-    expect(option(menu, "antigravity")).toBeDisabled();
+  });
+
+  /** Antigravity refused with this code, and its row in the first model's menu. */
+  const refusedWith = async (code: string) => {
+    const reason = `The runtime's reason for ${code}.`;
+    eligible = async () => ({
+      ok: true,
+      payload: { harnesses: [{ harness: "antigravity", eligible: false, code, reason }] },
+    });
+    renderModels("ada");
+    const menu = await openRunOn("Claude Sonnet 5");
+    expect(await within(menu).findByText(reason)).toBeInTheDocument();
+    return option(menu, "antigravity");
+  };
+
+  it("lets an app be picked while its sign-in is only at its limit", async () => {
+    const antigravity = await refusedWith("pool_sign_in_resting");
+    expect(antigravity).toBeEnabled();
+    fireEvent.click(antigravity);
+    expect(await screen.findByRole("button", { name: /^Run on Antigravity.* for Claude Sonnet 5$/ })).toBeInTheDocument();
+  });
+
+  it.each([
+    "pool_unreadable",
+    "pool_sign_in_refs_unreadable",
+    "pool_sign_in_not_listed",
+    "pool_sign_in_computer_missing",
+    "pool_sign_in_not_signed_in",
+    "pool_sign_in_parked",
+    "pool_sign_in_agent_use_off",
+    "pool_sign_in_none_usable",
+    "pool_sign_in_revoked",
+    "harness_settings_unreadable",
+    "pool_harness_not_allowed",
+    "ordinary_agent_computer_not_approved",
+  ])("keeps an app greyed out for a refusal that is no limit: %s", async (code) => {
+    expect(await refusedWith(code)).toBeDisabled();
   });
 
   it("saves the choice on that model alone, in the agent's own route", async () => {

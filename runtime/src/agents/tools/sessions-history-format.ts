@@ -9,9 +9,18 @@ import {
   userSpeakerKind,
   userSpeakerLabel,
 } from "../../sessions/message-speaker.js";
-import { redactFailureMessageForNonOwner } from "../../sessions/owner-failure-redaction.js";
+import {
+  isNonSandboxedAccountFailoverEntry,
+  redactFailureMessageForNonOwner,
+} from "../../sessions/owner-failure-redaction.js";
+import { shortenOwnerFailureIn } from "../../sessions/owner-failure-text.js";
 import { PLAYED_SOUND_KEY } from "../../sessions/played-sound-key.js";
-import { isRunRefusalEntry, isTypedSystemEntry, systemEntryLabel } from "../../sessions/system-entry-reader.js";
+import {
+  isRunRefusalEntry,
+  isTypedSystemEntry,
+  readSystemEntryType,
+  systemEntryLabel,
+} from "../../sessions/system-entry-reader.js";
 import { truncateUtf16Safe } from "../../utils.js";
 
 /**
@@ -517,6 +526,47 @@ function standInsInContent(content: unknown, standIns: (text: string) => string)
   });
 }
 
+const SANDBOXED_HIDDEN_CONNECTION_DATA_KEYS = [
+  "source",
+  "adapter",
+  "provider",
+  "providerId",
+  "profileId",
+  "accountEmail",
+  "connectionRef",
+  "path",
+  "planIds",
+] as const;
+
+function systemEntryDataRecord(message: Record<string, unknown>): Record<string, unknown> | undefined {
+  for (const candidate of [
+    message.playerOneSystem,
+    message[LEGACY_TRANSCRIPT_KEYS.system],
+    historyRecord(message.__playerOne)?.system,
+  ]) {
+    const data = historyRecord(historyRecord(candidate)?.data);
+    if (data) {
+      return data;
+    }
+  }
+  return undefined;
+}
+
+function isHiddenFromSandboxedHistory(message: Record<string, unknown>): boolean {
+  const type = readSystemEntryType(message);
+  if (type === "usage-notice" || type === "provider-sign-in") {
+    return true;
+  }
+  const data = systemEntryDataRecord(message);
+  if (type === "connection-status") {
+    return data !== undefined && SANDBOXED_HIDDEN_CONNECTION_DATA_KEYS.some((key) => data[key] !== undefined);
+  }
+  if (type === "agent-confirmed") {
+    return typeof data?.operatorSummary !== "string";
+  }
+  return false;
+}
+
 /**
  * Pure. What a sandboxed reader is given of a transcript, before any format is built: no entry the operator's card
  * alone shows (`data.cardOnly`), and in the rest no system data beyond its state (an approval's command, an account's
@@ -527,10 +577,13 @@ function standInsInContent(content: unknown, standIns: (text: string) => string)
 export function historyForSandboxedReader(messages: readonly unknown[], standIns: (text: string) => string): unknown[] {
   const out: unknown[] = [];
   for (const rawEntry of messages) {
-    const raw = redactFailureMessageForNonOwner(rawEntry);
+    const raw = shortenOwnerFailureIn(redactFailureMessageForNonOwner(rawEntry));
     const message = historyRecord(raw);
     if (!message) {
       out.push(raw);
+      continue;
+    }
+    if (isHiddenFromSandboxedHistory(message) || isNonSandboxedAccountFailoverEntry(message)) {
       continue;
     }
     let cardOnly = false;

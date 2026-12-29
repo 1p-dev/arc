@@ -265,7 +265,7 @@
       },
       "releasedAt": "2025-07-30",
       "tagline": "Mistral's low-latency code model",
-      "description": "Codestral 25.08 (30 Jul 2025): Mistral AI's low-latency coding model for high-frequency completion, fill-in-the-middle and code generation, with a 128k context. Text only.",
+      "description": "Mistral shuts this model down on 31 December 2026 and names no replacement. Codestral 25.08 (30 Jul 2025): Mistral AI's low-latency coding model for high-frequency completion, fill-in-the-middle and code generation, with a 128k context. Text only.",
       "docs": "https://docs.mistral.ai/models/codestral-25-08",
     },
   ],

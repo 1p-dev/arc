@@ -19,6 +19,7 @@ import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/noti
 import { useGateway } from "@/gateway/hooks";
 import type { RoutingUnavailableModel } from "@/gateway/routing";
 import { useRerenderAt } from "@/hooks/useRerenderAt";
+import { cn } from "@/lib/utils";
 import {
   formatChainEntry,
   isChainEntryThinkingLevel,
@@ -75,6 +76,11 @@ interface ModelRoutingEditorProps {
   isDirty?: boolean;
   /** Tighter rows, for a list inside a dialog. */
   compact?: boolean;
+  /**
+   * The chain stands in a card of the page's own, so its list draws none (`RoutingListProps.flush`). The classes fit
+   * the list to that card (`RoutingListProps.className`): its padding is the page's to know.
+   */
+  flushListClassName?: string;
   /** The list's heading. Defaults to "Model Routing"; an empty string draws none. */
   label?: string;
   /** One line under the heading. */
@@ -150,6 +156,7 @@ export function ModelRoutingEditor({
   onDiscard,
   isDirty = false,
   compact = false,
+  flushListClassName,
   label = "Model Routing",
   subtitle = "Primary model first, then fallbacks in order.",
   addLabel = "Add model",
@@ -581,6 +588,9 @@ export function ModelRoutingEditor({
           rows={rows}
           line={false}
           compact={compact}
+          flush={flushListClassName !== undefined}
+          // A chain's row can carry a state badge beside its controls, so on a phone they wrap, flush or not.
+          className={flushListClassName === undefined ? undefined : cn("[&_[data-row-controls]]:flex-wrap", flushListClassName)}
           disabled={busy}
           label={label || "Models"}
           automaticHeading={header ? undefined : label || undefined}

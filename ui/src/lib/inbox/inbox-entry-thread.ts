@@ -252,11 +252,17 @@ export function entryRowOf(
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+/** "22:46": the Inbox entry's 24-hour clock time. */
+export function entryClockLabel(ms: number): string {
+  const at = new Date(ms);
+  return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+}
+
 /** "22:46", with "(16 Dec)" when not today: the entry's own times, as the card says them. */
 export function entryTimeLabel(ms: number, now: number = Date.now()): string {
   const at = new Date(ms);
   const today = new Date(now);
-  const hhmm = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+  const hhmm = entryClockLabel(ms);
   const sameDay = at.getFullYear() === today.getFullYear() && at.getMonth() === today.getMonth() && at.getDate() === today.getDate();
   return sameDay ? hhmm : `${hhmm} (${at.getDate()} ${MONTHS[at.getMonth()]})`;
 }

@@ -139,7 +139,7 @@ describe("ProjectPickerPanel's project tree", () => {
     expect(europe).toBeDisabled();
     expect(europe).not.toHaveAttribute("aria-current");
     expect(europe).not.toHaveClass("bg-primary");
-    expect(europe.querySelector(".lucide-folder-kanban")).toHaveClass("text-brand-icon");
+    expect(europe.querySelector(".lucide-folder-kanban")).toHaveClass("text-current");
   });
 
   it("separates the pinned groups by their top-level project only", () => {

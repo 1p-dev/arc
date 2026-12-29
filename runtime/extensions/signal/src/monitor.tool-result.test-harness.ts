@@ -1,6 +1,11 @@
+import { randomUUID } from "node:crypto";
+import os from "node:os";
+import path from "node:path";
 import type { MockFn } from "player-one/plugin-sdk/testing";
 import { beforeEach, vi } from "vitest";
 import type { SignalDaemonExitEvent, SignalDaemonHandle } from "./daemon.js";
+
+const SIGNAL_TEST_STORE_PATH = path.join(os.tmpdir(), `player-one-signal-sessions-${randomUUID()}.json`);
 
 type SignalToolResultTestMocks = {
   waitForTransportReadyMock: MockFn;
@@ -78,7 +83,7 @@ vi.mock("player-one/plugin-sdk/config-runtime", async () => {
   return {
     ...actual,
     loadConfig: () => config,
-    resolveStorePath: vi.fn(() => "/tmp/player-one-sessions.json"),
+    resolveStorePath: vi.fn(() => SIGNAL_TEST_STORE_PATH),
     updateLastRoute: (...args: unknown[]) => updateLastRouteMock(...args),
     readSessionUpdatedAt: vi.fn(() => undefined),
     recordSessionMetaFromInbound: vi.fn().mockResolvedValue(undefined),
@@ -131,6 +136,11 @@ vi.mock("player-one/plugin-sdk/conversation-runtime", async () => {
     ...actual,
     readChannelAllowFromStore: (...args: unknown[]) => readAllowFromStoreMock(...args),
     upsertChannelPairingRequest: (...args: unknown[]) => upsertPairingRequestMock(...args),
+    recordInboundSession: async (params: { updateLastRoute?: unknown }) => {
+      if (params?.updateLastRoute) {
+        await updateLastRouteMock(params.updateLastRoute);
+      }
+    },
   };
 });
 

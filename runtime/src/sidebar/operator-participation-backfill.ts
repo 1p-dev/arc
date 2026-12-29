@@ -426,6 +426,112 @@ export function extractOperatorTurnTimestamp(
   return extractOperatorTurnAttribution(sessionKey, parsed, fallbackTimestampMs, voiceContext)?.lastAt ?? null;
 }
 
+export type TranscriptParticipationCollector = {
+  /** Feed one raw JSONL entry line (below the session header) while streaming a transcript. */
+  observeLine: (line: string) => void;
+  /** Resolve the latest operator turn(s) observed once the full transcript stream has ended. */
+  finish: () => OperatorTurnAttribution[];
+};
+
+function parsedEntryTimestampMs(parsed: unknown): number {
+  if (!parsed || typeof parsed !== "object") {
+    return Number.NaN;
+  }
+  const record = parsed as Record<string, unknown>;
+  const nested = record.message;
+  const msg = (nested && typeof nested === "object" ? nested : record) as Record<string, unknown>;
+  const rawTs = msg.timestamp ?? msg.createdAt ?? record.timestamp ?? record.createdAt;
+  return typeof rawTs === "number" ? rawTs : typeof rawTs === "string" && rawTs.trim() ? Date.parse(rawTs) : Number.NaN;
+}
+
+/**
+ * Streaming single-pass collector for `restoreChatSession`: reuses the exact
+ * same `recordVoiceCallStartEntry` and `extractOperatorTurnAttribution` rules
+ * as the backfill without opening or scanning the transcript a second time.
+ */
+export function createTranscriptParticipationCollector(sessionKey: string): TranscriptParticipationCollector {
+  if (isExcludedKeyForBackfill(sessionKey)) {
+    return { observeLine: () => {}, finish: () => [] };
+  }
+  const voiceContext: MutableVoiceTranscriptCallContext = {
+    telephonyCallIds: new Set<string>(),
+    nonTelephonyCallIds: new Set<string>(),
+    hasTelephonyCall: false,
+    hasNonTelephonyCall: false,
+    callStartersById: new Map<string, VoiceCallStarterSummary>(),
+  };
+  let latestNonVoice: OperatorTurnAttribution | null = null;
+  const latestVoiceByCallId = new Map<string, { tsMs: number; parsed: unknown }>();
+
+  const observeLine = (line: string): void => {
+    const maybeVoiceStart = line.includes("call-started") || (line.includes('"voice"') && line.includes('"transport"'));
+    const maybeUserTurn = line.includes('"user"') || line.includes('"remoteLiveVoice"');
+    if (!maybeVoiceStart && !maybeUserTurn) {
+      return;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (maybeVoiceStart) {
+      recordVoiceCallStartEntry(parsed, voiceContext);
+    }
+    if (!maybeUserTurn || !parsed || typeof parsed !== "object") {
+      return;
+    }
+    const record = parsed as Record<string, unknown>;
+    const nested = record.message;
+    const msg = (nested && typeof nested === "object" ? nested : record) as Record<string, unknown>;
+    const role = typeof msg.role === "string" ? msg.role : typeof record.role === "string" ? record.role : "";
+    if (role !== "user") {
+      return;
+    }
+    const prov = (msg.provenance ?? record.provenance) as Record<string, unknown> | undefined;
+    const rlv = (msg.remoteLiveVoice ?? record.remoteLiveVoice) as Record<string, unknown> | undefined;
+    if (!(prov && typeof prov === "object") && rlv && typeof rlv === "object" && rlv.speaker === "operator") {
+      const tsMs = parsedEntryTimestampMs(parsed);
+      if (!Number.isFinite(tsMs) || tsMs <= 0) {
+        return;
+      }
+      const callId = typeof rlv.callId === "string" ? rlv.callId.trim() : "";
+      const prev = latestVoiceByCallId.get(callId);
+      if (!prev || tsMs >= prev.tsMs) {
+        latestVoiceByCallId.set(callId, { tsMs, parsed });
+      }
+      return;
+    }
+    const turn = extractOperatorTurnAttribution(sessionKey, parsed, null);
+    if (turn && (!latestNonVoice || turn.lastAt > latestNonVoice.lastAt)) {
+      latestNonVoice = turn;
+    }
+  };
+
+  const finish = (): OperatorTurnAttribution[] => {
+    const byOperator = new Map<string, OperatorTurnAttribution>();
+    const recordTurn = (turn: OperatorTurnAttribution): void => {
+      const bucket = turn.operatorId ?? "";
+      const prev = byOperator.get(bucket);
+      if (!prev || turn.lastAt > prev.lastAt) {
+        byOperator.set(bucket, turn);
+      }
+    };
+    if (latestNonVoice) {
+      recordTurn(latestNonVoice);
+    }
+    for (const candidate of latestVoiceByCallId.values()) {
+      const turn = extractOperatorTurnAttribution(sessionKey, candidate.parsed, null, voiceContext);
+      if (turn) {
+        recordTurn(turn);
+      }
+    }
+    return [...byOperator.values()];
+  };
+
+  return { observeLine, finish };
+}
+
 /**
  * Fast (<20 ms) idempotent seed from `session_index.lastExternalUserAt` gated
  * strictly to exact operator webchat keys (`agent:<agentId>:aa:<chatId>`).

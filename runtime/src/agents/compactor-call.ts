@@ -16,8 +16,10 @@ import { DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS, resolveCompactorInputBudget
 import { completeSimple } from "./pi-api-registry.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { extractAssistantText } from "./pi-embedded-utils.js";
+import { type CliProxyRouterTrace, readCliProxyTraceFromHeaders, routerTraceOf } from "./providers/cliproxy-trace.js";
 import { resolveEffectiveEffortSpecOrDerived } from "./providers/delegated-effort.js";
-import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
+import { readInternalServedAccount, withStreamAuthProfileId } from "./providers/served-model-capture.js";
+import { parseVirtualAccountProfileId } from "./providers/virtual-account-adapter.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 import { reportSystemUsage } from "./usage-sink.js";
 
@@ -259,9 +261,11 @@ export async function runPlayerOneCompactorCall(params: {
     ),
   );
   let response: AssistantMessage;
+  let lastResponseTrace: CliProxyRouterTrace | undefined;
   try {
     response = await retryAsync(
       async () => {
+        lastResponseTrace = undefined;
         const sendOptions: SimpleStreamOptions = {
           apiKey: params.apiKey,
           // The client version for this model, when the catalogue raises it.
@@ -281,6 +285,9 @@ export async function runPlayerOneCompactorCall(params: {
           maxTokens: requestOutputLimitTokens, // secret-scan-ok -- provider output limit
           maxRetries: 0,
           reasoning: reasoning as SimpleStreamOptions["reasoning"],
+          onResponse: (res) => {
+            lastResponseTrace = readCliProxyTraceFromHeaders(res?.headers);
+          },
         };
         const attempt = await invoke(sendModel, context, withStreamAuthProfileId(sendOptions, params.authProfileId));
         // completeSimple RESOLVES provider failures as a response with
@@ -343,8 +350,17 @@ export async function runPlayerOneCompactorCall(params: {
   // Compaction bills a provider but writes no transcript message, so without
   // this it spends invisibly: every usage figure the platform showed excluded
   // it. Reported, never thrown from -- see usage-sink.ts.
+  const accountProfileId = readInternalServedAccount(response) ?? (params.authProfileId?.trim() || undefined);
+  const routerTrace = routerTraceOf(response).routerTrace ?? lastResponseTrace;
+  const routerProvider = routerTrace
+    ? ((accountProfileId ? parseVirtualAccountProfileId(accountProfileId)?.adapter : undefined) ??
+      (typeof response.provider === "string" && response.provider.trim() ? response.provider : params.model.provider))
+    : undefined;
   reportSystemUsage({
     ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
+    ...(accountProfileId ? { accountProfileId } : {}),
+    ...(routerTrace ? { routerTrace } : {}),
+    ...(routerProvider ? { routerProvider } : {}),
     purpose: "compaction",
     model: params.model.id,
     inputTokens: response.usage?.input ?? 0, // secret-scan-ok: token count

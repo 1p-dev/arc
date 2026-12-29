@@ -39,7 +39,7 @@ export function PinnedIntro({
             data-past-warning={pastWarning || undefined}
             className={cn(
               "shrink-0 text-sm tabular-nums text-muted-foreground",
-              pastWarning && "text-[hsl(var(--status-warn))]",
+              pastWarning && "text-[hsl(var(--tone-warning-fg))]",
             )}
           >
             Total{" "}

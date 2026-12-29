@@ -2,7 +2,7 @@
   "name": "@1p-dev/mcp",
   "version": "0.1.0",
   "private": true,
-  "description": "The coding-harness channel: a Player One agent's message to a harness connected over MCP, which the harness reads from its inbox.",
+  "description": "The coding-harness channel: an Arc agent's message to a harness connected over MCP, which the harness reads from its inbox.",
   "type": "module",
   "player-one": {
     "extensions": [

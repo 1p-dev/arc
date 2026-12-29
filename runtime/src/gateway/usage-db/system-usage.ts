@@ -1,3 +1,4 @@
+import { isCliProxyRouterTrace } from "../../agents/providers/cliproxy-trace.js";
 import { setSystemUsageSink } from "../../agents/usage-sink.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { recordUsageEvent } from "./store.js";
@@ -13,6 +14,9 @@ const log = createSubsystemLogger("gateway/usage-system-calls");
 export function installSystemUsageRecording(): void {
   setSystemUsageSink((report) => {
     try {
+      const routerTrace = isCliProxyRouterTrace(report.routerTrace)
+        ? { authIndex: report.routerTrace.authIndex, requestId: report.routerTrace.requestId }
+        : undefined;
       recordUsageEvent({
         source: "system-call",
         // The purpose is the subject: "compaction" reads as itself in the
@@ -21,6 +25,8 @@ export function installSystemUsageRecording(): void {
         model: report.model,
         ...(report.sessionKey ? { sessionKey: report.sessionKey } : {}),
         ...(report.accountProfileId ? { accountProfileId: report.accountProfileId } : {}),
+        ...(routerTrace ? { routerTrace } : {}),
+        ...(routerTrace && report.routerProvider?.trim() ? { routerProvider: report.routerProvider } : {}),
         tokens: {
           input: report.inputTokens,
           output: report.outputTokens,

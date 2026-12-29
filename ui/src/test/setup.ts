@@ -1,10 +1,13 @@
 import "@testing-library/jest-dom";
 import { afterEach } from "vitest";
 import { forgetLastSeen } from "@/components/chat-settings/last-seen";
+import { clearFileDrafts } from "@/lib/file-tab-drafts";
 
 // The Chat settings pages keep the last answer they read for each chat (last-seen.ts); every test starts from a
 // first read.
 afterEach(() => forgetLastSeen());
+// A file tab's unsaved text outlasts the tab (file-tab-drafts.ts), and must not come back in the next test.
+afterEach(() => clearFileDrafts());
 
 // A test file that opts into the node environment (`@vitest-environment node`, as the apps bundle's build test does,
 // because esbuild's TextEncoder check fails under jsdom) has no window to give a matchMedia to.

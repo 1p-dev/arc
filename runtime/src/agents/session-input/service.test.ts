@@ -488,6 +488,8 @@ describe("session input delivery service", () => {
       }),
       expect.any(AbortSignal),
       expect.any(Function),
+      expect.any(AbortSignal),
+      expect.any(Function),
     );
   });
 

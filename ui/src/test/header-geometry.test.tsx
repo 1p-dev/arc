@@ -119,13 +119,13 @@ describe("there is no top bar", () => {
     // The pill is the new-chat page's launcher on wide screens only (B6).
     expect(layout.slice(search, corner)).toContain("hidden h-0 shrink-0 lg:block");
     expect(layout).toContain('<div className="relative flex flex-1 min-h-0 overflow-clip">');
-    // The desktop icon: Sidebar mounts it beside its aside. The holder carries
+    // The desktop icon: the sidebar's frame mounts it beside its aside. The holder carries
     // the position: `.shell-backed` makes the button itself `position:
     // relative`, which would beat `absolute` on it. It moves by transform, to
     // centre on the tabs' header band while tabs are open (private-repo/1p/plans/panels/ B7).
-    const sidebarSource = read("components/sidebar/Sidebar.tsx");
+    const sidebarSource = read("components/sidebar/SidebarFrame.tsx");
     expect(sidebarSource).toMatch(
-      /<div\s+data-sidebar-toggle-holder\s+className=\{overrideHidden && panelsOpen \? TOGGLE_HOLDER_BAND_CLASS : TOGGLE_HOLDER_CLASS\}\s*>\s*<SidebarToggle ref=\{iconRef\} \/>/,
+      /<div\s+data-sidebar-toggle-holder\s+className=\{overrideHidden && previewActive && \(!rail \|\| tight\) \? TOGGLE_HOLDER_BAND_CLASS : TOGGLE_HOLDER_CLASS\}[^<]*style=\{rail && !tight \? toggleOnRail\(railWidth\) : undefined\}\s*>\s*<SidebarToggle ref=\{iconRef\} /,
     );
     expect(sidebarSource).toContain('"absolute left-3 top-0 z-50 translate-y-2.5 transition-transform duration-200 ease-out motion-reduce:transition-none"');
     expect(sidebarSource).toContain("const TOGGLE_HOLDER_BAND_CLASS = `${TOGGLE_HOLDER_CLASS} md:translate-y-[var(--shell-bell-top)]`;");
@@ -442,9 +442,10 @@ describe("the floating row's one surface (B34)", () => {
       expect(host, file).toContain("CHAT_CONTROLS_STRIP");
       expect(host, file).not.toContain('"shell-float pointer-events-auto');
     }
-    // The search pill's round fallback and the corner's round items: the same surface as 32px circles.
-    expect(read("components/shell/ShellSearch.tsx")).toContain('"shell-float pointer-events-auto flex w-8 shrink-0');
+    // The corner's round items, its search button among them, which stands in for the pill where that has no room: the
+    // same surface as 32px circles.
     for (const file of [
+      "components/shell/CornerSearchButton.tsx",
       "components/OperatorInbox.tsx",
       "components/system-resources/SystemResourcesChip.tsx",
       "components/shell/provider-status/ProviderStatusIndicator.tsx",
@@ -454,24 +455,23 @@ describe("the floating row's one surface (B34)", () => {
     expect(read("components/notes/NotesButton.tsx")).toContain('"shell-float group flex w-8 items-center justify-center');
   });
 
-  it("puts all three 10px down: the chat controls 16px in (50px with the sidebar hidden), the pill centred, the corner 12px in", () => {
+  it("puts all three 10px down: the chat controls 16px in, the pill centred, the corner 12px in", () => {
     const layout = read("components/Layout.tsx");
     expect(layout).toMatch(/<div className="absolute inset-x-0 top-2\.5">\s*<ShellSearch model=\{shellSearch\} \/>/);
     expect(layout).toContain('? "absolute right-3 top-0 translate-y-2.5 ');
     const thread = read("components/assistant-ui/thread/Thread.tsx");
     expect(thread).toContain('"pointer-events-none absolute top-2.5",');
-    // The mock's .chat-controls: left 16px while the sidebar is pinned.
-    expect(thread).toContain('topLeftClearsSidebarIcon ? "left-[50px]" : "left-4",');
-    expect(thread).toContain("const topLeftClearsSidebarIcon = !isMobile && !sidekickPanel && (sidebarOff || sidebarHidden);");
+    // The chat controls sit 16px in when pinned or on the app rail, and move to 50px to clear the top-left toggle icon when Compact Sidebar is hidden.
+    expect(thread).toContain('squeezed ? "left-1/2 -translate-x-1/2" : topLeftClearsSidebarIcon ? "left-[50px]" : "left-4",');
   });
 
   it("leaves the pinned sidebar at the shell row's left edge, with nothing in the row's flow before it", () => {
     // The row has no padding of its own, and the one icon floats in an absolute holder.
     expect(read("components/Layout.tsx")).toContain('<div className="relative flex flex-1 min-h-0 overflow-clip">');
-    const sidebar = read("components/sidebar/Sidebar.tsx");
-    const aside = sidebar.slice(sidebar.indexOf("ref={asideRef}"), sidebar.indexOf("onClickCapture={handleDesktopSidebarClickCapture}"));
+    const sidebar = read("components/sidebar/SidebarFrame.tsx");
+    const aside = sidebar.slice(sidebar.indexOf("ref={asideRef}"), sidebar.indexOf("onClickCapture={onClickCapture}"));
     expect(aside).toContain('"hidden h-full shrink-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground md:flex"');
-    expect(aside).toContain(': "relative z-20"');
+    expect(aside).toContain(': "relative z-20 border-r border-sidebar-border"');
     expect(aside).not.toMatch(/\b-?m[lx]-|\bp[lx]-|\bleft-(?!0\b)/);
   });
 });

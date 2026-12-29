@@ -2,6 +2,7 @@ import { Suspense, useEffect, useRef } from "react";
 import { ChevronRight, X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { QuietScroller } from "@/components/QuietScroller";
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
 import { useSurface } from "@/hooks/use-surface";
@@ -24,6 +25,7 @@ import {
   PHONE_HEADER,
   PHONE_SCOPE,
   RAIL,
+  RAIL_FRAME,
 } from "./frame-layout";
 
 /** The frame's close: the band's 32px round button, with the floating row's touch reach on a touch screen. */
@@ -166,7 +168,7 @@ export function ChatSettingsDialog({
           orientation={wide ? "vertical" : "horizontal"}
           className={cn("flex min-h-0 min-w-0 flex-1", wide ? "flex-row" : "flex-col")}
         >
-          <div data-chat-settings-nav className={wide ? RAIL : PHONE_HEADER}>
+          <QuietScroller data-chat-settings-nav="" frameClassName={wide ? RAIL_FRAME : "shrink-0"} className={wide ? RAIL : PHONE_HEADER}>
             <div className={cn("flex min-w-0 items-start justify-between gap-3", wide ? "px-[9px]" : "px-4")}>
               {/* The rail's title is the sidebar's title row (15px); the sheet's heads the screen, a page heading. */}
               <DialogTitle className={cn("min-w-0 font-semibold text-foreground", wide ? "text-[15px] leading-6" : "text-xl leading-7")}>
@@ -175,7 +177,7 @@ export function ChatSettingsDialog({
               {wide ? null : <CloseButton />}
             </div>
             <ChatSettingsNav areas={areas} activeItem={item.key} wide={wide} activeTriggerRef={activeTriggerRef} />
-          </div>
+          </QuietScroller>
           <div data-chat-settings-pane className="flex min-h-0 min-w-0 flex-1 flex-col">
             {wide ? (
               <div className="flex shrink-0 items-start justify-between gap-4 pl-8 pr-6 pt-5">
@@ -209,19 +211,22 @@ export function ChatSettingsDialog({
               </DialogDescription>
             )}
             {pageTabs}
-            <TabsContent value={item.key} className={wide ? BODY_DESKTOP : BODY_PHONE}>
-              {/* A page's code the first time it opens: nothing for a moment, then the line (`LoadingLine`). */}
-              <div ref={pageRef} className="contents">
-                <Suspense fallback={<LoadingLine>Loading…</LoadingLine>}>
-                  {/* Keyed on the chat and the page: a page's own state never carries to another chat or page. */}
-                  <ActivePage
-                    key={`${chat.sessionKey ?? chat.agentId} ${active.address}`}
-                    sessionKey={chat.sessionKey}
-                    readOnly={chat.readOnly}
-                    agentId={chat.agentId}
-                  />
-                </Suspense>
-              </div>
+            {/* The scroller itself is the tab panel. */}
+            <TabsContent asChild value={item.key} className={wide ? BODY_DESKTOP : BODY_PHONE}>
+              <QuietScroller frameClassName="flex-1">
+                {/* A page's code the first time it opens: nothing for a moment, then the line (`LoadingLine`). */}
+                <div ref={pageRef} className="contents">
+                  <Suspense fallback={<LoadingLine>Loading…</LoadingLine>}>
+                    {/* Keyed on the chat and the page: a page's own state never carries to another chat or page. */}
+                    <ActivePage
+                      key={`${chat.sessionKey ?? chat.agentId} ${active.address}`}
+                      sessionKey={chat.sessionKey}
+                      readOnly={chat.readOnly}
+                      agentId={chat.agentId}
+                    />
+                  </Suspense>
+                </div>
+              </QuietScroller>
             </TabsContent>
           </div>
         </Tabs>

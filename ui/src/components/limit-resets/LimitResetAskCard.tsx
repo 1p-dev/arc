@@ -35,7 +35,7 @@ export function LimitResetAskBody({ ask, now }: { ask: LimitResetAsk; now: numbe
   );
 }
 
-const DONE = "text-[hsl(var(--status-done))]";
+const DONE = "text-[hsl(var(--tone-success-fg))]";
 const QUIET = "text-muted-foreground";
 
 /** `yes`: approved, and what came of it isn't told yet. `answered`: the entry doesn't say how it ended. */

@@ -1269,9 +1269,13 @@ export const AppsInput = {
         "page_update",
         "page_delete",
         "page_reset",
+        "rail",
+        "rail_add",
+        "rail_remove",
+        "rail_move",
       ],
       description:
-        "list: Arc's apps and this project's, each with its manifest or why it does not read. get: one app. add: write a new app into this project from files. copy: copy an app into this project under newName. remove: delete one of this project's apps (confirm: true; without it, see what would go). place: put an app on the operator's menu (page), in the side panel's add menu (panel), on the Dashboard (tile) or in a window of its own (window), on the operator's turns. unplace: take it out of one place, or every place. placements: where apps are placed now. prefer: how an app opens in the side panel, the whole app (panel whole) or one of its tabs alone (panel tab, with tab); or, with fullMap, where Open full map opens Live arc; on the operator's word and own turns. pages: list pages. page_create/update/delete: manage sidebar pages. page_reset: reset Dashboard.",
+        "list: Arc's apps and this project's, each with its manifest or why it does not read. get: one app. add: write a new app into this project from files. copy: copy an app into this project under newName. remove: delete one of this project's apps (confirm: true; without it, see what would go). place: put an app on the ribbon (page), in the side panel's add menu (panel), on the Dashboard (tile) or in a window of its own (window), on the operator's turns. unplace: take it out of one place, or every place. placements: where apps are placed now. prefer: how an app opens in the side panel, the whole app (panel whole) or one of its tabs alone (panel tab, with tab); or, with fullMap, where Open full map opens Live arc; on the operator's word and own turns. pages: list pages. page_create/update/delete: manage sidebar pages. page_reset: reset Dashboard. rail: the ribbon's entries in order. rail_add/remove/move: put an entry on, take it off, or move it in its group.",
     },
     source: {
       type: "string",
@@ -1389,6 +1393,25 @@ export const AppsInput = {
             },
           },
         },
+      },
+    },
+    entry: {
+      type: "object",
+      required: ["kind", "ref"],
+      description:
+        "rail_*: the entry. ref: a project, page or agent id, a chat's session key, or for builtin: chats, inbox, dashboard, manage, search, all. Adding or removing a project pins or unpins it; a page goes on or off the ribbon.",
+      properties: {
+        kind: { type: "string", enum: ["builtin", "project", "page", "chat", "agent"] },
+        ref: { type: "string" },
+      },
+    },
+    before: {
+      type: "object",
+      required: ["kind", "ref"],
+      description: "rail_add/move, optional: the entry to stand before. Default the end of its group.",
+      properties: {
+        kind: { type: "string", enum: ["builtin", "project", "page", "chat", "agent"] },
+        ref: { type: "string" },
       },
     },
   },

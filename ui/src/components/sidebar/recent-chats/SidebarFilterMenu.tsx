@@ -1,5 +1,6 @@
-import { useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { Check, SlidersHorizontal } from "lucide-react";
+import { useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Bot, Check, ChevronRight, SlidersHorizontal } from "lucide-react";
+import { DRAWER_ROW } from "@/components/sidebar/drawer-rows";
 import { ResponsivePopover } from "@/components/ui/responsive-popover";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -9,6 +10,7 @@ import {
   DEFAULT_SIDEBAR_FILTER,
   isDefaultSidebarFilter,
   isStatusAxisDisabled,
+  quickFilterOf,
   sidebarFilterSummary,
   STATUS_FILTER_LABELS,
   type ChatsFilter,
@@ -22,11 +24,11 @@ import { cn } from "@/lib/utils";
  *
  * The header used to carry two plain-text controls side by side. Three inline
  * labels read as a run of words rather than a control, so the operator moved
- * the lot into a menu. The button sits at the right end of the agent scope
- * row (the demo's `.scope-row .icon-btn`, private-repo/1p/plans/ui-shell/ B37): a 30px icon
- * button whose 16px glyph ends on the pins' right edge. In the Sidekick
- * panel, whose header is its agent switcher, it stays in the list's first
- * heading as the small glyph it was (`placement="heading"`).
+ * the lot into a menu. The button stands in the search box, at its right end,
+ * and the filters most people need are chips under it
+ * (`SidebarQuickFilters`), so its dot only tells of a filter no chip shows. In
+ * the Sidekick panel it stays in the list's first heading as the small glyph
+ * it was (`placement="heading"`), with a dot whenever it is off its default.
  *
  * The menu wears the demo's menu style, the same as the corner's options menu
  * (private-repo/1p/plans/ui-shell/ B51, shell-mock.html `.menu`, `.menu-head`, `.menu-item`,
@@ -40,6 +42,9 @@ import { cn } from "@/lib/utils";
  * that greys reads as a consequence.
  */
 
+/** The group's name, as the account menu draws it (11px sentence case, muted, 0.02em). */
+const GROUP_LABEL = "px-2 pb-0.5 pt-1.5 text-[11px] font-normal leading-4 tracking-[0.02em] text-muted-foreground";
+
 const STATUS_ORDER: readonly StatusFilter[] = ["any", "unread", "read"];
 
 /**
@@ -49,7 +54,8 @@ const STATUS_ORDER: readonly StatusFilter[] = ["any", "unread", "read"];
  * tracking. A disabled row greys its text, never its opacity (ruling 4).
  */
 const MENU_ROW =
-  "flex h-8 w-full items-center gap-2.5 rounded-[9px] px-2 text-left text-sm tracking-normal text-foreground outline-none transition-colors hover:bg-accent focus-visible:bg-accent disabled:cursor-default disabled:text-muted-foreground disabled:hover:bg-transparent";
+  "flex w-full items-center gap-2.5 rounded-[9px] px-2 text-left text-sm tracking-normal text-foreground outline-none transition-colors hover:bg-accent focus-visible:bg-accent disabled:cursor-default disabled:text-muted-foreground disabled:hover:bg-transparent";
+const filterRowClass = (phone: boolean) => cn(MENU_ROW, phone ? DRAWER_ROW : "h-8");
 
 /**
  * One choice: the tick box at the left, filled in the primary tone with the
@@ -61,12 +67,14 @@ function Option({
   disabled,
   focusable,
   label,
+  phone,
   onSelect,
 }: {
   checked: boolean;
   disabled?: boolean;
   focusable: boolean;
   label: string;
+  phone: boolean;
   onSelect: () => void;
 }) {
   return (
@@ -78,7 +86,7 @@ function Option({
       tabIndex={focusable ? 0 : -1}
       onClick={onSelect}
       data-sidebar-filter-option
-      className={MENU_ROW}
+      className={filterRowClass(phone)}
     >
       <span
         aria-hidden="true"
@@ -128,6 +136,7 @@ function Group<T extends string>({
   labels,
   value,
   disabled,
+  phone,
   onSelect,
 }: {
   label: string;
@@ -136,6 +145,7 @@ function Group<T extends string>({
   /** The chosen option, or null when none shows as chosen. */
   value: T | null;
   disabled?: boolean;
+  phone: boolean;
   onSelect: (option: T) => void;
 }) {
   const labelId = useId();
@@ -149,7 +159,7 @@ function Group<T extends string>({
     >
       <div
         id={labelId}
-        className="px-2 pb-0.5 pt-1.5 text-[11px] font-normal leading-4 tracking-[0.02em] text-muted-foreground"
+        className={GROUP_LABEL}
       >
         {label}
       </div>
@@ -160,6 +170,7 @@ function Group<T extends string>({
           disabled={disabled}
           focusable={option === tabStop}
           label={labels[option]}
+          phone={phone}
           onSelect={() => onSelect(option)}
         />
       ))}
@@ -174,7 +185,8 @@ export function SidebarFilterMenu({
   markAllReadBusy,
   unreadCount,
   onOpenChange,
-  placement = "scope-row",
+  placement = "search-box",
+  agent,
 }: {
   filter: SidebarFilter;
   onChange: (next: SidebarFilter) => void;
@@ -189,12 +201,15 @@ export function SidebarFilterMenu({
   unreadCount?: number | null;
   /** The menu opening is when the count above is worth fetching. */
   onOpenChange?: (open: boolean) => void;
-  /** Where the button sits: the scope row's icon button, or a heading's glyph. */
-  placement?: "scope-row" | "heading";
+  /** Where the button sits: in the search box, or a heading's glyph. */
+  placement?: "search-box" | "heading";
+  /** The picked agent, or "All agents"; its row opens the list of agents. None where something else picks the agent. */
+  agent?: { label: string; disabled?: boolean; onOpenList: () => void };
 }) {
-  const inRow = placement === "scope-row";
+  const inBox = placement === "search-box";
   const statusDisabled = isStatusAxisDisabled(filter);
   const offDefault = !isDefaultSidebarFilter(filter);
+  const dotted = inBox ? quickFilterOf(filter) === null : offDefault;
   const summary = sidebarFilterSummary(filter);
   const nothingUnread = unreadCount === 0;
   const isMobile = useIsMobile();
@@ -203,7 +218,11 @@ export function SidebarFilterMenu({
   // the click (operator ruling 2026-09-15). Reset and Mark all read close it
   // for the same reason; Mark all read hands over to its own confirmation.
   const [open, setOpen] = useState(false);
+  /** The list of agents takes the focus as the menu closes for it. */
+  const opensAgentList = useRef(false);
+  const agentLabelId = useId();
   const setOpenAndTell = (next: boolean) => {
+    if (next) opensAgentList.current = false;
     setOpen(next);
     onOpenChange?.(next);
   };
@@ -215,24 +234,26 @@ export function SidebarFilterMenu({
   const triggerButton = (
     <button
       type="button"
-      data-sidebar-touch-target
+      data-sidebar-filter-trigger
+      // In the box its own size is its reach: a wider one would take the ×'s presses.
+      {...(inBox ? {} : { "data-sidebar-touch-target": "" })}
       aria-label={`Filter chats (${summary})`}
       className={cn(
         "relative flex shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring",
         // Selected while its menu is open. Keyed on aria-expanded, not data-state: the Tooltip wrapping this trigger
         // passes its own data-state ("closed", "delayed-open") down and overrides the Popover's "open".
-        inRow && "mr-[2px] h-[30px] w-[30px] rounded-[8px] hover:bg-sidebar-accent aria-expanded:bg-sidebar-accent aria-expanded:text-foreground",
-        !inRow && "aria-expanded:text-foreground",
+        inBox && "h-7 w-7 rounded-[8px] aria-expanded:bg-sidebar-primary aria-expanded:text-foreground max-md:h-[38px] max-md:w-8",
+        !inBox && "aria-expanded:text-foreground",
       )}
     >
-      <SlidersHorizontal className={inRow ? "h-4 w-4" : "h-3.5 w-3.5"} strokeWidth={1.75} aria-hidden="true" />
-      {offDefault ? (
+      <SlidersHorizontal className={inBox ? "h-4 w-4" : "h-3.5 w-3.5"} strokeWidth={1.75} aria-hidden="true" />
+      {dotted ? (
         <span
           data-testid="sidebar-filter-badge"
           aria-hidden="true"
           className={cn(
-            "absolute h-1.5 w-1.5 rounded-full bg-primary",
-            inRow ? "right-[5px] top-[6px]" : "-right-0.5 -top-0.5",
+            "absolute h-1.5 w-1.5 rounded-full bg-primary [corner-shape:round]",
+            inBox ? "right-[3px] top-[3px] max-md:right-[5px] max-md:top-2" : "-right-0.5 -top-0.5",
           )}
         />
       ) : null}
@@ -247,7 +268,7 @@ export function SidebarFilterMenu({
       open={open}
       onOpenChange={setOpenAndTell}
       trigger={triggerButton}
-      wrapTrigger={(trigger) => (
+      wrapTrigger={isMobile ? undefined : (trigger) => (
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>{trigger}</TooltipTrigger>
@@ -259,6 +280,7 @@ export function SidebarFilterMenu({
       )}
       title="Show in this list"
       titleHidden
+      onCloseAutoFocus={(event) => { if (opensAgentList.current) event.preventDefault(); }}
       popover={{ side: "right", align: "start", arrow: true, collisionPadding: 8, className: "w-[248px] p-1.5", "data-sidebar-filter-menu": "" }}
       sheetClassName="[&_[data-sidebar-filter-body]]:px-1.5"
     >
@@ -278,11 +300,33 @@ export function SidebarFilterMenu({
             ) : null}
           </div>
 
+          {agent ? (
+            <div role="group" aria-labelledby={agentLabelId}>
+              <div id={agentLabelId} className={GROUP_LABEL}>Agent</div>
+              <button
+                type="button"
+                data-sidebar-filter-agent
+                disabled={agent.disabled}
+                onClick={() => {
+                  opensAgentList.current = true;
+                  setOpenAndTell(false);
+                  agent.onOpenList();
+                }}
+                className={filterRowClass(isMobile)}
+              >
+                <Bot className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate">{agent.label}</span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
+
           <Group<ChatsFilter>
             label="Chats"
             options={CHATS_FILTER_ORDER}
             labels={CHATS_FILTER_LABELS}
             value={filter.chats}
+            phone={isMobile}
             onSelect={(option) => choose({ ...filter, chats: option })}
           />
 
@@ -292,6 +336,7 @@ export function SidebarFilterMenu({
             labels={STATUS_FILTER_LABELS}
             value={statusDisabled ? null : filter.status}
             disabled={statusDisabled}
+            phone={isMobile}
             onSelect={(option) => choose({ ...filter, status: option })}
           />
 
@@ -310,7 +355,7 @@ export function SidebarFilterMenu({
             aria-label={typeof unreadCount === "number" ? `Mark all read (${unreadCount})` : undefined}
             title={nothingUnread ? `Nothing unread under ${summary}` : `Mark every unread chat under ${summary} read`}
             data-sidebar-filter-mark-all-read
-            className={MENU_ROW}
+            className={filterRowClass(isMobile)}
           >
             <span className="min-w-0 flex-1 truncate">Mark all read</span>
             {typeof unreadCount === "number" ? (

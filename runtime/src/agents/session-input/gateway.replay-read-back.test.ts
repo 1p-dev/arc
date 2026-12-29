@@ -150,6 +150,56 @@ describe("a row the read-back cannot prove absent", () => {
     expect(warn).toHaveBeenCalledOnce();
   });
 
+  it("is not run again after retryComposerItem lowers a tried row's attempts to 1", async () => {
+    const DatabaseSync = requireNodeSqlite().DatabaseSync;
+    const db = new DatabaseSync(":memory:");
+    try {
+      migratePlayerOneDb(db);
+      const store = createSessionInputQueueStore(db);
+      const sessionKey = "agent:main:webchat:retry-keeps-may-have-run";
+      const queued = store.enqueueComposerMessage({
+        delivery: {
+          sessionKey,
+          idempotencyKey: "teammate:toolu_go",
+          input: { kind: "user", text: "Arc lead: go, target 077a5d2027." },
+          steerMode: "defer",
+        },
+        steerMode: "defer",
+        now: QUEUED_AT,
+      });
+      db.prepare(
+        "UPDATE session_input_queue SET attempts = ?, delivery_issue = ?, last_error = ? WHERE delivery_id = ?",
+      ).run(12, "All models unavailable", "All models unavailable", queued.deliveryId);
+
+      const retried = store.retryComposerItem({
+        sessionKey,
+        idempotencyKey: "teammate:toolu_go",
+        now: QUEUED_AT + MINUTE,
+      });
+      expect(retried.retried).toBe(true);
+      const item = store.findComposerItemByKey(sessionKey, "teammate:toolu_go");
+      expect(item).toBeDefined();
+      if (!item) {
+        throw new Error("retried composer item missing");
+      }
+      expect(item.attempts).toBe(1);
+
+      const warn = vi.fn();
+      await expect(
+        gatewayTesting.hasOrRepairPersistedSessionInput({
+          item,
+          transcriptPath: pastTheCap(),
+          processStartedAt: QUEUED_AT - MINUTE,
+          maxBytes,
+          log: { warn },
+        }),
+      ).resolves.toBe(true);
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      db.close();
+    }
+  });
+
   it("is dispatched when it was queued in this process and never tried: it cannot have run", async () => {
     const warn = vi.fn();
     await expect(

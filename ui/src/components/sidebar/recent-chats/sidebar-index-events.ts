@@ -14,13 +14,18 @@
  *   key, a helper under a lead in a view of lead chats, a chat a recent read
  *   showed is not in this scope);
  * - `patch-row`: a message in a chat the view holds: re-read that row alone
- *   (`session_index.get`) and move it;
+ *   (`sidebar.chats.get`) and move it. A chat's new picture re-reads it too,
+ *   where it stands (`inPlace`);
  * - `maybe-new`: a message in a chat the view may show but does not hold yet
  *   (a new chat, an older one coming back to the top): read the list, on a
- *   slower throttle;
+ *   slower throttle. In My chats that is a chat the person wrote in: the
+ *   write is heard when the send is accepted, and a new chat is listed only
+ *   once its message is stored, so its next message reads the list again;
  * - `structural`: anything that changes which chats are listed or where (a
  *   pin, an archive, a move to another project, a start, a delete), or an
- *   event this code does not know: read the list soon.
+ *   event this code does not know: read the list soon. A chat that starts a
+ *   new conversation loses its last reply, and the list read leaves the rows
+ *   below its first page alone, so a held one is re-read too (`sessionKey`).
  */
 import { isSidebarAgentVisible, isSidebarSessionVisible } from "@/lib/sidebarSessions";
 import type { OrchestrationEvent } from "@/gateway/orchestrationEvents";
@@ -28,9 +33,9 @@ import type { OrchestrationEvent } from "@/gateway/orchestrationEvents";
 export type SidebarIndexEventVerdict =
   | { kind: "ignore" }
   | { kind: "patched" }
-  | { kind: "patch-row"; sessionKey: string }
+  | { kind: "patch-row"; sessionKey: string; inPlace?: boolean }
   | { kind: "maybe-new"; sessionKey: string }
-  | { kind: "structural" };
+  | { kind: "structural"; sessionKey?: string; inPlace?: boolean };
 
 /** Actions that change one row's text, time or unread state, never which
  *  chats are listed. */
@@ -56,6 +61,9 @@ export interface SidebarIndexEventContext {
   /** Whether a list read since the last structural change showed this chat is
    *  not in the view. */
   isKnownOutOfScope: (sessionKey: string) => boolean;
+  /** Whether the person wrote in this chat, the view did not hold it, and no
+   *  later message of it has been heard since. */
+  awaitsMessage: (sessionKey: string) => boolean;
   /** Whether the title or read patch already applied this event. */
   patchedLocally: boolean;
 }
@@ -85,9 +93,16 @@ export function sidebarIndexEventVerdict(
   if (event.type !== "session_index.updated") return { kind: "ignore" };
   const action = typeof event.payload?.action === "string" ? event.payload.action : "";
   if (action === "title" && ctx.patchedLocally) return { kind: "patched" };
-  if (!ROW_ACTIONS.has(action)) return { kind: "structural" };
   const sessionKey = event.entityId;
   if (!sessionKey || sessionKey === "*") return { kind: "structural" };
+  if (action === "session_start" && ctx.isLoaded(sessionKey)) return { kind: "structural", sessionKey };
+  // A project move without a destination id in the event still re-reads a loaded row so its old folder clears.
+  if (action === "project" && !ctx.patchedLocally && ctx.isLoaded(sessionKey)) {
+    return { kind: "structural", sessionKey, inPlace: true };
+  }
+  // A picture brings no chat into the list, so one that isn't held needs nothing.
+  if (action === "picture") return ctx.isLoaded(sessionKey) ? { kind: "patch-row", sessionKey, inPlace: true } : { kind: "ignore" };
+  if (!ROW_ACTIONS.has(action)) return { kind: "structural" };
 
   const agentId = agentOf(event, sessionKey);
   if (ctx.filterAgentId && agentId && agentId !== ctx.filterAgentId) return { kind: "ignore" };
@@ -100,7 +115,8 @@ export function sidebarIndexEventVerdict(
     if (!isSidebarAgentVisible(sessionKey, agentId)) return { kind: "ignore" };
     // In My chats, an agent reply in an already-loaded chat patches unread/preview in place;
     // background activity in chats the operator hasn't written in never triggers a list refetch.
-    return ctx.isLoaded(sessionKey) ? { kind: "patch-row", sessionKey } : { kind: "ignore" };
+    if (ctx.isLoaded(sessionKey)) return { kind: "patch-row", sessionKey };
+    return ctx.awaitsMessage(sessionKey) ? { kind: "maybe-new", sessionKey } : { kind: "ignore" };
   }
   const kinds = ctx.kinds ?? [];
   const visible =

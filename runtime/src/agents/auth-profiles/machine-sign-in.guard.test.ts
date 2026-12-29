@@ -154,7 +154,11 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   },
   "src/agents/tools/nodes-steps.text.ts": { branches: 1, machine: "a step target, not a credential" },
   "src/agents/tools/whoami-tool.ts": { branches: 1, machine: "never matches a model's provider" },
-  "src/auto-reply/reply/directive-handling.auth.ts": { branches: 6, machine: "its own label, before the OAuth one" },
+  "src/auto-reply/reply/directive-handling.auth.ts": {
+    branches: 9,
+    machine:
+      "its own label, before the OAuth one (compact, verbose and hidden summary; config mode mismatch fails closed)",
+  },
   "src/backup/fresh-check.ts": {
     branches: 6,
     machine:
@@ -347,7 +351,7 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/agents/harnesses/machine-sign-in-usage.ts": { mentions: 1, does: "quota from agy turns that already ran" },
   "src/agents/model-auth-label.ts": { mentions: 1, does: "its own label" },
   "src/agents/models-config.providers.ts": { mentions: 1, does: "skipped as a provider's auth" },
-  "src/agents/providers/player-one-plans-own-chat.ts": { mentions: 2, does: "ineligible" },
+  "src/agents/providers/player-one-plans-own-chat.ts": { mentions: 3, does: "ineligible" },
   "src/agents/routing/pool-accounts-left.ts": {
     mentions: 1,
     does: "left out of the accounts that deleting or changing a pool would leave in no pool",
@@ -362,7 +366,10 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
     mentions: 1,
     does: "left out of the accounts whose pool order it shows: a sign-in on a computer is in no pool's order",
   },
-  "src/auto-reply/reply/directive-handling.auth.ts": { mentions: 2, does: "its own label" },
+  "src/auto-reply/reply/directive-handling.auth.ts": {
+    mentions: 3,
+    does: "its own label (compact, verbose and coarse hidden summary without status or identifiers)",
+  },
   "src/backup/apply-instance.ts": {
     mentions: 1,
     does: "marks each restored sign-in for an identity recheck (metadata only); reads no field of it",

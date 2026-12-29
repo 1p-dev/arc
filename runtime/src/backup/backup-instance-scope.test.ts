@@ -5,6 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setProcessPlayerOneAuthServiceForTest } from "../gateway/player-one-auth-process.js";
+import type { PlayerOneAuthService } from "../gateway/player-one-auth-service.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   closeOrchestrationDb,
@@ -1908,12 +1910,13 @@ describe("a project scope, an exclusion and the full backup", () => {
       { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
       { platformVersion: "test" },
     );
-    const call = async (method: string, params: Record<string, unknown>, scopes: string[]) =>
-      await new Promise<{ ok: boolean; payload?: unknown }>((resolve) => {
+    const call = async (method: string, params: Record<string, unknown>, scopes: string[], deviceId?: string) =>
+      await new Promise<{ ok: boolean; payload?: unknown; error?: { code: string; message: string } }>((resolve) => {
         void handlers.get(method)!({
           params,
-          client: { connect: { scopes } },
-          respond: (ok: boolean, payload?: unknown) => resolve({ ok, payload }),
+          client: { connect: { scopes, ...(deviceId ? { device: { id: deviceId } } : {}) } },
+          respond: (ok: boolean, payload?: unknown, error?: { code: string; message: string }) =>
+            resolve({ ok, payload, error }),
         });
       });
     const reader = ["operator.read"];
@@ -1929,9 +1932,21 @@ describe("a project scope, an exclusion and the full backup", () => {
       items: expect.arrayContaining([expect.objectContaining({ type: "secretFiles" })]),
     });
     const audit = await call("backup.audit.list", { limit: 100 }, reader);
-    expect(audit.ok).toBe(true);
-    expect(JSON.stringify(audit.payload)).toContain(record.id);
-    expect(JSON.stringify(audit.payload)).not.toContain(".npmrc");
+    expect(audit.ok).toBe(false);
+    expect(audit.error?.code).toBe("INVALID_REQUEST");
+    setProcessPlayerOneAuthServiceForTest({
+      getUserByDeviceId: (deviceId: string) =>
+        deviceId === "admin-browser"
+          ? { id: "admin-1", username: "admin", role: "admin", createdAt: "2026-01-01T00:00:00.000Z", isSeedUser: true }
+          : null,
+    } as unknown as PlayerOneAuthService);
+    try {
+      const auditAdmin = await call("backup.audit.list", { limit: 100 }, admin, "admin-browser");
+      expect(auditAdmin.ok).toBe(true);
+      expect(JSON.stringify(auditAdmin.payload)).toContain(record.id);
+    } finally {
+      setProcessPlayerOneAuthServiceForTest(undefined);
+    }
     const status = await call("backup.export.status", { exportId: record.id }, reader);
     expect(status.ok).toBe(true);
     expect(JSON.stringify(status.payload)).not.toContain(".npmrc");

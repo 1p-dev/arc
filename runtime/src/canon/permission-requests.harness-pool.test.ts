@@ -46,7 +46,7 @@ describe("the harness-pool card", () => {
       position: 1,
     });
     expect(describePermissionRequest({ requester: "Nova", target: "Nova", self: true }, parsed.change)).toBe(
-      "Nova asks to add the account OpenAI, which bills per use, to Claude Code's accounts, so that Claude Code uses it by itself in the list's order",
+      "Nova asks to add the account OpenAI, which bills per use, to Claude Code's accounts, so that Claude Code can use it by itself in chats paid by a pool that has it",
     );
     expect(
       describePermissionRequestOutcome({ requester: "Nova", target: "Nova", self: true }, parsed.change, "denied"),
@@ -148,18 +148,28 @@ describe("the harness-pool card", () => {
     expect(billingAsked).toBe(
       "Nova asks to add the account External Sign-In, which bills per use and belongs to Orion, to Claude Code's accounts, so that Claude Code can use it by itself in chats paid by a pool that has it",
     );
-    // Same-project cards keep their words.
+    // Same-project cards use the same pool-scoped wording, never the list's order.
     const sameProject = normalizePermissionRequestChange(ADD);
     if (!sameProject.ok) {
       throw new Error(sameProject.reason);
     }
+    const sameApproved = describePermissionRequestOutcome(
+      { requester: "Nova", target: "Nova", self: true },
+      sameProject.change,
+      "approved",
+    );
+    expect(sameApproved).toContain("can use it only in chats paid by a pool that has it; it bills per use");
+    expect(sameApproved).not.toContain("in the list's order");
+    const extraPlan = normalizePermissionRequestChange({ ...ADD, phrase: "plan_can_cost_extra" });
+    if (!extraPlan.ok) {
+      throw new Error(extraPlan.reason);
+    }
+    expect(describePermissionRequest({ requester: "Nova", target: "Nova", self: true }, extraPlan.change)).toBe(
+      "Nova asks to add the account OpenAI, which is plan, can cost extra, to Claude Code's accounts, so that Claude Code can use it by itself in chats paid by a pool that has it",
+    );
     expect(
-      describePermissionRequestOutcome(
-        { requester: "Nova", target: "Nova", self: true },
-        sameProject.change,
-        "approved",
-      ),
-    ).toContain("uses it in the list's order");
+      describePermissionRequestOutcome({ requester: "Nova", target: "Nova", self: true }, extraPlan.change, "approved"),
+    ).toContain("can use it only in chats paid by a pool that has it; it is plan, can cost extra");
     const deniedOutcome = describePermissionRequestOutcome(
       { requester: "Nova", target: "Nova", self: true },
       parsed.change,

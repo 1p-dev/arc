@@ -132,7 +132,7 @@ function seedChannelEnv(home: string, sessionKey: string, entry: SessionEntry) {
     strategy: { kind: "inherit" },
   });
   writeRoutingTable({
-    default: { models: ["anthropic/claude-opus-5-5", "openai/gpt-5.5"] },
+    default: { models: ["anthropic/claude-opus-5-6", "openai/gpt-5.5"] },
   });
   flushRouterCaches();
   return { cfg, storePath };
@@ -149,14 +149,14 @@ const PICK_KINDS: readonly PickKind[] = [
 /** A chat's row with the sign-in picked in each way a pick can be stored. */
 function pickedRow(kind: PickKind, sessionId: string): SessionEntry {
   const base = { sessionId, updatedAt: NOW };
-  const model = { providerOverride: "anthropic", modelOverride: "claude-opus-5-5" };
+  const model = { providerOverride: "anthropic", modelOverride: "claude-opus-5-6" };
   switch (kind) {
     case "user-account":
       return { ...base, ...model, authProfileOverride: EMAIL_SUB, authProfileOverrideSource: "user" };
     case "older-user-account-no-source":
       return { ...base, ...model, authProfileOverride: EMAIL_SUB };
     case "model-at-account":
-      return { ...base, ...model, modelOverride: `claude-opus-5-5@${EMAIL_SUB}` };
+      return { ...base, ...model, modelOverride: `claude-opus-5-6@${EMAIL_SUB}` };
     case "account-only":
       return { ...base, authProfileOverride: EMAIL_SUB, authProfileOverrideSource: "user" };
   }
@@ -218,7 +218,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
     vi.clearAllMocks();
     clearSessionStoreCacheForTest();
     vi.mocked(loadModelCatalog).mockResolvedValue([
-      { provider: "anthropic", id: "claude-opus-5-5", name: "Claude Opus", contextWindow: 200_000 },
+      { provider: "anthropic", id: "claude-opus-5-6", name: "Claude Opus", contextWindow: 200_000 },
       { provider: "openai", id: "gpt-5.5", name: "GPT 5.5", contextWindow: 200_000 },
     ]);
   });
@@ -250,7 +250,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
                 sessionId: `s-chan-${kind}`,
                 updatedAt: NOW,
                 providerOverride: "anthropic",
-                modelOverride: "claude-opus-5-5",
+                modelOverride: "claude-opus-5-6",
                 authProfileOverride: EMAIL_SUB,
                 authProfileOverrideSource: "user",
               }
@@ -258,7 +258,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
                 sessionId: `s-chan-${kind}`,
                 updatedAt: NOW,
                 providerOverride: "anthropic",
-                modelOverride: `claude-opus-5-5@${EMAIL_SUB}`,
+                modelOverride: `claude-opus-5-6@${EMAIL_SUB}`,
               };
         const { cfg, storePath } = seedChannelEnv(home, sessionKey, entry);
         unmountAnthropicSubscription();
@@ -290,9 +290,9 @@ describe("channel reply missing-extension stop for picked accounts", () => {
         const persisted = loadSessionStore(storePath, "test")[sessionKey];
         if (kind === "user-account") {
           expect(persisted?.authProfileOverride).toBe(EMAIL_SUB);
-          expect(persisted?.modelOverride).toBe("claude-opus-5-5");
+          expect(persisted?.modelOverride).toBe("claude-opus-5-6");
         } else {
-          expect(persisted?.modelOverride).toBe(`claude-opus-5-5@${EMAIL_SUB}`);
+          expect(persisted?.modelOverride).toBe(`claude-opus-5-6@${EMAIL_SUB}`);
         }
 
         // Reinstall extension: the same chat answers normally on anthropic.
@@ -302,7 +302,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
           payloads: [{ text: "channel-resumed" }],
           meta: {
             durationMs: 10,
-            agentMeta: { sessionId: entry.sessionId, provider: "anthropic", model: "claude-opus-5-5" },
+            agentMeta: { sessionId: entry.sessionId, provider: "anthropic", model: "claude-opus-5-6" },
           },
         });
 
@@ -410,7 +410,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
         sessionFile: transcriptPath,
         updatedAt: NOW,
         providerOverride: "anthropic",
-        modelOverride: "claude-opus-5-5",
+        modelOverride: "claude-opus-5-6",
         authProfileOverride: EMAIL_SUB,
       };
       const { cfg, storePath } = seedChannelEnv(home, sessionKey, entry);
@@ -468,7 +468,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
           cfg,
           agentDir: resolveAgentDir(cfg, "main"),
           provider: "anthropic",
-          model: "claude-opus-5-5",
+          model: "claude-opus-5-6",
           question: "quick question",
           sessionEntry: entry,
           sessionStore: { [sessionKey]: entry },
@@ -509,7 +509,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
             ownerAuthoritySource: "connection",
             config: cfg,
             provider: "anthropic",
-            model: "claude-opus-5-5",
+            model: "claude-opus-5-6",
             pickedModel: true,
             authProfileId: EMAIL_SUB,
             authProfileIdSource: "user",
@@ -569,7 +569,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
         accountOrder: [EMAIL_SUB],
         strategy: { kind: "inherit" },
       });
-      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5"] } });
+      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-6"] } });
       flushRouterCaches();
 
       const resNoRoute = await getReplyFromConfig(
@@ -614,7 +614,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
             provider: "anthropic",
             key: "cliproxy-client-key", // secret-scan-ok: test fixture
             accountKind: "subscription",
-            servedModels: ["claude-opus-5-5"],
+            servedModels: ["claude-opus-5-6"],
             servedKinds: ["chat"],
             via: {
               adapter: "cliproxy",
@@ -638,7 +638,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
         accountOrder: [viaProfile, FALLBACK_OPENAI],
         strategy: { kind: "inherit" },
       });
-      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5", "openai/gpt-5.5"] } });
+      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-6", "openai/gpt-5.5"] } });
       flushRouterCaches();
 
       // Adapter not registered in memory yet, while manifest says installed -> unknown state.
@@ -648,7 +648,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
       piEmbeddedMock.runEmbeddedPiAgent.mockReset();
       piEmbeddedMock.runEmbeddedPiAgent.mockResolvedValueOnce({
         payloads: [{ text: "router answered" }],
-        meta: { agentMeta: { provider: "anthropic", model: "claude-opus-5-5" } },
+        meta: { agentMeta: { provider: "anthropic", model: "claude-opus-5-6" } },
       });
 
       const res = await getReplyFromConfig(
@@ -670,7 +670,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
       expect(piEmbeddedMock.runEmbeddedPiAgent.mock.calls[0]?.[0]).toEqual(
         expect.objectContaining({
           provider: "anthropic",
-          model: "claude-opus-5-5",
+          model: "claude-opus-5-6",
           authProfileId: viaProfile,
         }),
       );
@@ -699,7 +699,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
             provider: "anthropic",
             key: "cliproxy-client-key", // secret-scan-ok: test fixture
             accountKind: "subscription",
-            servedModels: ["claude-opus-5-5"],
+            servedModels: ["claude-opus-5-6"],
             servedKinds: ["chat"],
             via: {
               adapter: "cliproxy",
@@ -736,7 +736,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
       piEmbeddedMock.runEmbeddedPiAgent.mockReset();
       piEmbeddedMock.runEmbeddedPiAgent.mockResolvedValueOnce({
         payloads: [{ text: "router implicit default answered" }],
-        meta: { agentMeta: { provider: "anthropic", model: "claude-opus-5-5" } },
+        meta: { agentMeta: { provider: "anthropic", model: "claude-opus-5-6" } },
       });
 
       const res = await getReplyFromConfig(
@@ -789,7 +789,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
         sessionId: "s-legacy-unknown-cooldown",
         updatedAt: NOW,
         providerOverride: "anthropic",
-        modelOverride: "claude-opus-5-5",
+        modelOverride: "claude-opus-5-6",
         authProfileOverride: viaProfile,
       };
       const { cfg, storePath } = seedChannelEnv(home, sessionKey, entry);
@@ -801,7 +801,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
             provider: "anthropic",
             key: "cliproxy-client-key", // secret-scan-ok: test fixture
             accountKind: "subscription",
-            servedModels: ["claude-opus-5-5"],
+            servedModels: ["claude-opus-5-6"],
             servedKinds: ["chat"],
             via: {
               adapter: "cliproxy",
@@ -831,7 +831,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
         accountOrder: [viaProfile, FALLBACK_OPENAI],
         strategy: { kind: "inherit" },
       });
-      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5", "openai/gpt-5.5"] } });
+      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-6", "openai/gpt-5.5"] } });
       flushRouterCaches();
 
       clearVirtualAccountAdaptersForTests();
@@ -958,7 +958,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
           sessionId: `s-moved-${another}`,
           updatedAt: NOW,
           providerOverride: "anthropic",
-          modelOverride: `claude-opus-5-5@${EMAIL_SUB}`,
+          modelOverride: `claude-opus-5-6@${EMAIL_SUB}`,
           modelAccountByArc: true,
         };
         const { cfg } = seedChannelEnv(home, sessionKey, entry);
@@ -1114,7 +1114,7 @@ describe("channel reply missing-extension stop for picked accounts", () => {
       const sessionKey = "agent:main:main";
       const entry = pickedRow("account-only", "s-unread-no-model");
       const { cfg, storePath } = seedChannelEnv(home, sessionKey, entry);
-      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5"] } });
+      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-6"] } });
       makeSignInExtensionUnreadable();
       flushRouterCaches();
       answerOnAnyAccount(entry.sessionId);

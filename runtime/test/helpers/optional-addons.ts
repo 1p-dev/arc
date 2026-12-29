@@ -90,6 +90,7 @@ export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAdd
   "src/agents/model-catalog.per-key-live.test.ts": ["player-one-provider"],
   "src/agents/model-fallback.player-one-plan-used-up.test.ts": ["player-one-provider"],
   "src/agents/pi-embedded-runner.auth-profile-live-update.test.ts": ["anthropic-subscription"],
+  "src/agents/pi-embedded-runner.trial-cooldown-probe.test.ts": ["player-one-trial"],
   "src/agents/pi-embedded-runner/anthropic-message-cache-prefix.test.ts": ["anthropic-subscription"],
   "src/agents/pi-embedded-runner/deferred-universe-claude-signin.real-pi.test.ts": ["anthropic-subscription"],
   "src/agents/pi-embedded-runner/plan-prompt-size.test.ts": [
@@ -109,7 +110,9 @@ export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAdd
   "src/agents/providers/served-model-capture.test.ts": ["player-one-provider"],
   "src/agents/routing/router.removed-account.test.ts": ["anthropic-subscription"],
   "src/agents/routing/router.stored-accounts.test.ts": ["anthropic-subscription"],
+  "src/auto-reply/account-label-pool.test.ts": ["anthropic-subscription"],
   "src/auto-reply/reply.block-streaming.test.ts": ["anthropic-subscription"],
+  "src/auto-reply/reply/directive-handling.model-status-visibility.test.ts": ["anthropic-subscription"],
   "src/auto-reply/reply/missing-extension-pin.reply.test.ts": ["anthropic-subscription"],
   "src/auto-reply/reply/refused-recommendation.turn.test.ts": ["anthropic-subscription"],
   "src/auto-reply/reply/removed-account-pin.reply.test.ts": ["anthropic-subscription"],

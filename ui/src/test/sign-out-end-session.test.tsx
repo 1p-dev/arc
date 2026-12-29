@@ -82,7 +82,7 @@ vi.mock("@/components/RowActionsMenu", () => ({
   RowActionsDropdown: () => null,
 }));
 
-import { SidebarUserCard } from "@/components/sidebar/SidebarUserCard";
+import { SidebarAccountSheet } from "@/components/sidebar/SidebarAccountSheet";
 import { SetupForm, resetSignInMemoryForTests } from "@/components/setup/SetupForm";
 import { defaultConfig } from "@/gateway/settings";
 import { forgetEndSessionLeave } from "@/lib/platform-sign-in";
@@ -95,16 +95,16 @@ const SIGN_IN_BUTTON = "Sign in with Player One";
 
 function Card() {
   return (
-    <SidebarUserCard
+    <SidebarAccountSheet
       drawer={false}
       userAvatar={<span>AE</span>}
       operatorName="Ada Example"
       operatorCardPath="/manage/contacts"
-      trashCount={0}
       gateway={state.gateway as never}
-      setEmptyTrashOpen={() => undefined}
-      navigateAfterSidebarReveal={() => undefined}
-    />
+      onOpen={() => undefined}
+    >
+      <button type="button">Ada Example</button>
+    </SidebarAccountSheet>
   );
 }
 

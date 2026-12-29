@@ -1,7 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Clock } from "lucide-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SystemNoticeCard, parseSystemEventCard } from "@/components/assistant-ui/thread/cards";
+import { NowContext } from "@/components/assistant-ui/thread/contexts";
+import { FoldingNotice } from "@/components/assistant-ui/thread/folding-notice";
+import { formatClockTime } from "@/components/assistant-ui/thread/utils";
 import { registerScrollerHold } from "@/lib/keep-in-place";
 
 /**
@@ -28,7 +32,24 @@ function widths(text: number, box: number) {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(box);
 }
 
+const INITIAL_INNER_WIDTH = window.innerWidth;
+
+function setViewportWidth(width: number) {
+  Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: width });
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: /max-width:\s*639px/.test(query) ? width < 640 : false,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  }));
+}
+
 afterEach(() => {
+  Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: INITIAL_INNER_WIDTH });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -183,5 +204,214 @@ describe("a folding notice", () => {
     fireEvent.click(screen.getByRole("button"));
     await waitFor(() => expect(skipFollow).toHaveBeenCalled());
     off();
+  });
+
+  it("draws a notice's time on the line before the arrow, updates with NowContext, and keeps hover text", () => {
+    const at = new Date(2026, 11, 25, 11, 40, 0);
+    const now1 = new Date(2026, 11, 25, 11, 40, 20);
+    const now2 = new Date(2026, 11, 25, 11, 45, 0);
+
+    const { rerender, container } = render(
+      <NowContext.Provider value={now1}>
+        {parseSystemEventCard(`[cron:0f3e2a1b Morning brief] ${INSTRUCTION}`, at)}
+      </NowContext.Provider>,
+    );
+
+    const timeEl = container.querySelector("time[data-notice-time]");
+    expect(timeEl).not.toBeNull();
+    expect(timeEl).toHaveTextContent("just now");
+    expect(timeEl).toHaveAttribute("datetime", at.toISOString());
+    expect(timeEl).toHaveAttribute("title", at.toLocaleString());
+    // Heard once in the toggle's accessible name, with no second copy in the DOM.
+    const toggle = screen.getByRole("button");
+    expect(toggle.textContent?.match(/just now/g)).toHaveLength(1);
+    expect(container.querySelectorAll("time")).toHaveLength(1);
+
+    rerender(
+      <NowContext.Provider value={now2}>
+        {parseSystemEventCard(`[cron:0f3e2a1b Morning brief] ${INSTRUCTION}`, at)}
+      </NowContext.Provider>,
+    );
+    expect(container.querySelector("time[data-notice-time]")).toHaveTextContent("5m ago");
+  });
+
+  it("keeps the time in the same column when a notice has nothing to open, and leaves timeless notices without one", () => {
+    const at = new Date(2026, 11, 25, 10, 30, 0);
+    const now = new Date(2026, 11, 25, 11, 45, 0);
+    const { container } = render(
+      <NowContext.Provider value={now}>
+        {parseSystemEventCard("System: [2026-10-08 09:00] The backup finished", at)}
+        {parseSystemEventCard("SENTRY_OK", at)}
+        <SystemNoticeCard
+          system={{ type: "scheduled-task-alert", severity: "warn", data: { jobName: "Morning brief", outcome: "failed", failureCount: 4 } }}
+          text="For the agent."
+        />
+        <SystemNoticeCard
+          system={{ type: "tool-guard", severity: "warn", data: { toolName: "read" } }}
+          text="The platform detected a runaway tool-failure loop and stepped in."
+        />
+        <SystemNoticeCard
+          system={{ type: "harness-model", severity: "info", data: { source: "ignored-rule-model" } }}
+          text="The coder is answering with Model A."
+        />
+      </NowContext.Provider>,
+    );
+
+    // System event (no arrow) + Sentry OK carry their time on the line; the three SystemNoticeCards carry none.
+    const times = container.querySelectorAll("time[data-notice-time]");
+    expect(times).toHaveLength(2);
+    // The System event header keeps the trailing w-3 arrow slot after the uncut time so times align down the stack.
+    const sysTime = times[0]!;
+    const sysLine = sysTime.parentElement!;
+    expect(sysTime.className).toContain("shrink-0");
+    expect(sysTime.className).toContain("whitespace-nowrap");
+    expect(sysLine.lastElementChild?.className).toContain("w-3");
+    expect(sysLine.children[1]?.className).toContain("flex-1");
+    expect(sysLine.children[1]?.className).toContain("truncate");
+  });
+
+  it("ignores an invalid Date without throwing", () => {
+    const { container } = render(<>{parseSystemEventCard("[cron:0f3e2a1b Morning brief]", new Date(Number.NaN))}</>);
+    expect(container.querySelector("time")).toBeNull();
+  });
+
+  describe("below sm width on notices from another day", () => {
+    const YESTERDAY = new Date(2026, 11, 24, 10, 30, 0);
+    const NOW = new Date(2026, 11, 25, 11, 45, 0);
+    const shortDate = (date: Date) => date.toLocaleDateString([], { day: "numeric", month: "short" });
+    const SHORT_DATE = shortDate(YESTERDAY);
+    const FULL_TIME = formatClockTime(YESTERDAY, NOW);
+
+    it("shows only the short date on the line when cut on a phone, keeps full time for screen readers, and shows full time last when opened", () => {
+      setViewportWidth(390);
+      widths(400, 120);
+      const { container } = render(
+        <NowContext.Provider value={NOW}>
+          {parseSystemEventCard(
+            "System: [2026-10-08 09:00] A scheduled reminder has been triggered. The reminder content is:\n\nCall the venue about the Friday booking.\n\nHandle this reminder now.",
+            YESTERDAY,
+          )}
+        </NowContext.Provider>,
+      );
+
+      const timeEl = container.querySelector("time[data-notice-time]");
+      expect(timeEl).not.toBeNull();
+      expect(timeEl).toHaveAttribute("datetime", YESTERDAY.toISOString());
+      expect(timeEl).toHaveAttribute("title", YESTERDAY.toLocaleString());
+      expect(timeEl?.querySelector("[aria-hidden='true']")).toHaveTextContent(SHORT_DATE);
+      expect(timeEl?.querySelector(".sr-only")).toHaveTextContent(FULL_TIME);
+
+      const toggle = screen.getByRole("button");
+      fireEvent.click(toggle);
+      const textContainer = bodyOf(toggle).querySelector(".notice-text");
+      expect(textContainer?.lastElementChild).toHaveAttribute("data-notice-full-time");
+      expect(textContainer?.lastElementChild).toHaveTextContent(FULL_TIME);
+    });
+
+    it("keeps the arrow and opens to the full time on a phone even when the beside-text fits", () => {
+      setViewportWidth(390);
+      widths(100, 300);
+      const { container } = render(
+        <NowContext.Provider value={NOW}>
+          {parseSystemEventCard("System: [2026-10-08 09:00] The backup finished", YESTERDAY)}
+        </NowContext.Provider>,
+      );
+
+      const timeEl = container.querySelector("time[data-notice-time]");
+      expect(timeEl?.querySelector("[aria-hidden='true']")).toHaveTextContent(SHORT_DATE);
+      expect(timeEl?.querySelector(".sr-only")).toHaveTextContent(FULL_TIME);
+
+      // Arrow stays even though text fits, because the opened body holds the full time.
+      const toggle = screen.getByRole("button");
+      fireEvent.click(toggle);
+      const body = bodyOf(toggle);
+      expect(body).toHaveTextContent("The backup finished");
+      expect(body.querySelector(".notice-text")?.lastElementChild).toHaveTextContent(FULL_TIME);
+    });
+
+    it("leaves today's notices unchanged on a phone", () => {
+      setViewportWidth(390);
+      widths(100, 300);
+      const earlierToday = new Date(2026, 11, 25, 8, 0, 0);
+      const { container } = render(
+        <NowContext.Provider value={NOW}>
+          {parseSystemEventCard("System: [2026-10-08 09:00] The backup finished", earlierToday)}
+        </NowContext.Provider>,
+      );
+
+      const timeEl = container.querySelector("time[data-notice-time]");
+      expect(timeEl).toHaveTextContent(formatClockTime(earlierToday, NOW));
+      expect(timeEl?.querySelector(".sr-only")).toBeNull();
+      expect(screen.queryByRole("button")).toBeNull();
+      expect(container.querySelector("[data-notice-full-time]")).toBeNull();
+    });
+
+    it("leaves other-day notices unchanged on wide screens", () => {
+      setViewportWidth(1280);
+      widths(100, 300);
+      const { container } = render(
+        <NowContext.Provider value={NOW}>
+          {parseSystemEventCard("System: [2026-10-08 09:00] The backup finished", YESTERDAY)}
+        </NowContext.Provider>,
+      );
+
+      const timeEl = container.querySelector("time[data-notice-time]");
+      expect(timeEl).toHaveTextContent(FULL_TIME);
+      expect(timeEl?.querySelector(".sr-only")).toBeNull();
+      expect(screen.queryByRole("button")).toBeNull();
+      expect(container.querySelector("[data-notice-full-time]")).toBeNull();
+    });
+
+    it("keeps the full time on a phone when a notice has no grey beside-text", () => {
+      setViewportWidth(390);
+      const { container } = render(
+        <NowContext.Provider value={NOW}>
+          {parseSystemEventCard("System: [2026-10-08 09:00] An async command you ran earlier has completed.", YESTERDAY)}
+          <FoldingNotice tone="info" icon={<Clock aria-hidden="true" />} label="Title alone" time={YESTERDAY} />
+        </NowContext.Provider>,
+      );
+
+      const times = container.querySelectorAll("time[data-notice-time]");
+      expect(times).toHaveLength(2);
+      for (const el of times) {
+        expect(el).toHaveTextContent(FULL_TIME);
+        expect(el.querySelector(".sr-only")).toBeNull();
+      }
+      expect(screen.queryByRole("button")).toBeNull();
+    });
+
+    it("switches via NowContext when midnight turns today's notice into yesterday's", () => {
+      setViewportWidth(390);
+      widths(100, 300);
+      const noticeAt = new Date(2026, 11, 25, 10, 30, 0);
+      const beforeMidnight = new Date(2026, 11, 25, 23, 59, 0);
+      const afterMidnight = new Date(2026, 11, 26, 0, 1, 0);
+
+      const { rerender, container } = render(
+        <NowContext.Provider value={beforeMidnight}>
+          {parseSystemEventCard("System: [2026-10-08 09:00] The backup finished", noticeAt)}
+        </NowContext.Provider>,
+      );
+
+      expect(container.querySelector("time[data-notice-time]")).toHaveTextContent(
+        formatClockTime(noticeAt, beforeMidnight),
+      );
+      expect(screen.queryByRole("button")).toBeNull();
+
+      rerender(
+        <NowContext.Provider value={afterMidnight}>
+          {parseSystemEventCard("System: [2026-10-08 09:00] The backup finished", noticeAt)}
+        </NowContext.Provider>,
+      );
+
+      const timeEl = container.querySelector("time[data-notice-time]");
+      expect(timeEl?.querySelector("[aria-hidden='true']")).toHaveTextContent(shortDate(noticeAt));
+      expect(timeEl?.querySelector(".sr-only")).toHaveTextContent(formatClockTime(noticeAt, afterMidnight));
+      const toggle = screen.getByRole("button");
+      fireEvent.click(toggle);
+      expect(bodyOf(toggle).querySelector(".notice-text")?.lastElementChild).toHaveTextContent(
+        formatClockTime(noticeAt, afterMidnight),
+      );
+    });
   });
 });

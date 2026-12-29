@@ -2,7 +2,7 @@
   "name": "@1p-dev/synthetic-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One Synthetic provider plugin",
+  "description": "Synthetic provider for Arc",
   "type": "module",
   "player-one": {
     "extensions": [

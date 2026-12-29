@@ -23,7 +23,7 @@ const UPSTREAMS: RouterUpstream[] = [
       { ref: "8640a1b2c3d4e5f6", label: "one@example.test", status: "active" }, // pii-ok: fake address
       { ref: "5820a1b2c3d4e5f6", label: "two@example.test", status: "cooling", retryAt: NOW + 60_000 }, // pii-ok: fake address
     ],
-    models: ["claude-opus-5-5", "claude-haiku-5-5"],
+    models: ["claude-opus-5-6", "claude-haiku-5-5"],
     source: "management",
   },
   {
@@ -32,7 +32,7 @@ const UPSTREAMS: RouterUpstream[] = [
     kind: "api",
     label: "Anthropic API",
     accounts: [{ ref: "0f0e0d0c0b0a0908", label: "Anthropic API key 1", status: "active" }],
-    models: ["claude-opus-5-5"],
+    models: ["claude-opus-5-6"],
     source: "management",
   },
 ];
@@ -204,8 +204,8 @@ describe("readRouterAccounts", () => {
   });
 
   it("counts only a service's catalogued models, leaving out retired and unknown upstream ids", () => {
-    // CLIProxyAPI's built-in Claude list: Opus 4 to 4.8 and the old Sonnets beside the current rows, plus an id Arc's
-    // catalogue has never listed. Opus 4.6 is superseded since catalogue revision 236, so only Opus 5.5 and Sonnet 5.5
+    // CLIProxyAPI's built-in Claude list: Opus 4 to 5.5 and the old Sonnets beside the current rows, plus an id Arc's
+    // catalogue has never listed. Opus 5.5 is superseded since catalogue revision 248, so only Opus 5.6 and Sonnet 5.5
     // count.
     const claude: RouterUpstream = {
       id: "claude-code",
@@ -221,6 +221,7 @@ describe("readRouterAccounts", () => {
         "claude-opus-4-7",
         "claude-opus-4-8",
         "claude-opus-5-5",
+        "claude-opus-5-6",
         "claude-sonnet-4-5",
         "claude-sonnet-4-6",
         "claude-sonnet-5-5",

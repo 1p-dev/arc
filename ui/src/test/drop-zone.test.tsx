@@ -290,7 +290,11 @@ describe("the Restore tab's drop zone", () => {
     renderRestore();
     drop([zipPart("abc", 1)]);
     expect(await screen.findByText("The restore could not write the chats.")).toBeInTheDocument();
-    expect(screen.getByText("Start over and upload the backup again.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Start over and upload the backup again. If it stops at the same point again, don't delete the old Arc or the backup file, and write to support with the message above.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Retry/ })).not.toBeInTheDocument();
     expect(liveRegion()).toHaveTextContent("The restore stopped.");
   });

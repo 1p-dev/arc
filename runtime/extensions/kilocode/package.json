@@ -2,7 +2,7 @@
   "name": "@1p-dev/kilocode-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One Kilo Gateway provider plugin",
+  "description": "Kilo Gateway provider for Arc",
   "type": "module",
   "player-one": {
     "extensions": [

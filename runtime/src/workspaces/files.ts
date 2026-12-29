@@ -1217,14 +1217,23 @@ async function readFilePrefix(abs: string, limit: number): Promise<Buffer> {
  * did, so behaviour is byte-identical. Above it, the file is never held whole:
  * the caller gets a leading preview plus the size and sha256 needed to describe
  * the file as a reference, at O(chunk) memory regardless of file size.
+ *
+ * `refuseLarger` is for a caller with no use for that reference: a file above
+ * `maxBytes` throws `workspace_file_too_large` before any of it is read.
  */
 export async function readWorkspaceFileBounded(
   ref: WorkspaceRef,
   relativePath: string,
-  options: { maxBytes?: number; previewBytes?: number; enforcePhysicalContainment?: boolean } = {},
+  options: {
+    maxBytes?: number;
+    previewBytes?: number;
+    enforcePhysicalContainment?: boolean;
+    refuseLarger?: boolean;
+  } = {},
 ): Promise<BoundedWorkspaceRead> {
   const maxBytes = options.maxBytes ?? WORKSPACE_TOOL_INLINE_BYTE_LIMIT;
   const previewBytes = options.previewBytes ?? OVERSIZE_PREVIEW_BYTES;
+  const refusedAbove = options.refuseLarger ? Math.min(maxBytes, MAX_DOWNLOAD_FILE_SIZE) : MAX_DOWNLOAD_FILE_SIZE;
   if (options.enforcePhysicalContainment) {
     await assertWorkspacePathPhysicallyContained(ref, relativePath);
   }
@@ -1235,7 +1244,7 @@ export async function readWorkspaceFileBounded(
     // root, and refuse a file another name shares (a hard link reads outside).
     const held = openContainedFileSync(await fs.realpath(root), abs, { rejectHardlinks: true });
     try {
-      if (held.stat.size > MAX_DOWNLOAD_FILE_SIZE) {
+      if (held.stat.size > refusedAbove) {
         throw new Error("workspace_file_too_large");
       }
       const described = {
@@ -1263,7 +1272,7 @@ export async function readWorkspaceFileBounded(
   if (!stat.isFile()) {
     throw new Error("workspace_path_not_file");
   }
-  if (stat.size > MAX_DOWNLOAD_FILE_SIZE) {
+  if (stat.size > refusedAbove) {
     throw new Error("workspace_file_too_large");
   }
 

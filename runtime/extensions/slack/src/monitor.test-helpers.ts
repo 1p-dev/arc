@@ -1,4 +1,9 @@
+import { randomUUID } from "node:crypto";
+import os from "node:os";
+import path from "node:path";
 import { Mock, vi } from "vitest";
+
+const SLACK_TEST_STORE_PATH = path.join(os.tmpdir(), `player-one-slack-sessions-${randomUUID()}.json`);
 
 type SlackHandler = (args: unknown) => Promise<void>;
 type SlackProviderMonitor = (params: {
@@ -231,7 +236,7 @@ vi.mock("player-one/plugin-sdk/config-runtime", async (importOriginal) => {
   return {
     ...actual,
     loadConfig: () => slackTestState.config,
-    resolveStorePath: vi.fn(() => "/tmp/player-one-sessions.json"),
+    resolveStorePath: vi.fn(() => SLACK_TEST_STORE_PATH),
     updateLastRoute: (...args: unknown[]) => slackTestState.updateLastRouteMock(...args),
     resolveSessionKey: vi.fn(),
     readSessionUpdatedAt: vi.fn(() => undefined),
@@ -294,6 +299,11 @@ vi.mock("player-one/plugin-sdk/conversation-runtime", async (importOriginal) => 
     ...actual,
     readChannelAllowFromStore: (...args: unknown[]) => slackTestState.readAllowFromStoreMock(...args),
     upsertChannelPairingRequest: (...args: unknown[]) => slackTestState.upsertPairingRequestMock(...args),
+    recordInboundSession: async (params: { updateLastRoute?: unknown }) => {
+      if (params?.updateLastRoute) {
+        await slackTestState.updateLastRouteMock(params.updateLastRoute);
+      }
+    },
   };
 });
 

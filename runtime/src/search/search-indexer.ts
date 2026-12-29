@@ -633,9 +633,9 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
           const sessionKey = event.entityId;
           const agentId = typeof event.payload?.agentId === "string" ? event.payload.agentId : undefined;
           const action = typeof event.payload?.action === "string" ? event.payload.action : undefined;
-          // Archiving changes sidebar visibility only. The transcript remains
-          // searchable, so do not spend a search-indexer request reingesting it.
-          if (action === "archive" || action === "unarchive" || action === "archive_bulk") {
+          // Archiving and a chat's picture change the sidebar only. The transcript
+          // remains searchable, so do not spend a search-indexer request reingesting it.
+          if (action === "archive" || action === "unarchive" || action === "archive_bulk" || action === "picture") {
             return;
           }
           if ((action === "trash_bulk" || action === "restore_bulk") && Array.isArray(event.payload?.sessionKeys)) {

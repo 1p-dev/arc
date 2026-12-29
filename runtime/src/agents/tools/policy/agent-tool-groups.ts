@@ -493,6 +493,11 @@ export const TOOLS_ANY_ACTIVE = [
   // Caller-scoped current-chat identity for consented support pointers.
   // Deferred, but loadable wherever the bug-report skill can route a trusted agent.
   "chat_info",
+  // The picture of a chat on its row in the chat list: the agent's own chat, or
+  // another it can see (agents/tools/chat-picture-target.ts).
+  // Loadable only: no agent starts with it. NOT in SUPPORT_TOOLS or
+  // SANDBOX_BUILTINS, whose chats are not the agent's to dress.
+  "chat_picture",
   // The back-off from the tool-result mask (agents/tool-result-mask/). Loadable
   // only: a masked result names the one tools_load call that runs it, and a run
   // whose universe lacks it is not masked at all, so no agent is trapped.

@@ -627,7 +627,7 @@ export default function ImportsPanel({
                       missing something it needs
                     </span>
                   ) : (
-                    <span className="text-xs text-[hsl(var(--status-done))]">new</span>
+                    <span className="text-xs text-[hsl(var(--tone-success-fg))]">new</span>
                   )}
                 </div>
                 {item.action === "missing_dep"

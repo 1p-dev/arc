@@ -94,12 +94,14 @@ export function ConnectedMemorySheet({
     <Sheet open={memory !== null} onOpenChange={(next) => (next ? undefined : onClose())}>
       <SheetContent
         side="right"
-        className="flex w-full flex-col gap-5 overflow-y-auto pb-6 sm:max-w-md [&>button]:flex [&>button]:h-11 [&>button]:w-11 [&>button]:items-center [&>button]:justify-center"
+        scrolls
+        className="w-full sm:max-w-md"
+        bodyClassName="flex flex-col gap-5 [--window-band:4.75rem] [&_[data-sheet-close]]:flex [&_[data-sheet-close]]:h-11 [&_[data-sheet-close]]:w-11 [&_[data-sheet-close]]:items-center [&_[data-sheet-close]]:justify-center"
         data-connected-memory-card={memory?.sourceId}
       >
         {memory ? (
           <>
-            <SheetHeader className="space-y-1.5 pr-8 text-left">
+            <SheetHeader className="space-y-1.5 pr-12 text-left">
               <SpaceTitleEditor
                 space={memory.id}
                 title={memory.name}

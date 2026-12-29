@@ -1115,6 +1115,7 @@ describe("1p.db Projects store", () => {
           defaultWorkspaceSourceId: null,
           avatar: { kind: "icon", value: "lucide:brain" },
           isDefault: false,
+          isPinned: false,
           parentSourceId: null,
         },
       ],
@@ -1191,6 +1192,48 @@ describe("1p.db Projects store", () => {
     expect(getProjectLink(existing.id, "workspace", "kept-workspace")?.access).toBe("manage");
     expect(bulkMembership("job")["imported-job"]).toEqual(["11111111-1111-4111-8111-111111111111"]);
     expect(getGlobalLink("memory", "portable-memory")?.access).toBe("manage");
+  });
+
+  it("carries projects.is_pinned through snapshotProjectGraph and applyProjectGraph", () => {
+    const pinned = createProject({ name: "Pinned" });
+    const unpinned = createProject({ name: "Unpinned" });
+    setProjectPinned(pinned.id, true);
+    setProjectPinned(DEFAULT_PROJECT_ID, true);
+
+    const graph = snapshotProjectGraph({ kind: "allProjects" });
+    expect(graph.projects.find((project) => project.sourceId === DEFAULT_PROJECT_ID)?.isPinned).toBe(true);
+    expect(graph.projects.find((project) => project.sourceId === pinned.id)?.isPinned).toBe(true);
+    expect(graph.projects.find((project) => project.sourceId === unpinned.id)?.isPinned).toBe(false);
+
+    // Reset target pin state, then apply onto created and existing projects.
+    setProjectPinned(DEFAULT_PROJECT_ID, false);
+    const createdPinnedId = "22222222-2222-4222-8222-222222222221";
+    const createdUnpinnedId = "22222222-2222-4222-8222-222222222222";
+    applyProjectGraph({
+      projects: [
+        { targetId: DEFAULT_PROJECT_ID, name: DEFAULT_PROJECT_NAME, description: null, create: false, isPinned: true },
+        { targetId: createdPinnedId, name: "Restored Pinned", description: null, create: true, isPinned: true },
+        { targetId: createdUnpinnedId, name: "Restored Unpinned", description: null, create: true },
+      ],
+      memberships: [],
+    });
+    expect(listPinnedProjectIds()).toEqual(expect.arrayContaining([DEFAULT_PROJECT_ID, pinned.id, createdPinnedId]));
+    expect(listPinnedProjectIds()).not.toContain(createdUnpinnedId);
+
+    // Omitting isPinned on an existing project preserves its pin state; false clears it.
+    applyProjectGraph({
+      projects: [{ targetId: DEFAULT_PROJECT_ID, name: DEFAULT_PROJECT_NAME, description: null, create: false }],
+      memberships: [],
+    });
+    expect(listPinnedProjectIds()).toContain(DEFAULT_PROJECT_ID);
+
+    applyProjectGraph({
+      projects: [
+        { targetId: DEFAULT_PROJECT_ID, name: DEFAULT_PROJECT_NAME, description: null, create: false, isPinned: false },
+      ],
+      memberships: [],
+    });
+    expect(listPinnedProjectIds()).not.toContain(DEFAULT_PROJECT_ID);
   });
 
   it("rolls project creation back when a graph membership is invalid", () => {

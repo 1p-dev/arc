@@ -2,7 +2,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { getKnownProvider } from "../../src/agents/providers/known-providers.js";
-import { curatedProviderAccount } from "../../src/catalog/curated-models.js";
+import { curatedProviderAccount, curatedProviderBilling } from "../../src/catalog/curated-models.js";
 import { fixtureModel, installFixtureCatalogue, realCatalogue } from "../../test/helpers/models.js";
 import { applySyntheticConfig, applySyntheticProviderConfig, syntheticDefaultModelRef } from "./onboard.js";
 import { buildSyntheticProvider, SYNTHETIC_BASE_URL, SYNTHETIC_PROVIDER_ID } from "./provider-catalog.js";
@@ -86,13 +86,18 @@ describe("Synthetic's models come from the curated catalogue", () => {
 
   it("is one per-token surface whose connect card asks whether the account is on a plan", () => {
     // The billing ruling: every row carries its price, and an account marked
-    // on a Subscription Pack when connecting prices at zero (account.accountPlan).
+    // on a plan when connecting prices at zero (account.accountPlan).
     expect(curatedProviderAccount(SYNTHETIC_PROVIDER_ID)).toMatchObject({ accountPlan: true });
     expect(curatedProviderAccount(SYNTHETIC_PROVIDER_ID)?.plan).toBeUndefined();
     for (const { id, row } of rows()) {
       expect(row.cost?.input, id).toBeGreaterThan(0);
       expect(row.cost?.output, id).toBeGreaterThan(0);
     }
+  });
+
+  it("tells the person that a plan allows extra usage, and claims no overage the account may have to turn on", () => {
+    expect(curatedProviderBilling(SYNTHETIC_PROVIDER_ID)).toEqual({ perToken: true, plan: true });
+    expect(curatedProviderAccount(SYNTHETIC_PROVIDER_ID)?.billingNote).toMatch(/extra usage, billed/);
   });
 
   it("reads the catalogue in hand when called, so a catalogue with no Synthetic file seeds nothing", () => {

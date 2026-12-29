@@ -4,9 +4,8 @@
  * "when i click new project, hide the sidebar contents before you start the animation of new project, because for a
  * second i see the 'new chat' half way down the sidebar".
  *
- * While the inline picker is open it fills the column and the rows below it (New chat, the nav, the chat list, the
- * person's card) are hidden; closed, the rows are back and the picker is gone. A frame with both (the picker squeezed
- * above New chat, Frank's frame) or neither (an empty column) is the bug. For each press this records the picker and
+ * While the inline picker is open it fills the column and the chat list below it is hidden; closed, the list is back and the
+ * picker is gone. A frame with both (the picker squeezed above the chats) or neither (an empty column) is the bug. For each press this records the picker and
  * the rows at the end of every task that changed the page (a MutationObserver's microtask: every state the browser
  * could paint, whether or not a frame landed on it) and at every animation frame, and films the window with the
  * DevTools screencast, every compositor frame, from just before the press until the dialog has settled. The CPU is
@@ -58,7 +57,7 @@ async function startRecording() {
     const read = (when) => {
       const below = document.querySelector("[data-sidebar-below-project]");
       const rows = below ? getComputedStyle(below).display !== "none" : false;
-      const newChat = document.querySelector("[data-sidebar-new-chat-row]");
+      const newChat = document.querySelector("[data-sidebar-chat-list]");
       const panel = document.getElementById("project-picker-inline");
       log.push({
         when,

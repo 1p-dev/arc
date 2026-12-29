@@ -187,7 +187,8 @@ export default function CronJobForm({
     <>
     <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
       <SheetContent
-        className="sm:max-w-lg overflow-y-auto"
+        scrolls
+        className="sm:max-w-lg"
         onInteractOutside={(e) => { if (showModelPicker) e.preventDefault(); }}
         onPointerDownOutside={(e) => { if (showModelPicker) e.preventDefault(); }}
       >

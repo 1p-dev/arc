@@ -3,6 +3,7 @@ import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronRight, Circle } from "lucide-react";
 
 import { POPUP_ARROW_EDGE } from "@/components/ui/popover";
+import { useHoldModal } from "@/lib/modal-open";
 import { popupCollisionBoundary } from "@/lib/popup-boundary";
 import { cn } from "@/lib/utils";
 
@@ -17,7 +18,48 @@ import { cn } from "@/lib/utils";
  */
 export const MENU_ITEM_FOCUS = "focus-visible:outline-offset-[-2px]";
 
-const DropdownMenu = DropdownMenuPrimitive.Root;
+const DropdownMenuOpenContext = React.createContext<{ open: boolean; modal: boolean } | null>(null);
+
+/**
+ * Tracks open and modal state alongside Radix so modal `DropdownMenuContent` holds the modal-open signal while open
+ * (releasing it the instant `open` turns false, matching `Popover`), while non-modal hover menus (`modal={false}`)
+ * leave typing and focus untouched.
+ */
+function DropdownMenu({
+  open: openProp,
+  defaultOpen = false,
+  modal = true,
+  onOpenChange,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Root>) {
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
+  const open = openProp !== undefined ? openProp : uncontrolledOpen;
+  const handleOpenChange = React.useCallback(
+    (nextOpen: boolean) => {
+      if (openProp === undefined) setUncontrolledOpen(nextOpen);
+      onOpenChange?.(nextOpen);
+    },
+    [openProp, onOpenChange],
+  );
+  const ctx = React.useMemo(() => ({ open, modal }), [open, modal]);
+  return (
+    <DropdownMenuOpenContext.Provider value={ctx}>
+      <DropdownMenuPrimitive.Root
+        {...props}
+        open={openProp}
+        defaultOpen={defaultOpen}
+        modal={modal}
+        onOpenChange={handleOpenChange}
+      />
+    </DropdownMenuOpenContext.Provider>
+  );
+}
+
+function DropdownMenuModalHold() {
+  const ctx = React.useContext(DropdownMenuOpenContext);
+  useHoldModal(ctx ? ctx.open && ctx.modal : false);
+  return null;
+}
 
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
 
@@ -38,7 +80,7 @@ const DropdownMenuSubTrigger = React.forwardRef<
   <DropdownMenuPrimitive.SubTrigger
     ref={ref}
     className={cn(
-      `flex cursor-pointer select-none items-center min-h-8 rounded-[9px] px-2 py-1.5 text-sm tracking-normal ${MENU_ITEM_FOCUS} data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[state=open]:bg-accent focus:bg-accent`,
+      `flex cursor-pointer select-none items-center min-h-8 rounded-[9px] px-2 py-1.5 text-sm tracking-normal ${MENU_ITEM_FOCUS} data-[disabled]:pointer-events-none data-[disabled]:text-muted-foreground data-[state=open]:bg-accent focus:bg-accent`,
       inset && "pl-8",
       className,
     )}
@@ -121,6 +163,7 @@ const DropdownMenuContent = React.forwardRef<
       )}
       {...props}
     >
+      {!props.forceMount ? <DropdownMenuModalHold /> : null}
       {children}
       {arrow && (
         <DropdownMenuPrimitive.Arrow asChild width={20} height={10}>
@@ -147,7 +190,7 @@ const DropdownMenuItem = React.forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      `relative flex cursor-pointer select-none items-center min-h-8 rounded-[9px] px-2 py-1.5 text-sm tracking-normal ${MENU_ITEM_FOCUS} transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground`,
+      `relative flex cursor-pointer select-none items-center min-h-8 rounded-[9px] px-2 py-1.5 text-sm tracking-normal ${MENU_ITEM_FOCUS} transition-colors data-[disabled]:pointer-events-none data-[disabled]:text-muted-foreground focus:bg-accent focus:text-accent-foreground`,
       inset && "pl-8",
       className,
     )}
@@ -163,7 +206,7 @@ const DropdownMenuCheckboxItem = React.forwardRef<
   <DropdownMenuPrimitive.CheckboxItem
     ref={ref}
     className={cn(
-      `relative flex cursor-pointer select-none items-center min-h-8 rounded-[9px] py-1.5 pl-8 pr-2 text-sm tracking-normal ${MENU_ITEM_FOCUS} transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground`,
+      `relative flex cursor-pointer select-none items-center min-h-8 rounded-[9px] py-1.5 pl-8 pr-2 text-sm tracking-normal ${MENU_ITEM_FOCUS} transition-colors data-[disabled]:pointer-events-none data-[disabled]:text-muted-foreground focus:bg-accent focus:text-accent-foreground`,
       className,
     )}
     checked={checked}
@@ -186,7 +229,7 @@ const DropdownMenuRadioItem = React.forwardRef<
   <DropdownMenuPrimitive.RadioItem
     ref={ref}
     className={cn(
-      `relative flex cursor-pointer select-none items-center min-h-8 rounded-[9px] py-1.5 pl-8 pr-2 text-sm tracking-normal ${MENU_ITEM_FOCUS} transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground`,
+      `relative flex cursor-pointer select-none items-center min-h-8 rounded-[9px] py-1.5 pl-8 pr-2 text-sm tracking-normal ${MENU_ITEM_FOCUS} transition-colors data-[disabled]:pointer-events-none data-[disabled]:text-muted-foreground focus:bg-accent focus:text-accent-foreground`,
       className,
     )}
     {...props}

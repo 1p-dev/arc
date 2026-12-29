@@ -401,4 +401,35 @@ describe("Flow list", () => {
     expect(row.querySelector(".indeterminate-bar")).toBeNull();
     expect(within(row).queryByRole("progressbar")).not.toBeInTheDocument();
   });
+
+  it("treats a recreated flow with only a retired build as not accepted and disables Run", () => {
+    state.flows = [
+      flowFixture("Alpha flow", "workspace-a"),
+      flowFixture("Beta flow", "workspace-b"),
+    ];
+    state.activity = {
+      builds: [
+        build("Alpha flow", "workspace-a", {
+          retiredAt: "2026-10-03T00:00:00Z",
+          entryPointInputSchema: { type: "object", properties: { city: { type: "string" } }, required: ["city"] },
+        }),
+        build("Beta flow", "workspace-b", { id: "build-beta-retired", retiredAt: "2026-10-03T00:00:00Z" }),
+        build("Beta flow", "workspace-b", { id: "build-beta-live", retiredAt: null }),
+      ],
+      runs: [],
+      asks: [],
+      buildsLoaded: true,
+      buildsComplete: true,
+    };
+    renderList();
+
+    expect(screen.getByText("Not accepted yet")).toBeInTheDocument();
+    const alphaRow = screen.getByRole("link", { name: "Alpha flow" }).closest("li")!;
+    expect(within(alphaRow).getByRole("img", { name: "Not accepted yet" })).toBeInTheDocument();
+    expect(within(alphaRow).getByRole("button", { name: "Run Alpha flow" })).toBeDisabled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    const betaRow = screen.getByRole("link", { name: "Beta flow" }).closest("li")!;
+    expect(within(betaRow).getByRole("button", { name: "Run Beta flow" })).not.toBeDisabled();
+  });
 });

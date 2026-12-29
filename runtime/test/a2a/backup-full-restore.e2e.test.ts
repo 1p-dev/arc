@@ -50,6 +50,7 @@ const CHUNK_BYTES = 8 * 1024 * 1024;
 const OPERATOR = "restore-operator";
 const PASSWORD = "restore-e2e-passphrase-long-enough"; // secret-scan-ok: test fixture
 const REAUTH = { password: PASSWORD };
+const TASK_NAME = "Restore e2e morning summary";
 
 // What the Restore tab's Restore everything sends: the backup's version wins.
 // On a fresh instance the only clashes are its built-in items, which a full
@@ -258,7 +259,7 @@ describe("a full backup restored into a fresh instance by download and drop", ()
     // targets the default agent, `main`, which a tenant gets from its deploy
     // config (deploy/1p.json) and this harness's config never lists.
     const task = await alphaClient.request<{ id: string }>("cron.add", {
-      name: "Restore e2e morning summary",
+      name: TASK_NAME,
       enabled: true,
       agentId: "general",
       schedule: { kind: "every", everyMs: 3_600_000 },
@@ -323,7 +324,7 @@ describe("a full backup restored into a fresh instance by download and drop", ()
       expect(answer).toEqual({ started: true });
       const status = await waitForImport(betaClient, importId, ["awaiting_restart"]);
       expect(status.status).toBe("awaiting_restart");
-      expect(status.hold?.items).toContainEqual({ kind: "scheduledTask", id: taskId });
+      expect(status.hold?.items).toContainEqual({ kind: "scheduledTask", id: taskId, name: TASK_NAME });
     }),
   );
 
@@ -359,7 +360,7 @@ describe("a full backup restored into a fresh instance by download and drop", ()
     { timeout: STEP_TIMEOUT_MS },
     logged(async () => {
       const answer = await betaClient.request<ImportGoLiveResponse>("backup.import.golive", { importId });
-      expect(answer.enabled).toContainEqual({ kind: "scheduledTask", id: taskId });
+      expect(answer.enabled).toContainEqual({ kind: "scheduledTask", id: taskId, name: TASK_NAME });
       // Everything held was switched on: nothing the operator must switch on by hand.
       expect(answer.failed).toEqual([]);
       // Alpha has no plugins or hooks of its own, so nothing needs a restart to load.

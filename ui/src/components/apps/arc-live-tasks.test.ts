@@ -734,4 +734,72 @@ describe("the Tasks tab", () => {
     (runningWrap.querySelector(".rr h3 .title-link") as HTMLButtonElement).click();
     expect(gw.openChat).toHaveBeenCalledWith(LEAD);
   });
+
+  it("shows the slow line after 6 s and a Try again button after a timeout, then loads filed tasks on retry", async () => {
+    const gw = start(fakeGateway({ holdRecords: true }));
+    await settle();
+    await openTab("tasks");
+    expect(note().textContent).toBe("Reading the filed tasks…");
+
+    vi.advanceTimersByTime(6_000);
+    await settle();
+    expect(note().textContent).toBe("Still reading the tasks. This can take a minute or two.");
+
+    gw.release({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+    await settle();
+    expect(note().textContent).toBe(`The tasks couldn't be read just now. ${JOURNAL_ONLY}`);
+    const retry = panel().querySelector(".rc-retry") as HTMLButtonElement;
+    expect(retry).toBeTruthy();
+    expect([retry.hidden, retry.textContent]).toEqual([false, "Try again"]);
+
+    retry.click();
+    await settle();
+    expect(note().textContent).toBe("Reading the filed tasks…");
+    gw.release({ ok: true, payload: { ok: true, items: TASKS, truncated: false } });
+    await settle();
+    expect(retry.hidden).toBe(true);
+    expect(sectionTitles("waiting")).toEqual(["Pick the logo"]);
+  });
+
+  it("keeps filed tasks on screen when a 60 s re-read times out and while Try again reads, and removes them on refused", async () => {
+    const gw = start(fakeGateway({ holdRecords: true }));
+    await settle();
+    await openTab("tasks");
+    gw.release({ ok: true, payload: { ok: true, items: TASKS, truncated: false } });
+    await settle();
+    expect(sectionTitles("waiting")).toEqual(["Pick the logo"]);
+    expect(sectionTitles("open")).toContain("Write the launch page copy");
+
+    // 60 s re-read times out: filed tasks stay on screen with the failure line (no JOURNAL_ONLY) and Try again.
+    vi.advanceTimersByTime(60_000);
+    gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "journal" });
+    vi.advanceTimersByTime(400);
+    await settle();
+    gw.release({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+    await settle();
+    expect(sectionTitles("waiting")).toEqual(["Pick the logo"]);
+    expect(sectionTitles("open")).toContain("Write the launch page copy");
+    expect(note().textContent).toBe("The tasks couldn't be read just now.");
+    const retry = panel().querySelector(".rc-retry") as HTMLButtonElement;
+    expect([retry.hidden, retry.textContent]).toEqual([false, "Try again"]);
+
+    // Clicking Try again keeps the filed tasks on screen while reading (including past 6 s slow line).
+    retry.click();
+    await settle();
+    expect(sectionTitles("waiting")).toEqual(["Pick the logo"]);
+    expect(sectionTitles("open")).toContain("Write the launch page copy");
+    expect(note().textContent).toBe("Reading the filed tasks…");
+    expect(retry.hidden).toBe(true);
+    vi.advanceTimersByTime(6_000);
+    await settle();
+    expect(note().textContent).toBe("Still reading the tasks. This can take a minute or two.");
+    expect(sectionTitles("open")).toContain("Write the launch page copy");
+
+    // Refused removes the filed tasks and falls back to journal with JOURNAL_ONLY.
+    gw.release(refusal("no_record_repo"));
+    await settle();
+    expect(sectionTitles("open")).not.toContain("Write the launch page copy");
+    expect(note().textContent).toContain(JOURNAL_ONLY);
+    expect(retry.hidden).toBe(true);
+  });
 });

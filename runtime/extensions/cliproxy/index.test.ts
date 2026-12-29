@@ -100,7 +100,7 @@ describe("cliproxy model mapping, operator overrides, and cost modes", () => {
         provider: CLIPROXY_PROVIDER_ID,
         baseUrl: CLIPROXY_DEFAULT_BASE_URL,
         models: [
-          { id: "claude-opus-5-5", ownedBy: "anthropic" },
+          { id: "claude-opus-5-6", ownedBy: "anthropic" },
           { id: "claude-opus-4-6", ownedBy: "anthropic" },
           { id: "claude-sonnet-5-5(high)", ownedBy: "anthropic" },
           { id: "gpt-6.3-astra", ownedBy: "openai" },
@@ -112,8 +112,8 @@ describe("cliproxy model mapping, operator overrides, and cost modes", () => {
       { stateDir },
     );
 
-    const opus = enriched.find((row) => row.id === "claude-opus-5-5");
-    expect(opus?.canonicalRef).toBe("anthropic/claude-opus-5-5");
+    const opus = enriched.find((row) => row.id === "claude-opus-5-6");
+    expect(opus?.canonicalRef).toBe("anthropic/claude-opus-5-6");
     expect(opus?.api).toBe("anthropic-messages");
     expect(opus?.baseUrl).toBe("http://127.0.0.1:8317");
     expect(opus?.contextWindowKnown).toBe(true);
@@ -232,7 +232,7 @@ describe("cliproxy model mapping, operator overrides, and cost modes", () => {
         entries: [
           {
             routerId: "my-claude-alias",
-            canonical: "anthropic/claude-opus-5-5",
+            canonical: "anthropic/claude-opus-5-6",
             wire: "anthropic-messages",
             costMode: "canonical",
           },
@@ -273,7 +273,7 @@ describe("cliproxy model mapping, operator overrides, and cost modes", () => {
 
     const opus = enriched.find((m) => m.id === "my-claude-alias");
     expect(opus?.mappingStatus).toBe("override");
-    expect(opus?.canonicalRef).toBe("anthropic/claude-opus-5-5");
+    expect(opus?.canonicalRef).toBe("anthropic/claude-opus-5-6");
     expect(opus?.costMode).toBe("canonical");
     expect(opus?.costUnknown).toBe(false);
     expect(opus?.cost.input).toBeGreaterThan(0);

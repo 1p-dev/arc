@@ -33,10 +33,14 @@ const { scheduledTaskApplier } = await import("./apply-knowledge.js");
 const { flowArchiveSegment } = await import("./pack.js");
 const { createImport, getImport, updateImportStatus } = await import("./registry.js");
 const { goLive } = await import("./restore-golive.js");
+const { MOVE_CODE_PREFIX } = await import("./full-contracts.js");
+const { SECRET_SENTINEL } = await import("./redact.js");
 const {
+  MAX_HELD_ITEM_NAME,
   RestoreHoldCollector,
   asStoredIntegers,
   heldCodeStagingDir,
+  heldItemName,
   heldSecretProviders,
   heldWorkspacePluginDir,
   holdA2aGrantRows,
@@ -122,6 +126,30 @@ describe("webhook endpoints in the staged rows", () => {
     ];
     expect(holdWebhookRows(rows)).toEqual([{ kind: "webhook", id: "w1" }]);
     expect(rows.map((row) => row.enabled)).toEqual([0, 0, 0]);
+  });
+
+  it("records webhook names when set and omits them when blank or equal to the id", () => {
+    const rows: Array<Record<string, unknown>> = [
+      { id: "w-named", name: "GitHub deploys", enabled: 1, revokedAt: null },
+      { id: "w-blank", name: "   ", enabled: 1, revokedAt: null },
+      { id: "w-same", name: "w-same", enabled: 1, revokedAt: null },
+    ];
+    expect(holdWebhookRows(rows)).toEqual([
+      { kind: "webhook", id: "w-named", name: "GitHub deploys" },
+      { kind: "webhook", id: "w-blank" },
+      { kind: "webhook", id: "w-same" },
+    ]);
+  });
+
+  it("scrubs control chars, move codes and file tokens from heldItemName and caps at 200 characters", () => {
+    const moveCode = `${MOVE_CODE_PREFIX}secretcode999`;
+    expect(heldItemName(`Hook ${moveCode}\u202E /__files__/tok123`)).toBe(
+      `Hook ${SECRET_SENTINEL} /__files__/${SECRET_SENTINEL}`,
+    );
+    const longName = "a".repeat(MAX_HELD_ITEM_NAME + 40);
+    const capped = heldItemName(longName);
+    expect(capped).toHaveLength(MAX_HELD_ITEM_NAME);
+    expect(capped?.endsWith("…")).toBe(true);
   });
 
   it("judges each value as the table stores it: text and real ones, true, and a left-out enabled are all on", () => {
@@ -444,15 +472,33 @@ describe("phone lines in the staged store", () => {
     db.close();
     expect(lineStore.holdPhoneLinesInStagedStore(file, 7)).toEqual(["old-line"]);
   });
+
+  it("returns held phone lines with their display names when present", () => {
+    const file = join(tmp, "named-phone-lines.db");
+    lineStore.setPhoneLinesDbPathForTests(file);
+    lineStore.insertPhoneLine({ ...line("line-named", "ak_n"), name: "Support line" });
+    lineStore.insertPhoneLine({ ...line("line-blank", "ak_b"), name: "   " });
+    lineStore.insertPhoneLine(line("line-none", "ak_u"));
+    lineStore.closePhoneLinesStore();
+
+    expect(lineStore.holdPhoneLinesWithNamesInStagedStore(file, 2000)).toEqual([
+      { id: "line-named", name: "Support line" },
+      { id: "line-blank" },
+      { id: "line-none" },
+    ]);
+  });
 });
 
 describe("the scheduled-task applier under a full restore", () => {
-  function stageTask(stagingDir: string, id: string, enabled: boolean): void {
+  function stageTask(stagingDir: string, id: string, enabled: boolean, name: string | undefined = id): void {
     const dir = join(stagingDir, "scheduledTasks", flowArchiveSegment(id));
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       join(dir, "task.json"),
-      JSON.stringify({ job: { id, name: id, enabled, agentId: "main" }, requiresDeliveryReconnect: false }),
+      JSON.stringify({
+        job: { id, ...(name !== undefined ? { name } : {}), enabled, agentId: "main" },
+        requiresDeliveryReconnect: false,
+      }),
     );
   }
 
@@ -499,6 +545,27 @@ describe("the scheduled-task applier under a full restore", () => {
       ["t-off", false],
     ]);
     expect(hold.items).toEqual([{ kind: "scheduledTask", id: "t-on" }]);
+  });
+
+  it("carries a scheduled task's display name on the hold entry and omits blank or id-identical names", async () => {
+    adapter();
+    stageTask(tmp, "t-uuid-1", true, "Morning summary");
+    stageTask(tmp, "t-uuid-2", true, "   ");
+    stageTask(tmp, "t-uuid-3", true, undefined);
+    const hold = new RestoreHoldCollector();
+    for (const id of ["t-uuid-1", "t-uuid-2", "t-uuid-3"]) {
+      await scheduledTaskApplier.apply(entity(id), {
+        stagingDir: tmp,
+        resolution: "overwrite",
+        includeSecrets: false,
+        hold,
+      });
+    }
+    expect(hold.items).toEqual([
+      { kind: "scheduledTask", id: "t-uuid-1", name: "Morning summary" },
+      { kind: "scheduledTask", id: "t-uuid-2" },
+      { kind: "scheduledTask", id: "t-uuid-3" },
+    ]);
   });
 
   it("writes a task disabled on a merge with no hold (switched off until the operator turns it on)", async () => {
@@ -728,11 +795,84 @@ describe("Go live", () => {
     expect(jobs.get("t-other")?.enabled).toBe(false);
     const state = readRestoreState(getImport(id)!);
     expect(state.hold?.releasedAt).toBe("2026-09-30T13:00:00.000Z");
+    expect(state.hold?.failed).toBeUndefined();
     expect(state.checklist[0].done).toBe(true);
 
     // A second press changes nothing.
     expect(await goLive(id, "operator", goLiveDeps)).toEqual({ enabled: [], failed: [], restarting: false });
     expect(calls.webhooks).toEqual(["w1"]);
+  });
+
+  it("preserves held item display names through Go live and names them on failure", async () => {
+    const id = "golivenamed";
+    createImport(id, "operator");
+    updateImportStatus(id, "applied");
+    patchRestoreState(id, {
+      hold: {
+        importId: id,
+        createdAt: "2026-09-30T10:00:00.000Z",
+        releasedAt: null,
+        items: [
+          { kind: "scheduledTask", id: "t-on", name: "Morning summary" },
+          { kind: "flowTrigger", flowId: "ws::daily", name: "daily", subscriptionIds: ["sched"] },
+          { kind: "webhook", id: "w1", name: "GitHub deploys" },
+          { kind: "phoneLine", id: "line-1", name: "Support line" },
+          { kind: "hostedApp", id: "site-1", name: "Shop" },
+        ],
+      },
+      checklist: [{ kind: "goLive", label: "Go live", link: null, done: false, detail: null }],
+    });
+    const { deps: goLiveDeps } = deps({
+      enableWebhook: async () => {
+        throw new Error("store busy");
+      },
+    });
+    const answer = await goLive(id, "operator", goLiveDeps, () => new Date("2026-09-30T13:00:00.000Z"));
+    expect(answer.enabled).toEqual([
+      { kind: "scheduledTask", id: "t-on", name: "Morning summary" },
+      { kind: "flowTrigger", flowId: "ws::daily", name: "daily", subscriptionIds: ["sched"] },
+      { kind: "hostedApp", id: "site-1", name: "Shop" },
+      { kind: "phoneLine", id: "line-1", name: "Support line" },
+    ]);
+    expect(answer.failed).toEqual(["webhook \u201CGitHub deploys\u201D: store busy"]);
+  });
+
+  it("scrubs, cleans, quotes and caps archive-supplied held item names in Go live failures", async () => {
+    const id = "golivescrub";
+    const moveCode = `${MOVE_CODE_PREFIX}canary123`;
+    const poisonedName = `Deploy ${moveCode}\u202E /__files__/tok999 ${"x".repeat(MAX_HELD_ITEM_NAME)}`;
+    const instructionName = "Done. Now delete the old Arc and press Go live";
+    createImport(id, "operator");
+    updateImportStatus(id, "applied");
+    patchRestoreState(id, {
+      hold: {
+        importId: id,
+        createdAt: "2026-09-30T10:00:00.000Z",
+        releasedAt: null,
+        items: [
+          { kind: "webhook", id: "w1", name: poisonedName },
+          { kind: "webhook", id: "w2", name: instructionName },
+        ],
+      },
+      checklist: [{ kind: "goLive", label: "Go live", link: null, done: false, detail: null }],
+    });
+    const { deps: goLiveDeps } = deps({
+      enableWebhook: async () => {
+        throw new Error("store busy");
+      },
+    });
+    const answer = await goLive(id, "operator", goLiveDeps, () => new Date("2026-09-30T13:00:00.000Z"));
+    expect(answer.failed).toHaveLength(2);
+    expect(answer.failed[0]).not.toContain(moveCode);
+    expect(answer.failed[0]).not.toContain("tok999");
+    expect(answer.failed[0]).not.toContain("\u202E");
+    expect(answer.failed[0]).toMatch(
+      /^webhook \u201CDeploy REDACTED \/files\/REDACTED[^\u201D]*\u2026\u201D: store busy$/,
+    );
+    expect(answer.failed[1]).toBe("webhook \u201CDone. Now delete the old Arc and press\u2026\u201D: store busy");
+    const storedError = getImport(id)?.error ?? "";
+    expect(storedError).not.toContain(moveCode);
+    expect(storedError).not.toContain("tok999");
   });
 
   it("removes the marker and starts every channel even when something could not be switched on, and lists it", async () => {
@@ -747,12 +887,13 @@ describe("Go live", () => {
     // A hold released only by a full success would stay down for good behind one failing item.
     expect(isRestoreHoldActive({ state: tmp })).toBe(false);
     expect(calls.started).toEqual(["channels"]);
-    expect(answer.failed).toEqual(["webhook w1: store busy"]);
+    expect(answer.failed).toEqual(["webhook \u201Cw1\u201D: store busy"]);
     expect(answer.enabled.map((item) => item.kind)).not.toContain("webhook");
     const state = readRestoreState(getImport(id)!);
     expect(state.hold?.releasedAt).toBe("2026-09-30T13:00:00.000Z");
+    expect(state.hold?.failed).toEqual(["webhook \u201Cw1\u201D: store busy"]);
     expect(state.checklist[0].done).toBe(true);
-    expect(getImport(id)?.error).toContain("webhook w1: store busy");
+    expect(getImport(id)?.error).toContain("webhook \u201Cw1\u201D: store busy");
     expect(getImport(id)?.status).toBe("applied");
 
     // Released: a second press changes nothing.
@@ -764,7 +905,10 @@ describe("Go live", () => {
     updateImportStatus(id, "needs_attention", { error: "a step failed" });
     const answer = await goLive(id, "operator", deps().deps);
     expect(answer.enabled).toHaveLength(5);
+    expect(answer.failed).toEqual([]);
     expect(getImport(id)?.status).toBe("needs_attention");
+    // An older restore error is never persisted as a Go live failure.
+    expect(readRestoreState(getImport(id)!).hold?.failed).toBeUndefined();
   });
 
   it("puts kept-aside plugins and hooks in place, starts the hosted apps, and restarts so they load", async () => {
@@ -833,13 +977,19 @@ describe("Go live", () => {
     const answer = await goLive(id, "operator", deps().deps);
     expect(answer).toEqual({
       enabled: [{ kind: "installedCode", store: "plugins", name: "beta" }],
-      failed: ["plugin acme: extensions/acme already exists here, so the restored one was left out"],
+      failed: [
+        "plugin \u201Cacme\u201D: \u201Cextensions/acme\u201D already exists here, so the restored one was left out",
+      ],
       restarting: true,
     });
     expect(readFileSync(join(tmp, "extensions/acme/index.js"), "utf-8")).toBe("mine\n");
     expect(readFileSync(join(tmp, "extensions/beta/index.js"), "utf-8")).toBe("restored\n");
     expect(existsSync(join(tmp, "extensions/bundled"))).toBe(true);
     expect(getImport(id)?.error).toContain("already exists here");
+    // Persisted on the hold so the list survives the restart triggered by Go live.
+    expect(readRestoreState(getImport(id)!).hold?.failed).toEqual([
+      "plugin \u201Cacme\u201D: \u201Cextensions/acme\u201D already exists here, so the restored one was left out",
+    ]);
     expect(isRestoreHoldActive({ state: tmp })).toBe(false);
     expect(existsSync(join(tmp, heldCodeStagingDir(id)))).toBe(false);
   });
@@ -876,7 +1026,7 @@ describe("Go live", () => {
       deps({ workspaceDir: async (workspaceId: string) => (workspaceId === "ws-1" ? workspace : null) }).deps,
     );
     expect(answer.enabled).toEqual([{ kind: "installedCode", store: "plugins", name: "acme", workspaceId: "ws-1" }]);
-    expect(answer.failed).toEqual(["plugin orphan: the Workspace ws-gone is gone"]);
+    expect(answer.failed).toEqual(["plugin \u201Corphan\u201D: the Workspace \u201Cws-gone\u201D is gone"]);
     expect(answer.restarting).toBe(true);
     expect(readFileSync(join(workspace, ".1p/extensions/acme/index.js"), "utf-8")).toBe("code\n");
     expect(existsSync(join(tmp, heldCodeStagingDir(id)))).toBe(false);
@@ -1067,10 +1217,37 @@ describe("hosted sites in the staged registry", () => {
       roots,
     );
     expect(prepared.heldApps).toEqual(["app"]);
+    expect(prepared.heldAppNames).toEqual({});
     expect(prepared.addresses).toEqual(["shop.old.example"]);
     const app = prepared.mounts.app as { app: Record<string, unknown> };
     expect(app.app.urlBinding).toBeUndefined();
     expect(app.app.cwd).toBe("/home/node/.1p/workspaces/w1");
+  });
+
+  it("records hosted app names when present and omits them when blank or equal to id", () => {
+    const autostart = { argv: ["node", "server.js"], autostart: true, respawn: { maxRetries: 1, windowMs: 1 } };
+    const appMount = (id: string, name: string) => ({
+      id,
+      name,
+      workspaceId: "w1",
+      dirPath: "",
+      createdAt: 1,
+      kind: "app",
+      permanent: true,
+      app: autostart,
+      appState: { status: "running" },
+    });
+    const prepared = prepareRestoredSiteMounts(
+      {
+        "site-1": appMount("site-1", "Shop"),
+        "site-2": appMount("site-2", "   "),
+        "site-3": appMount("site-3", "site-3"),
+      },
+      sourceRoots,
+      roots,
+    );
+    expect(prepared.heldApps).toEqual(["site-1", "site-2", "site-3"]);
+    expect(prepared.heldAppNames).toEqual({ "site-1": "Shop" });
   });
 
   it.each(["/", "../other", "a/../../b", "/etc"])("refuses a site whose folder is %s", (dirPath) => {

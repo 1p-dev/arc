@@ -16,8 +16,10 @@ const state = vi.hoisted(() => ({
   projectsEnabled: true,
   allProjects: false,
   status: "connected",
+  features: { methods: ["apps.rail.get", "apps.rail.update"], events: [] } as { methods: string[]; events: string[] } | null,
   apps: [] as unknown[],
   menu: [] as string[],
+  rail: [] as Array<{ kind: string; ref: string; hidden?: boolean }>,
   failList: false,
   placeAnswer: null as null | { ok: false; code: string; message: string },
   toastError: vi.fn(),
@@ -51,6 +53,7 @@ const gateway = vi.hoisted(() => ({
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => gateway,
   useGatewayStatus: () => ({ status: state.status, error: null }),
+  useFeatures: () => state.features,
 }));
 
 vi.mock("@/site-assist/SiteAssistContext", () => ({
@@ -59,6 +62,7 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({
   useAssistDefinitions: vi.fn(),
 }));
 
+import { showSidebarLayout } from "@/lib/sidebar-layout";
 import Apps from "@/pages/Apps";
 
 const manifest = (name: string, title: string, places = ["page"]) => ({ name, title, description: `${title}, in a line.`, places });
@@ -87,6 +91,24 @@ const placed = (keys: string[]) => ({
   placements: { page: keys.map((key) => ({ ref: {}, key, title: key, missing: false })), panel: [], tile: [], window: [] },
 });
 
+function pagesForMenu(keys: string[]) {
+  const apps = state.apps as Array<{ key: string; ref: { source: "arc"; name: string } | { source: "project"; projectId: string; name: string }; manifest?: { title?: string } }>;
+  return [
+    { id: "dashboard", title: "Dashboard", onMenu: true, items: [{ id: "dashboard", title: "Dashboard", scope: "project", what: { kind: "arc", page: "dashboard" } }] },
+    ...keys.flatMap((key) => {
+      const app = apps.find((entry) => entry.key === key);
+      if (!app) return [];
+      const title = app.manifest?.title ?? app.ref.name;
+      return [{
+        id: app.ref.name,
+        title,
+        onMenu: true,
+        items: [{ id: app.ref.name, title, scope: "project", what: { kind: "app", ref: app.ref } }],
+      }];
+    }),
+  ];
+}
+
 function answer(method: string, params: Record<string, unknown>) {
   if (method === "apps.list") {
     return state.failList
@@ -94,11 +116,21 @@ function answer(method: string, params: Record<string, unknown>) {
       : { type: "res", id: "1", ok: true, payload: { apps: state.apps } };
   }
   if (method === "apps.placements") return { type: "res", id: "1", ok: true, payload: placed(state.menu) };
+  if (method === "apps.pages.list") return { type: "res", id: "1", ok: true, payload: { pages: pagesForMenu(state.menu) } };
+  if (method === "apps.rail.get") return { type: "res", id: "1", ok: true, payload: { entries: state.rail } };
   if (method === "apps.place" || method === "apps.unplace") {
     if (state.placeAnswer && method === "apps.place") return { type: "res", id: "1", ok: true, payload: state.placeAnswer };
-    const key = (params.ref as { source: string; name: string }).name;
-    const full = state.apps.map((app) => app as { key: string; ref: { name: string } }).find((app) => app.ref.name === key)?.key ?? key;
-    state.menu = method === "apps.place" ? [...state.menu, full] : state.menu.filter((entry) => entry !== full);
+    const ref = params.ref as { source: string; projectId?: string; name: string };
+    const full = ref.source === "project" ? `project/${ref.projectId}/${ref.name}` : `arc/${ref.name}`;
+    if (method === "apps.place") {
+      if (!state.menu.includes(full)) state.menu = [...state.menu, full];
+      if (!state.rail.some((entry) => entry.kind === "page" && entry.ref === ref.name && !entry.hidden)) {
+        state.rail = [...state.rail.filter((entry) => !(entry.kind === "page" && entry.ref === ref.name)), { kind: "page", ref: ref.name }];
+      }
+    } else {
+      state.menu = state.menu.filter((entry) => entry !== full);
+      state.rail = state.rail.filter((entry) => !(entry.kind === "page" && entry.ref === ref.name));
+    }
     return { type: "res", id: "1", ok: true, payload: { ok: true, ...placed(state.menu) } };
   }
   return { type: "res", id: "1", ok: false, error: { code: "INVALID_REQUEST", message: `no ${method}` } };
@@ -128,11 +160,15 @@ async function rowOf(key: string, title: string) {
 }
 
 beforeEach(() => {
+  window.localStorage.clear();
+  showSidebarLayout("ribbon");
   state.projectsEnabled = true;
   state.allProjects = false;
   state.status = "connected";
+  state.features = { methods: ["apps.rail.get", "apps.rail.update"], events: [] };
   state.apps = [arcApp("arc-live", "Live arc"), projectApp("project-a", "standup", "Standup"), brokenApp("project-a", "oops", ["app.json is missing"])];
   state.menu = [];
+  state.rail = [];
   state.failList = false;
   state.placeAnswer = null;
   state.toastError.mockReset();
@@ -143,7 +179,11 @@ beforeEach(() => {
     return () => handlers.delete(event);
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  showSidebarLayout("ribbon");
+  window.localStorage.clear();
+});
 
 describe("the Apps page list", () => {
   it("draws Arc's own apps and the project's, each saying where it comes from, in the order the runtime answers", async () => {
@@ -229,9 +269,124 @@ describe("the Apps page list", () => {
 describe("the On the menu switch", () => {
   it("shows which apps are on the menu", async () => {
     state.menu = ["arc/arc-live"];
+    state.rail = [{ kind: "page", ref: "arc-live" }];
     mount();
     const toggle = (await rowOf("arc/arc-live", "Live arc")).getByRole("switch");
     await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+  });
+
+  it("reads off for Live arc on a never-arranged ribbon even though default placements list it, and turning it on adds it to the ribbon", async () => {
+    state.menu = ["arc/arc-live"];
+    state.rail = [];
+    mount();
+    const toggle = (await rowOf("arc/arc-live", "Live arc")).getByRole("switch");
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
+
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(gateway.request).toHaveBeenCalledWith("apps.place", { ref: { source: "arc", name: "arc-live" }, place: "page" }),
+    );
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+    expect(state.rail).toContainEqual({ kind: "page", ref: "arc-live" });
+  });
+
+  it("keeps Live arc off when another app is turned on from a never-arranged ribbon", async () => {
+    const P = "aaaaaaaa-0000-4000-8000-00000000000a";
+    state.apps = [arcApp("arc-live", "Live arc"), projectApp(P, "standup", "Standup")];
+    state.menu = ["arc/arc-live"];
+    state.rail = [];
+    mount();
+    const liveToggle = (await rowOf("arc/arc-live", "Live arc")).getByRole("switch");
+    const standupToggle = (await rowOf(`project/${P}/standup`, "Standup")).getByRole("switch");
+    await waitFor(() => expect(liveToggle.getAttribute("aria-checked")).toBe("false"));
+    expect(standupToggle.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(standupToggle);
+    await waitFor(() => expect(standupToggle.getAttribute("aria-checked")).toBe("true"));
+    expect(liveToggle.getAttribute("aria-checked")).toBe("false");
+    expect(state.rail).toEqual([{ kind: "page", ref: "standup" }]);
+  });
+
+  it("reads on for an arranged ribbon that already holds Live arc and leaves other entries untouched when toggling", async () => {
+    state.menu = ["arc/arc-live"];
+    state.rail = [
+      { kind: "builtin", ref: "chats" },
+      { kind: "project", ref: "project-a" },
+      { kind: "page", ref: "arc-live" },
+    ];
+    mount();
+    const toggle = (await rowOf("arc/arc-live", "Live arc")).getByRole("switch");
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
+    expect(state.rail).toEqual([
+      { kind: "builtin", ref: "chats" },
+      { kind: "project", ref: "project-a" },
+    ]);
+  });
+
+  it("falls back to apps.placements directly on an older runtime without apps.rail", async () => {
+    state.features = { methods: [], events: [] };
+    state.menu = ["arc/arc-live"];
+    state.rail = [];
+    mount();
+    const toggle = (await rowOf("arc/arc-live", "Live arc")).getByRole("switch");
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+    expect(gateway.request).not.toHaveBeenCalledWith("apps.rail.get", expect.anything());
+  });
+
+  it("reads and writes via apps.placements directly in Compact Sidebar layout without reading apps.rail", async () => {
+    const P = "aaaaaaaa-0000-4000-8000-00000000000a";
+    showSidebarLayout("compact");
+    state.apps = [arcApp("arc-live", "Live arc"), projectApp(P, "standup", "Standup")];
+    state.menu = ["arc/arc-live"];
+    state.rail = [];
+    mount();
+
+    const liveToggle = (await rowOf("arc/arc-live", "Live arc")).getByRole("switch");
+    const standupToggle = (await rowOf(`project/${P}/standup`, "Standup")).getByRole("switch");
+    await waitFor(() => expect(liveToggle.getAttribute("aria-checked")).toBe("true"));
+    expect(standupToggle.getAttribute("aria-checked")).toBe("false");
+    expect(gateway.request).not.toHaveBeenCalledWith("apps.rail.get", expect.anything());
+    expect(gateway.request).not.toHaveBeenCalledWith("apps.pages.list", expect.anything());
+
+    fireEvent.click(standupToggle);
+    await waitFor(() =>
+      expect(gateway.request).toHaveBeenCalledWith("apps.place", {
+        ref: { source: "project", projectId: P, name: "standup" },
+        place: "page",
+      }),
+    );
+    await waitFor(() => expect(standupToggle.getAttribute("aria-checked")).toBe("true"));
+    expect(liveToggle.getAttribute("aria-checked")).toBe("true");
+    expect(gateway.request).not.toHaveBeenCalledWith("apps.rail.get", expect.anything());
+    expect(gateway.request).not.toHaveBeenCalledWith("apps.pages.list", expect.anything());
+
+    fireEvent.click(liveToggle);
+    await waitFor(() =>
+      expect(gateway.request).toHaveBeenCalledWith("apps.unplace", {
+        ref: { source: "arc", name: "arc-live" },
+        place: "page",
+      }),
+    );
+    await waitFor(() => expect(liveToggle.getAttribute("aria-checked")).toBe("false"));
+    expect(gateway.request).not.toHaveBeenCalledWith("apps.rail.get", expect.anything());
+    expect(gateway.request).not.toHaveBeenCalledWith("apps.pages.list", expect.anything());
+  });
+
+  it("updates the switches immediately when switching between ribbon and Compact Sidebar while open", async () => {
+    state.menu = ["arc/arc-live"];
+    state.rail = [];
+    mount();
+
+    await waitFor(() => expect(within(row("arc/arc-live")).getByRole("switch").getAttribute("aria-checked")).toBe("false"));
+
+    act(() => showSidebarLayout("compact"));
+    await waitFor(() => expect(within(row("arc/arc-live")).getByRole("switch").getAttribute("aria-checked")).toBe("true"));
+
+    act(() => showSidebarLayout("ribbon"));
+    await waitFor(() => expect(within(row("arc/arc-live")).getByRole("switch").getAttribute("aria-checked")).toBe("false"));
   });
 
   it("puts the app on the menu with apps.place for the page place, naming the app's ref", async () => {
@@ -247,6 +402,7 @@ describe("the On the menu switch", () => {
 
   it("takes the app off the menu with apps.unplace for the page place only", async () => {
     state.menu = ["arc/arc-live"];
+    state.rail = [{ kind: "page", ref: "arc-live" }];
     mount();
     const toggle = (await rowOf("arc/arc-live", "Live arc")).getByRole("switch");
     await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
@@ -284,6 +440,7 @@ describe("the list reads again when the apps change", () => {
     const toggle = (await rowOf("arc/arc-live", "Live arc")).getByRole("switch");
     await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
     state.menu = ["arc/arc-live"];
+    state.rail = [{ kind: "page", ref: "arc-live" }];
     await act(async () => {
       handlers.get("apps.changed")?.({ rev: 3 });
     });

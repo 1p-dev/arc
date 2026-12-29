@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ownGrowth, selfMoved, takeSelfMoves, writeOwnHeight } from "./self-moving-height";
+import {
+  clearOwnRemainder,
+  onSelfRemainder,
+  ownGrowth,
+  selfMoved,
+  selfRemainder,
+  takeSelfMoves,
+  writeOwnHeight,
+} from "./self-moving-height";
 
 let frames: FrameRequestCallback[] = [];
 /** One animation frame: what was asked for before it, in the order it was asked for. */
@@ -71,5 +79,38 @@ describe("a box that moves by its own height", () => {
     writeOwnHeight(box, "50px");
     for (let i = 0; i < 4; i += 1) nextFrame();
     expect(takeSelfMoves(root)).toEqual([]);
+  });
+
+  it("tracks the sub-pixel rounding remainder and notifies only when height stays whole or clears", () => {
+    const { root, above, box, below } = setup();
+    const calls = vi.fn();
+    const off = onSelfRemainder(calls);
+    try {
+      // Integer height changed (30 -> 1): ResizeObserver will run, so remainder listener stays quiet.
+      writeOwnHeight(box, "1px", false, 0.7);
+      expect(selfRemainder(root, above, true)).toBeCloseTo(0.3, 6);
+      expect(selfRemainder(root, below, true)).toBe(0);
+      expect(calls).toHaveBeenCalledTimes(0);
+
+      // Integer height stayed 1 while the curve moved closer to 0.5: notifies listener.
+      writeOwnHeight(box, "1px", false, 0.53);
+      expect(selfRemainder(root, above, true)).toBeCloseTo(0.47, 6);
+      expect(calls).toHaveBeenCalledTimes(1);
+
+      // Integer height snapped to 0 before the curve reached 0: negative remainder cancels the 1 px jump.
+      writeOwnHeight(box, "0px", false, 0.39);
+      expect(selfRemainder(root, above, true)).toBeCloseTo(-0.39, 6);
+      expect(calls).toHaveBeenCalledTimes(1);
+
+      // Clearing notifies once and resets to 0.
+      clearOwnRemainder(box);
+      expect(selfRemainder(root, above, true)).toBe(0);
+      expect(calls).toHaveBeenCalledTimes(2);
+      clearOwnRemainder(box);
+      expect(calls).toHaveBeenCalledTimes(2);
+    } finally {
+      off();
+      clearOwnRemainder(box);
+    }
   });
 });

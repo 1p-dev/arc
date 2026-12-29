@@ -19,6 +19,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { noteAgentRunWorkStarted } from "../../infra/agent-run-work.js";
 import { setLockServiceDepsForTests } from "../../locks/service-state.js";
 import { claimLock, listActiveLocksForResource, releaseLock } from "../../locks/service.js";
 import { stopLockService } from "../../locks/sweeper.js";
@@ -237,6 +238,12 @@ describe("lock grant wake delivery through session-input", () => {
       undefined,
       expect.any(Number),
       undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      expect.any(AbortSignal),
     );
     expect(store.countQueued()).toBe(0);
     expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("evt=session-input-dropped-before-delivery"));
@@ -511,5 +518,78 @@ describe("lock grant wake delivery through session-input", () => {
     expect(
       service.deliveryStatus({ sessionKey: "agent:main:b", idempotencyKey: "lock:claim-2:granted" }),
     ).toMatchObject({ status: "processed" });
+  });
+
+  it("keeps the lock held, names it in the chat, and notifies the lead when a grant turn stops partway", async () => {
+    mocks.loadSessionEntry.mockImplementation((sessionKey: string) => ({
+      cfg: { agents: { list: [{ id: "main", default: true }] } },
+      entry:
+        sessionKey === "agent:main:b"
+          ? { sessionId: `sid:${sessionKey}`, label: "coder-1", spawnedBy: "agent:main:lead" }
+          : { sessionId: `sid:${sessionKey}` },
+      canonicalKey: sessionKey,
+      storePath: "missing-sessions.db",
+    }));
+
+    const runFromStoredAuthority = vi.fn(
+      async (run: { sessionKey: string; idempotencyKey?: string; message: string }) => {
+        if (run.sessionKey === "agent:main:b") {
+          // Simulate work starting (e.g. tool call or ACP prompt sent) before the turn fails.
+          noteAgentRunWorkStarted(run.idempotencyKey, "tool");
+          throw new Error("harness pipe lost mid-turn");
+        }
+        return { runId: run.idempotencyKey ?? "lead-run" };
+      },
+    );
+
+    const { service } = createService({
+      runFromStoredAuthority: runFromStoredAuthority as unknown as GatewayServiceParams["runFromStoredAuthority"],
+    });
+
+    setLockServiceDepsForTests({
+      now: () => now,
+      newId: () => `claim-${++ids}`,
+      deliver: async (params) => service.deliver(params),
+      cancel: undefined,
+    });
+
+    await claimLock(holder("a"), claim({ ttl_minutes: 10 }), { queue: false });
+    await claimLock(holder("b"), claim({ ttl_minutes: 10 }), { queue: true });
+    await claimLock(holder("c"), claim({ ttl_minutes: 10 }), { queue: true });
+    await releaseLock("agent:main:a", "machine:worker-1");
+
+    service.start();
+    await service.drainNow();
+    await service.waitForIdle();
+
+    // Did not retry b, and did NOT pass the lock on to c (b still holds it, c still waits).
+    const bCalls = runFromStoredAuthority.mock.calls.filter(([run]) => run.sessionKey === "agent:main:b");
+    expect(bCalls).toHaveLength(1);
+    expect(listActiveLocksForResource("machine:worker-1").map((row) => [row.sessionKey, row.state])).toEqual([
+      ["agent:main:b", "held"],
+      ["agent:main:c", "waiting"],
+    ]);
+
+    // Target chat notice names the lock and states it stopped partway.
+    expect(mocks.appendSystemEntryInSessionLane).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:b",
+        type: "session-input-failed",
+        text: expect.stringContaining('The turn for lock "machine:worker-1" stopped partway after running a tool'),
+        data: expect.objectContaining({
+          stoppedPartway: "tool",
+          resource: "machine:worker-1",
+        }),
+      }),
+    );
+
+    // Lead is notified naming the lock, session, and that it may still hold the lock.
+    const toLead = runFromStoredAuthority.mock.calls
+      .map(([run]) => run)
+      .filter((run) => run.sessionKey === "agent:main:lead");
+    expect(toLead).toHaveLength(1);
+    expect(toLead[0]?.message).toContain('The lock "machine:worker-1" was granted to coder-1 (session agent:main:b)');
+    expect(toLead[0]?.message).toContain("stopped partway after running a tool");
+    expect(toLead[0]?.message).toContain("may still hold the lock");
   });
 });

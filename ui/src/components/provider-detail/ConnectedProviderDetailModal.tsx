@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AddAccountDialog, type AddAccountOpening } from "@/components/add-account/AddAccountDialog";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
+import { meaningIndexUsesProvider } from "@/components/routing-list/copy";
 import { clearedWithPlanAnswer } from "@/components/settings/used-for/usedForWords";
 import type { ConfirmPlan } from "./PlanUsesPanel";
 import { useUsedForSaveQueue } from "./usedForSaveQueue";
@@ -33,6 +34,7 @@ import {
 } from "@/gateway/disconnectReferences";
 import { playerOnePlanRemoveAskOf, type PlayerOnePlanRemoveAsk } from "@/gateway/playerOnePlanRemove";
 import { useGateway } from "@/gateway/hooks";
+import type { ModelPurposes, PurposeLists } from "@/gateway/modelPurposesApi";
 import type { ProviderAccount } from "@/gateway/jobsApi";
 import {
   clearAccountCooldown,
@@ -55,6 +57,7 @@ import {
 import { pauseAccountInRouter, setAccountUse } from "@/gateway/accountUseApi";
 import { accountTestFailureTitle, accountTestPassLine, testAccount } from "@/gateway/accountTest";
 import { setConnectionOwnerBilling, setModelOwnerBilling } from "@/gateway/ownerBillingApi";
+import { switchOnBillLine, type SwitchOnBilling } from "@/lib/billingPhrase";
 import type { AccountKind } from "@/lib/accountKind";
 import { disambiguateAccountNames } from "@/lib/accountNameDisambiguate";
 import { parseVirtualVia, type VirtualAccountVia } from "@/lib/accountPoolDisplay";
@@ -114,6 +117,8 @@ interface StatusAccountRow {
   catalogueLinks?: ProviderPageLinks;
   disabled?: { until: number | null; setAt: number; note?: string };
   providerSwitchedOff?: boolean;
+  switchOnCanBill?: SwitchOnBilling;
+  switchOnEndsTrial?: boolean;
   needsAddress?: boolean;
   baseUrl?: string;
   routerType?: "cliproxy";
@@ -204,6 +209,26 @@ export function ConnectedProviderDetailModal({
   const [machineRows, setMachineRows] = useState<Array<{ provider: string; email?: string; computerName?: string }>>([]);
   const [accountNames, setAccountNames] = useState<Record<string, string>>({});
   const [usedForAnswer, setUsedForAnswer] = useState<UsedForAnswer | null>(null);
+  const [embeddingLists, setEmbeddingLists] = useState<PurposeLists | undefined>(undefined);
+  const needsEmbeddingLists = Boolean(
+    open && usedForAnswer?.rows.some((entry) => entry.kind === "embedding" && entry.routable && entry.modelsOff),
+  );
+  useEffect(() => {
+    if (!needsEmbeddingLists || !gw?.request) {
+      setEmbeddingLists(undefined);
+      return;
+    }
+    let live = true;
+    void gw.request("models.purposes", {}).then(
+      (res) =>
+        live &&
+        setEmbeddingLists(res?.ok ? (res.payload as ModelPurposes | undefined)?.purposes?.embedding?.lists : undefined),
+      () => live && setEmbeddingLists(undefined),
+    );
+    return () => {
+      live = false;
+    };
+  }, [needsEmbeddingLists, gw, profileId]);
   const { busy: usedForQueueBusy, completedWrites: usedForCompletedWrites } = useUsedForSaveQueue(profileId);
   const openRef = useRef(open);
   const prevProfileIdRef = useRef(profileId);
@@ -315,6 +340,8 @@ export function ConnectedProviderDetailModal({
             catalogueLinks?: ProviderPageLinks;
             disabled?: { until: number | null; setAt: number; note?: string };
             providerSwitchedOff?: boolean;
+            switchOnCanBill?: SwitchOnBilling;
+            switchOnEndsTrial?: boolean;
             needsAddress?: boolean;
             baseUrl?: string;
             routerType?: "cliproxy";
@@ -1017,6 +1044,8 @@ export function ConnectedProviderDetailModal({
         managedInLabel: effectiveVia?.label,
         providerSwitchedOff,
         switchingProvider,
+        switchOnBillLine: row ? switchOnBillLine(row) : undefined,
+        switchOnEndsTrial: row?.switchOnEndsTrial === true,
         onTurnProviderOn: providerSwitchedOff ? () => void handleTurnProviderOn() : undefined,
         canDisable: isProfile,
         operatorDisabled: Boolean(operatorDisabled),
@@ -1081,6 +1110,7 @@ export function ConnectedProviderDetailModal({
                 accountName: displayName,
                 biller: displayTitle,
                 nameOf: (id) => accountNames[id],
+                meaningIndexUsesEmbedding: meaningIndexUsesProvider(embeddingLists, row?.provider ?? providerId),
                 onSwitch: handleSwitchUsedFor,
                 onConfirmPlan: handleConfirmPlan,
               }

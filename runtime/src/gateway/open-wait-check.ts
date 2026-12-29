@@ -146,7 +146,10 @@ export function wakeableLiveness(
   },
 ): WaitLiveness {
   const liveness = deps.liveness(sessionKey, wait, nowMs);
-  if (!liveness.alive || (wait.waitsOn?.kind !== "session" && wait.waitsOn?.kind !== "task")) {
+  if (
+    !liveness.alive ||
+    (wait.waitsOn?.kind !== "session" && wait.waitsOn?.kind !== "review" && wait.waitsOn?.kind !== "task")
+  ) {
     return liveness;
   }
   const outcome = deps.outcomeOf(sessionKey, waitEndedIdempotencyKey(wait.entryId));

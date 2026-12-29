@@ -12,6 +12,7 @@ import {
 import { GatewayContext } from "@/gateway/store";
 import { useGatewayStatus } from "@/gateway/hooks";
 import { useReadiness } from "@/components/setup/OnboardingGate";
+import { BootstrapOnboardedContext } from "@/contexts/BootstrapOnboardedContext";
 import type { RunCompleteInfo } from "@/hooks/useChatSync";
 import { safeAppPath } from "@/lib/safe-app-path";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
@@ -122,6 +123,9 @@ function BootstrapGateInner({ children, pathname }: { children: ReactNode; pathn
     if (typeof readinessOnboarded === "boolean") return readinessOnboarded;
     return loadOnboardedHint() ? true : null;
   });
+  const [onboardedConfirmed, setOnboardedConfirmed] = useState<boolean>(
+    () => helloOnboarded === true || readinessOnboarded === true,
+  );
   const checked = useRef(false);
 
   // One-shot check -- no reactive status subscription to avoid re-renders
@@ -134,12 +138,14 @@ function BootstrapGateInner({ children, pathname }: { children: ReactNode; pathn
       checked.current = true;
       saveOnboardedHint(helloOnboarded);
       setOnboarded(helloOnboarded);
+      setOnboardedConfirmed(helloOnboarded);
       return;
     }
     if (typeof readinessOnboarded === "boolean") {
       checked.current = true;
       saveOnboardedHint(readinessOnboarded);
       setOnboarded(readinessOnboarded);
+      setOnboardedConfirmed(readinessOnboarded);
       return;
     }
     if (onboardingPending) {
@@ -157,6 +163,7 @@ function BootstrapGateInner({ children, pathname }: { children: ReactNode; pathn
           // Server is authoritative -- update both state and the cached hint.
           saveOnboardedHint(serverSaysOnboarded);
           setOnboarded(serverSaysOnboarded);
+          setOnboardedConfirmed(serverSaysOnboarded);
         })
         .catch(() => {
           // Retry after a short delay -- runtime might still be starting.
@@ -183,12 +190,17 @@ function BootstrapGateInner({ children, pathname }: { children: ReactNode; pathn
       try { window.history.replaceState(null, "", target); } catch { /* best-effort */ }
     }
     setOnboarded(true);
+    setOnboardedConfirmed(true);
   }, []);
 
   // Pre-onboarding bypass routes (Vault & Backups) render the app directly
   // without mounting BootstrapChat or calling `onboarding.kickoff`.
   if (onboarded || isBootstrapBypassPath(pathname)) {
-    return <>{children}</>;
+    return (
+      <BootstrapOnboardedContext.Provider value={onboarded === true && onboardedConfirmed}>
+        {children}
+      </BootstrapOnboardedContext.Provider>
+    );
   }
 
   // Still checking -- brief loading screen.

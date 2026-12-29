@@ -14,6 +14,7 @@ import remarkGfm from "remark-gfm";
 import { OUTSIDE_LINK_COMPONENTS } from "@/components/markdown/outside-links";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { ExpandingBody } from "@/components/ui/ExpandingBody";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
@@ -183,8 +184,8 @@ function ToggleableFileSection({
   // Opaque tints, the status hue mixed into the card: no alpha under the tag's words.
   const kindColor =
     section.kind === "bootstrap" ? "bg-muted text-muted-foreground" :
-    section.kind === "custom" ? "bg-[color-mix(in_srgb,hsl(var(--status-done))_12%,hsl(var(--card)))] text-[hsl(var(--status-done))]" :
-    "bg-[color-mix(in_srgb,hsl(var(--status-warn))_12%,hsl(var(--card)))] text-[hsl(var(--status-warn))]";
+    section.kind === "custom" ? "bg-[color-mix(in_srgb,hsl(var(--status-done))_12%,hsl(var(--card)))] text-[hsl(var(--tone-success-fg))]" :
+    "bg-[color-mix(in_srgb,hsl(var(--status-warn))_12%,hsl(var(--card)))] text-[hsl(var(--tone-warning-fg))]";
 
   const onToggle = section.kind === "bootstrap" || section.kind === "custom" ? toggleEnabled : undefined;
 
@@ -254,23 +255,23 @@ function ToggleableFileSection({
           </Button>
         )}
       </div>
-      {open && section.content != null && (
-        <div className="border-t border-border">
-          <div className="px-4 py-3 text-sm prose prose-sm dark:prose-invert max-w-none prose-headings:text-sm prose-headings:font-semibold prose-p:text-sm prose-li:text-sm">
-            <ReactMarkdown remarkPlugins={[remarkGfm]} components={OUTSIDE_LINK_COMPONENTS}>{section.content}</ReactMarkdown>
+      <ExpandingBody open={open}>
+        {section.content != null ? (
+          <div className="border-t border-border">
+            <div className="px-4 py-3 text-sm prose prose-sm dark:prose-invert max-w-none prose-headings:text-sm prose-headings:font-semibold prose-p:text-sm prose-li:text-sm">
+              <ReactMarkdown remarkPlugins={[remarkGfm]} components={OUTSIDE_LINK_COMPONENTS}>{section.content}</ReactMarkdown>
+            </div>
           </div>
-        </div>
-      )}
-      {open && section.content == null && section.chars === -1 && (
-        <div className="border-t border-border px-4 py-3 text-sm text-muted-foreground italic">
-          Dynamic content -- injected at runtime based on agent state.
-        </div>
-      )}
-      {open && section.content == null && section.chars === 0 && (
-        <div className="border-t border-border px-4 py-3 text-sm text-muted-foreground italic">
-          File not found in workspace.
-        </div>
-      )}
+        ) : section.chars === -1 ? (
+          <div className="border-t border-border px-4 py-3 text-sm text-muted-foreground italic">
+            Dynamic content -- injected at runtime based on agent state.
+          </div>
+        ) : section.chars === 0 ? (
+          <div className="border-t border-border px-4 py-3 text-sm text-muted-foreground italic">
+            File not found in workspace.
+          </div>
+        ) : null}
+      </ExpandingBody>
     </div>
   );
 }
@@ -297,7 +298,7 @@ function Section({
   // A group of the Prompt section: an h3 that opens and closes it, its size
   // beside it, the same heading every group on the agent page wears.
   return (
-    <section aria-labelledby={headingId} className="space-y-3">
+    <section aria-labelledby={headingId}>
       <div className="flex items-center gap-2">
         <h3 id={headingId} className="text-base font-semibold text-foreground">
           <button
@@ -317,7 +318,9 @@ function Section({
         {badge}
         {action}
       </div>
-      {open && <div className="space-y-2">{children}</div>}
+      <ExpandingBody open={open} className="space-y-2 pt-3">
+        {children}
+      </ExpandingBody>
     </section>
   );
 }
@@ -485,13 +488,13 @@ function AssembledSystemPromptCard({
           Copy
         </Button>
       </div>
-      {open && (
+      <ExpandingBody open={open}>
         <div className="border-t border-border px-4 py-3">
           <div className="isolate text-sm prose prose-sm dark:prose-invert max-w-none prose-headings:text-sm prose-headings:font-semibold prose-p:text-sm prose-li:text-sm [&>*:last-child]:mb-0">
             <ReactMarkdown remarkPlugins={[remarkGfm]} components={OUTSIDE_LINK_COMPONENTS}>{assembly.systemPrompt}</ReactMarkdown>
           </div>
         </div>
-      )}
+      </ExpandingBody>
     </div>
   );
 }
@@ -505,6 +508,68 @@ function estimateSchemaTokens(tool: AssembledTool): number {
   const descLen = tool.description.length;
   const schemaLen = tool.parameters ? JSON.stringify(tool.parameters).length : 0;
   return estimateTokens(descLen + schemaLen);
+}
+
+/** One captured tool. A part of its own, and so is its schema: neither is worked out while it is closed. */
+function AssembledToolRow({
+  tool,
+  deferred,
+  open,
+  onToggle,
+}: {
+  tool: AssembledTool;
+  deferred: boolean;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div className="border-t border-border py-0.5 first:border-t-0">
+      <button type="button" onClick={onToggle} aria-expanded={open} className={cn(ROW_TARGET, "w-full gap-2")}>
+        {open ? (
+          <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+        ) : (
+          <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+        )}
+        <span className="text-sm font-mono text-foreground">{tool.name}</span>
+        {deferred && (
+          <span
+            className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground shrink-0"
+            title="Loaded only when the agent needs one, so not counted in a call's context"
+          >
+            deferred
+          </span>
+        )}
+        <span className="flex-1 truncate text-xs text-muted-foreground">
+          {tool.description.split("\n")[0]}
+        </span>
+        <span className="text-[10px] font-mono text-muted-foreground tabular-nums shrink-0">
+          ~{formatCount(estimateSchemaTokens(tool))} tok
+        </span>
+      </button>
+      <ExpandingBody open={open}>
+        <AssembledToolSchema tool={tool} />
+      </ExpandingBody>
+    </div>
+  );
+}
+
+function AssembledToolSchema({ tool }: { tool: AssembledTool }) {
+  return (
+    <div className="mx-2 mb-1.5 mt-0.5 space-y-2 rounded-lg bg-sidebar px-3 py-2">
+      {tool.description && (
+        <div>
+          <div className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Description</div>
+          <pre className="text-xs font-mono whitespace-pre-wrap text-foreground/90">{tool.description}</pre>
+        </div>
+      )}
+      {tool.parameters != null && (
+        <div>
+          <div className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Schema</div>
+          <pre className="text-xs font-mono whitespace-pre-wrap text-foreground/90">{JSON.stringify(tool.parameters, null, 2)}</pre>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function AssembledToolsSection({
@@ -568,64 +633,19 @@ function AssembledToolsSection({
       </div>
 
       {/* One list in the card, a hairline between the tools; nothing clips it. */}
-      {open && (
+      <ExpandingBody open={open}>
         <div className="border-t border-border px-2 py-1.5">
-          {sorted.map((tool) => {
-            const isOpen = expandedTool === tool.name;
-            const toolTokens = estimateSchemaTokens(tool);
-            return (
-              <div
-                key={tool.name}
-                className="border-t border-border py-0.5 first:border-t-0"
-              >
-                <button
-                  type="button"
-                  onClick={() => setExpandedTool(isOpen ? null : tool.name)}
-                  aria-expanded={isOpen}
-                  className={cn(ROW_TARGET, "w-full gap-2")}
-                >
-                  {isOpen ? (
-                    <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                  ) : (
-                    <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                  )}
-                  <span className="text-sm font-mono text-foreground">{tool.name}</span>
-                  {deferred.has(tool.name) && (
-                    <span
-                      className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground shrink-0"
-                      title="Loaded only when the agent needs one, so not counted in a call's context"
-                    >
-                      deferred
-                    </span>
-                  )}
-                  <span className="flex-1 truncate text-xs text-muted-foreground">
-                    {tool.description.split("\n")[0]}
-                  </span>
-                  <span className="text-[10px] font-mono text-muted-foreground tabular-nums shrink-0">
-                    ~{formatCount(toolTokens)} tok
-                  </span>
-                </button>
-                {isOpen && (
-                  <div className="mx-2 mb-1.5 mt-0.5 space-y-2 rounded-lg bg-sidebar px-3 py-2">
-                    {tool.description && (
-                      <div>
-                        <div className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Description</div>
-                        <pre className="text-xs font-mono whitespace-pre-wrap text-foreground/90">{tool.description}</pre>
-                      </div>
-                    )}
-                    {tool.parameters != null && (
-                      <div>
-                        <div className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Schema</div>
-                        <pre className="text-xs font-mono whitespace-pre-wrap text-foreground/90">{JSON.stringify(tool.parameters, null, 2)}</pre>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          {sorted.map((tool) => (
+            <AssembledToolRow
+              key={tool.name}
+              tool={tool}
+              deferred={deferred.has(tool.name)}
+              open={expandedTool === tool.name}
+              onToggle={() => setExpandedTool((current) => (current === tool.name ? null : tool.name))}
+            />
+          ))}
         </div>
-      )}
+      </ExpandingBody>
     </div>
   );
 }

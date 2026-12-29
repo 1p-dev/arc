@@ -81,8 +81,6 @@ export function EntityProjectRow({
           disabled={disabled || soleDefault || locked}
           onCheckedChange={(value) => onCheckedChange(value === true)}
           aria-label={project.name}
-          // An empty box has to read as a box on a long list of them: the input hairline alone is too faint on a card.
-          className="data-[state=unchecked]:border-muted-foreground/60"
         />
       )}
       <ProjectAvatar project={project} size="panel" className="h-8 w-8 bg-muted text-xs" />

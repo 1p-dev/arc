@@ -10,6 +10,7 @@
 import { useSyncExternalStore } from "react";
 import { vi } from "vitest";
 import { waitingRowOf, type WaitingRow } from "@/lib/inbox/inbox-model";
+import { INBOX_LOCAL_READ_KEY } from "@/components/inbox-unified/inbox-read-local";
 
 type Request = Record<string, unknown> & { id: string };
 
@@ -63,6 +64,8 @@ let state = build();
 
 /** Sets the Inbox's Waiting entries (operator requests, as the gateway sends them). */
 export function setInboxEntries(requests: Request[]): void {
+  loaded = true;
+  error = "";
   waitingRows = requests.map((req) => waitingRowOf(req as never, Date.now()));
   state = build();
   for (const listener of listeners) listener();
@@ -91,6 +94,11 @@ export function resetFakeInboxList(): void {
   state = build();
   setView.mockClear();
   refresh.mockClear();
+  try {
+    globalThis.localStorage?.removeItem(INBOX_LOCAL_READ_KEY);
+  } catch {
+    /* ignore */
+  }
 }
 
 /** Stands in for `useInboxList`: the same object until a test sets new entries. */

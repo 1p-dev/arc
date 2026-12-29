@@ -35,6 +35,7 @@ import {
   type VaultGrantExport,
   type VaultItemExport,
 } from "./full-contracts.js";
+import { isOwnInstallFoldVaultItem, ownInstallFoldCredentialId } from "./own-fold-vault-item.js";
 
 const log = createSubsystemLogger("backup");
 
@@ -130,14 +131,21 @@ export async function exportVaultItems(options: {
 /**
  * The vault items an unticked backup leaves out, by title and kind, for the
  * manifest's `omitted.vaultItems` and the Finish setting up checklist. No
- * material is read. Platform-managed credentials are not listed: the target
- * has its own.
+ * material is read. Platform-managed credentials and this install's own
+ * `FOLD_URL`/`FOLD_TOKEN` endpoint credential are not listed: the target
+ * reconciles its own from its environment.
  */
-export async function listOmittedVaultItems(options: { service?: VaultService } = {}): Promise<OmittedVaultItem[]> {
+export async function listOmittedVaultItems(
+  options: { service?: VaultService; ownFoldCredentialId?: string | null } = {},
+): Promise<OmittedVaultItem[]> {
   const service = options.service ?? (await defaultVaultService());
+  const ownFoldId =
+    options.ownFoldCredentialId !== undefined ? options.ownFoldCredentialId : ownInstallFoldCredentialId();
   const items = await service.listItems(BACKUP_VAULT_CONTEXT);
   return items
-    .filter((item) => !isPlatformManagedVaultItem(item.metadata))
+    .filter(
+      (item) => !isPlatformManagedVaultItem(item.metadata) && !isOwnInstallFoldVaultItem(item.metadata, ownFoldId),
+    )
     .map((item) => ({ id: item.id, title: item.metadata.title, kind: item.metadata.kind }));
 }
 
@@ -203,17 +211,25 @@ export interface VaultImportSummary {
 /**
  * Restores vault items through the vault's owner call, live, before the
  * restart. An id the target already holds is left alone, a platform-managed
- * credential is never written, and an item the vault refuses is reported and
- * skipped; none of these stops the rest. Each item's material is zeroed once
- * written.
+ * credential or an item matching solely this install's own Fold environment
+ * credential provenance is never written, and an item the vault refuses is
+ * reported and skipped; none of these stops the rest. Each item's material is
+ * zeroed once written.
  */
 export async function importVaultItems(
   items: VaultItemExport[],
-  options: { service?: VaultService } = {},
+  options: { service?: VaultService; ownFoldCredentialId?: string | null } = {},
 ): Promise<VaultImportSummary> {
   const service = options.service ?? (await defaultVaultService());
+  const ownFoldId =
+    options.ownFoldCredentialId !== undefined ? options.ownFoldCredentialId : ownInstallFoldCredentialId();
   const summary: VaultImportSummary = { imported: 0, skipped: 0, skippedItems: [] };
   for (const item of items) {
+    if (isOwnInstallFoldVaultItem(item.metadata, ownFoldId)) {
+      summary.skipped += 1;
+      summary.skippedItems.push({ id: item.id, title: item.metadata.title, reason: "managed" });
+      continue;
+    }
     const material = Buffer.from(item.materialBase64, "base64");
     let result: VaultItemImportResult | null = null;
     try {

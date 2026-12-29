@@ -1584,6 +1584,8 @@ export type SessionSystemPromptReport = {
   source: "run" | "estimate";
   generatedAt: number;
   sessionId?: string;
+  /** The agent's type as this chat was last told it (`agents/prompt/agent-type-line.ts`). */
+  agentType?: string;
   sessionKey?: string;
   provider?: string;
   model?: string;

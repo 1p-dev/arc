@@ -1,5 +1,6 @@
 import {
   curatedCanonicalRef,
+  curatedInheritedDisabledRow,
   curatedRowIdForSpelling,
   curatedRowsForProvider,
   curatedSuccessor,
@@ -94,11 +95,13 @@ export function normalizeVerifiedCanonicalRef(raw: unknown): string | undefined 
     return undefined;
   }
   const parsed = splitCanonicalRef(raw);
-  if (!parsed || !isCuratedModel(parsed.provider, parsed.modelId)) {
+  if (!parsed) {
     return undefined;
   }
-  const resolvedId = curatedRowIdForSpelling(parsed.provider, parsed.modelId) ?? parsed.modelId;
-  return `${parsed.provider}/${resolvedId}`;
+  const id = isCuratedModel(parsed.provider, parsed.modelId)
+    ? (curatedRowIdForSpelling(parsed.provider, parsed.modelId) ?? parsed.modelId)
+    : curatedInheritedDisabledRow(`${parsed.provider}/${parsed.modelId}`)?.id;
+  return id ? `${parsed.provider}/${id}` : undefined;
 }
 
 const MAKER_BY_PREFIX: ReadonlyArray<readonly [prefix: string, maker: string]> = [

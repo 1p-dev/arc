@@ -368,6 +368,12 @@ describe("open-wait and 4h stale-wait pre-delivery superseding guard", () => {
       undefined,
       expect.any(Number),
       undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      expect.any(AbortSignal),
     );
     expect(runFromStoredAuthority.mock.calls[0]?.[0]?.message).not.toContain("old wait A");
     expect(

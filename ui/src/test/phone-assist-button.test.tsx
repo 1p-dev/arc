@@ -45,7 +45,8 @@ describe("the page's assistant on a phone", () => {
   it("opens the assistant's chat as the full-height sheet on a phone, and the column beside the page elsewhere", () => {
     const panel = readFileSync("src/site-assist/SiteAssistPanel.tsx", "utf8");
     expect(panel).toMatch(/if \(isMobile\) \{\s*return \(\s*<Drawer open onOpenChange=\{\(next\) => \{ if \(!next\) close\(\); \}\}/);
-    expect(panel).toContain('<DrawerContent height="full" data-site-assist-panel data-site-assist-sheet');
+    // Its fill and no clip: one at the round corners would take ClearType from its text on Windows (measured 2026-12-24).
+    expect(panel).toContain('<DrawerContent height="full" data-site-assist-panel data-site-assist-sheet className="bg-card"');
     const shell = readFileSync("src/mobile/PhoneShell.tsx", "utf8");
     expect(shell).toContain("assist={assistAvailable ? <AssistButton /> : null}");
   });

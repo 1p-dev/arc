@@ -311,11 +311,11 @@ export async function* runHarnessTurn(params: {
     );
   };
 
-  const steerPrompt = async (text: string): Promise<AcpSteerOutcome> => {
+  const steerPrompt = async (text: string, withdrawn?: () => boolean): Promise<AcpSteerOutcome> => {
     while (handoff) {
       await handoff.done;
     }
-    if (stopped || events.finished) {
+    if (stopped || events.finished || withdrawn?.()) {
       return "no-turn";
     }
     const fromId = activePromptId;

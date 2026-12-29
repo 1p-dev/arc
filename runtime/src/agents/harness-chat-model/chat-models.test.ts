@@ -104,8 +104,8 @@ describe("a harness chat's models", () => {
       reported: async () => ({ available: [alias(top()), alias(small())], current: alias(small()) }),
     });
     const models = await harnessChatModels({ cfg, sessionKey: KEY, entry: acpEntry() }, using);
+    // Even though arcModels is asked for fresh entryAccounts (keepBinding), the open session's models stay fixed to its key.
     expect(models).toMatchObject({ models: [small().ref], source: "arc", running: small().ref });
-    expect(using.arcModels).not.toHaveBeenCalled();
   });
 
   it("is what the agent's routing profile serves, its first model the chat's default when no model is set", async () => {
@@ -142,6 +142,194 @@ describe("a harness chat's models", () => {
     expect((await harnessChatModels({ cfg, sessionKey: KEY, entry: setOnly }, recordedOnly))?.running).toBe(
       small().ref,
     );
+  });
+
+  it("resolves a harness main slot alias (Claude Code default) from the endpoint when no seat key is held in memory", async () => {
+    const ordinaryKey = "agent:scout:aa:4f1c";
+    const entry = acpEntry({ currentModel: "default" });
+    const using = deps({
+      row: () => undefined,
+      endpointAccess: () => undefined,
+      arcModels: vi.fn(async () => served(top(), small())),
+    });
+    const resolved = await harnessChatModels({ cfg, sessionKey: ordinaryKey, entry }, using);
+    expect(resolved?.running).toBe(top().ref);
+    expect(resolved?.agentDefault).toBe(top().ref);
+
+    // Fails closed when the endpoint cannot be read, and never fabricates `running` when nothing recorded a model.
+    const unreadable = deps({
+      row: () => undefined,
+      endpointAccess: () => undefined,
+      arcModels: async () => Promise.reject(new Error("endpoint list down")),
+    });
+    expect((await harnessChatModels({ cfg, sessionKey: ordinaryKey, entry }, unreadable))?.running).toBeUndefined();
+    expect(
+      (await harnessChatModels({ cfg, sessionKey: ordinaryKey, entry: acpEntry() }, using))?.running,
+    ).toBeUndefined();
+  });
+
+  it("passes routing entry accounts on from the endpoint following entriesOfKey and entryHoldOf precedence", async () => {
+    const ordinaryKey = "agent:scout:aa:4f1c";
+    const entry = acpEntry({ currentModel: "default" });
+    const withNamed = deps({
+      row: () => undefined,
+      endpointAccess: () => undefined,
+      arcModels: vi.fn(async () => ({
+        ...served(top(), small()),
+        entryAccounts: [
+          { model: top().ref, profileId: `${top().provider}:first` },
+          { model: top().ref, profileId: `${top().provider}:second` },
+        ],
+      })),
+    });
+    const res = await harnessChatModels({ cfg, sessionKey: ordinaryKey, entry }, withNamed);
+    // First named entry wins for top(), and small() (same provider, no entry of its own) falls back to own (top()).
+    expect(res?.entryAccounts).toEqual({
+      [top().ref]: `${top().provider}:first`,
+      [small().ref]: `${top().provider}:first`,
+    });
+
+    // When the first entry for a model names no account, a later named entry for that model does not hold it.
+    const unpinnedFirst = deps({
+      row: () => undefined,
+      endpointAccess: () => undefined,
+      arcModels: vi.fn(async () => ({
+        ...served(top(), small()),
+        entryAccounts: [
+          { model: top().ref },
+          { model: top().ref, profileId: `${top().provider}:later` },
+          { model: small().ref, profileId: `${small().provider}:small-acct` },
+        ],
+      })),
+    });
+    const res2 = await harnessChatModels({ cfg, sessionKey: ordinaryKey, entry }, unpinnedFirst);
+    expect(res2?.entryAccounts).toEqual({
+      [small().ref]: `${small().provider}:small-acct`,
+    });
+
+    // Keeps a held seat key's entryAccounts when the refreshed profile no longer lists the bound model.
+    const liveKey = deps({
+      row: () => undefined,
+      endpointAccess: () => ({
+        token: "t",
+        endpoints: {},
+        models: {
+          ...served(top(), small()),
+          entryAccounts: [{ model: top().ref, profileId: `${top().provider}:live` }],
+        },
+      }),
+    });
+    const res3 = await harnessChatModels({ cfg, sessionKey: ordinaryKey, entry }, liveKey);
+    expect(res3?.entryAccounts).toEqual({
+      [top().ref]: `${top().provider}:live`,
+      [small().ref]: `${top().provider}:live`,
+    });
+    expect(liveKey.arcModels).toHaveBeenCalledTimes(1);
+
+    // Omitted when no entry names an account.
+    expect(
+      (await harnessChatModels({ cfg, sessionKey: ordinaryKey, entry }, deps({ row: () => undefined })))?.entryAccounts,
+    ).toBeUndefined();
+  });
+
+  it("refreshes entryAccounts for a chat holding a seat key by keepBinding's rule", async () => {
+    const ordinaryKey = "agent:scout:aa:4f1c";
+    const entry = acpEntry({ currentModel: "default" });
+    const boundWith = (entryAccounts: Array<{ model: string; profileId?: string }>) => ({
+      token: "t",
+      endpoints: {},
+      models: { ...served(top()), profile: "coding", entryAccounts },
+    });
+
+    // 1. opus@A edited to opus@B: fresh B wins, while the held key's served model list stays fixed.
+    const edited = deps({
+      row: () => undefined,
+      endpointAccess: () => boundWith([{ model: top().ref, profileId: `${top().provider}:a` }]),
+      arcModels: vi.fn(async () => ({
+        ...served(top(), small()),
+        entryAccounts: [{ model: top().ref, profileId: `${top().provider}:b` }],
+      })),
+    });
+    const editedRes = await harnessChatModels({ cfg, sessionKey: ordinaryKey, entry }, edited);
+    expect(editedRes?.models).toEqual([top().ref]);
+    expect(editedRes?.entryAccounts).toEqual({ [top().ref]: `${top().provider}:b` });
+    expect(edited.arcModels).toHaveBeenCalledWith(expect.objectContaining({ profile: "coding" }));
+
+    // 2. opus (no account) edited to opus@B: fresh B takes effect.
+    const addedAccount = deps({
+      row: () => undefined,
+      endpointAccess: () => boundWith([{ model: top().ref }]),
+      arcModels: vi.fn(async () => ({
+        ...served(top()),
+        entryAccounts: [{ model: top().ref, profileId: `${top().provider}:b` }],
+      })),
+    });
+    expect((await harnessChatModels({ cfg, sessionKey: ordinaryKey, entry }, addedAccount))?.entryAccounts).toEqual({
+      [top().ref]: `${top().provider}:b`,
+    });
+
+    // 3. opus@A edited to opus (account removed from entry): entryAccounts cleared.
+    const clearedAccount = deps({
+      row: () => undefined,
+      endpointAccess: () => boundWith([{ model: top().ref, profileId: `${top().provider}:a` }]),
+      arcModels: vi.fn(async () => ({
+        ...served(top()),
+        entryAccounts: [{ model: top().ref }],
+      })),
+    });
+    expect(
+      (await harnessChatModels({ cfg, sessionKey: ordinaryKey, entry }, clearedAccount))?.entryAccounts,
+    ).toBeUndefined();
+
+    // 4. Entry for bound's model removed from profile: keepBinding keeps bound's entries.
+    const removedFromProfile = deps({
+      row: () => undefined,
+      endpointAccess: () => boundWith([{ model: top().ref, profileId: `${top().provider}:a` }]),
+      arcModels: vi.fn(async () => ({
+        ...served(small()),
+        entryAccounts: [{ model: small().ref, profileId: `${small().provider}:other` }],
+      })),
+    });
+    expect(
+      (await harnessChatModels({ cfg, sessionKey: ordinaryKey, entry }, removedFromProfile))?.entryAccounts,
+    ).toEqual({ [top().ref]: `${top().provider}:a` });
+
+    // 5. Removed account on bound's own entry is kept, while a later removed entry bound never had is filtered out.
+    const withRemoved = deps({
+      row: () => undefined,
+      endpointAccess: () => boundWith([{ model: top().ref, profileId: `${top().provider}:a` }]),
+      arcModels: vi.fn(async () => ({
+        ...served(top()),
+        entryAccounts: [
+          { model: top().ref, profileId: `${top().provider}:a`, removed: true as const },
+          { model: "other-prov/gone-model", profileId: "other-prov:gone", removed: true as const },
+        ],
+      })),
+    });
+    expect((await harnessChatModels({ cfg, sessionKey: ordinaryKey, entry }, withRemoved))?.entryAccounts).toEqual({
+      [top().ref]: `${top().provider}:a`,
+    });
+
+    // 6. Chat pinned to its own model while holding a key: keepBinding drops routing entries (ownModel=true).
+    const pinnedChat = acpEntry({ runtimeOptions: { model: small().ref } });
+    const pinnedDeps = deps({
+      row: () => undefined,
+      endpointAccess: () => boundWith([{ model: top().ref, profileId: `${top().provider}:a` }]),
+    });
+    const pinnedRes = await harnessChatModels({ cfg, sessionKey: ordinaryKey, entry: pinnedChat }, pinnedDeps);
+    expect(pinnedRes?.entryAccounts).toBeUndefined();
+    expect(pinnedDeps.arcModels).not.toHaveBeenCalled();
+
+    // 7. Refresh fails while holding a key on a routing profile: fails closed with routeUnreadable: true.
+    const failedRefresh = deps({
+      row: () => undefined,
+      endpointAccess: () => boundWith([{ model: top().ref, profileId: `${top().provider}:a` }]),
+      arcModels: vi.fn(async () => {
+        throw new Error("routing store unreadable");
+      }),
+    });
+    const failedRes = await harnessChatModels({ cfg, sessionKey: ordinaryKey, entry }, failedRefresh);
+    expect(failedRes?.routeUnreadable).toBe(true);
   });
 
   it("is nothing for a chat that runs on no harness", async () => {

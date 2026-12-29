@@ -1,3 +1,4 @@
+import { readAgentCounts, withAgentCounts } from "../../sidebar/agent-count.js";
 import { ensurePrimaryOwnerAdoptedForClient, resolveSidebarOperatorId } from "../../sidebar/operator-participation.js";
 import {
   listSidebarChats,
@@ -71,20 +72,44 @@ function readCursor(value: unknown): SidebarChatCursor | null | undefined {
   return sortAt && sessionKey ? { sortAt, sessionKey } : undefined;
 }
 
-/** The page with the harness each chat runs on, its bundled folder pages included, from one lookup for all of them. */
-function withHarnesses(page: SidebarChatPage): SidebarChatPage {
-  const folderPages = page.folderPages ?? [];
-  const keys = new Set([page, ...folderPages].flatMap((part) => part.sessions.map((row) => row.sessionKey)));
-  const entries = loadHarnessChatEntries([...keys]);
-  const named = (rows: SidebarChatRow[]) => rows.map((row) => withChatHarness(row, row.sessionKey, entries));
+const rowsOf = (page: SidebarChatPage): SidebarChatRow[] =>
+  [page, ...(page.folderPages ?? [])].flatMap((part) => part.sessions);
+
+/** The page with every row changed, those of its bundled folder pages included. */
+function withRows(page: SidebarChatPage, change: (rows: SidebarChatRow[]) => SidebarChatRow[]): SidebarChatPage {
   return {
     ...page,
-    sessions: named(page.sessions),
+    sessions: change(page.sessions),
     ...(page.folderPages
-      ? { folderPages: folderPages.map((folder) => ({ ...folder, sessions: named(folder.sessions) })) }
+      ? { folderPages: page.folderPages.map((folder) => ({ ...folder, sessions: change(folder.sessions) })) }
       : {}),
   };
 }
+
+/** The page with the harness each chat runs on, from one lookup for all of its rows. */
+function withHarnesses(page: SidebarChatPage): SidebarChatPage {
+  const entries = loadHarnessChatEntries([...new Set(rowsOf(page).map((row) => row.sessionKey))]);
+  return withRows(page, (rows) => rows.map((row) => withChatHarness(row, row.sessionKey, entries)));
+}
+
+/** The page with the number of agents in each chat, from one query for all of its rows. */
+function withPageAgentCounts(page: SidebarChatPage): SidebarChatPage {
+  const counts = readAgentCounts(rowsOf(page).map((row) => row.sessionKey));
+  return withRows(page, (rows) => withAgentCounts(rows, counts));
+}
+
+/** What cannot be asked together with `pinnedOnly`: each would change which chats are pinned here, or their order. */
+const NOT_WITH_PINNED_ONLY = [
+  "participated",
+  "kinds",
+  "unreadOnly",
+  "unreadState",
+  "includePinned",
+  "excludeSessionKeyContains",
+  "allowSessionKeyContains",
+  "includeFolderStats",
+  "prefetchFolders",
+] as const;
 
 export const sidebarHandlers: GatewayRequestHandlers = {
   "sidebar.chats.list": async ({ params, respond, client }) => {
@@ -97,6 +122,7 @@ export const sidebarHandlers: GatewayRequestHandlers = {
     const includeFolderStatsValue = optionalBoolean(params.includeFolderStats);
     const participatedValue = optionalBoolean(params.participated);
     const includePinnedValue = optionalBoolean(params.includePinned);
+    const pinnedOnlyValue = optionalBoolean(params.pinnedOnly);
     const allProjects = allProjectsValue ?? false;
     const allProjectFolders = allProjectFoldersValue ?? false;
     const cursor = readCursor(params.cursor);
@@ -121,6 +147,9 @@ export const sidebarHandlers: GatewayRequestHandlers = {
       (params.includeFolderStats !== undefined && includeFolderStatsValue === undefined) ||
       (params.participated !== undefined && participatedValue === undefined) ||
       (params.includePinned !== undefined && includePinnedValue === undefined) ||
+      (params.pinnedOnly !== undefined && pinnedOnlyValue === undefined) ||
+      (pinnedOnlyValue === true &&
+        (folder !== null || NOT_WITH_PINNED_ONLY.some((name) => params[name] !== undefined))) ||
       (!allProjectFolders && folder !== null && folder.projectId !== projectId) ||
       (!allProjectFolders && prefetchFolders?.some((entry) => entry.projectId !== projectId) === true) ||
       params.folderId !== undefined ||
@@ -146,11 +175,13 @@ export const sidebarHandlers: GatewayRequestHandlers = {
     }
 
     try {
-      if (participatedValue === true) {
+      // Both say when the caller last wrote in a chat: My chats lists by it, the pinned rows only carry it.
+      const readsOwnTimes = participatedValue === true || pinnedOnlyValue === true;
+      if (readsOwnTimes) {
         await ensurePrimaryOwnerAdoptedForClient(client);
       }
-      const participatedByOperatorId = participatedValue === true ? resolveSidebarOperatorId(client) : undefined;
-      if (participatedValue === true && participatedByOperatorId === null) {
+      const operatorId = readsOwnTimes ? resolveSidebarOperatorId(client) : undefined;
+      if (participatedValue === true && operatorId === null) {
         // Software callers never view `__owner__` or another person's My chats.
         respond(true, {
           sessions: [],
@@ -168,7 +199,7 @@ export const sidebarHandlers: GatewayRequestHandlers = {
         });
         return;
       }
-      const page = listSidebarChats({
+      const listed = listSidebarChats({
         projectId,
         folder,
         agentId: agentId ?? undefined,
@@ -177,8 +208,9 @@ export const sidebarHandlers: GatewayRequestHandlers = {
         unreadOnly: unreadOnlyValue ?? false,
         kinds,
         unreadState,
-        ...(participatedByOperatorId ? { participatedByOperatorId } : {}),
+        ...(participatedValue === true && operatorId ? { participatedByOperatorId: operatorId } : {}),
         ...(includePinnedValue === true ? { includePinned: true } : {}),
+        ...(pinnedOnlyValue === true ? { pinnedOnly: true, lastWrittenByOperatorId: operatorId } : {}),
         limit,
         cursor: cursor ?? undefined,
         includeFolderStats: includeFolderStatsValue ?? false,
@@ -187,6 +219,7 @@ export const sidebarHandlers: GatewayRequestHandlers = {
         excludeSessionKeyContains,
         allowSessionKeyContains,
       });
+      const page = withPageAgentCounts(listed);
       respond(true, withholdsSessionTarget(client) ? page : withHarnesses(page));
     } catch (error) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(error)));

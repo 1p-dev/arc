@@ -5,6 +5,11 @@ import { appendSystemEntryToSessionManager } from "../../../gateway/system-entry
 import { withoutOperatorDeviceEntries } from "../../../infra/sidekick-session-lines.js";
 import type { PluginHookTranscriptSystemEntry } from "../../../plugins/types.js";
 import { inputProvenanceAllowsCommands, type InputProvenance } from "../../../sessions/input-provenance.js";
+import {
+  isFailedRestartResumeMessage,
+  isNonSandboxedAccountFailoverEntry,
+  redactFailedRestartResumeMessageForNonOwner,
+} from "../../../sessions/owner-failure-redaction.js";
 import { INBOUND_CONTEXT_CUSTOM_TYPE } from "../../../sessions/transcript-records.js";
 import { prependBootstrapPromptWarning } from "../../bootstrap-budget.js";
 import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
@@ -130,16 +135,49 @@ export function dispatchAttemptPluginObservation(params: AttemptPluginObservatio
   return true;
 }
 
+/** Replaces failed restart-resume details with static restart copy while keeping array identity when unchanged. */
+export function withoutFailedRestartResumeDetails<T>(messages: T[]): T[] {
+  let changed = false;
+  const next = messages.map((message) => {
+    if (!isFailedRestartResumeMessage(message)) {
+      return message;
+    }
+    const redacted = redactFailedRestartResumeMessageForNonOwner(message) as T;
+    if (redacted !== message) {
+      changed = true;
+    }
+    return redacted;
+  });
+  return changed ? next : messages;
+}
+
+/** Drops non-sandboxed `account-failover` rows from model history while keeping array identity when unchanged. */
+export function withoutNonSandboxedAccountFailoverEntries<T>(messages: T[]): T[] {
+  if (!messages.some((message) => isNonSandboxedAccountFailoverEntry(message))) {
+    return messages;
+  }
+  return messages.filter((message) => !isNonSandboxedAccountFailoverEntry(message));
+}
+
 /**
  * The history this turn's model starts from. For a turn that may not reach the
  * operator's paired devices (`sidekickEntriesHiddenFrom`, #810), replaces the
  * entries about them with a fixed placeholder of the same shape here, on the
  * transcript's own copy, because the sanitiser next turns them into plain
- * `[System message]` text with no type left to recognise. Otherwise the same
- * array.
+ * `[System message]` text with no type left to recognise. For non-owner or
+ * sandboxed turns, also keeps failed restart-resume rows free of raw error
+ * detail and omits pre-existing non-sandboxed `account-failover` rows that
+ * name operator accounts directly. Otherwise the same array.
  */
-export function resolveAttemptHistoryForTurn<T>(params: { messages: T[]; sidekickEntriesHidden: boolean }): T[] {
-  return params.sidekickEntriesHidden ? withoutOperatorDeviceEntries(params.messages) : params.messages;
+export function resolveAttemptHistoryForTurn<T>(params: {
+  messages: T[];
+  sidekickEntriesHidden: boolean;
+  sandboxed?: boolean;
+}): T[] {
+  const withoutDevices = params.sidekickEntriesHidden ? withoutOperatorDeviceEntries(params.messages) : params.messages;
+  return params.sidekickEntriesHidden || params.sandboxed
+    ? withoutNonSandboxedAccountFailoverEntries(withoutFailedRestartResumeDetails(withoutDevices))
+    : withoutDevices;
 }
 
 /**
@@ -149,8 +187,15 @@ export function resolveAttemptHistoryForTurn<T>(params: { messages: T[]; sidekic
  * whose history holds no such entry: since the inside rule (#208) those sessions are written none, and they compact
  * as they did before (a hook's, a scheduled job's or an app's session, a group, a contact's chat).
  */
-export function attemptHistoryHidesEntries(params: { messages: unknown[]; sidekickEntriesHidden: boolean }): boolean {
-  return params.sidekickEntriesHidden && resolveAttemptHistoryForTurn(params) !== params.messages;
+export function attemptHistoryHidesEntries(params: {
+  messages: unknown[];
+  sidekickEntriesHidden: boolean;
+  sandboxed?: boolean;
+}): boolean {
+  return (
+    (params.sidekickEntriesHidden || params.sandboxed === true) &&
+    resolveAttemptHistoryForTurn(params) !== params.messages
+  );
 }
 
 type TranscriptEntryWriterParams = Parameters<typeof appendSystemEntryToSessionManager>[0];

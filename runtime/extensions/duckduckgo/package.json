@@ -2,7 +2,7 @@
   "name": "@1p-dev/duckduckgo-plugin",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One DuckDuckGo plugin",
+  "description": "DuckDuckGo plugin for Arc",
   "type": "module",
   "player-one": {
     "extensions": [

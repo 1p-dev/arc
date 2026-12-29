@@ -15,7 +15,7 @@
  * VaultField loads this module on its own, the first time it draws a field in the long shape, so the cards chunk does
  * not carry it for every card (its 75 KB gate, host/gates/measure-chunk.mjs).
  */
-import { useEffect, useId, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { ChromeIcon } from "./icons";
 import {
   checkSecretText,
@@ -90,7 +90,9 @@ export default function VaultBlock({ inputId, labelId, bind, disabled, placehold
     return () => el.removeEventListener("beforeinput", onBeforeInput);
   }, [showing]);
 
-  useEffect(() => {
+  // In the commit that draws the summary or the target. As a passive effect, the first draw's run could still be waiting
+  // when a paste arrived: React ran it before drawing the summary, and it used up the request with no Clear to focus.
+  useLayoutEffect(() => {
     const next = focusNext.current;
     focusNext.current = null;
     if (next === "clear") clearButton.current?.focus();

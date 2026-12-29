@@ -7,11 +7,12 @@
  * - `add`, `copy` and `remove` write the project's default workspace, so they need `manage` on it, as the hosting
  *   tool's `mount` does. `remove` without `confirm: true` only answers what it would remove.
  * - `place`, `unplace`, `prefer` and the page actions (`pages`, `page_create`, `page_update`, `page_delete`,
- *   `page_reset`) touch the operator's layout, so they run only on the operator's turns and work they passed on
- *   (`inside-turn.ts`), and are refused on sandboxed and outside turns.
- * - A coding agent (the `coding` profile) may list, get, add, copy and manage sidebar pages (`CODING_APPS_ACTIONS`),
- *   since page actions are layout; `remove` (deleting an app's files) and other placement/preference actions stay
- *   restricted.
+ *   `page_reset`) and rail actions (`rail`, `rail_add`, `rail_remove`, `rail_move`) touch the operator's layout, so
+ *   they run only on the operator's turns and work they passed on (`inside-turn.ts`), and are refused on sandboxed and
+ *   outside turns.
+ * - A coding agent (the `coding` profile) may list, get, add, copy and manage sidebar pages and the app rail
+ *   (`CODING_APPS_ACTIONS`), since those are layout; `remove` (deleting an app's files) and other placement/preference
+ *   actions stay restricted.
  * - There is no grant or open action: an app reaches the gateway as the person who opens it, and only the operator's
  *   page opens one (`apps.session.mint`, the stated boundary of `apps/app-session-rpc.ts`).
  * - An action that throws is a fault, caught here as `rpc.ts` catches it for the gateway: its error can name host or
@@ -33,10 +34,13 @@ import {
   type FullMapOpens,
   type FullMapTarget,
 } from "../../apps/panel-view.js";
+import { getAppsRail, type AppsRail } from "../../apps/rail-store.js";
+import { RAIL_ENTRY_KINDS, readRailEntryId, type RailAddedBy, type RailEntryId, type RailOp } from "../../apps/rail.js";
 import { getAppsService, type AppsService, type PageSiteScopeActor } from "../../apps/service.js";
+import { readSidebarLayout, type SidebarLayout } from "../../apps/sidebar-layout.js";
 import { APP_PLACES, type AppPage, type AppRef, type PageItem, type PageItemWhat } from "../../apps/types.js";
 import { getProject, getSessionProjectId } from "../../projects/store.js";
-import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { requireWorkspaceBasePathAccess, type WorkspaceCallerContext } from "../../workspaces/access.js";
 import { resolveAgentName } from "../agent-name.js";
 import { resolveAgentProfileId } from "../agent-profiles/resolve.js";
@@ -70,9 +74,13 @@ export const APPS_TOOL_ACTIONS = [
   "page_update",
   "page_delete",
   "page_reset",
+  "rail",
+  "rail_add",
+  "rail_remove",
+  "rail_move",
 ] as const;
 
-/** What a coding agent may do with apps: write apps and arrange sidebar pages; remove keeps its restriction. */
+/** What a coding agent may do with apps: write apps, arrange sidebar pages and the rail; remove stays restricted. */
 export const CODING_APPS_ACTIONS: readonly string[] = [
   "list",
   "get",
@@ -83,15 +91,20 @@ export const CODING_APPS_ACTIONS: readonly string[] = [
   "page_update",
   "page_delete",
   "page_reset",
+  "rail",
+  "rail_add",
+  "rail_remove",
+  "rail_move",
 ];
 
 export const APPS_TOOL_DESCRIPTION =
   "Arc apps: small web apps (a folder with index.html and app.json) the operator can show on sidebar Pages (alone or as a row of tabs), as a Side panel beside a chat, a Dashboard tile, or a Window on its own URL. " +
   "list and get show Arc's own apps and this project's, with why one does not read; add writes a new app into the project, copy copies one under a new name, remove deletes one (confirm: true; without it you see what would go). " +
   "pages, page_create, page_update, page_delete and page_reset read and arrange the sidebar pages and their tabs (including the built-in Dashboard page, which cannot be deleted and resets to its default tabs); place, unplace and placements manage single-app placements (page, panel, tile or window). " +
-  "Owner agents arrange pages and placements when it helps the person and say in a line what they changed (on the operator's turns and work they passed on; refused on sandboxed and outside turns). " +
+  "rail, rail_add, rail_remove and rail_move read and arrange the ribbon, the strip of entries at the far left of Arc: projects, pages, chats and agents. " +
+  "Owner agents arrange pages, placements and the ribbon when it helps the person and say in a line what they changed (on the operator's turns and work they passed on; refused on sandboxed and outside turns). " +
   "prefer sets how an app opens in the side panel, the whole app or one of its tabs, and where the Organization pop-up's Full map opens (fullMap: panel, window or browser; for this chat with scope chat), on the operator's word and turn only. " +
-  "A coding agent may list, get, add, copy and manage pages, not remove apps or change other placements or preferences. " +
+  "A coding agent may list, get, add, copy and manage pages and the ribbon, not remove apps or change other placements or preferences. " +
   "Not hosting's managed apps (host_site). Load the arc-apps skill before writing an app.";
 
 export type AppsToolContext = WorkspaceCallerContext & {
@@ -118,6 +131,10 @@ export type AppsToolDeps = {
   /** Writes the side panel choice (`apps/panel-view.ts`); a test hands in its own. */
   setPanelView?: (ref: AppRef, view: AppPanelView) => AppPanelView;
   service?: () => AppsService;
+  /** The app rail's reads and changes (`apps/rail-store.ts`); a test hands in its own. */
+  rail?: () => AppsRail;
+  /** The operator's sidebar layout (`apps/sidebar-layout.ts`); a test hands in its own. */
+  sidebarLayout?: () => SidebarLayout;
   projectOf?: (sessionKey: string) => string;
   /** Throws unless the caller may manage the project's default workspace. */
   requireManage?: (projectId: string, ctx: AppsToolContext) => Promise<void>;
@@ -219,8 +236,31 @@ function siteTargetLabel(what: PageItemWhat): string {
   return what.view ? `${name} (${visibleOnCard(what.view)})` : name;
 }
 
+const RIBBON_HIDDEN_READ_NOTE =
+  "The operator currently uses Compact Sidebar, so the left ribbon is hidden. Pinned projects appear in the project selector and on-menu pages appear in the sidebar menu; ribbon-only chat/agent entries and ribbon order do not show until they switch back to the ribbon.";
+
+const RIBBON_HIDDEN_ONLY_NOTE =
+  "Saved to the ribbon, which is currently hidden because the operator uses Compact Sidebar. This change will not appear on screen until they switch back to the ribbon.";
+
+function ribbonHiddenChangeNote(op: RailOp, entry: RailEntryId): string {
+  if (op === "add" && entry.kind === "project") {
+    return "Saved. The project was pinned in the project selector. Its ribbon slot is saved, but the ribbon is currently hidden because the operator uses Compact Sidebar.";
+  }
+  if (op === "remove" && entry.kind === "project") {
+    return "Saved. The project was unpinned in the project selector. Its ribbon slot is saved, but the ribbon is currently hidden because the operator uses Compact Sidebar.";
+  }
+  if (op === "add" && entry.kind === "page") {
+    return "Saved. The page was added to the sidebar menu. Its ribbon order is saved, though the ribbon is currently hidden because the operator uses Compact Sidebar.";
+  }
+  if (op === "remove" && entry.kind === "page") {
+    return "Saved. The page was removed from the sidebar menu. Its ribbon order is saved, though the ribbon is currently hidden because the operator uses Compact Sidebar.";
+  }
+  return RIBBON_HIDDEN_ONLY_NOTE;
+}
+
 export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
   const service = deps.service ?? getAppsService;
+  const sidebarLayout = deps.sidebarLayout ?? readSidebarLayout;
   const projectOf = deps.projectOf ?? getSessionProjectId;
   const requireManage = deps.requireManage ?? requireProjectManage;
   const profileOf = deps.profileOf ?? resolveAgentProfileId;
@@ -333,6 +373,38 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
     return ok({ fullMapOpens: write(chat ? { target, chat: ctx.sessionKey } : { target }) });
   }
 
+  function callerAddedBy(): RailAddedBy {
+    const agentId = normalizeAgentId(ctx.agentId ?? resolveAgentIdFromSessionKey(ctx.sessionKey));
+    return `agent:${agentId}`;
+  }
+
+  /** One change to the app rail, marked with the agent that made it. */
+  async function changeRail(op: RailOp, params: Record<string, unknown>) {
+    const refused = placeRefusal();
+    if (refused) {
+      return refused;
+    }
+    const entry = readRailEntryId(params.entry);
+    const before = params.before !== undefined ? readRailEntryId(params.before) : undefined;
+    if (!entry || before === null) {
+      return err(
+        "invalid_params",
+        `entry, and before when given, need kind (one of ${RAIL_ENTRY_KINDS.join(", ")}) and ref. The Dashboard is builtin dashboard, not a page.`,
+      );
+    }
+    const rail = (deps.rail ?? getAppsRail)();
+    const result = await rail.change(
+      { op, entry, ...(before ? { before } : {}) },
+      { addedBy: callerAddedBy(), pages: service() },
+    );
+    if (!result.ok) {
+      return err(result.code, result.message);
+    }
+    const hiddenNotice =
+      sidebarLayout() === "compact" ? { ribbonHidden: true, note: ribbonHiddenChangeNote(op, entry) } : {};
+    return ok({ ok: true, entries: rail.full(), ...hiddenNotice });
+  }
+
   async function run(params: Record<string, unknown>) {
     const isCodingProfile = profileOf(ctx.agentId ?? resolveAgentIdFromSessionKey(ctx.sessionKey)) === "coding";
     if (typeof params.action === "string" && !CODING_APPS_ACTIONS.includes(params.action) && isCodingProfile) {
@@ -427,8 +499,9 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
           const result = await apps.unplace({
             ref: target,
             ...(place !== undefined ? { place: place as (typeof APP_PLACES)[number] } : {}),
+            ...(place === undefined || place === "page" ? { railAddedBy: callerAddedBy() } : {}),
           });
-          return ok(result);
+          return result.ok ? ok(result) : err(result.code, result.message);
         }
         if (place === undefined) {
           return err("invalid_place", `place is required: one of ${APP_PLACES.join(", ")}.`);
@@ -442,6 +515,7 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
           place: place as (typeof APP_PLACES)[number],
           ...(typeof params.position === "number" ? { position: params.position } : {}),
           ...(replaces ? { replaces } : {}),
+          ...(place === "page" ? { railAddedBy: callerAddedBy() } : {}),
         });
         return result.ok ? ok(result) : err(result.code, result.message);
       }
@@ -479,6 +553,7 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
           ...(params.onMenu !== undefined ? { onMenu: params.onMenu } : {}),
           ...(items !== undefined ? { items } : {}),
           actor: auth.actor,
+          railAddedBy: callerAddedBy(),
         });
         return result.ok ? ok(result) : err(result.code, result.message);
       }
@@ -514,6 +589,7 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
           ...(params.onMenu !== undefined ? { onMenu: params.onMenu } : {}),
           ...(items !== undefined ? { items } : {}),
           actor: auth.actor,
+          ...(params.onMenu !== undefined ? { railAddedBy: callerAddedBy() } : {}),
         });
         return result.ok ? ok(result) : err(result.code, result.message);
       }
@@ -533,6 +609,20 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
         const result = await apps.resetPage(params.id !== undefined ? { id: params.id } : {});
         return result.ok ? ok(result) : err(result.code, result.message);
       }
+      case "rail": {
+        const refused = placeRefusal();
+        if (refused) {
+          return refused;
+        }
+        const hiddenNotice = sidebarLayout() === "compact" ? { ribbonHidden: true, note: RIBBON_HIDDEN_READ_NOTE } : {};
+        return ok({ entries: (deps.rail ?? getAppsRail)().full(), ...hiddenNotice });
+      }
+      case "rail_add":
+        return changeRail("add", params);
+      case "rail_remove":
+        return changeRail("remove", params);
+      case "rail_move":
+        return changeRail("move", params);
       default:
         return err("invalid_action", `action must be one of: ${APPS_TOOL_ACTIONS.join(", ")}.`);
     }

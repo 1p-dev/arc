@@ -21,6 +21,14 @@ export type NewAccountPreview = {
   serves: RoutingKind[];
   /** How it would bill. */
   phrase: BillingPhrase;
+  /** Connecting this way ends the operator's stored free Player One AI trial at once. */
+  endsTrialOnConnect?: true;
+  /** Connecting with the card's "on a plan" switch enabled ends the operator's stored free Player One AI trial. */
+  endsTrialIfOnPlan?: true;
+  /** Arc could not read its account store to tell whether connecting this way ends a free Player One AI trial. */
+  endsTrialUnknown?: true;
+  /** Arc could not read its account store to tell whether connecting with "on a plan" ends a free AI trial. */
+  endsTrialUnknownIfOnPlan?: true;
 };
 
 export function newAccountPreview(provider: string): { key: NewAccountPreview; signIn: NewAccountPreview } {

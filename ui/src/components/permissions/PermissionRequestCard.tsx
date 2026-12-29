@@ -292,13 +292,13 @@ export function useNowAt(instants: ReadonlyArray<number | undefined>): number {
   useEffect(() => {
     if (next === undefined) return;
     const delay = Math.max(0, next - Date.now());
-    // Beyond the longest delay, wake at it and read the clock again, which schedules the rest.
+    // Beyond the longest delay, wake at it and read the clock again: `now` moves, and the effect sets the rest.
     const timer =
       delay > MAX_TIMER_DELAY_MS
         ? window.setTimeout(() => setNow(Date.now()), MAX_TIMER_DELAY_MS)
         : window.setTimeout(() => setNow(Math.max(Date.now(), next)), delay);
     return () => window.clearTimeout(timer);
-  }, [next]);
+  }, [next, now]);
   return now;
 }
 
@@ -628,7 +628,7 @@ export function AnsweredLine({
 }) {
   const [Icon, label, tone] =
     state === "approved"
-      ? ([Check, "Approved", "text-[hsl(var(--status-done))]"] as const)
+      ? ([Check, "Approved", "text-[hsl(var(--tone-success-fg))]"] as const)
       : state === "denied"
         ? ([X, "No", "text-muted-foreground"] as const)
         : ([Clock, "Nobody answered", "text-muted-foreground"] as const);
@@ -828,7 +828,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
           ) : null}
           {endsTrial && !stale ? (
             <p data-permission-request-ends-trial className="mt-2 text-[11px] font-medium text-foreground">
-              Allowing this ends your Player One free trial.
+              Allowing this ends your free Player One AI.
             </p>
           ) : null}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">

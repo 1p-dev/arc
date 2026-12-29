@@ -20,12 +20,16 @@
 //   - the reply window is read back after a send and cleared by Stop;
 //   - CONTROL: a local chat is untouched, including the no-`runId` error.
 
+import "fake-indexeddb/auto";
 import type { ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
 import { useChatSync } from "@/hooks/useChatSync";
-import { appendAttachmentManifest } from "@/lib/chat-attachment-store";
+import * as chatAttachmentStore from "@/lib/chat-attachment-store";
+import { getVoiceMediaStore } from "@/lib/voice-media-store";
+
+const { appendAttachmentManifest } = chatAttachmentStore;
 
 const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
@@ -196,6 +200,48 @@ describe("sending to an agent on another installation", () => {
     expect(gateway.calls("chat.appendMessage")).toHaveLength(0);
     expect(mocks.toastError).not.toHaveBeenCalled();
     expect(result.current.isRunning).toBe(false);
+  });
+
+  it("uploads a recording to the workspace the provider names, since the agent has none here", async () => {
+    const gateway = new RemoteChatGateway();
+    const sessionKey = "agent:acme-researcher:aa:remote-voice";
+    const store = getVoiceMediaStore();
+    await store.open();
+    const job = await store.createJob({
+      ownerId: sessionKey,
+      sessionKey,
+      mimeType: "audio/webm",
+      fileName: "recording.webm",
+    });
+    await store.finaliseJob(job.id, { sequence: 0, blob: new Blob(["voice"], { type: "audio/webm" }) });
+    const ref = {
+      workspaceId: "ws-main",
+      path: "attachments/2026/dec/24/1a2b3c4d/recording.webm",
+      fileName: "recording.webm",
+      mimeType: "audio/webm",
+      size: 5,
+    };
+    const upload = vi.spyOn(chatAttachmentStore, "uploadChatAttachment").mockResolvedValue(ref);
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "acme-researcher", uploadAgentId: "main", remoteAgent: true }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    await act(async () => {
+      await result.current.sendMessage(
+        "",
+        undefined,
+        [{ mimeType: "audio/webm", fileName: "recording.webm", size: 5, localVoiceJobId: job.id, origin: "voice-recorder" }],
+        "Voice note",
+      );
+    });
+
+    expect(upload.mock.calls.map(([, agentId]) => agentId)).toEqual(["main"]);
+    const sends = gateway.calls("chat.send");
+    expect(sends).toHaveLength(1);
+    expect((sends[0] as { message: string }).message).toContain(ref.path);
+    expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
   it("sends an attachment with no words at all", async () => {

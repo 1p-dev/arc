@@ -2,7 +2,7 @@
   "name": "@1p-dev/openai",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One OpenAI API provider plugin",
+  "description": "OpenAI API provider for Arc",
   "type": "module",
   "player-one": {
     "extensions": [

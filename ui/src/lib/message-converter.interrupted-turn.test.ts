@@ -32,6 +32,39 @@ function systemEntry(seq: number, type: string, data: Record<string, unknown> = 
   });
 }
 
+/** A turn refused by a draining gateway (`modelFailure` on `gateway-restart`). */
+function drainRefusalNotice(
+  seq: number,
+  attempt: {
+    drainCause?: "stop" | "restart";
+    messageHeld?: boolean;
+    nothingRan?: boolean;
+  } = {},
+  copy: { title?: string; message?: string } = {},
+) {
+  return systemEntry(seq, "gateway-restart", {
+    rawError: "Gateway is draining",
+    modelFailure: {
+      reason: "gateway_restarting",
+      title: copy.title ?? "Arc is stopping",
+      message:
+        copy.message ??
+        "It can't take new messages right now. Nothing is wrong with the model or the account. Send it again when Arc is running.",
+      action: { label: "Back to the chat", path: "/" },
+      attempts: [
+        {
+          provider: "sample-provider",
+          model: "sample-model",
+          error: "Gateway is draining",
+          reason: "gateway_restarting",
+          ...attempt,
+        },
+      ],
+      availableProviders: [],
+    },
+  });
+}
+
 /** The drain's note, written as the instance stops. */
 const stopNotice = (seq: number) => systemEntry(seq, "gateway-restart", { interruptedBy: "stop" });
 /** The next boot's entry, which resumes the turn. It carries no cause. */
@@ -106,15 +139,185 @@ describe("interruption notices next to each other", () => {
     expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-5"]);
   });
 
-  it("collapses the whole family, whatever the cause each carries", () => {
+  it("collapses passive notices across the family, whatever passive cause each carries", () => {
     const thread = convert([
       user(1, "list the files"),
       reply(2, "Looking."),
-      systemEntry(3, "gateway-restart", { resumeExpired: true }),
-      systemEntry(4, "gateway-restart", { interruptedBy: "restart" }),
+      systemEntry(3, "gateway-restart", { interruptedBy: "restart" }),
+      systemEntry(4, "gateway-restart", { resumedBy: "orphan" }),
+      systemEntry(5, "gateway-restart", { resumedBy: "reset" }),
+      drainRefusalNotice(6, { drainCause: "restart", nothingRan: true, messageHeld: true }),
+      stopNotice(7),
+      restartNotice(8),
     ]);
 
-    expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-4"]);
+    expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-8"]);
+  });
+
+  it.each([
+    [
+      "a send-it-again refusal (messageHeld: false)",
+      (seq: number) => drainRefusalNotice(seq, { drainCause: "stop", nothingRan: true, messageHeld: false }),
+    ],
+    [
+      "an uncertain-hold refusal (messageHeld absent)",
+      (seq: number) => drainRefusalNotice(seq, { drainCause: "restart", nothingRan: true }),
+    ],
+    [
+      "a partway-stopped refusal (nothingRan: false)",
+      (seq: number) => drainRefusalNotice(seq, { drainCause: "stop", nothingRan: false }),
+    ],
+    [
+      "a partway-stopped refusal even when messageHeld is true",
+      (seq: number) => drainRefusalNotice(seq, { drainCause: "stop", nothingRan: false, messageHeld: true }),
+    ],
+    [
+      "an older drain refusal stored before messageHeld existed",
+      (seq: number) => drainRefusalNotice(seq),
+    ],
+    [
+      "a failed automatic resume (resumeFailed: true)",
+      (seq: number) => systemEntry(seq, "gateway-restart", { resumeFailed: true, rawError: "Backend unavailable" }),
+    ],
+    [
+      "an automatic-recovery stop (recoveryStopped: true)",
+      (seq: number) => systemEntry(seq, "gateway-restart", { restartCount: 4, recoveryStopped: true }),
+    ],
+    [
+      "a second-loop recovery stop (recoveryStopped + loopedAfterRelease)",
+      (seq: number) =>
+        systemEntry(seq, "gateway-restart", {
+          restartCount: 4,
+          recoveryStopped: true,
+          loopedAfterRelease: true,
+        }),
+    ],
+    [
+      "an expired automatic resume (resumeExpired: true)",
+      (seq: number) => systemEntry(seq, "gateway-restart", { restartCount: 1, resumeExpired: true }),
+    ],
+  ])("does not hide %s behind a later restart notice or restart abort badge", (_label, buildCard) => {
+    const followedByRestart = convert([
+      user(1, "list the files"),
+      reply(2, "Looking."),
+      buildCard(3),
+      restartNotice(4),
+    ]);
+    const followedByAbort = convert([
+      user(1, "list the files"),
+      reply(2, "Looking."),
+      buildCard(3),
+      abortNotice(4, "gateway_restart"),
+    ]);
+
+    expect(noticesIn(followedByRestart).map((notice) => notice.id)).toEqual(["msg-seq-3", "msg-seq-4"]);
+    expect(noticesIn(followedByAbort).map((notice) => notice.id)).toEqual(["msg-seq-3", "msg-seq-4"]);
+  });
+
+  it("decides from what the card carries, not from its words", () => {
+    // Neutral wording on a messageHeld: false refusal still stays visible.
+    const actionByData = convert([
+      user(1, "list the files"),
+      drainRefusalNotice(
+        2,
+        { drainCause: "stop", nothingRan: true, messageHeld: false },
+        { message: "Neutral text with no prompt words." },
+      ),
+      restartNotice(3),
+    ]);
+    expect(noticesIn(actionByData).map((notice) => notice.id)).toEqual(["msg-seq-2", "msg-seq-3"]);
+
+    // Prompt-like wording on a messageHeld: true refusal still folds as passive.
+    const passiveByData = convert([
+      user(1, "list the files"),
+      drainRefusalNotice(
+        2,
+        { drainCause: "restart", nothingRan: true, messageHeld: true },
+        { message: "Send it again when Arc is running." },
+      ),
+      restartNotice(3),
+    ]);
+    expect(noticesIn(passiveByData).map((notice) => notice.id)).toEqual(["msg-seq-3"]);
+  });
+
+  it("keeps two action-asking cards in a row", () => {
+    const twoRefusals = convert([
+      user(1, "list the files"),
+      drainRefusalNotice(2, { drainCause: "stop", nothingRan: true, messageHeld: false }),
+      drainRefusalNotice(3, { drainCause: "restart", nothingRan: true }),
+    ]);
+    const refusalThenFailedResume = convert([
+      user(1, "list the files"),
+      drainRefusalNotice(2, { drainCause: "stop", nothingRan: true, messageHeld: false }),
+      systemEntry(3, "gateway-restart", { resumeFailed: true, rawError: "Backend unavailable" }),
+    ]);
+
+    expect(noticesIn(twoRefusals).map((notice) => notice.id)).toEqual(["msg-seq-2", "msg-seq-3"]);
+    expect(noticesIn(refusalThenFailedResume).map((notice) => notice.id)).toEqual(["msg-seq-2", "msg-seq-3"]);
+  });
+
+  it("folds passive notices as today on either side of a send-it-again card and preserves covered sequence numbers", () => {
+    const raw = mapRawChatMessages([
+      stopNotice(1),
+      restartNotice(2),
+      drainRefusalNotice(3, { drainCause: "stop", nothingRan: true, messageHeld: false }),
+      stopNotice(4),
+      restartNotice(5),
+    ]);
+    const kept = collapseInterruptionNotices(raw, () => true);
+
+    expect(kept.map((row) => row.transcriptSeqs)).toEqual([[2], [3], [5]]);
+    expect(kept[0]?.coveredSeqs).toEqual([1]);
+    expect(kept[1]?.coveredSeqs).toBeUndefined();
+    expect(kept[2]?.coveredSeqs).toEqual([4]);
+  });
+
+  it("does not fold a passive notice before a send-it-again card across it into one after", () => {
+    const thread = convert([
+      user(1, "list the files"),
+      stopNotice(2),
+      systemEntry(3, "sidekick-mode-changed"),
+      drainRefusalNotice(4, { drainCause: "stop", nothingRan: true, messageHeld: false }),
+      systemEntry(5, "sidekick-mode-changed"),
+      restartNotice(6),
+    ]);
+
+    expect(noticesIn(thread).map((notice) => notice.id)).toEqual([
+      "msg-seq-2",
+      "msg-seq-3",
+      "msg-seq-4",
+      "msg-seq-5",
+      "msg-seq-6",
+    ]);
+  });
+
+  it("still lets a boot recovery stop, expired resume, or failed resume overtake earlier passive notices, while staying visible before later ones", () => {
+    for (const data of [
+      { restartCount: 4, recoveryStopped: true },
+      { restartCount: 1, resumeExpired: true },
+      { restartCount: 1, resumeFailed: true, rawError: "Backend unavailable" },
+    ]) {
+      const thread = convert([
+        user(1, "list the files"),
+        reply(2, "Looking."),
+        stopNotice(3),
+        restartNotice(4),
+        systemEntry(5, "gateway-restart", data),
+        stopNotice(6),
+        restartNotice(7),
+      ]);
+
+      expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-5", "msg-seq-7"]);
+    }
+  });
+
+  it("keeps a send-it-again card when no conversation row stands above it", () => {
+    const thread = convert([
+      drainRefusalNotice(1, { drainCause: "stop", nothingRan: true, messageHeld: false }),
+      restartNotice(2),
+    ]);
+
+    expect(thread.map((message) => message.id)).toEqual(["msg-seq-1", "msg-seq-2"]);
   });
 
   it("shows both when a message of the conversation sits between them", () => {

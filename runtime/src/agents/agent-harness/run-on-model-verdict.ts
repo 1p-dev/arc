@@ -40,7 +40,7 @@ export const CLAUDE_SIGN_IN_REFUSAL =
   "Anthropic refuses this on a Claude sign-in without extra usage. Turn on extra usage, or add an Anthropic API key.";
 /** The same refusal when the list holds an API key that would pay once it is on for chat. */
 export const CLAUDE_SIGN_IN_REFUSAL_KEY_OFF =
-  "Anthropic refuses this on a Claude sign-in without extra usage. Turn on extra usage, or turn Chat on for this chat's Anthropic API key on Admin, Accounts.";
+  "Anthropic refuses this on a Claude sign-in without extra usage. Turn on extra usage, or turn Chat on for this chat's Anthropic API key on Admin, Accounts & Pools.";
 export const CLAUDE_SIGN_IN_REFUSAL_CODE = "claude_sign_in_no_extra_usage";
 export const OWN_MODEL_WARNING = "Antigravity runs only the models its sign-in offers, and may not have this one.";
 

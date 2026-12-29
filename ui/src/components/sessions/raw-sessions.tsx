@@ -13,6 +13,7 @@ import { Link } from "react-router-dom";
 import { appendUnique, cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ExpandingBody } from "@/components/ui/ExpandingBody";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AgentPicker } from "@/components/AgentPicker";
@@ -24,6 +25,7 @@ import { useAgentList } from "@/monitors/hooks";
 import { listProjectMemberIds } from "@/monitors/projects";
 import { chatTitleOrDefault } from "@/components/session-helpers";
 import { chatPreviewText } from "@/lib/chat-preview-text";
+import { relativeTime } from "@/lib/relativeTime";
 
 /**
  * Raw sessions viewer — the full-transcript inspector.
@@ -176,7 +178,7 @@ function MetadataDisclosure({
   const entries = Object.entries(data).filter(([, value]) => value !== undefined);
   if (entries.length === 0) return null;
   return (
-    <details className="border-b border-border/60 py-2">
+    <details className="details-slides border-b border-border/60 py-2">
       <summary className="cursor-pointer select-none text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {title} <span className="font-normal text-muted-foreground">({entries.length} fields)</span>
       </summary>
@@ -209,7 +211,7 @@ function RawJsonDisclosure({
 }) {
   const raw = useMemo(() => JSON.stringify(value, null, 2), [value]);
   return (
-    <details className="border-b border-border/60 py-2">
+    <details className="details-slides border-b border-border/60 py-2">
       <summary className="cursor-pointer select-none text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {title}
       </summary>
@@ -256,18 +258,6 @@ function formatNumber(n: number | undefined): string {
   return n.toLocaleString();
 }
 
-function relativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const secs = Math.floor(diff / 1000);
-  if (secs < 60) return "just now";
-  const mins = Math.floor(secs / 60);
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
-}
-
 function contentToString(content: unknown): string {
   if (typeof content === "string") return content;
   if (content == null) return "";
@@ -295,7 +285,7 @@ function roleBadgeColour(role?: string): string {
     case "assistant":
       return "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300";
     case "tool":
-      return "bg-orange-100 text-[hsl(var(--status-warn))] dark:bg-orange-900/40 dark:text-[hsl(var(--status-warn))]";
+      return "bg-orange-100 text-[hsl(var(--tone-warning-fg))] dark:bg-orange-900/40";
     case "compaction":
       return "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300";
     case "system-entry":
@@ -763,6 +753,127 @@ function formatDelta(ms: number): string {
   return `+${mins}m${remSecs}s`;
 }
 
+/** An opened record. A part of its own, so none of it is worked out for the rows that are closed. */
+function MessageDetails({ msg, id, text, onCopy }: { msg: TranscriptMessage; id: string; text: string; onCopy: () => void }) {
+  const charCount = text.length;
+  return (
+    <div id={id} className="px-4 pb-3 sm:ml-[60px]">
+      <div className="flex items-center gap-1 mb-2">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onCopy}
+          className="h-6 px-2 text-xs"
+        >
+          <Copy className="w-3 h-3 mr-1" />
+          Copy
+        </Button>
+        <span className="text-[10px] text-muted-foreground">
+          {formatNumber(charCount)} characters
+          {msg.estimatedTokens != null &&
+            ` / ~${formatNumber(msg.estimatedTokens)} estimated tokens`}
+        </span>
+      </div>
+      {msg.role === "compaction" && (
+        <div className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">
+          Continuation checkpoint. The model receives it before the recent conversation
+          retained verbatim. Together they replace the older history
+          {msg.tokensBefore != null && <> (~{formatNumber(msg.tokensBefore)} tokens before)</>}.
+          {" "}
+          {msg.fromHook ? "Auto-compaction." : "Manual /compact."}
+        </div>
+      )}
+      {/* Raw per-message metadata -- whatever the transcript record carries. */}
+      {(msg.usage || msg.model || msg.stopReason || msg.provenance || msg.system ||
+        msg.idempotencyKey) && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1.5 mb-2 text-xs rounded-lg border border-border/50 bg-muted/30 px-3 py-2">
+          {msg.model && <MetaCell label="Model" value={msg.model} mono />}
+          {msg.provider && <MetaCell label="Provider" value={msg.provider} mono />}
+          {msg.api && <MetaCell label="API" value={msg.api} mono />}
+          {msg.stopReason && <MetaCell label="Stop reason" value={msg.stopReason} mono />}
+          {msg.usage?.input != null && (
+            <MetaCell label="Input tok" value={formatNumber(msg.usage.input)} mono />
+          )}
+          {msg.usage?.output != null && (
+            <MetaCell label="Output tok" value={formatNumber(msg.usage.output)} mono />
+          )}
+          {msg.usage?.cacheRead != null && msg.usage.cacheRead > 0 && (
+            <MetaCell label="Cache read" value={formatNumber(msg.usage.cacheRead)} mono />
+          )}
+          {msg.usage?.cacheWrite != null && msg.usage.cacheWrite > 0 && (
+            <MetaCell label="Cache write" value={formatNumber(msg.usage.cacheWrite)} mono />
+          )}
+          {msg.usage?.totalTokens != null && (
+            <MetaCell label="Total tok" value={formatNumber(msg.usage.totalTokens)} mono />
+          )}
+          {msg.usage?.cost?.total != null && (
+            <MetaCell label="Cost" value={`$${msg.usage.cost.total.toFixed(4)}`} mono />
+          )}
+          {msg.provenance && <MetaCell label="Provenance" value={msg.provenance} mono />}
+          {msg.storedRole && <MetaCell label="Stored role" value={msg.storedRole} mono />}
+          {msg.system?.type && <MetaCell label="System type" value={msg.system.type} mono />}
+          {msg.system?.severity && (
+            <MetaCell label="Severity" value={msg.system.severity} mono />
+          )}
+          {msg.system?.forwardToModel != null && (
+            <MetaCell
+              label="Legacy forwarding flag"
+              value={`${msg.system.forwardToModel} (ignored)`}
+              mono
+            />
+          )}
+          {msg.system?.rollupKey && (
+            <MetaCell label="Rollup key" value={msg.system.rollupKey} mono />
+          )}
+          {msg.idempotencyKey && (
+            <MetaCell label="Idempotency" value={msg.idempotencyKey} mono className="col-span-2" />
+          )}
+        </div>
+      )}
+      {msg.system?.data && Object.keys(msg.system.data).length > 0 && (
+        <div className="mb-2">
+          <div className="text-[11px] font-medium text-muted-foreground mb-1">
+            System entry data:
+          </div>
+          <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-rose-500/5 border border-rose-500/20 rounded-lg p-2 max-h-[300px] overflow-auto">
+            {JSON.stringify(msg.system.data, null, 2)}
+          </pre>
+        </div>
+      )}
+      <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-muted/50 rounded-xl p-3 max-h-[600px] overflow-auto border border-border/50">
+        {text || "(empty summary)"}
+      </pre>
+      {msg.toolCalls && msg.toolCalls.length > 0 && (
+        <div className="mt-2">
+          <div className="text-[11px] font-medium text-muted-foreground mb-1">
+            Tool calls ({msg.toolCalls.length}):
+          </div>
+          {msg.toolCalls.map((tc) => (
+            <div
+              key={tc.id}
+              className="text-xs font-mono bg-muted/50 rounded p-2 mb-1 border border-border/50"
+            >
+              <span className="text-[hsl(var(--tone-success-fg))] font-medium">
+                {tc.name}
+              </span>
+              {tc.arguments && (
+                <pre className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">
+                  {typeof tc.arguments === "string"
+                    ? tc.arguments
+                    : JSON.stringify(tc.arguments, null, 2)}
+                </pre>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="mt-2">
+        <RawJsonDisclosure title="Raw transcript record" value={msg.raw ?? msg} />
+      </div>
+    </div>
+  );
+}
+
 function MessageRow({ msg, prevTimestamp }: { msg: TranscriptMessage; prevTimestamp?: string }) {
   const [expanded, setExpanded] = useState(false);
   // Non-message typed records (session header, model_change, thinking/effort
@@ -816,17 +927,17 @@ function MessageRow({ msg, prevTimestamp }: { msg: TranscriptMessage; prevTimest
           </span>
         ) : null}
         {msg.toolName && (
-          <span className="text-[11px] font-mono text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))] shrink-0">
+          <span className="text-[11px] font-mono text-[hsl(var(--tone-warning-fg))] shrink-0">
             {msg.toolName}
           </span>
         )}
         {msg.toolCalls && msg.toolCalls.length > 0 && (
-          <span className="text-[11px] font-mono text-green-600 dark:text-green-400 shrink-0">
+          <span className="text-[11px] font-mono text-[hsl(var(--tone-success-fg))] shrink-0">
             {msg.toolCalls.map((tc) => tc.name).join(", ")}
           </span>
         )}
         {msg.system?.type && (
-          <span className="text-[11px] font-mono text-rose-600 dark:text-rose-400 shrink-0">
+          <span className="text-[11px] font-mono text-[hsl(var(--tone-danger-fg))] shrink-0">
             {msg.system.type}
             {msg.system.severity && msg.system.severity !== "info" && ` · ${msg.system.severity}`}
           </span>
@@ -856,122 +967,9 @@ function MessageRow({ msg, prevTimestamp }: { msg: TranscriptMessage; prevTimest
       </button>
 
       {/* Expanded content */}
-      {expanded && (
-        <div id={contentId} className="px-4 pb-3 sm:ml-[60px]">
-          <div className="flex items-center gap-1 mb-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={copyContent}
-              className="h-6 px-2 text-xs"
-            >
-              <Copy className="w-3 h-3 mr-1" />
-              Copy
-            </Button>
-            <span className="text-[10px] text-muted-foreground">
-              {formatNumber(charCount)} characters
-              {msg.estimatedTokens != null &&
-                ` / ~${formatNumber(msg.estimatedTokens)} estimated tokens`}
-            </span>
-          </div>
-          {msg.role === "compaction" && (
-            <div className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">
-              Continuation checkpoint. The model receives it before the recent conversation
-              retained verbatim. Together they replace the older history
-              {msg.tokensBefore != null && <> (~{formatNumber(msg.tokensBefore)} tokens before)</>}.
-              {" "}
-              {msg.fromHook ? "Auto-compaction." : "Manual /compact."}
-            </div>
-          )}
-          {/* Raw per-message metadata -- whatever the transcript record carries. */}
-          {(msg.usage || msg.model || msg.stopReason || msg.provenance || msg.system ||
-            msg.idempotencyKey) && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1.5 mb-2 text-xs rounded-lg border border-border/50 bg-muted/30 px-3 py-2">
-              {msg.model && <MetaCell label="Model" value={msg.model} mono />}
-              {msg.provider && <MetaCell label="Provider" value={msg.provider} mono />}
-              {msg.api && <MetaCell label="API" value={msg.api} mono />}
-              {msg.stopReason && <MetaCell label="Stop reason" value={msg.stopReason} mono />}
-              {msg.usage?.input != null && (
-                <MetaCell label="Input tok" value={formatNumber(msg.usage.input)} mono />
-              )}
-              {msg.usage?.output != null && (
-                <MetaCell label="Output tok" value={formatNumber(msg.usage.output)} mono />
-              )}
-              {msg.usage?.cacheRead != null && msg.usage.cacheRead > 0 && (
-                <MetaCell label="Cache read" value={formatNumber(msg.usage.cacheRead)} mono />
-              )}
-              {msg.usage?.cacheWrite != null && msg.usage.cacheWrite > 0 && (
-                <MetaCell label="Cache write" value={formatNumber(msg.usage.cacheWrite)} mono />
-              )}
-              {msg.usage?.totalTokens != null && (
-                <MetaCell label="Total tok" value={formatNumber(msg.usage.totalTokens)} mono />
-              )}
-              {msg.usage?.cost?.total != null && (
-                <MetaCell label="Cost" value={`$${msg.usage.cost.total.toFixed(4)}`} mono />
-              )}
-              {msg.provenance && <MetaCell label="Provenance" value={msg.provenance} mono />}
-              {msg.storedRole && <MetaCell label="Stored role" value={msg.storedRole} mono />}
-              {msg.system?.type && <MetaCell label="System type" value={msg.system.type} mono />}
-              {msg.system?.severity && (
-                <MetaCell label="Severity" value={msg.system.severity} mono />
-              )}
-              {msg.system?.forwardToModel != null && (
-                <MetaCell
-                  label="Legacy forwarding flag"
-                  value={`${msg.system.forwardToModel} (ignored)`}
-                  mono
-                />
-              )}
-              {msg.system?.rollupKey && (
-                <MetaCell label="Rollup key" value={msg.system.rollupKey} mono />
-              )}
-              {msg.idempotencyKey && (
-                <MetaCell label="Idempotency" value={msg.idempotencyKey} mono className="col-span-2" />
-              )}
-            </div>
-          )}
-          {msg.system?.data && Object.keys(msg.system.data).length > 0 && (
-            <div className="mb-2">
-              <div className="text-[11px] font-medium text-muted-foreground mb-1">
-                System entry data:
-              </div>
-              <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-rose-500/5 border border-rose-500/20 rounded-lg p-2 max-h-[300px] overflow-auto">
-                {JSON.stringify(msg.system.data, null, 2)}
-              </pre>
-            </div>
-          )}
-          <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-muted/50 rounded-xl p-3 max-h-[600px] overflow-auto border border-border/50">
-            {text || "(empty summary)"}
-          </pre>
-          {msg.toolCalls && msg.toolCalls.length > 0 && (
-            <div className="mt-2">
-              <div className="text-[11px] font-medium text-muted-foreground mb-1">
-                Tool calls ({msg.toolCalls.length}):
-              </div>
-              {msg.toolCalls.map((tc) => (
-                <div
-                  key={tc.id}
-                  className="text-xs font-mono bg-muted/50 rounded p-2 mb-1 border border-border/50"
-                >
-                  <span className="text-green-600 dark:text-green-400 font-medium">
-                    {tc.name}
-                  </span>
-                  {tc.arguments && (
-                    <pre className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">
-                      {typeof tc.arguments === "string"
-                        ? tc.arguments
-                        : JSON.stringify(tc.arguments, null, 2)}
-                    </pre>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-          <div className="mt-2">
-            <RawJsonDisclosure title="Raw transcript record" value={msg.raw ?? msg} />
-          </div>
-        </div>
-      )}
+      <ExpandingBody open={expanded}>
+        <MessageDetails msg={msg} id={contentId} text={text} onCopy={copyContent} />
+      </ExpandingBody>
     </div>
   );
 }
@@ -1246,7 +1244,7 @@ export function SessionDetailView({
             <MetadataDisclosure title="Token analysis" data={meta.tokenBreakdown} />
           ) : null}
           {meta.systemPrompt != null ? (
-            <details className="border-b border-border/60 py-2">
+            <details className="details-slides border-b border-border/60 py-2">
               <summary className="cursor-pointer select-none text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 System prompt <span className="font-normal text-muted-foreground">({formatNumber(meta.systemPromptLength)} characters)</span>
               </summary>
@@ -1277,7 +1275,7 @@ export function SessionDetailView({
         {(session.loadedTools?.length || session.loadedSkills?.length) ? (
           <div className="ml-0 sm:ml-9 space-y-1 text-xs">
             {session.loadedTools && session.loadedTools.length > 0 && (
-              <details className="rounded-md border border-border bg-muted/30 px-2.5 py-1.5">
+              <details className="details-slides rounded-md border border-border bg-muted/30 px-2.5 py-1.5">
                 <summary className="cursor-pointer text-muted-foreground hover:text-foreground select-none">
                   <strong className="text-foreground">Loaded tools ({session.loadedTools.length})</strong>
                 </summary>
@@ -1287,7 +1285,7 @@ export function SessionDetailView({
               </details>
             )}
             {session.loadedSkills && session.loadedSkills.length > 0 && (
-              <details className="rounded-md border border-border bg-muted/30 px-2.5 py-1.5">
+              <details className="details-slides rounded-md border border-border bg-muted/30 px-2.5 py-1.5">
                 <summary className="cursor-pointer text-muted-foreground hover:text-foreground select-none">
                   <strong className="text-foreground">Loaded skills ({session.loadedSkills.length})</strong>
                 </summary>

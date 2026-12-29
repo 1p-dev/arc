@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -479,6 +479,24 @@ describe("ActiveAgents card line", () => {
     expect(link).toHaveTextContent("Writer · live");
   });
 
+  it("shows the last line in plain words, live and at rest, as the Dashboard does", () => {
+    card({
+      liveText: "Checked so far:\n\n**Two invoices** are open: [Harbour Bakery](https://example.com/2041) and `INV-2043`.",
+      liveUpdatedAt: Date.now(),
+    });
+    expect(screen.getByText("Two invoices are open: Harbour Bakery and INV-2043.")).toBeInTheDocument();
+    cleanup();
+
+    card({ latestLine: { role: "assistant", text: "## Order\n\n1. **Flour**, 40 bags\n\n---", source: "author" } });
+    expect(screen.getByText("Flour, 40 bags")).toBeInTheDocument();
+    cleanup();
+
+    // A line of signs alone has no words, so nobody is named as saying it.
+    card({ latestLine: { role: "user", text: "---", source: "author" } });
+    expect(screen.getByText("Waiting for the next update…")).toBeInTheDocument();
+    expect(screen.queryByText("You")).not.toBeInTheDocument();
+  });
+
   it("keeps an operator's own words labelled You", () => {
     card({ latestLine: { role: "user", text: "Collect the latest sources", source: "author" } });
 
@@ -494,8 +512,9 @@ describe("ActiveAgents card line", () => {
     expect(line.className).not.toMatch(/text-foreground\/\d+/);
     const box = line.parentElement;
     expect(box?.className ?? "").not.toMatch(/\bbg-[a-z-]+\/\d+/);
-    // A rounded fill directly under text loses ClearType even when opaque; the
-    // box carries the square inset backing in its own tone.
-    expect(box).toHaveClass("rounded-xl", "shell-backed");
+    // A rounded fill directly under text loses ClearType even when opaque, so
+    // the words' own fill is square, and it is no box: a line stands beside it.
+    expect(box).toHaveClass("bg-card", "md:border-l");
+    expect(box?.className ?? "").not.toMatch(/\brounded/);
   });
 });

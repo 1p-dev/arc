@@ -24,6 +24,8 @@ const state = vi.hoisted(() => ({
   /** The decision model Auto asks. */
   judge: vi.fn(),
   transcribedOn: [] as Array<string | undefined>,
+  /** The gateway the queue dispatches to. */
+  gateway: undefined as GatewayRequestContext | undefined,
 }));
 
 vi.mock("./agent-audio-transcription.js", async (importOriginal) => {
@@ -149,6 +151,9 @@ const { storeStartPicks } = await import("./start-picks-store.js");
 const { chatHandlers } = await import("./chat.js");
 const { createComposerCommandRunner } = await import("./chat-queue-executors.js");
 const { resolvePickedPoolId } = await import("./new-chat-pool.js");
+const { TurnGivenBackError } = await import("../../agents/session-input/given-back-turn.js");
+const { CommandLaneClearedError } = await import("../../process/command-queue.js");
+const { toSubagentWaitResult } = await import("../agent-wait-result.js");
 const { persistChatRequestFailureInSessionLane } = await import("../chat-request-failure.js");
 const { updateSessionStoreEntry } = await import("../../config/sessions/store.js");
 
@@ -271,6 +276,21 @@ async function send(
   return { ok, payload, message: refused?.message, details: refused?.details };
 }
 
+/** How a run ended, asked as the queue asks it. */
+async function endOfRun(runId: string) {
+  const respond = vi.fn();
+  const params = { runId, timeoutMs: 5_000 };
+  await agentHandlers["agent.wait"]({
+    req: { id: "wait-1", type: "req", method: "agent.wait", params },
+    params,
+    client: null,
+    isWebchatConnect: () => false,
+    respond,
+    context: state.gateway!,
+  });
+  return toSubagentWaitResult(respond.mock.calls[0]?.[1]);
+}
+
 async function runQueue(): Promise<void> {
   service?.start();
   await service?.drainNow();
@@ -373,11 +393,12 @@ beforeEach(async () => {
   state.judge.mockResolvedValue({ provider: "typesafe", model: "decision-fixture", latencyMs: 1, answers: {} });
   state.agentCommand.mockReset();
   state.agentCommand.mockResolvedValue({ payloads: [] });
-  setFallbackGatewayContext(createContext());
+  state.gateway = createContext();
+  setFallbackGatewayContext(state.gateway);
   service = createGatewaySessionInputDeliveryService({
     store: createSessionInputQueueStore(getPlayerOneDb()),
     logger: { warn: vi.fn(), debug: vi.fn(), info: vi.fn() },
-    subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
+    subagent: { waitForRun: vi.fn(async ({ runId }) => await endOfRun(runId)) },
     runFromStoredAuthority: runGatewaySubagentFromSessionInput,
     prepareAttachments: async () => {
       state.transcribedOn.push(currentTurnUseScope()?.poolId);
@@ -576,6 +597,44 @@ describe("the picks sent with a chat's first message", () => {
       );
       expect(rowOf(ORDINARY_CHAT)).toBeUndefined();
     }
+  });
+});
+
+describe("the picks of a message a steer's restart gave back to the queue", () => {
+  it("leave a choice made since then, a hand-picked account included", async () => {
+    // In a chat that has started: a new one has the picks on its row already.
+    await haveLongChat(ORDINARY_CHAT);
+    routePlannerTo("anthropic/claude-opus-4-6");
+    writePool("picked", ["arc", "claude"]);
+    writePool("newer", ["arc", "claude"]);
+    const newer = {
+      poolId: "newer",
+      providerOverride: "anthropic",
+      modelOverride: "claude-sonnet-4-6",
+      authProfileOverride: "anthropic:sub",
+      authProfileOverrideSource: "user" as const,
+    };
+    const seen: unknown[] = [];
+    state.agentCommand.mockImplementationOnce(async () => {
+      seen.push(rowOf(ORDINARY_CHAT));
+      const { storePath } = loadSessionEntry(ORDINARY_CHAT);
+      await updateSessionStoreEntry({ storePath, sessionKey: ORDINARY_CHAT, update: async () => newer });
+      throw new TurnGivenBackError(new CommandLaneClearedError(`session:${ORDINARY_CHAT}`, true));
+    });
+    state.agentCommand.mockImplementationOnce(async () => {
+      seen.push(rowOf(ORDINARY_CHAT));
+      return { payloads: [] };
+    });
+
+    const picks = { model: "anthropic/claude-opus-4-6", poolId: "picked" };
+    expect((await send("chat.queue.enqueue", ORDINARY_CHAT, { sessionOverrides: picks })).ok).toBe(true);
+    await vi.waitFor(async () => {
+      await runQueue();
+      expect(state.agentCommand).toHaveBeenCalledTimes(2);
+    });
+
+    expect(seen[0]).toMatchObject({ poolId: "picked", modelOverride: "claude-opus-4-6" });
+    expect(seen[1]).toMatchObject(newer);
   });
 });
 

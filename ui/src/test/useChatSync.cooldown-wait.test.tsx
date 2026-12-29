@@ -41,11 +41,21 @@ class CooldownWaitMockGateway {
     events: ["chat.queue", "session.message", "sessions.changed"],
   };
 
-  waiting: { until: string; account: string; queuedCount: number } | null = {
+  waiting: { until: string; account?: string; queuedCount: number; outage?: true } | null = {
     until: RESET_AT_ISO,
     account: "Frank Work ChatGPT",
     queuedCount: 2,
   };
+  messages: unknown[] = [
+    {
+      id: "m1",
+      seq: 1,
+      role: "user",
+      content: [{ type: "text", text: "Earlier prompt" }],
+      timestamp: 1_700_000_000_000,
+    },
+  ];
+  queued: unknown[] = [];
 
   requests: Array<{ method: string; params: Record<string, unknown> }> = [];
   handlers = new Map<string, Set<(payload: unknown) => void>>();
@@ -128,15 +138,7 @@ class CooldownWaitMockGateway {
             key: SESSION_KEY,
             history: {
               sessionId: "sess-cooldown-ui",
-              messages: [
-                {
-                  id: "m1",
-                  seq: 1,
-                  role: "user",
-                  content: [{ type: "text", text: "Earlier prompt" }],
-                  timestamp: 1_700_000_000_000,
-                },
-              ],
+              messages: this.messages,
               totalCount: 1,
               latestSeq: 1,
               throughSeq: 1,
@@ -150,7 +152,7 @@ class CooldownWaitMockGateway {
               paused: false,
               pauseReason: null,
               revision: 1,
-              items: [],
+              items: this.queued,
             },
             watermark: {
               sessionId: "sess-cooldown-ui",
@@ -281,6 +283,39 @@ describe("useChatSync cooldown wait state", () => {
     await waitFor(() => {
       expect(result.current.sync.cooldownWait).toBeNull();
     });
+  });
+
+  it("lets a model pick go straight through when a chat's first message waits out an outage", async () => {
+    const gw = new CooldownWaitMockGateway();
+    gw.waiting = { until: RESET_AT_ISO, queuedCount: 1, outage: true };
+    gw.messages = [];
+    gw.queued = [
+      {
+        deliveryId: "d-1",
+        idempotencyKey: "first",
+        kind: "message",
+        state: "queued",
+        text: "Hello",
+        cancellable: true,
+        editable: true,
+        agentRead: false,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ];
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <GatewayContext.Provider value={gw as never}>
+        <ChatModelProvider>{children}</ChatModelProvider>
+      </GatewayContext.Provider>
+    );
+    const { result } = renderHook(() => useChatSync(SESSION_KEY), { wrapper });
+
+    await waitFor(() => expect(result.current.queuedMessages).toHaveLength(1));
+    await waitFor(() =>
+      expect(result.current.cooldownWait).toEqual({ until: RESET_AT_ISO, queuedCount: 1, outage: true }),
+    );
+    // Queued behind the message it is meant to free, the pick would wait for it.
+    expect(result.current.settingsChangeMustQueue()).toBeNull();
   });
 
   it("clears cooldownWait via refreshSessionSettings when sessions.changed(patch) reflects a released wait", async () => {

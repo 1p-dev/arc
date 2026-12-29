@@ -5,6 +5,7 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 import { ModalPortalLayer } from "@/components/ui/modal-portal-layer";
+import { ScrollingWindow } from "@/components/ui/ScrollingWindow";
 import { useBackCloses } from "@/hooks/useBackCloses";
 import { useIsMobile } from "@/hooks/use-mobile";
 
@@ -78,28 +79,48 @@ interface SheetContentProps
   overlayStyle?: React.CSSProperties;
   /** The corner close button. A sheet that draws its own close (a header row with one) turns it off. */
   showCloseButton?: boolean;
+  /**
+   * For a window that scrolls as a whole: its closing cross stays, the rest scrolls under a bar that takes
+   * no room. `className` sizes the window and gives it no overflow or padding; `bodyClassName` lays out its inside.
+   */
+  scrolls?: boolean;
+  bodyClassName?: string;
 }
 
 const SheetContent = React.forwardRef<React.ElementRef<typeof SheetPrimitive.Content>, SheetContentProps>(
-  ({ side = "right", className, children, overlayClassName, overlayStyle, showCloseButton = true, ...props }, ref) => {
+  ({ side = "right", className, children, overlayClassName, overlayStyle, showCloseButton = true, scrolls = false, bodyClassName, ...props }, ref) => {
     const phone = useIsMobile();
+    const inside = (
+      <>
+        {children}
+        {phone && side !== "top" ? (
+          // The home indicator's room, under whatever the sheet holds, so no caller pads for it. On a phone only:
+          // elsewhere it is zero, and in a flex sheet with the base gap it would still add a gap.
+          <div aria-hidden data-sheet-foot className="h-safe-bottom shrink-0" />
+        ) : null}
+      </>
+    );
+    const close = showCloseButton ? (
+      <SheetPrimitive.Close data-sheet-close="" className="absolute right-4 top-4 rounded-lg opacity-70 ring-offset-background transition-opacity data-[state=open]:bg-secondary hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
+        <X className="h-4 w-4" />
+        <span className="sr-only">Close</span>
+      </SheetPrimitive.Close>
+    ) : null;
     return (
       <SheetPortal>
         <ModalPortalLayer>
           <SheetOverlay className={overlayClassName} style={overlayStyle} />
-          <SheetPrimitive.Content ref={ref} className={cn(sheetVariants({ side }), className)} {...props}>
-            {children}
-            {phone && side !== "top" ? (
-              // The home indicator's room, under whatever the sheet holds, so no caller pads for it. On a phone only:
-              // elsewhere it is zero, and in a flex sheet with the base gap it would still add a gap.
-              <div aria-hidden data-sheet-foot className="h-safe-bottom shrink-0" />
-            ) : null}
-            {showCloseButton ? (
-              <SheetPrimitive.Close className="absolute right-4 top-4 rounded-lg opacity-70 ring-offset-background transition-opacity data-[state=open]:bg-secondary hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
-                <X className="h-4 w-4" />
-                <span className="sr-only">Close</span>
-              </SheetPrimitive.Close>
-            ) : null}
+          <SheetPrimitive.Content ref={ref} className={cn(sheetVariants({ side }), scrolls && "flex flex-col gap-0 overflow-hidden p-0", className)} {...props}>
+            {scrolls ? (
+              <ScrollingWindow close={close} className={bodyClassName}>
+                {inside}
+              </ScrollingWindow>
+            ) : (
+              <>
+                {inside}
+                {close}
+              </>
+            )}
           </SheetPrimitive.Content>
         </ModalPortalLayer>
       </SheetPortal>

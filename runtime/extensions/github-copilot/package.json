@@ -2,7 +2,7 @@
   "name": "@1p-dev/github-copilot-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One GitHub Copilot provider plugin",
+  "description": "GitHub Copilot provider for Arc",
   "type": "module",
   "player-one": {
     "extensions": [

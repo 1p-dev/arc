@@ -39,6 +39,8 @@ describe("an app that is not this installation's", () => {
       "sessions.list",
       "operator.respondToRequest",
       "operator.replyToRequest",
+      "operator.retryHeldReply",
+      "operator.discardHeldReply",
       "operator.dismissRequest",
       "operator.undoDismiss",
       "operator.markNoticesRead",

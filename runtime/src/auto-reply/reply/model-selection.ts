@@ -83,6 +83,7 @@ import {
 import { reconcileSessionModelPinDetailed } from "../../sessions/reconcile-model-pin.js";
 import { resolveThreadParentSessionKey } from "../../sessions/session-key-utils.js";
 import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
+import { stripTrailingProfileFromModelRef } from "../model-runtime.js";
 import type { ThinkLevel } from "./directives.js";
 
 export type ModelDirectiveSelection = {
@@ -379,7 +380,14 @@ export function resolveStoredModelOverride(params: {
     return null;
   }
   const { supersededFrom: _supersededFrom, ...publicOverride } = resolved;
-  return publicOverride;
+  const strippedModel = stripTrailingProfileFromModelRef(publicOverride.model);
+  if (!strippedModel) {
+    return null;
+  }
+  return {
+    ...publicOverride,
+    model: strippedModel,
+  };
 }
 
 type StoredModelOverrideInternal = StoredModelOverride & {

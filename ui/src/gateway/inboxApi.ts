@@ -175,6 +175,24 @@ export function createInboxApi(request: InboxRequester) {
       return call<InboxReplyResult>("operator.replyToRequest", body, "Could not send your reply.");
     },
 
+    /** Retry a held reply ("Try again") or run a waiting reply now ("Run now"). */
+    retryHeldReply(params: { requestId: string; deliveryId?: string; idempotencyKey?: string }) {
+      return call<{ requestId: string; deliveryId: string; idempotencyKey: string; runId: string; request?: InboxRequestRow }>(
+        "operator.retryHeldReply",
+        params,
+        "Could not retry this reply.",
+      );
+    },
+
+    /** Discard a held or waiting reply for an entry. */
+    discardHeldReply(params: { requestId: string; deliveryId?: string; idempotencyKey?: string }) {
+      return call<{ requestId: string; deliveryId: string; idempotencyKey: string; request?: InboxRequestRow }>(
+        "operator.discardHeldReply",
+        params,
+        "Could not discard this reply.",
+      );
+    },
+
     /**
      * The runs going now (`sessions.active`), read once after a reply is accepted: another run on the reply's session
      * means the reply waits its turn.

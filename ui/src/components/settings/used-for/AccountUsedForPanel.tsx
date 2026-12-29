@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDialog";
+import { ExpandingBody } from "@/components/ui/ExpandingBody";
 import type { AccountPlace, UsedForAnswer, UsedForRow } from "@/gateway/accountUsedFor";
 import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 import { cn } from "@/lib/utils";
@@ -106,7 +107,7 @@ export function AccountUsedForPanel({
           open={open}
         />
       </button>
-      {open ? (
+      <ExpandingBody open={open}>
         <div id={bodyId}>
           <UsedForList label={`What ${accountName} is used for`}>
             {rows.map((row) => (
@@ -122,7 +123,7 @@ export function AccountUsedForPanel({
             ))}
           </UsedForList>
         </div>
-      ) : null}
+      </ExpandingBody>
       {asking ? (
         <BillingConfirmDialog
           open

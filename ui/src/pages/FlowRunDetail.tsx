@@ -13,6 +13,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChevronDown, ChevronRight, CircleAlert, Loader2, Pencil, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { ExpandingBody } from "@/components/ui/ExpandingBody";
 import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import PageShell from "@/components/PageShell";
 import { PageBackButton } from "@/components/shell/PageBackButton";
@@ -38,6 +39,7 @@ import { flowPageHref } from "@/pages/flows/flow-links";
 import { viewFlowRun } from "@/pages/flows/flow-run-view";
 import { useRowClock } from "@/pages/flows/useRowClock";
 import { useFlowEditorOpener } from "@/pages/flows/useFlowRunStarter";
+import { useWorkspaceRoot } from "@/pages/flows/workspace-root-cache";
 import { CancelRunDialog } from "@/pages/flows/flow-ui";
 import { STATUS_TEXT, TONE_FILL, fullTime, relativeTime } from "@/pages/flows/flow-format";
 
@@ -160,7 +162,11 @@ export default function FlowRunDetail() {
     });
   }, [gw, runId, load]);
 
-  const flowFile = useFlowdownFile(run?.workspaceId ?? "", run?.flowPath ? toWorkspaceRelative(run.flowPath) : "");
+  const wsRoot = useWorkspaceRoot(gw, run?.workspaceId);
+  const flowRelPath = run?.flowPath && wsRoot.ready
+    ? toWorkspaceRelative(run.flowPath, wsRoot.localPath)
+    : "";
+  const flowFile = useFlowdownFile(flowRelPath ? (run?.workspaceId ?? "") : "", flowRelPath);
 
   usePageSubtitle(run?.flowName ?? "Flow run");
 
@@ -356,10 +362,10 @@ export default function FlowRunDetail() {
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
             {/* The flow, with the step in hand flashing. */}
             <div className="relative h-[55vh] overflow-hidden rounded-2xl bg-card shadow-surface lg:sticky lg:top-[calc(var(--subtab-height)+1.5rem)] lg:h-[calc(100dvh-var(--subtab-height)-3rem)]">
-              {flowFile.loading && !flowFile.flowGraph ? (
+              {(flowFile.loading || !wsRoot.ready) && !flowFile.flowGraph ? (
                 <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">Loading flow…</div>
               ) : null}
-              {flowFile.error ? (
+              {wsRoot.ready && flowFile.error ? (
                 <div className="absolute inset-0 flex items-center justify-center overflow-auto">
                   {/* A deleted FLOW.md is the usual reason a run cannot draw itself. */}
                   <MissingFileOr error={flowFile.error} noun="flow">
@@ -666,7 +672,9 @@ function Collapsible({ label, body }: { label: string; body: ReactNode }) {
         {open ? <ChevronDown aria-hidden className="h-3 w-3" /> : <ChevronRight aria-hidden className="h-3 w-3" />}
         {label}
       </button>
-      {open ? <div className="mt-2 max-h-[320px] overflow-auto rounded-lg bg-muted p-2">{body}</div> : null}
+      <ExpandingBody open={open}>
+        <div className="mt-2 max-h-[320px] overflow-auto rounded-lg bg-muted p-2">{body}</div>
+      </ExpandingBody>
     </div>
   );
 }

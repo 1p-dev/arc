@@ -76,6 +76,7 @@ import PanelHost from "@/components/panels/PanelHost";
 import { HOSTED_PAGE_LOCATION_CHANNEL } from "@/lib/hosted-page-location";
 import { loadPanels, readPanels, resetPanelsStoreForTest, subscribePanels, watchPanels } from "@/components/panels/panels-store";
 import type { PanelsApi } from "@/components/panels/usePanels";
+import { discardFileDraft, draftHolder, keepFileDraft } from "@/lib/file-tab-drafts";
 import type { PanelsState, PanelTab } from "@/components/panels/types";
 import { convertToThreadMessages, mapRawChatMessages } from "@/lib/message-converter";
 
@@ -202,6 +203,40 @@ describe("the band on the left of the chat (the person's setting, 2026-11-18)", 
     } finally {
       Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: originalWidth });
     }
+  });
+});
+
+describe("the mark on a file with unsaved edits", () => {
+  const marks = () => [...document.querySelectorAll("[data-tab-header-tabs] [data-panels-tab]")].map((el) => el.querySelector("span")?.textContent ?? "");
+  const fileTab = (id: string, path: string, over: Partial<PanelTab> = {}): PanelTab => ({
+    id, kind: "file", title: path, source: { workspaceId: "ws1", path }, openedBy: "agent", openedAt: 1, ...over,
+  });
+  const changes = (run: () => void) => act(async () => run());
+  const typeIn = (path: string, text: string) => {
+    const pane = draftHolder({ workspaceId: "ws1", path });
+    keepFileDraft(pane, text, "file");
+    return pane;
+  };
+
+  it("is on that file's tab, and on a Files tab that has it open, until the edits go", async () => {
+    const files = fileTab("t2", "docs", { kind: "folder", view: { selected: "docs/a.md" } });
+    // Newest first on the band: the other file, the Files tab, the file.
+    render(<PanelHost panels={api({ tabs: [fileTab("t1", "docs/a.md"), files, fileTab("t3", "docs/b.md")], activeTabId: "t1", rev: 1 })} />);
+    expect(marks()).toEqual(["", "", ""]);
+    let pane = draftHolder({ workspaceId: "ws1", path: "" });
+    await changes(() => void (pane = typeIn("docs/a.md", "edited")));
+    expect(marks()).toEqual(["", "Unsaved", "Unsaved"]);
+    await changes(() => discardFileDraft(pane));
+    expect(marks()).toEqual(["", "", ""]);
+  });
+
+  it("says why there is no draft when the text can't be stored", async () => {
+    render(<PanelHost panels={api({ tabs: [fileTab("t1", "docs/a.md")], activeTabId: "t1", rev: 1 })} />);
+    await changes(() => {
+      typeIn("docs/a.md", "k7".repeat(20));
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    expect(marks()).toEqual(["Unsaved, no draft: may hold a key"]);
   });
 });
 
@@ -482,6 +517,22 @@ describe("the Files tab and the Files button (operator, 2026-10-13)", () => {
     const fileTab: PanelTab = { id: "t1", kind: "file", title: "a.ts", source: { workspaceId: "ws1", path: "src/a.ts", line: 12, lineEnd: 14 }, openedBy: "agent", openedAt: 1 };
     render(<PanelHost panels={api({ tabs: [fileTab], activeTabId: "t1", rev: 1 })} />);
     expect(filePaneProps.at(-1)?.line).toEqual({ start: 12, end: 14 });
+  });
+
+  it("tells each file tab's pane whether its tab is visible, and updates it on tab switch", () => {
+    filePaneProps.length = 0;
+    const a: PanelTab = { id: "t1", kind: "file", title: "a.wav", source: { workspaceId: "ws1", path: "audio/a.wav" }, openedBy: "agent", openedAt: 1 };
+    const b: PanelTab = { id: "t2", kind: "file", title: "b.wav", source: { workspaceId: "ws1", path: "audio/b.wav" }, openedBy: "agent", openedAt: 2 };
+    const lastFor = (path: string) =>
+      [...filePaneProps].reverse().find((props) => (props.target as { path?: string })?.path === path);
+
+    const view = render(<PanelHost panels={api({ tabs: [a, b], activeTabId: "t2", rev: 1 })} />);
+    expect(lastFor("audio/a.wav")?.visible).toBe(false);
+    expect(lastFor("audio/b.wav")?.visible).toBe(true);
+
+    view.rerender(<PanelHost panels={api({ tabs: [a, b], activeTabId: "t1", rev: 2 })} />);
+    expect(lastFor("audio/a.wav")?.visible).toBe(true);
+    expect(lastFor("audio/b.wav")?.visible).toBe(false);
   });
 
   it("steps to the previous and next file in the folder, on the band and with the arrow keys (the pop-up's, now the tab's)", () => {

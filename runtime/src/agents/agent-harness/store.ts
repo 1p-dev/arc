@@ -27,6 +27,7 @@ import { isMachineSignInHome } from "../../canon/machine-sign-in.js";
 import { getPlayerOneDb, runPlayerOneDbWrite } from "../../player-one-db/database.js";
 import { agentProfileRowKey } from "../agent-profiles/store.js";
 import { isRoutingProfileId } from "../routing/profile-id.js";
+import { notifyAgentHarnessSeatChanged } from "./seat-events.js";
 
 export const AGENT_HARNESS_TABLE = "agent_harness";
 
@@ -273,6 +274,9 @@ export async function setAgentHarness(row: AgentHarnessRow): Promise<void> {
   if (!key) {
     throw new Error("an agent harness row needs the agent's id");
   }
+  const previousSeat = getAgentHarness(key)?.seat ?? null;
+  const serializedSeat = row.seat ? JSON.stringify(row.seat) : null;
+  const nextSeat = seatOf(serializedSeat);
   const db = getPlayerOneDb();
   const now = new Date().toISOString();
   await runPlayerOneDbWrite(() => {
@@ -309,12 +313,15 @@ export async function setAgentHarness(row: AgentHarnessRow): Promise<void> {
       row.model ? row.modelSetBy : null,
       row.routingProfile,
       row.routingProfile ? (row.routingProfileSetBy ?? null) : null,
-      row.seat ? JSON.stringify(row.seat) : null,
+      serializedSeat,
       isMachineSignInHome(row.signInHome) ? row.signInHome : null,
       now,
       now,
     );
   });
+  if (previousSeat?.resource !== nextSeat?.resource || previousSeat?.seats !== nextSeat?.seats) {
+    await notifyAgentHarnessSeatChanged({ agentId: key, previousSeat, nextSeat });
+  }
 }
 
 /** A deleted agent's row goes with it, so a new agent of the same id is no harness agent until it is made one. */

@@ -5262,6 +5262,44 @@ describe("useChatSync", () => {
     }
   });
 
+  it("ignores picture index updates without re-reading chat history", async () => {
+    vi.useFakeTimers();
+    try {
+      const gateway = new MockGatewayClient();
+      const sessionKey = "agent:test:aa:picture-no-refetch";
+      renderHook(
+        () => useChatSync(sessionKey, { agentId: "test" }),
+        { wrapper: createWrapper(gateway) },
+      );
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const pageCountBefore = gateway.request.mock.calls
+        .filter(([method]) => method === "chat.history.page").length;
+      const historyCountBefore = gateway.request.mock.calls
+        .filter(([method]) => method === "chat.history").length;
+
+      gateway.orchestrationEvents.push({
+        type: "session_index.updated",
+        entityId: sessionKey,
+        payload: { action: "picture" },
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_500);
+      });
+      expect(
+        gateway.request.mock.calls.filter(([method]) => method === "chat.history.page"),
+      ).toHaveLength(pageCountBefore);
+      expect(
+        gateway.request.mock.calls.filter(([method]) => method === "chat.history"),
+      ).toHaveLength(historyCountBefore);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("uses a bounded message delta when an older runtime has no targeted push", async () => {
     vi.useFakeTimers();
     try {
@@ -7428,6 +7466,38 @@ describe("useChatSync keeps the chat's model settings live", () => {
     rerender({ sessionKey: chatB });
     await waitFor(() => expect(result.current.messages).toHaveLength(1));
     expect(result.current.modelOverride).toBeNull();
+  });
+
+  it("keeps sessionSettingsRead false while a chat's settings read fails (settingsUnknown) and flips true once read", async () => {
+    const gateway = new MockGatewayClient();
+    const chatA = "agent:test:aa:settings-read-a";
+    const chatB = "agent:test:aa:settings-read-b";
+    gateway.historyPayload = { ...gateway.historyPayload, ...PINNED };
+    const { result, rerender } = renderHook(
+      ({ sessionKey }: { sessionKey: string }) => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway), initialProps: { sessionKey: chatA } },
+    );
+    await waitFor(() => expect(result.current.modelOverride).toBe(PIN));
+    expect(result.current.sessionSettingsRead).toBe(true);
+
+    // Switch to Chat B whose activity read fails (`settingsUnknown: true`): modelOverride clears to null,
+    // and sessionSettingsRead must stay false until a real activity snapshot lands.
+    gateway.activitySupported = false;
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      providerOverride: null,
+      modelOverride: null,
+      messages: [{ role: "assistant", content: [{ type: "text", text: "Chat B unread." }], timestamp: 1 }],
+    };
+    rerender({ sessionKey: chatB });
+    expect(result.current.sessionSettingsRead).toBe(false);
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+    expect(result.current.modelOverride).toBeNull();
+    expect(result.current.sessionSettingsRead).toBe(false);
+
+    // Once the activity read recovers, the scheduled re-read marks Chat B's settings as read.
+    gateway.activitySupported = true;
+    await waitFor(() => expect(result.current.sessionSettingsRead).toBe(true), RE_READ_WAIT);
   });
 
   it("drops a re-read that an authoritative reload overtook", async () => {

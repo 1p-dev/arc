@@ -53,8 +53,8 @@ const NOT_YET: ReadonlyArray<[string, string]> = [
     "delegating work to an agent on another installation is not built, so a subagent cannot be remote",
   ],
   [
-    "components/sidebar/Sidebar.tsx",
-    "it renders the scoped agent's name as a nav-label suffix, with no room for a badge and no decision attached to it",
+    "components/sidebar/SidebarNewChatPencil.tsx",
+    "it names the scoped agent in its label alone, with no room for a badge and no decision attached to it",
   ],
 ];
 

@@ -116,7 +116,9 @@
    * then draws the arc from its tree alone.
    */
   function arcMap(gw, chat) {
-    return gw.request("arc.records.list", { sessionKey: chat, kind: "task", limit: 1 }).then(
+    var params = { sessionKey: chat, kind: "task", limit: 1 };
+    var req = window.ArcLiveRecordsRead && window.ArcLiveRecordsRead.requestList ? window.ArcLiveRecordsRead.requestList(gw, params) : gw.request("arc.records.list", params);
+    return req.then(
       function (res) {
         var read = answer(res);
         if (!read.ok) return null;

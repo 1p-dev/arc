@@ -61,6 +61,7 @@ vi.mock("@assistant-ui/react", () => ({
     Root: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
     Remove: ({ children }: { children?: ReactNode }) => <>{children}</>,
   },
+  useComposerRuntime: () => null,
 }));
 
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => state.mobile }));

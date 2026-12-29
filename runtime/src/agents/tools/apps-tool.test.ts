@@ -75,10 +75,10 @@ function tool(ctx: AppsToolContext = { sessionKey: SESSION }, extra: Partial<App
 }
 
 describe("the apps tool", () => {
-  it("offers exactly its fourteen actions, no grant action, and drops 'where the operator asked' from its description", () => {
+  it("offers exactly its eighteen actions, no grant action, and drops 'where the operator asked' from its description", () => {
     expect(APPS_TOOL_NAME).toBe("apps");
     expect([...AppsInput.properties.action.enum]).toEqual([...APPS_TOOL_ACTIONS]);
-    expect(APPS_TOOL_ACTIONS).toHaveLength(14);
+    expect(APPS_TOOL_ACTIONS).toHaveLength(18);
     expect(APPS_TOOL_ACTIONS).not.toContain("grant" as never);
     expect(APPS_TOOL_DESCRIPTION).not.toContain("where the operator asked");
     expect(APPS_TOOL_DESCRIPTION).toContain("when it helps the person");
@@ -348,6 +348,7 @@ describe("the apps tool", () => {
         },
       ],
       actor: "owner-turn",
+      railAddedBy: "agent:helper",
     });
 
     await tool(ownerCtx).execute("c", { action: "page_update", id: "ops", title: "Ops 2", icon: "" });
@@ -421,6 +422,7 @@ describe("the apps tool", () => {
         },
       ],
       actor: "card-allowed-agent",
+      railAddedBy: "agent:coder",
     });
   });
 

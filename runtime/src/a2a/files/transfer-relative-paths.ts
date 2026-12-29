@@ -16,7 +16,9 @@
  * PATHS ARE KEPT, RELATIVE TO WHAT THE FILES SHARE. Each file's place is its
  * workspace-relative path with the directories common to the whole set taken
  * off, so a folder of files arrives as that folder's tree and an upload's
- * dated attachment directory never crosses. One file is its name alone. The
+ * dated attachment directory never crosses. Nor does the random folder the web
+ * chat gives each upload, which would otherwise split two files attached
+ * together over two folders. One file is its name alone. The
  * leaf is the person's own name for the file when there is one, because that is
  * what they would look for at the far end.
  *
@@ -28,6 +30,7 @@
  */
 
 import path from "node:path";
+import { webUploadOwnFolder } from "../../sessions/inbound-media-dir.js";
 
 /**
  * Names that are not files on Windows, with or without an extension.
@@ -112,6 +115,12 @@ function segmentsOf(relativePath: string): string[] {
     .filter((segment) => segment !== "" && segment !== "." && segment !== "..");
 }
 
+/** The directories a file is in, without an upload's own random folder: that one means nothing to anybody. */
+function directoriesOf(segments: readonly string[]): string[] {
+  const directories = segments.slice(0, -1);
+  return webUploadOwnFolder(directories.join("/")) ? directories.slice(0, -1) : directories;
+}
+
 function withSuffix(leaf: string, attempt: number): string {
   const dot = leaf.lastIndexOf(".");
   return dot <= 0 ? `${leaf} (${attempt})` : `${leaf.slice(0, dot)} (${attempt})${leaf.slice(dot)}`;
@@ -133,7 +142,7 @@ export type A2aTransferNamedFile = {
  */
 export function a2aSafeTransferRelativePaths(files: readonly A2aTransferNamedFile[]): string[] {
   const split = files.map((file) => segmentsOf(file.path));
-  const directories = split.map((segments) => segments.slice(0, -1));
+  const directories = split.map(directoriesOf);
   // The directories EVERY file shares. One file shares all of its own.
   let shared = directories[0]?.length ?? 0;
   for (const directory of directories) {

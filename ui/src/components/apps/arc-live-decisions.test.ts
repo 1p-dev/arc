@@ -619,4 +619,214 @@ describe("Decisions while the filed decisions are read", () => {
     expect(titlesIn("settled")).toContain("The launch page goes out on Friday.");
     for (const row of settledRows()) expect(row.textContent).toContain("from the journal");
   });
+
+  it("shows an answer in hand even when a forced read follows, and discards a stale answer for another repo tab", async () => {
+    const arc = { repo: "example-org/arc-records", name: "Arc" };
+    const company = { repo: "example-org/company-records", name: "Company" };
+    const arcItems = [record("D-1111aaaa", "Arc rule one", "decided", "Alex", OPS, "2026-11-26", { source: arc })];
+    const companyItems = [record("D-2222bbbb", "Company rule one", "decided", "Sam", OPS, "2026-11-25", { source: company })];
+    const pending: Array<{ params: Record<string, unknown>; resolve: (value: unknown) => void }> = [];
+    const gw = start(
+      fakeGateway({
+        records: (params) =>
+          new Promise((resolve) => {
+            pending.push({ params, resolve });
+          }),
+        journal,
+      }),
+    );
+    await settle();
+    await openTab("decisions");
+    // A forced read arrives while the first read is still in flight (switch away and back).
+    await openTab("tasks");
+    await openTab("decisions");
+    // First settled read answers: Decisions must show it right away while the follow-up read runs.
+    const firstSettled = pending.find((p) => p.params.open === false)!;
+    firstSettled.resolve(asFeed(firstSettled.params, { ok: true, payload: { ok: true, items: [...arcItems, ...companyItems], truncated: false } }));
+    await settle();
+    expect(titlesIn("settled")).toEqual(["Arc rule one", "Company rule one"]);
+    // Settle follow-up All reads so the repo tabs are ready.
+    while (pending.length) {
+      const next = pending.shift()!;
+      next.resolve(asFeed(next.params, { ok: true, payload: { ok: true, items: [...arcItems, ...companyItems], truncated: false } }));
+    }
+    await settle();
+
+    // Switch to Company (held in flight), then immediately switch back to All (unfiltered) before Company answers.
+    const tabs = () => [...panel().querySelectorAll<HTMLButtonElement>('.rc-srcs [role="tab"]')];
+    tabs()[2].click();
+    await settle();
+    const staleCompany = pending.find((p) => p.params.repo === company.repo)!;
+    tabs()[0].click();
+    await settle();
+    // Stale Company answer arrives while All tab is selected: must be discarded (never overwrite All with Company alone).
+    staleCompany.resolve(asFeed(staleCompany.params, { ok: true, payload: { ok: true, items: companyItems, truncated: false } }));
+    await settle();
+    expect(titlesIn("settled")).not.toEqual(["Company rule one"]);
+    const allRead = pending.filter((p) => !p.params.repo && p.params.open === false).at(-1)!;
+    allRead.resolve(asFeed(allRead.params, { ok: true, payload: { ok: true, items: [...arcItems, ...companyItems], truncated: false } }));
+    await settle();
+    expect(titlesIn("settled")).toEqual(["Arc rule one", "Company rule one"]);
+    expect(gw.request).toHaveBeenCalled();
+  });
+
+  it("updates the slow line after 6 s, stops looping on a 30 s timeout during a 114 s gateway stall, and recovers on Try again", async () => {
+    let settledCalls = 0;
+    let shouldSucceed = false;
+    const gw = start(
+      fakeGateway({
+        records: (params) => {
+          if (params.open === false) settledCalls += 1;
+          if (shouldSucceed) return asFeed(params, { ok: true, payload: { ok: true, items: DECISIONS, truncated: false } });
+          return new Promise((resolve) => {
+            window.setTimeout(() => {
+              resolve({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+            }, 30_000);
+          });
+        },
+        journal,
+      }),
+    );
+    await settle();
+    await openTab("decisions");
+    expect(settledCalls).toBe(1);
+    expect(note().textContent).toBe("Reading the filed decisions…");
+
+    // After 6 s, says something true about the slow read.
+    vi.advanceTimersByTime(6_000);
+    await settle();
+    expect(note().textContent).toBe("Still reading the decisions. This can take a minute or two.");
+
+    // A forced read arrives while still in flight (tab revisit) and arc.changed events keep arriving.
+    await openTab("tasks");
+    await openTab("decisions");
+    await asked(gw);
+    expect(settledCalls).toBe(1);
+
+    // At 30 s the request times out: must show the failure + Try again, and NOT immediately fire another read.
+    vi.advanceTimersByTime(23_600);
+    await settle();
+    expect(settledCalls).toBe(1);
+    expect([note().hidden, note().textContent]).toEqual([false, "The decisions couldn't be read just now."]);
+    const retry = panel().querySelector(".rc-retry") as HTMLButtonElement;
+    expect(retry).toBeTruthy();
+    expect([retry.hidden, retry.textContent]).toEqual([false, "Try again"]);
+    expect(emptyLine()).toBe("");
+    expect(settledRows()).toEqual([]);
+
+    // Arc updates during the next 50 s must not hammer the gateway before the ordinary once-a-minute read.
+    vi.advanceTimersByTime(50_000);
+    await asked(gw);
+    expect(settledCalls).toBe(1);
+
+    // After the full 60 s wait, the ordinary once-a-minute read tries again once (and still does not loop on timeout).
+    vi.advanceTimersByTime(10_000);
+    await asked(gw);
+    expect(settledCalls).toBe(2);
+    vi.advanceTimersByTime(30_000);
+    await settle();
+    expect(settledCalls).toBe(2);
+    expect(retry.hidden).toBe(false);
+
+    // Clicking Try again retries right away and shows the decisions once the gateway answers.
+    shouldSucceed = true;
+    retry.click();
+    await settle();
+    expect(settledCalls).toBe(3);
+    expect(titlesIn("settled")).toEqual(["The wordmark is the logo", "The monogram is the logo", "Ship on Fridays"]);
+    expect(retry.hidden).toBe(true);
+    expect(note().hidden).toBe(true);
+  });
+
+  it("keeps decisions on screen when a 60 s re-read times out and while Try again reads, and removes them on refused", async () => {
+    const pending: Array<{ params: Record<string, unknown>; resolve: (value: unknown) => void }> = [];
+    const gw = start(
+      fakeGateway({
+        records: (params) =>
+          new Promise((resolve) => {
+            pending.push({ params, resolve });
+          }),
+        journal,
+      }),
+    );
+    await settle();
+    await openTab("decisions");
+    while (pending.length) {
+      const next = pending.shift()!;
+      next.resolve(asFeed(next.params, { ok: true, payload: { ok: true, items: DECISIONS, truncated: false } }));
+    }
+    await settle();
+    expect(titlesIn("settled")).toEqual(["The wordmark is the logo", "The monogram is the logo", "Ship on Fridays"]);
+
+    // 60 s re-read times out: rows stay on screen with the failure line and Try again above them.
+    vi.advanceTimersByTime(60_000);
+    await asked(gw);
+    expect(pending.length).toBeGreaterThan(0);
+    while (pending.length) {
+      pending.shift()!.resolve({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+    }
+    await settle();
+    expect(titlesIn("settled")).toEqual(["The wordmark is the logo", "The monogram is the logo", "Ship on Fridays"]);
+    expect([note().hidden, note().textContent]).toEqual([false, "The decisions couldn't be read just now."]);
+    const retry = panel().querySelector(".rc-retry") as HTMLButtonElement;
+    expect([retry.hidden, retry.textContent]).toEqual([false, "Try again"]);
+
+    // Clicking Try again keeps the rows on screen while reading (never blanks them).
+    retry.click();
+    await settle();
+    expect(titlesIn("settled")).toEqual(["The wordmark is the logo", "The monogram is the logo", "Ship on Fridays"]);
+    expect(note().textContent).toBe("Reading the filed decisions…");
+    expect(retry.hidden).toBe(true);
+    vi.advanceTimersByTime(6_000);
+    await settle();
+    expect(note().textContent).toBe("Still reading the decisions. This can take a minute or two.");
+    expect(titlesIn("settled")).toEqual(["The wordmark is the logo", "The monogram is the logo", "Ship on Fridays"]);
+
+    // A refused answer (no permission / no repo) still removes the filed rows.
+    while (pending.length) {
+      pending.shift()!.resolve({ ok: true, payload: { ok: false, code: "no_record_repo", message: "No record repo" } });
+    }
+    await settle();
+    expect(titlesIn("settled")).not.toContain("The wordmark is the logo");
+    expect(retry.hidden).toBe(true);
+    expect(note().textContent).toContain("no record repo");
+  });
+
+  it("never shows another repo tab's rows when switching to a repo tab whose read fails", async () => {
+    const arc = { repo: "example-org/arc-records", name: "Arc" };
+    const company = { repo: "example-org/company-records", name: "Company" };
+    const arcItems = [record("D-1111aaaa", "Arc rule one", "decided", "Alex", OPS, "2026-11-26", { source: arc })];
+    const companyItems = [record("D-2222bbbb", "Company rule one", "decided", "Sam", OPS, "2026-11-25", { source: company })];
+    let failCompany = true;
+    start(
+      fakeGateway({
+        records: (params) => {
+          if (params.repo === company.repo && failCompany) {
+            return Promise.resolve({ ok: false, error: { code: "timeout", message: "Request arc.records.list timed out" } });
+          }
+          return Promise.resolve(asFeed(params, { ok: true, payload: { ok: true, items: [...arcItems, ...companyItems], truncated: false } }));
+        },
+        journal,
+      }),
+    );
+    await settle();
+    await openTab("decisions");
+    expect(titlesIn("settled")).toEqual(["Arc rule one", "Company rule one"]);
+
+    const tabs = () => [...panel().querySelectorAll<HTMLButtonElement>('.rc-srcs [role="tab"]')];
+    tabs()[2].click();
+    await settle();
+    expect(titlesIn("settled")).toEqual([]);
+    expect([note().hidden, note().textContent]).toEqual([false, "The decisions couldn't be read just now."]);
+    const retry = panel().querySelector(".rc-retry") as HTMLButtonElement;
+    expect(retry.hidden).toBe(false);
+    expect(tabs()[2].getAttribute("aria-selected")).toBe("true");
+
+    // Retrying on Company recovers Company's rows alone.
+    failCompany = false;
+    retry.click();
+    await settle();
+    expect(titlesIn("settled")).toEqual(["Company rule one"]);
+    expect(retry.hidden).toBe(true);
+  });
 });

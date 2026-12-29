@@ -1,9 +1,10 @@
 /**
- * Probe and shots for the two selection bars, over the header-clearance gallery (gallery-header-clearance.tsx: the real
- * Layout with its sidebar chat list, around the real Trash page, over a stand-in gateway). Nothing here ships.
+ * Probe and shots for the two selection bars: Trash's over the header-clearance gallery (gallery-header-clearance.tsx,
+ * the real Layout around the real page), and the sidebar's over the shell gallery (gallery-shell.tsx) on a chats' page,
+ * since no other page has the chat list. Both over a stand-in gateway. Nothing here ships.
  *
  *   probe  Trash at every width: where the list stands before and after one chat is chosen (it must not move) and
- *          whether the selection actions share one line; the sidebar's bar at its narrowest, default and widest, with
+ *          whether the selection actions share one line; the sidebar's bar at 220, 272, 320 (its default) and 340px, with
  *          "5 selected" and the worst count a person is likely to meet. One `PROBE ...` line each, `FAIL` where the
  *          rule breaks.
  *   shots  Trash and the sidebar's bar, light and dark, at tablet (820) and desktop (1280), as PNGs: the Trash page
@@ -30,7 +31,7 @@ const mode = process.argv[4] ?? "probe";
 mkdirSync(out, { recursive: true });
 
 const TRASH_WIDTHS = [390, 768, 820, 1024, 1280, 1440];
-const SIDEBAR_WIDTHS = [220, 272, 340];
+const SIDEBAR_WIDTHS = [220, 272, 320, 420];
 const SIDEBAR_CHATS = [
   "Pottery studio timetable",
   "Trip to Lisbon in March",
@@ -47,6 +48,7 @@ const browser = await chromium.launch({ args: ["--no-first-run", "--disable-gpu"
 const errors = [];
 let failures = 0;
 
+/** Trash, or with `sidebarWidth` a chats' page, since no other page has the chat list. */
 async function open({ width, height = 900, theme = "light", sidebarWidth, touch = false }) {
   const context = await browser.newContext({
     viewport: { width, height },
@@ -54,15 +56,15 @@ async function open({ width, height = 900, theme = "light", sidebarWidth, touch 
     hasTouch: touch,
     isMobile: touch,
   });
-  if (sidebarWidth) {
-    await context.addInitScript((value) => window.localStorage.setItem("aa:sidebarWidth", String(value)), sidebarWidth);
-  }
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(error.message.slice(0, 200)));
   for (let attempt = 0; ; attempt += 1) {
     try {
-      await page.goto(`${base}/dev-cards/gallery-header-clearance.html?route=${encodeURIComponent("/trash?scope=all")}&theme=${theme}`, { waitUntil: "load", timeout: 60_000 });
-      await page.waitForSelector("body[data-gallery-ready]", { timeout: 30_000 });
+      const gallery = sidebarWidth
+        ? `gallery-shell.html?controls=0&list=${sidebarWidth}`
+        : `gallery-header-clearance.html?route=${encodeURIComponent("/trash?scope=all")}`;
+      await page.goto(`${base}/dev-cards/${gallery}&theme=${theme}`, { waitUntil: "load", timeout: 60_000 });
+      await page.waitForSelector(sidebarWidth ? "[data-sidebar-chat-list]" : "body[data-gallery-ready]", { timeout: 30_000 });
       break;
     } catch (error) {
       if (attempt >= 1) throw error;
@@ -81,7 +83,8 @@ async function chooseTrashChat(page) {
 
 async function chooseSidebarChats(page, count) {
   for (const title of SIDEBAR_CHATS.slice(0, count)) {
-    await page.getByRole("button", { name: title, exact: true }).click({ modifiers: ["Control"] });
+    // By the title alone, since the row's button may hold more; Cmd on a Mac, where Ctrl opens the context menu.
+    await page.locator("[data-sidebar-chat-row]").getByText(title, { exact: true }).click({ modifiers: ["ControlOrMeta"] });
   }
   await page.mouse.move(700, 500);
   await page.waitForTimeout(300);
@@ -143,7 +146,7 @@ if (mode === "probe") {
       await page.screenshot({ path: path.join(out, `trash-${name}-selected.png`) });
       await context.close();
 
-      const sidebar = await open({ theme, ...size });
+      const sidebar = await open({ theme, ...size, sidebarWidth: 272 });
       await chooseSidebarChats(sidebar.page, 5);
       await sidebar.page.screenshot({ path: path.join(out, `sidebar-${name}.png`) });
       const bar = await sidebar.page.evaluate(() => {
@@ -154,7 +157,7 @@ if (mode === "probe") {
       if (bar) {
         await sidebar.page.screenshot({
           path: path.join(out, `sidebar-bar-${name}.png`),
-          clip: { x: 0, y: Math.max(0, bar.y - 24), width: 300, height: bar.height + 48 },
+          clip: { x: Math.max(0, bar.x - 14), y: Math.max(0, bar.y - 24), width: 300, height: bar.height + 48 },
         });
       }
       console.log(`SHOT ${name}`);

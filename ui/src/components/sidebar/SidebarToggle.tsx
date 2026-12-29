@@ -1,6 +1,7 @@
 import { forwardRef } from "react";
 import { PanelLeft } from "lucide-react";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
+import { usePresentation } from "@/contexts/PresentationContext";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { cn } from "@/lib/utils";
 
@@ -29,6 +30,10 @@ export interface SidebarToggleProps {
    * column. `open` is the drawer's state; `onOpen` opens it.
    */
   drawer?: { open: boolean; onOpen: () => void };
+  /** The page has no list beside the app rail: the icon keeps its place, dimmed, and does nothing. */
+  idle?: boolean;
+  /** It stands on the app rail and not over the page, so it keeps its plain look while tabs hold the list's room. */
+  onRail?: boolean;
 }
 
 /**
@@ -54,8 +59,9 @@ export interface SidebarToggleProps {
  * shape of the mock's .peek-btn.
  */
 export const SidebarToggle = forwardRef<HTMLButtonElement, SidebarToggleProps>(
-  function SidebarToggle({ className, drawer }, ref) {
+  function SidebarToggle({ className, drawer, idle = false, onRail = false }, ref) {
     const { hidden, setHidden, overrideHidden, previewActive, requestHide, peeking, setPeeking } = useSidebarCollapse();
+    const desktopWindow = Boolean(usePresentation().desktop);
     if (drawer) {
       return (
         <button
@@ -75,15 +81,17 @@ export const SidebarToggle = forwardRef<HTMLButtonElement, SidebarToggleProps>(
         </button>
       );
     }
-    const shown = !hidden && !overrideHidden;
+    const shown = !hidden && !overrideHidden && !idle;
     // Beside tabs the float is the sidebar on screen, so the icon says whether it is out (the 2026-10-13 audit).
-    const out = overrideHidden ? peeking : shown;
+    const out = overrideHidden && !idle ? peeking : shown;
     const label = out ? "Hide sidebar" : "Show sidebar";
     return (
       <button
         ref={ref}
         type="button"
         data-sidebar-toggle
+        data-sidekick-no-drag={desktopWindow ? "" : undefined}
+        disabled={idle}
         onClick={(event) => {
           // During a preview the icon drives the preview's own hide (B10), as
           // the avatar did before the bar went: hiding flattens the composer
@@ -101,7 +109,7 @@ export const SidebarToggle = forwardRef<HTMLButtonElement, SidebarToggleProps>(
         aria-label={label}
         title={label}
         aria-expanded={out}
-        className={cn(overrideHidden ? FLOATING_TOGGLE_CLASS : TOGGLE_CLASS, className)}
+        className={cn(overrideHidden && !onRail ? FLOATING_TOGGLE_CLASS : TOGGLE_CLASS, idle && "pointer-events-none opacity-40", className)}
       >
         <PanelLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
         {/* A tablet wide enough for the column gets the same reach. */}

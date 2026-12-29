@@ -390,4 +390,145 @@ describe("reading the runtime's facts", () => {
     expect(parseNoAnswer({ accounts: [], mayHaveActed: false })).toBeUndefined();
     expect(parseNoAnswer({ accounts: "none" })).toBeUndefined();
   });
+
+  it("parses trial cause fields strictly and drops unverified values", () => {
+    const parsed = parseNoAnswer({
+      accounts: [],
+      cause: { reason: "trial_busy", resetAt: SUNDAY, untilGiven: true, canConnectOwnAi: true },
+      mayHaveActed: false,
+      ownMessage: true,
+    });
+    expect(parsed?.cause).toEqual({
+      reason: "trial_busy",
+      resetAt: SUNDAY,
+      untilGiven: true,
+      canConnectOwnAi: true,
+    });
+
+    const unverified = parseNoAnswer({
+      accounts: [],
+      cause: { reason: "trial_busy", resetAt: SUNDAY, untilGiven: "yes", canConnectOwnAi: "yes" },
+      mayHaveActed: false,
+      ownMessage: true,
+    });
+    expect(unverified?.cause).toEqual({ reason: "trial_busy", resetAt: SUNDAY });
+  });
+});
+
+describe("the free-trial busy and can't-tell cards", () => {
+  it("shows the busy card with 'by' only when untilGiven is true, with one quiet Connect your own AI button", () => {
+    const withTime = card({
+      model: undefined,
+      accounts: [],
+      cause: { reason: "trial_busy", resetAt: SUNDAY, untilGiven: true, canConnectOwnAi: true },
+    });
+    expect(withTime.title).toBe("Your free Player One AI is busy right now");
+    expect(withTime.lines).toEqual([
+      {
+        text: `It isn't used up, and it should be back by Sunday at ${clock(SUNDAY)}. You can wait: this costs none of your credit. Or connect your own AI, which ends your free Player One AI.`,
+      },
+    ]);
+    expect(withTime.main).toBeUndefined();
+    expect(withTime.others).toEqual([{ kind: "link", to: "/admin/accounts", label: "Connect your own AI" }]);
+    expect(withTime.details).toEqual([]);
+    expect(withTime.hideAttempts).toBe(true);
+
+    // Without untilGiven, never claims a reset clock even if resetAt is present.
+    const withoutGiven = card({
+      model: undefined,
+      accounts: [],
+      cause: { reason: "trial_busy", resetAt: SUNDAY, canConnectOwnAi: true },
+    });
+    expect(withoutGiven.lines[0]?.text).toBe(
+      "It isn't used up, and it should be back later. You can wait: this costs none of your credit. Or connect your own AI, which ends your free Player One AI.",
+    );
+  });
+
+  it("shows the can't-tell card when Arc cannot prove why the free trial failed", () => {
+    const cantTell = card({
+      model: undefined,
+      accounts: [],
+      cause: { reason: "trial_unknown", canConnectOwnAi: true },
+    });
+    expect(cantTell.title).toBe("Your free Player One AI can't answer right now");
+    expect(cantTell.lines).toEqual([
+      { text: "Try again later, or connect your own AI, which ends your free Player One AI." },
+    ]);
+    expect(cantTell.main).toBeUndefined();
+    expect(cantTell.others).toEqual([{ kind: "link", to: "/admin/accounts", label: "Connect your own AI" }]);
+    expect(cantTell.hideAttempts).toBe(true);
+  });
+
+  it("never sends non-owners or read-only views to Accounts", () => {
+    const nonOwnerBusy = card({
+      model: undefined,
+      accounts: [],
+      cause: { reason: "trial_busy", resetAt: SUNDAY, untilGiven: true },
+    });
+    expect(nonOwnerBusy.lines[0]?.text).toBe(
+      `It isn't used up, and it should be back by Sunday at ${clock(SUNDAY)}. You can wait: this costs none of your credit.`,
+    );
+    expect(nonOwnerBusy.others).toEqual([]);
+
+    const readOnlyBusy = noAnswerCard(
+      failed({
+        model: undefined,
+        accounts: [],
+        cause: { reason: "trial_busy", resetAt: SUNDAY, untilGiven: true, canConnectOwnAi: true },
+      }),
+      { canPress: false, canConnect: false, now: NOW },
+    );
+    expect(readOnlyBusy.others).toEqual([]);
+    expect(readOnlyBusy.lines[0]?.text).not.toContain("connect your own AI");
+
+    const nonOwnerUnknown = card({
+      model: undefined,
+      accounts: [],
+      cause: { reason: "trial_unknown" },
+    });
+    expect(nonOwnerUnknown.lines[0]?.text).toBe("Try again later.");
+    expect(nonOwnerUnknown.others).toEqual([]);
+  });
+
+  it("keeps the mayHaveActed note on both trial_busy and trial_unknown cards", () => {
+    const busyActed = card({
+      model: undefined,
+      accounts: [],
+      mayHaveActed: true,
+      cause: { reason: "trial_busy", resetAt: SUNDAY, untilGiven: true, canConnectOwnAi: true },
+    });
+    expect(busyActed.note).toBe("Check what's already done before you try again.");
+
+    const unknownActed = card({
+      model: undefined,
+      accounts: [],
+      mayHaveActed: true,
+      cause: { reason: "trial_unknown", canConnectOwnAi: true },
+    });
+    expect(unknownActed.note).toBe("Check what's already done before you try again.");
+  });
+
+  it("stops claiming 'busy right now' once a router-stated reset time has passed", () => {
+    const passed = card({
+      model: undefined,
+      accounts: [],
+      cause: { reason: "trial_busy", resetAt: NOW - 60_000, untilGiven: true, canConnectOwnAi: true },
+    });
+    expect(passed.title).toBe("Your free Player One AI was busy");
+    expect(passed.lines).toEqual([
+      {
+        text: "It isn't used up, and it should be back by now. Try again, or connect your own AI, which ends your free Player One AI.",
+      },
+    ]);
+    expect(passed.others).toEqual([{ kind: "link", to: "/admin/accounts", label: "Connect your own AI" }]);
+
+    const passedNonOwner = card({
+      model: undefined,
+      accounts: [],
+      cause: { reason: "trial_busy", resetAt: NOW - 60_000, untilGiven: true },
+    });
+    expect(passedNonOwner.title).toBe("Your free Player One AI was busy");
+    expect(passedNonOwner.lines).toEqual([{ text: "It isn't used up, and it should be back by now. Try again." }]);
+    expect(passedNonOwner.others).toEqual([]);
+  });
 });

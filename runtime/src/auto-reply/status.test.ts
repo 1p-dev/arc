@@ -1300,6 +1300,62 @@ describe("buildStatusMessage", () => {
     expect(normalized).toContain("Context: 49k/128k");
     expect(normalized).not.toContain("Context: 49k/32k");
   });
+
+  it("collapses free-form fallback reasons when hideAccount is true while keeping coarse labels and owner details", () => {
+    const rawReason = "Account work@example.com on org_acme rejected by https://router.internal/v1";
+    const baseEntry = {
+      sessionId: "fallback-reason-visibility",
+      updatedAt: 0,
+      providerOverride: "anthropic",
+      modelOverride: "claude-sonnet-4-6",
+      modelProvider: "openai",
+      model: "gpt-5.4",
+      fallbackNoticeSelectedModel: "anthropic/claude-sonnet-4-6",
+      fallbackNoticeActiveModel: "openai/gpt-5.4",
+      fallbackNoticeReason: rawReason,
+    };
+
+    const ownerText = buildStatusMessage({
+      agent: { model: "anthropic/claude-sonnet-4-6" },
+      sessionEntry: baseEntry,
+      sessionKey: "agent:main:main",
+      modelAuth: "oauth (anthropic:work)",
+      activeModelAuth: "token (openai:backup)",
+    });
+    expect(ownerText).toContain(`(${rawReason})`);
+
+    const hiddenRaw = buildStatusMessage({
+      agent: { model: "anthropic/claude-sonnet-4-6" },
+      sessionEntry: baseEntry,
+      sessionKey: "agent:main:main",
+      modelAuth: "oauth",
+      activeModelAuth: "token",
+      hideAccount: true,
+    });
+    expect(hiddenRaw).toContain("↪️ Fallback: openai/gpt-5.4 · 🔑 token (selected model unavailable)");
+    expect(hiddenRaw).not.toContain("work@example.com");
+    expect(hiddenRaw).not.toContain("org_acme");
+    expect(hiddenRaw).not.toContain("router.internal");
+
+    for (const [stored, expected] of [
+      ["rate limit", "rate limit"],
+      ["Rate limit (+2 more attempts)", "rate limit"],
+      ["overloaded", "overloaded"],
+      ["timeout", "timeout"],
+      ["Insufficient credits on billing account acme-prod", "selected model unavailable"],
+      ["429 Too Many Requests: org_secret exceeded rate limit", "selected model unavailable"],
+    ] as const) {
+      const hidden = buildStatusMessage({
+        agent: { model: "anthropic/claude-sonnet-4-6" },
+        sessionEntry: { ...baseEntry, fallbackNoticeReason: stored },
+        sessionKey: "agent:main:main",
+        modelAuth: "oauth",
+        activeModelAuth: "token",
+        hideAccount: true,
+      });
+      expect(hidden).toContain(`↪️ Fallback: openai/gpt-5.4 · 🔑 token (${expected})`);
+    }
+  });
 });
 
 describe("buildCommandsMessage", () => {

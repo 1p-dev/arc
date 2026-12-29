@@ -724,7 +724,7 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
       rawInput: JSON.stringify({
         ServerName: "player-one",
         ToolName: "context_search",
-        Arguments: { query: "arc-private plan", repos: ["1p-dev/arc"] },
+        Arguments: { query: "private-repo plan", repos: ["1p-dev/arc"] },
       }),
     });
 

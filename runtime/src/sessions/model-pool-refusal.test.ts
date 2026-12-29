@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../agents/model-catalog.runtime.js", () => ({
   loadModelCatalog: vi.fn(async () => [
-    { id: "claude-opus-5-5", name: "Claude Opus 5.5", provider: "anthropic" },
+    { id: "claude-opus-5-6", name: "Claude Opus 5.5", provider: "anthropic" },
     { id: "kimi-for-coding", name: "Kimi for Coding", provider: "kimi" },
   ]),
 }));
@@ -44,7 +44,7 @@ const KEY = "agent:main:aa:pool-refusal";
 const KIMI = "kimi/kimi-for-coding";
 const CFG = {} as PlayerOneConfig;
 const CATALOG = async () => [
-  { provider: "anthropic", id: "claude-opus-5-5", name: "Claude Opus 5.5" },
+  { provider: "anthropic", id: "claude-opus-5-6", name: "Claude Opus 5.5" },
   { provider: "kimi", id: "kimi-for-coding", name: "Kimi for Coding" },
 ];
 
@@ -78,7 +78,7 @@ function chat(extra: Partial<SessionEntry> = {}): SessionEntry {
     sessionId: "s-1",
     updatedAt: 1,
     providerOverride: "anthropic",
-    modelOverride: "claude-opus-5-5",
+    modelOverride: "claude-opus-5-6",
     ...extra,
   };
 }
@@ -110,14 +110,14 @@ function slashModel(
     elevatedEnabled: false,
     elevatedAllowed: false,
     defaultProvider: "anthropic",
-    defaultModel: "claude-opus-5-5",
+    defaultModel: "claude-opus-5-6",
     aliasIndex: { byAlias: new Map(), byKey: new Map() },
     allowedModelKeys: new Set(),
     allowedModelCatalog: [],
     resetModelOverride: false,
     provider: "anthropic",
-    model: "claude-opus-5-5",
-    initialModelLabel: "anthropic/claude-opus-5-5",
+    model: "claude-opus-5-6",
+    initialModelLabel: "anthropic/claude-opus-5-6",
     formatModelSwitchEvent: (label) => `Switched to ${label}`,
     ...options,
   });
@@ -136,7 +136,7 @@ beforeEach(() => {
   saveAccounts();
   pool("default", "Default Pool", ["anthropic:work"]);
   pool("kimi-pool", "Kimi Pool", ["kimi:code"]);
-  writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5"] } });
+  writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-6"] } });
   flushRouterCaches();
   vi.mocked(appendModelFitRefusalSystemEntry).mockClear();
 });
@@ -176,7 +176,7 @@ describe("a model the chat's account pool can't run", () => {
     expect(message).toContain("Pick another model or another account pool for this chat");
     expect(result.ok && result.entry).toMatchObject({
       providerOverride: "anthropic",
-      modelOverride: "claude-opus-5-5",
+      modelOverride: "claude-opus-5-6",
     });
   });
 
@@ -187,7 +187,7 @@ describe("a model the chat's account pool can't run", () => {
     expect(reply?.text).toContain("No account for kimi-for-coding is in Default Pool");
     expect(reply?.text).toContain("The chat stays on its current model.");
     expect(reply?.text).not.toContain("Model set to");
-    expect(entry).toMatchObject({ providerOverride: "anthropic", modelOverride: "claude-opus-5-5" });
+    expect(entry).toMatchObject({ providerOverride: "anthropic", modelOverride: "claude-opus-5-6" });
     expect(appendModelFitRefusalSystemEntry).toHaveBeenCalledWith(
       expect.objectContaining({ refusal: expect.objectContaining({ kind: "MODEL_NOT_IN_POOL", candidate: KIMI }) }),
     );
@@ -198,6 +198,20 @@ describe("a model the chat's account pool can't run", () => {
 
     expect(reply?.text).toContain("this chat's accounts can't run it");
     expect(reply?.text).not.toContain("Default Pool");
+    expect(appendModelFitRefusalSystemEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        refusal: expect.objectContaining({
+          kind: "MODEL_NOT_IN_POOL",
+          candidate: KIMI,
+          message: expect.stringContaining("this chat's accounts can't run it"),
+          operatorMessage: expect.stringContaining("Default Pool"),
+        }),
+      }),
+    );
+    const persistedRefusal = vi.mocked(appendModelFitRefusalSystemEntry).mock.calls.at(-1)?.[0]?.refusal;
+    expect(persistedRefusal && "message" in persistedRefusal ? persistedRefusal.message : "").not.toContain(
+      "Default Pool",
+    );
   });
 
   it("names no pool or account to a sandboxed chat's agent, and keeps the operator's sentence apart", async () => {
@@ -228,9 +242,9 @@ describe("a model the chat's account pool can't run", () => {
       sessionStore: { [KEY]: entry },
       sessionKey: KEY,
       defaultProvider: "anthropic",
-      defaultModel: "claude-opus-5-5",
+      defaultModel: "claude-opus-5-6",
       provider: "anthropic",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       hasModelDirective: false,
     });
 
@@ -332,9 +346,9 @@ describe("a local model that needs no key and has no stored account", () => {
       sessionStore: { [KEY]: entry },
       sessionKey: KEY,
       defaultProvider: "anthropic",
-      defaultModel: "claude-opus-5-5",
+      defaultModel: "claude-opus-5-6",
       provider: "anthropic",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       hasModelDirective: false,
     });
     return { ran: `${state.provider}/${state.model}`, told: entry.temporaryFallback?.reason };
@@ -381,14 +395,14 @@ describe("a local model that needs no key and has no stored account", () => {
 
     const result = await pick(chat(row));
     expect(result.ok && result.modelRefused).toMatchObject({ kind: "MODEL_NOT_IN_POOL", candidate: LOCAL });
-    expect(result.ok && result.entry.modelOverride).toBe("claude-opus-5-5");
-    expect((await replyModel(row)).ran).toBe("anthropic/claude-opus-5-5");
+    expect(result.ok && result.entry.modelOverride).toBe("claude-opus-5-6");
+    expect((await replyModel(row)).ran).toBe("anthropic/claude-opus-5-6");
   });
 });
 
 describe.each(["not_installed", "unknown"] as const)("a picked account whose extension is %s", (state) => {
   const PLAN = "anthropic:plan";
-  const PICK = `anthropic/claude-opus-5-5@${PLAN}`;
+  const PICK = `anthropic/claude-opus-5-6@${PLAN}`;
   const onKimi = () => chat({ providerOverride: "kimi", modelOverride: "kimi-for-coding" });
 
   beforeEach(() => {
@@ -464,7 +478,7 @@ describe("a model the provider's accounts don't offer, with a nearest one they d
       releasedAt: "2026-12-01",
     });
     vi.mocked(loadModelCatalog).mockResolvedValueOnce([
-      row("anthropic", "claude-opus-5-5", 4),
+      row("anthropic", "claude-opus-5-6", 4),
       row("kimi", "kimi-for-coding", 2),
       row("kimi", "kimi-near", 1),
     ] as never);
@@ -528,6 +542,6 @@ describe("a model the provider's accounts don't offer, with a nearest one they d
     const entry = chat();
 
     expect((await slashModel(entry))?.text).toContain("Can't switch to");
-    expect(entry.modelOverride).toBe("claude-opus-5-5");
+    expect(entry.modelOverride).toBe("claude-opus-5-6");
   });
 });

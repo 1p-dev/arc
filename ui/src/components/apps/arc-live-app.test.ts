@@ -710,6 +710,30 @@ describe("the row of the arc's pages", () => {
     expect(css).toMatch(/html \{[^}]*scrollbar-gutter: stable/);
     expect(css).toMatch(/\.tabs \.tab-name::after \{[^}]*content: attr\(data-name\) \/ "";[^}]*font-weight: 500/);
   });
+
+  it("explains the 300-chat tree limit only on tabs that read the tree, and hides it on Decisions", async () => {
+    const truncatedTree = { ...TREE, truncated: true };
+    const gw = fakeGateway();
+    const baseRequest = gw.request.getMockImplementation()!;
+    gw.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+      if (method === "arc.tree" && params.limit !== 1) return { ok: true, payload: truncatedTree };
+      return baseRequest(method, params);
+    });
+    start(`?chat=${encodeURIComponent(LEAD)}`, gw);
+    await settle();
+    const notice = document.getElementById("truncated") as HTMLElement;
+    expect(notice.textContent).toBe("Showing the first 300 chats of this arc.");
+    expect(notice.hidden).toBe(false);
+    (document.getElementById("tab-decisions") as HTMLButtonElement).click();
+    await settle();
+    expect(notice.hidden).toBe(true);
+    (document.getElementById("tab-tasks") as HTMLButtonElement).click();
+    await settle();
+    expect(notice.hidden).toBe(false);
+    (document.getElementById("tab-activity") as HTMLButtonElement).click();
+    await settle();
+    expect(notice.hidden).toBe(false);
+  });
 });
 
 describe("the lanes on their own", () => {

@@ -14,6 +14,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolvePlayerOneConfigHome } from "../canon/paths.js";
+import { setProcessPlayerOneAuthServiceForTest } from "../gateway/player-one-auth-process.js";
+import type { PlayerOneAuthService } from "../gateway/player-one-auth-service.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   closeOrchestrationDb,
@@ -488,7 +490,7 @@ describe("background apply of a full restore", () => {
     // What could start arrived disabled, and the hold lists exactly it.
     expect(jobs.get("task-1")?.enabled).toBe(false);
     expect(status.hold?.items).toEqual([
-      { kind: "scheduledTask", id: "task-1" },
+      { kind: "scheduledTask", id: "task-1", name: "Morning summary" },
       { kind: "channelAccount", channel: "telegram", accountId: "default" },
     ]);
     expect(status.checklist.map((item) => item.kind)).toEqual([
@@ -1034,11 +1036,11 @@ describe("the hold marker is always released", () => {
     expect(existsSync(join(stateDir(), restoreStagingDir(id)))).toBe(false);
     // The scheduled task was applied, held, and waits for Go live; the channel
     // account named a staged config that never arrives.
-    expect(status.hold?.items).toEqual([{ kind: "scheduledTask", id: "task-1" }]);
+    expect(status.hold?.items).toEqual([{ kind: "scheduledTask", id: "task-1", name: "Morning summary" }]);
     expect(jobs.get("task-1")?.enabled).toBe(false);
 
     const live = await goLive(id, "operator", { startChannels: async () => {} }, at);
-    expect(live.enabled).toEqual([{ kind: "scheduledTask", id: "task-1" }]);
+    expect(live.enabled).toEqual([{ kind: "scheduledTask", id: "task-1", name: "Morning summary" }]);
     expect(jobs.get("task-1")?.enabled).toBe(true);
   });
 
@@ -1096,55 +1098,77 @@ describe("the hold marker is always released", () => {
   });
 
   it("refuses to cancel an import that still holds anything, until Go live", async () => {
-    const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void>>();
-    registerBackupGatewayMethods(
-      { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
-      { platformVersion: "test" },
-    );
-    const cancel = async (importId: string) => {
-      const respond = vi.fn();
-      await handlers.get("backup.import.cancel")!({ params: { importId }, respond, client: { connect: {} } });
-      return respond.mock.calls[0];
-    };
-    for (const status of ["applied", "needs_attention", "awaiting_restart"] as const) {
-      const id = heldImport(status);
-      const answer = await cancel(id);
-      expect(answer?.[0], status).toBe(false);
-      expect(answer?.[2]).toMatchObject({ code: "hold_unreleased" });
-      expect(getImport(id)?.status).toBe(status);
+    setProcessPlayerOneAuthServiceForTest({
+      getUserByDeviceId: (deviceId: string) =>
+        deviceId === "admin-browser"
+          ? { id: "admin-1", username: "admin", role: "admin", createdAt: "2026-01-01T00:00:00.000Z", isSeedUser: true }
+          : null,
+    } as unknown as PlayerOneAuthService);
+    try {
+      const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void>>();
+      registerBackupGatewayMethods(
+        { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
+        { platformVersion: "test" },
+      );
+      const adminClient = { connect: { scopes: ["operator.admin"], device: { id: "admin-browser" } } };
+      const cancel = async (importId: string) => {
+        const respond = vi.fn();
+        await handlers.get("backup.import.cancel")!({ params: { importId }, respond, client: adminClient });
+        return respond.mock.calls[0];
+      };
+      for (const status of ["applied", "needs_attention", "awaiting_restart"] as const) {
+        const id = heldImport(status);
+        const answer = await cancel(id);
+        expect(answer?.[0], status).toBe(false);
+        expect(answer?.[2]).toMatchObject({ code: "hold_unreleased" });
+        expect(getImport(id)?.status).toBe(status);
+      }
+      const id = heldImport("needs_attention");
+      await goLive(id, "operator", { startChannels: async () => {} }, at);
+      expect((await cancel(id))?.[0]).toBe(true);
+      expect(getImport(id)?.status).toBe("cancelled");
+    } finally {
+      setProcessPlayerOneAuthServiceForTest(undefined);
     }
-    const id = heldImport("needs_attention");
-    await goLive(id, "operator", { startChannels: async () => {} }, at);
-    expect((await cancel(id))?.[0]).toBe(true);
-    expect(getImport(id)?.status).toBe("cancelled");
   });
 
   it("refuses to cancel an applied import, which would undo nothing, and keeps it applied", async () => {
-    const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void>>();
-    registerBackupGatewayMethods(
-      { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
-      { platformVersion: "test" },
-    );
-    const cancel = async (importId: string) => {
-      const respond = vi.fn();
-      await handlers.get("backup.import.cancel")!({ params: { importId }, respond, client: { connect: {} } });
-      return respond.mock.calls[0];
-    };
-    // Applied and live: nothing holds it any more, and cancelling would put nothing back.
-    const live = heldImport("applied");
-    await goLive(live, "operator", { startChannels: async () => {} }, at);
-    // An applied restore that never held anything.
-    const plain = createImportRecord("operator").id;
-    updateImportStatus(plain, "applied");
-    for (const id of [live, plain]) {
-      const answer = await cancel(id);
-      expect(getImport(id)?.status).toBe("applied");
-      expect(answer?.[0]).toBe(false);
-      expect(answer?.[2]).toMatchObject({
-        code: "already_applied",
-        message: expect.stringMatching(/nothing to cancel/),
-      });
-      expect(listAudit(10, 0, { action: "import.cancel", targetId: id })).toEqual([]);
+    setProcessPlayerOneAuthServiceForTest({
+      getUserByDeviceId: (deviceId: string) =>
+        deviceId === "admin-browser"
+          ? { id: "admin-1", username: "admin", role: "admin", createdAt: "2026-01-01T00:00:00.000Z", isSeedUser: true }
+          : null,
+    } as unknown as PlayerOneAuthService);
+    try {
+      const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void>>();
+      registerBackupGatewayMethods(
+        { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
+        { platformVersion: "test" },
+      );
+      const adminClient = { connect: { scopes: ["operator.admin"], device: { id: "admin-browser" } } };
+      const cancel = async (importId: string) => {
+        const respond = vi.fn();
+        await handlers.get("backup.import.cancel")!({ params: { importId }, respond, client: adminClient });
+        return respond.mock.calls[0];
+      };
+      // Applied and live: nothing holds it any more, and cancelling would put nothing back.
+      const live = heldImport("applied");
+      await goLive(live, "operator", { startChannels: async () => {} }, at);
+      // An applied restore that never held anything.
+      const plain = createImportRecord("operator").id;
+      updateImportStatus(plain, "applied");
+      for (const id of [live, plain]) {
+        const answer = await cancel(id);
+        expect(getImport(id)?.status).toBe("applied");
+        expect(answer?.[0]).toBe(false);
+        expect(answer?.[2]).toMatchObject({
+          code: "already_applied",
+          message: expect.stringMatching(/nothing to cancel/),
+        });
+        expect(listAudit(10, 0, { action: "import.cancel", targetId: id })).toEqual([]);
+      }
+    } finally {
+      setProcessPlayerOneAuthServiceForTest(undefined);
     }
   });
 });
@@ -1979,22 +2003,48 @@ describe("discarding an import", () => {
     }
   });
 
-  it("names a token caller of backup.import.cancel by its declared client, labelled, never as a user", async () => {
-    const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void>>();
-    registerBackupGatewayMethods(
-      { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
-      { platformVersion: "test" },
-    );
-    const id = await previewed({ inUse: true });
-    const respond = vi.fn();
-    await handlers.get("backup.import.cancel")!({
-      params: { importId: id },
-      respond,
-      client: { connect: { client: { id: "player-one-control-ui" } } },
-    });
-    expect(respond.mock.calls[0]?.[0]).toBe(true);
-    const [row] = listAudit(10, 0, { action: "import.cancel", targetId: id });
-    expect(row?.actor).toBe("client:player-one-control-ui");
+  it("refuses an unsigned token caller on backup.import.cancel and audits a signed-in admin by user id", async () => {
+    setProcessPlayerOneAuthServiceForTest({
+      getUserByDeviceId: (deviceId: string) =>
+        deviceId === "admin-browser"
+          ? { id: "admin-1", username: "admin", role: "admin", createdAt: "2026-01-01T00:00:00.000Z", isSeedUser: true }
+          : null,
+    } as unknown as PlayerOneAuthService);
+    try {
+      const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void>>();
+      registerBackupGatewayMethods(
+        { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
+        { platformVersion: "test" },
+      );
+      const id = await previewed({ inUse: true });
+      const refused = vi.fn();
+      await handlers.get("backup.import.cancel")!({
+        params: { importId: id },
+        respond: refused,
+        client: { connect: { scopes: ["operator.admin"], client: { id: "player-one-control-ui" } } },
+      });
+      expect(refused.mock.calls[0]?.[0]).toBe(false);
+      expect(refused.mock.calls[0]?.[2]).toMatchObject({ code: "sign_in_required" });
+      expect(getImport(id)?.status).toBe("previewed");
+
+      const respond = vi.fn();
+      await handlers.get("backup.import.cancel")!({
+        params: { importId: id },
+        respond,
+        client: {
+          connect: {
+            scopes: ["operator.admin"],
+            device: { id: "admin-browser" },
+            client: { id: "player-one-control-ui" },
+          },
+        },
+      });
+      expect(respond.mock.calls[0]?.[0]).toBe(true);
+      const [row] = listAudit(10, 0, { action: "import.cancel", targetId: id });
+      expect(row?.actor).toBe("admin-1");
+    } finally {
+      setProcessPlayerOneAuthServiceForTest(undefined);
+    }
   });
 });
 
@@ -2032,13 +2082,33 @@ describe("leaving out chats by kind", () => {
       { platformVersion: VERSION },
     );
     const callItems = async (filter?: Record<string, unknown>) => {
-      const respond = vi.fn();
-      await handlers.get("backup.import.items")!({ params: { importId: id, ...(filter ? { filter } : {}) }, respond });
-      expect(respond.mock.calls[0]?.[0]).toBe(true);
-      return respond.mock.calls[0]?.[1] as {
-        items: Array<{ type: string; id: string; chatKind?: string }>;
-        total: number;
-      };
+      setProcessPlayerOneAuthServiceForTest({
+        getUserByDeviceId: (deviceId: string) =>
+          deviceId === "admin-browser"
+            ? {
+                id: "admin-1",
+                username: "admin",
+                role: "admin",
+                createdAt: "2026-01-01T00:00:00.000Z",
+                isSeedUser: true,
+              }
+            : null,
+      } as unknown as PlayerOneAuthService);
+      try {
+        const respond = vi.fn();
+        await handlers.get("backup.import.items")!({
+          params: { importId: id, ...(filter ? { filter } : {}) },
+          respond,
+          client: { connect: { scopes: ["operator.admin"], device: { id: "admin-browser" } } },
+        });
+        expect(respond.mock.calls[0]?.[0]).toBe(true);
+        return respond.mock.calls[0]?.[1] as {
+          items: Array<{ type: string; id: string; chatKind?: string }>;
+          total: number;
+        };
+      } finally {
+        setProcessPlayerOneAuthServiceForTest(undefined);
+      }
     };
 
     const all = await callItems();

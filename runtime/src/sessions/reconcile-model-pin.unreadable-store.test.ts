@@ -27,7 +27,7 @@ function makeVirtualCred(): VirtualAccountCredential {
     provider: "anthropic",
     key: "test-router-client-key", // secret-scan-ok: inert fixture
     accountKind: "subscription",
-    servedModels: ["claude-opus-5-5"],
+    servedModels: ["claude-opus-5-6"],
     servedKinds: ["chat"],
     display: { plan: "max", status: "active" },
     via: {
@@ -97,14 +97,14 @@ describe("reconcileSessionModelPin keeps :via: pins when auth-profiles.json is u
       name: "inline modelOverride@:via: pin",
       entryFields: {
         providerOverride: "anthropic",
-        modelOverride: "claude-opus-5-5@anthropic:via:cliproxy:a1",
+        modelOverride: "claude-opus-5-6@anthropic:via:cliproxy:a1",
       },
     },
     {
       name: "plain modelOverride with user authProfileOverride :via: pin",
       entryFields: {
         providerOverride: "anthropic",
-        modelOverride: "claude-opus-5-5",
+        modelOverride: "claude-opus-5-6",
         authProfileOverride: "anthropic:via:cliproxy:a1",
         authProfileOverrideSource: "user",
       },

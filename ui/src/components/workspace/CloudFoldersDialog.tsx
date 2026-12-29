@@ -369,7 +369,7 @@ export default function CloudFoldersDialog({
   const renderCreateRow = (parentPath: string, depth: number) => (
     <div
       key={`create:${parentPath}`}
-      className="flex items-center gap-2 px-3 py-1.5 border-b border-border last:border-b-0 bg-accent/30"
+      className="flex items-center gap-2 px-3 py-1.5 border-b border-[hsl(var(--divider))] last:border-b-0 bg-accent/30"
       style={{ paddingLeft: `${12 + depth * 18}px` }}
     >
       <FolderPlus className="h-3.5 w-3.5 shrink-0 text-warning" />
@@ -403,7 +403,7 @@ export default function CloudFoldersDialog({
     const rows: JSX.Element[] = [
       <div
         key={path || "<root>"}
-        className="group flex items-center gap-2 px-3 py-1.5 text-xs border-b border-border last:border-b-0 hover:bg-accent/50 transition-colors"
+        className="group flex items-center gap-2 px-3 py-1.5 text-xs border-b border-[hsl(var(--divider))] last:border-b-0 hover:bg-accent/50 transition-colors"
         style={{ paddingLeft: `${12 + depth * 18}px` }}
       >
         <button
@@ -461,7 +461,7 @@ export default function CloudFoldersDialog({
         rows.push(
           <div
             key={`${path}:loading`}
-            className="flex items-center gap-2 px-3 py-1.5 text-xs text-muted-foreground border-b border-border last:border-b-0"
+            className="flex items-center gap-2 px-3 py-1.5 text-xs text-muted-foreground border-b border-[hsl(var(--divider))] last:border-b-0"
             style={{ paddingLeft: `${30 + depth * 18}px` }}
           >
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -472,7 +472,7 @@ export default function CloudFoldersDialog({
         rows.push(
           <div
             key={`${path}:error`}
-            className="px-3 py-1.5 text-xs text-destructive border-b border-border last:border-b-0"
+            className="px-3 py-1.5 text-xs text-destructive border-b border-[hsl(var(--divider))] last:border-b-0"
             style={{ paddingLeft: `${30 + depth * 18}px` }}
           >
             {node.error}
@@ -485,7 +485,7 @@ export default function CloudFoldersDialog({
           rows.push(
             <div
               key={`${path}:empty`}
-              className="px-3 py-1.5 text-[11px] text-muted-foreground border-b border-border last:border-b-0"
+              className="px-3 py-1.5 text-[11px] text-muted-foreground border-b border-[hsl(var(--divider))] last:border-b-0"
               style={{ paddingLeft: `${30 + depth * 18}px` }}
             >
               No sub-folders.
@@ -582,7 +582,7 @@ export default function CloudFoldersDialog({
                     placeholder="Search sites (Enter)"
                     className="w-full h-7 rounded-lg border border-border bg-background px-2 text-xs text-foreground placeholder:text-muted-foreground outline-none"
                   />
-                  <div className="rounded-lg border border-border overflow-hidden max-h-36 overflow-y-auto">
+                  <div className="border-y border-[hsl(var(--divider))] max-h-36 overflow-y-auto">
                     {spLoading ? (
                       <div className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
                         <Loader2 className="h-3.5 w-3.5 animate-spin" /> Searching sites...
@@ -595,7 +595,7 @@ export default function CloudFoldersDialog({
                       (spSites ?? []).map((site) => (
                         <div
                           key={site.id}
-                          className="flex items-center gap-2 px-3 py-1.5 text-xs border-b border-border last:border-b-0 hover:bg-accent/50 transition-colors"
+                          className="flex items-center gap-2 px-3 py-1.5 text-xs border-b border-[hsl(var(--divider))] last:border-b-0 hover:bg-accent/50 transition-colors"
                         >
                           <Globe className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                           <div className="flex-1 min-w-0">
@@ -633,7 +633,7 @@ export default function CloudFoldersDialog({
                   </span>
                 )}
               </div>
-              <div className="mt-1 rounded-xl border border-border bg-background overflow-hidden max-h-72 overflow-y-auto">
+              <div className="mt-1 border-y border-[hsl(var(--divider))] max-h-72 overflow-y-auto">
                 {renderNode("", "Entire drive", 0)}
               </div>
             </div>
@@ -671,11 +671,11 @@ export default function CloudFoldersDialog({
             )}
 
             {results && (
-              <div className="rounded-xl border border-border bg-background overflow-hidden max-h-40 overflow-y-auto">
+              <div className="border-y border-[hsl(var(--divider))] max-h-40 overflow-y-auto">
                 {results.map((r) => (
                   <div
                     key={r.path || "<root>"}
-                    className="px-3 py-1.5 text-xs border-b border-border last:border-b-0"
+                    className="px-3 py-1.5 text-xs border-b border-[hsl(var(--divider))] last:border-b-0"
                   >
                     <div className="flex items-center gap-2">
                       {r.ok ? (
@@ -687,7 +687,7 @@ export default function CloudFoldersDialog({
                     </div>
                     {r.message && <div className="mt-0.5 pl-5 text-destructive">{r.message}</div>}
                     {r.warnings?.map((w) => (
-                      <div key={w} className="mt-0.5 pl-5 text-[hsl(var(--status-warn))]">{w}</div>
+                      <div key={w} className="mt-0.5 pl-5 text-[hsl(var(--tone-warning-fg))]">{w}</div>
                     ))}
                   </div>
                 ))}

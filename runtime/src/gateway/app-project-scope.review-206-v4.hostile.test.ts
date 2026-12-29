@@ -108,8 +108,14 @@ describe("#206 v4, P3 1 closed: the lineage keys the team-tree scrub drops are r
 });
 
 describe("#206 v4, P3 1 closed: the keys a catalogue row or a journal entry names beside its own", () => {
-  it("session_index.get, .list, .search and journal.query cut another project's key from a kept row", () => {
-    for (const method of ["session_index.get", "session_index.list", "session_index.search", "journal.query"]) {
+  it("session_index.get, .list, .search, journal.query and journal.board cut another project's key from a kept row", () => {
+    for (const method of [
+      "session_index.get",
+      "session_index.list",
+      "session_index.search",
+      "journal.query",
+      "journal.board",
+    ]) {
       const declared = projectScopeOf(method);
       expect(declared?.scope === "project" ? declared.rows : undefined, method).toBe("keys");
     }
@@ -119,5 +125,13 @@ describe("#206 v4, P3 1 closed: the keys a catalogue row or a journal entry name
     });
     const entries = { entries: [{ sessionKey: A_KEY, managerKey: B_ROOT, rootKey: B_ROOT, arc: "arc-1", note: "n" }] };
     expect(JSON.stringify(filterAppRows("keys", entries, PROJECT_A, rowsLookup))).not.toContain("b-root");
+    const board = {
+      open: [{ sessionKey: B_ROOT, taskId: "t-1", note: "open" }],
+      doneToday: [{ sessionKey: B_ROOT, taskId: "t-2", note: "done" }],
+    };
+    expect(filterAppRows("keys", board, PROJECT_A, rowsLookup)).toEqual({
+      open: [{ sessionKey: null, taskId: "t-1", note: "open" }],
+      doneToday: [{ sessionKey: null, taskId: "t-2", note: "done" }],
+    });
   });
 });

@@ -36,6 +36,15 @@
 
     /* What is settled, newest first, and what is filed and not decided yet */
     var note = h("p", { class: "quiet rc-note", role: "status", hidden: true });
+    var retryBtn = h("button", { type: "button", class: "btn btn-outline btn-sm rc-retry", hidden: true }, "Try again");
+    var noteRow = h("div", { class: "rc-note-row", hidden: true }, note, retryBtn);
+    retryBtn.addEventListener("click", function () {
+      asked = true;
+      undecided.read(true);
+      settled.read(true);
+      journal.read(true);
+      draw(true);
+    });
     var settledCount = h("span", { class: "rc-n tnum" });
     var openCount = h("span", { class: "rc-n tnum" });
     var settledList = h("ul", { class: "rc-list", "aria-labelledby": "dc-h-settled" });
@@ -158,7 +167,7 @@
       },
       keyOf,
     );
-    var el = h("section", { class: "rc-page rc-decisions" }, note, h("div", { class: "rc-held" }, hold.pill, box), empty);
+    var el = h("section", { class: "rc-page rc-decisions" }, noteRow, h("div", { class: "rc-held" }, hold.pill, box), empty);
     // The feed answers plain newest first (`order`), the open apart from the settled (`open`), each decision stamped
     // (A-1126-12). The questions are few and read whole; the settled are read 24 at a time, the tab's repo alone on a
     // repo's tab, and "N more" reads the next 24. The feed's own order (the asking arc's first) hid every other
@@ -173,7 +182,7 @@
     var asked = false;
     function settledRead() {
       var now = asked;
-      asked = false;
+      if (settled.state().phase !== "reading") asked = false;
       draw(now);
     }
     var settled = window.ArcLiveRecordsRead.reader(ctx, "decision", isShown, settledRead, {
@@ -206,31 +215,35 @@
     var MISSING_WHY = { not_found: "its repo was not found", protected_path: "its repo is in a protected folder", search_incomplete: "the search for its repo stopped short" };
 
     function drawNote() {
-      var words = records.noteOf(settled.state(), "decision");
+      var st = settled.state();
+      var words = records.noteOf(st, "decision");
       if (words === records.FEED_LATER) words += " " + FILED_WHERE;
       // A record repo that could not be read, while the others were: one plain line each.
-      var missing = settled.state().phase === "ok" ? settled.state().missing || [] : [];
+      var missing = st.phase === "ok" ? st.missing || [] : [];
       missing.forEach(function (m) {
         words += (words ? " " : "") + "The " + m.name + " decisions are not shown: " + (MISSING_WHY[m.code] || "they could not be read") + ".";
       });
       if (note.textContent !== words) note.textContent = words;
       note.hidden = !words;
+      retryBtn.hidden = !records.canRetry(st);
+      noteRow.hidden = note.hidden && retryBtn.hidden;
     }
 
     function draw(now) {
       drawNote();
       if (!last) return;
-      var entries = journal.state().phase === "ok" ? journal.state().entries : last.entries;
-      var phase = settled.state().phase;
-      // While the filed decisions are being read, no row shows: the journal's stood in for those seconds and were then
-      // swapped for the files, a flash and a shift (A-1125-66). The loading line says what is happening; the journal's
-      // show only once the feed has answered that it is refused or not there.
-      if (phase === "none" || phase === "reading") {
+      var jst = journal.state();
+      var entries = jst.phase === "ok" || jst.kept ? jst.entries : last.entries;
+      var st = settled.state();
+      var phase = st.phase;
+      var live = Array.isArray(st.items);
+      // While the first read (or a switched repo tab) is reading or failed, show no rows: the loading or failure line
+      // (with Try again) says what happened; kept rows of the same scope stay on screen across re-read failures/retries.
+      if (!live && (phase === "none" || phase === "reading" || records.canRetry(st))) {
         hold.update([], true);
         return;
       }
-      var live = phase === "ok";
-      var read = live ? settled.state() : null;
+      var read = live ? st : null;
       if (read) {
         read.items.forEach(function (r) {
           if (r.source) names.set(r.source.repo, r.source.name);
@@ -238,7 +251,8 @@
         if (!sourceTab) allTotals = read.totals || {};
       }
       // The open ones once their own read has answered; until then, none rather than a guess.
-      var notYet = live && undecided.state().phase === "ok" ? undecided.state().items : [];
+      var ust = undecided.state();
+      var notYet = live && Array.isArray(ust.items) ? ust.items : [];
       notYet.forEach(function (r) {
         if (r.source) names.set(r.source.repo, r.source.name);
       });
@@ -253,7 +267,7 @@
         byId.set(row.id, row);
       });
       var tabs = tabsOf(applied);
-      if (!tabs.some(function (t) { return t.repo === sourceTab; })) sourceTab = "";
+      if (tabs.length && !tabs.some(function (t) { return t.repo === sourceTab; })) sourceTab = "";
       drawTabs(tabs);
       // The rows of the tab chosen; a decision from the journal is filed nowhere, so it shows under All alone.
       var inTab = sourceTab
@@ -270,7 +284,8 @@
       done.sort(records.newestFirst);
       open.sort(records.newestFirst);
       // How many are settled in the tab shown, as the feed counts them; the journal's stand-ins count themselves.
-      var counted = settled.state().phase === "ok" && typeof settled.state().total === "number" ? settled.state().total : null;
+      var st = settled.state();
+      var counted = Array.isArray(st.items) && typeof st.total === "number" ? st.total : null;
       settledTotal = counted === null ? done.length : Math.max(counted, done.length);
       settledCount.textContent = String(settledTotal);
       openCount.textContent = String(open.length);
@@ -290,8 +305,9 @@
       });
       if (wanted) settleWanted(done);
       var words = "";
-      var feed = settled.state().phase;
-      if ((feed === "refused" || feed === "unavailable") && !applied.length) words = "No decision in the journal's last " + window.ArcLiveRecordsRead.JOURNAL_DAYS + " days.";
+      var st = settled.state();
+      var feed = st.phase;
+      if ((feed === "refused" || (feed === "unavailable" && !records.canRetry(st))) && !applied.length) words = "No decision in the journal's last " + window.ArcLiveRecordsRead.JOURNAL_DAYS + " days.";
       else if (feed === "ok" && !applied.length) words = "No decisions filed yet.";
       else if (feed === "ok" && !done.length) words = "Nothing filed is settled yet.";
       empty.textContent = words;
@@ -406,6 +422,14 @@
       draw();
     }
 
+    function onProjectChange() {
+      last = null;
+      root = null;
+      undecided.forArc(null);
+      settled.forArc(null);
+      journal.forArc(null);
+    }
+
     function shown() {
       if (!last) return;
       undecided.read(true);
@@ -414,7 +438,7 @@
       draw();
     }
 
-    return { el: el, update: update, shown: shown, showDecision: showDecision };
+    return { el: el, update: update, onProjectChange: onProjectChange, shown: shown, showDecision: showDecision };
   }
 
   window.ArcLiveDecisions = Object.freeze({ mount: mount });

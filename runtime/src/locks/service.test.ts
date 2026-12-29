@@ -13,7 +13,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SessionInputTargetNotFoundError, type DeliverSessionInputParams } from "../agents/session-input/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { setLockServiceDepsForTests } from "./service-state.js";
-import { breakLock, claimLock, leaveLockQueues, lockStatus, releaseLock, releaseLocksOfSessions } from "./service.js";
+import {
+  breakLock,
+  claimLock,
+  leaveLockQueues,
+  lockStatus,
+  releaseLock,
+  releaseLocksOfSessions,
+  updateSharedLockSeats,
+} from "./service.js";
 import { listEndedLockRows } from "./store.js";
 import { lockTimerArmedFor, runLockTick, startLockService, stopLockService } from "./sweeper.js";
 import type { LockHolder } from "./types.js";
@@ -237,6 +245,26 @@ describe("shared seats", () => {
         (await claimLock(holder(name), claim({ resource: "machine:box", kind: "shared" }), { queue: false })).status,
       ).toBe("held");
     }
+  });
+
+  it("updating stated seats on matching shared claims promotes queued waiters immediately", async () => {
+    const seat = { resource: "machine:box", kind: "shared", seats: 1 };
+    await claimLock(holder("a"), claim(seat), { queue: false });
+    expect((await claimLock(holder("b"), claim(seat), { queue: true })).status).toBe("queued");
+    expect((await claimLock(holder("c"), claim(seat), { queue: true })).status).toBe("queued");
+
+    const changed = await updateSharedLockSeats({
+      resource: "machine:box",
+      seats: 2,
+      match: (row) => row.agentId === "main",
+    });
+    expect(changed).toBeGreaterThan(0);
+    expect((await lockStatus("machine:box")).map((e) => [e.sessionKey, e.state, e.seats])).toEqual([
+      ["agent:main:a", "held", 2],
+      ["agent:main:b", "held", 2],
+      ["agent:main:c", "waiting", 2],
+    ]);
+    expect(events()).toEqual([["agent:main:b", "granted", "interrupt"]]);
   });
 });
 

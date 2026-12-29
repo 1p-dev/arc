@@ -14,12 +14,17 @@
 // neither page lists Kimi K3, the first DeepSeek V4.1 Flash or Nemotron 3 Super any more. Their rows stay for now, so
 // saved choices of them stay as they are; whether Synthetic still answers them is unchecked (that needs a key).
 //
-// BILLING: one surface, two ways to pay (https://synthetic.new/pricing, "Synthetic can use either subscription or
-// usage-based pricing"). Usage-based accounts pay per token at the rows' prices ("All models are pay-per-token").
-// A Subscription Pack ($30 a month, up to five packs, each with its own rate limit) covers every always-on model:
-// "all always-on models are included for one flat monthly price. No per-token billing". Every row here is always-on.
-// So each row carries its per-token price, and `account.accountPlan` lets the operator mark an account as on a pack
+// BILLING: one surface, two ways to pay, read on 2026-12-24. Usage-based accounts pay per token at the rows' prices;
+// a subscription has "their rate limit deducted at the subscription discounted rate"
+// (https://synthetic.new/pricing/models). The plans are Go, Standard, Big and Bigger, at $9, $30, $90 and $300 a month
+// (https://synthetic.new/pricing). Each has a weekly credit limit that refills a little at a time
+// (https://synthetic.new/rate-limits), and always-on models "are included in all subscriptions"
+// (https://dev.synthetic.new/docs/api/models). Past the limit every plan "Allows extra usage at API pricing", and "You
+// can always buy more tokens at usage-based pricing rates" (https://synthetic.new/pricing). No public page says whether
+// extra usage has to be turned on first.
+// So each row carries its per-token price, and `account.accountPlan` lets the operator mark an account as on a plan
 // when connecting it, which prices that account's turns at zero (operator ruling on the billing caveats, 2026-09-24).
+// Extra usage past the plan's credits is therefore not in that figure.
 // Synthetic lists no cache-write price, so cacheWrite is 0.
 //
 // PRIVACY (https://synthetic.new/policies/privacy, effective 1 January 2026): "We do not store model prompts or
@@ -64,13 +69,13 @@
     "modelsEndpoint": { "url": "https://api.synthetic.new/openai/v1/models", "auth": "none" },
   },
   "account": {
-    "billingNote": "Billed per token at the listed rates, unless the account has a Subscription Pack, which covers every model here for a flat monthly price within its rate limits. Mark the account as on a plan when you connect it if it has a pack.",
+    "billingNote": "Billed per token at the listed rates, unless the account has a Synthetic subscription (Go, Standard, Big or Bigger). A subscription covers usage within its weekly credits. Past them, Synthetic allows extra usage, billed at the per-token rates. Mark the account as on a plan when you connect it if it has a subscription.",
     "accountPlan": true,
   },
   // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
   // together).
-  // No `overage`: https://synthetic.new/pricing and https://synthetic.new/rate-limits (read 2026-09-25)
-  // do not say what happens past a Subscription Pack's limits.
+  // No `overage`: every plan allows extra usage at API pricing (above), but no public page says whether the account has
+  // to turn it on first.
   "billing": { "perToken": true, "plan": true },
   // Where this provider's speeds come from (dev-skills/models-runbook, "Speed"); a row that differs says so
   // in its `grades.speedBasis`.
@@ -209,7 +214,7 @@
         "note": "Effort is reasoning_effort low, medium or xhigh. Synthetic documents no default; Player One starts at medium.",
       },
       "tagline": "Small Qwen for coding and vision, on Synthetic",
-      "description": "Qwen 3.8 27B on Synthetic: a small, fast Qwen model with vision, capable at coding, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.45/$2.20 per 1M tokens, $0.09 cache reads.",
+      "description": "Qwen 3.8 27B on Synthetic: a small, fast Qwen model with vision, capable at coding, served with a 256K-token context and 64K output. $0.45/$2.20 per 1M tokens, $0.09 cache reads.",
     },
     // The small GLM, in the 30B class; a limited agentic driver, text only. No default effort is documented for it,
     // so it starts at the platform floor, medium, the middle of its ladder.
@@ -240,7 +245,7 @@
         "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at medium.",
       },
       "tagline": "Small, fast GLM, on Synthetic",
-      "description": "GLM-4.7 Flash on Synthetic: the smaller, faster sibling of GLM-4.7, text only, balancing speed and quality, served with a 192K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.10/$0.50 per 1M tokens, $0.02 cache reads.",
+      "description": "GLM-4.7 Flash on Synthetic: the smaller, faster sibling of GLM-4.7, text only, balancing speed and quality, served with a 192K-token context and 64K output. It uses up a subscription's weekly credits more slowly than most models Synthetic lists. $0.10/$0.50 per 1M tokens, $0.02 cache reads.",
     },
     // OpenAI's largest open-weight model, text only; a limited agentic driver here. The same id was in Player One's old
     // list, so its pins stay as they are. No default effort is documented on Synthetic, so it starts at the platform
@@ -304,7 +309,7 @@
       // Nemotron 3 Super's public release, as nvidia.jsonc records it.
       "releasedAt": "2026-03-11",
       "tagline": "NVIDIA's fast 120B model for coding agents, on Synthetic",
-      "description": "Synthetic no longer lists this model. Nemotron 3 Super 120B on Synthetic: NVIDIA's 120B mixture-of-experts model with 12B active, fast and good with coding agents, text only, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.30/$1 per 1M tokens, $0.06 cache reads.",
+      "description": "Synthetic no longer lists this model. Nemotron 3 Super 120B on Synthetic: NVIDIA's 120B mixture-of-experts model with 12B active, fast and good with coding agents, text only, served with a 256K-token context and 64K output. $0.30/$1 per 1M tokens, $0.06 cache reads.",
     },
     // Synthetic's largest model and its own "large vision" pick (the syn:large:vision alias names it). Added on 2026-12-24
     // beside Kimi K3. `manualOnly`, as the DeepSeek 12/14 row below is, so it runs only where somebody names it: Auto would

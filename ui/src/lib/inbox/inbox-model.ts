@@ -48,6 +48,8 @@ export type InboxRequest = {
   replyTurnAt?: string | number | null;
   agentRepliedAt?: string | number | null;
   conversationState?: string | null;
+  /** Earliest scheduled retry time while Arc still retries an outage/cooldown wait (keeps state "answering"). */
+  nextAttemptAt?: string | number | null;
   /** The server's mark (`toRequest` in the runtime's registry): revised in place and not yet read. */
   updated?: boolean | null;
   /** The stored column's name, as older shapes and some readers carry it. */
@@ -78,8 +80,8 @@ export type InboxRequest = {
 
 export type InboxUrgency = "urgent" | "normal" | "low";
 export type InboxPriority = "high" | "normal" | "low";
-export type ConversationState = "" | "replied" | "no_reply" | "answering";
-export type WaitingState = "info" | "updated" | "replied" | "answering" | "no_reply" | "waiting";
+export type ConversationState = "" | "replied" | "no_reply" | "answering" | "not_delivered";
+export type WaitingState = "info" | "updated" | "replied" | "answering" | "no_reply" | "not_delivered" | "waiting";
 export type HistoryOutcomeKind =
   | "answered"
   | "approved"
@@ -350,6 +352,8 @@ export function normalizePriority(req: Req, urgency: string, isInfo: boolean): I
 /** Compute live conversation state for a waiting entry, advancing answering -> no_reply on the 10-min mark. */
 export function conversationStateOf(req: Req, now?: number): ConversationState {
   if (!req) return "";
+  if (req.conversationState === "not_delivered") return "not_delivered";
+  if (req.conversationState === "answering" && parseMs(req.nextAttemptAt) !== null) return "answering";
   const replyTurnMs = parseMs(req.replyTurnAt);
   const agentRepliedMs = parseMs(req.agentRepliedAt);
   if (replyTurnMs !== null) {
@@ -374,9 +378,10 @@ export function isUpdatedEntry(req: Pick<InboxRequest, "updated" | "updatedMark"
  *   "info" | "updated" | "replied" | "answering" | "no_reply" | "waiting"
  */
 export function waitingStateOf(req: Req, now?: number): WaitingState {
+  const conv = conversationStateOf(req, now);
+  if (conv === "not_delivered") return "not_delivered";
   if (isInfoEntry(req)) return "info";
   if (isUpdatedEntry(req)) return "updated";
-  const conv = conversationStateOf(req, now);
   if (conv) return conv;
   return "waiting";
 }
@@ -387,11 +392,12 @@ export const STATE_LABELS: Readonly<Record<WaitingState, string>> = Object.freez
   updated: "Updated",
   answering: "Answering",
   no_reply: "No reply yet",
+  not_delivered: "Reply not sent",
   info: "Info",
 });
 
 function isUnreadState(state: WaitingState): boolean {
-  return state === "waiting" || state === "replied" || state === "updated";
+  return state === "waiting" || state === "replied" || state === "updated" || state === "not_delivered";
 }
 
 /** Unread flag: follows server `req.unread` when present, falling back to state only when absent. */

@@ -39,6 +39,7 @@ import { HELD_WORD_MS, REVEAL_DEFAULT_FRAME_MS, nextRevealLength, wholeWordsLeng
 import { isStopCommandAnswer } from "@/lib/stop-command-answer";
 import { isStopCommandText } from "@/lib/stop-command-text";
 import { stillJoining, useJoiningQueueRows, withJoiningRows } from "@/hooks/useJoiningQueueRows";
+import { useStoppedReplies } from "@/hooks/useStoppedReplies";
 import { useGateway } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
 import type { ResponseFrame } from "@/gateway/types";
@@ -61,7 +62,6 @@ import type {
 import {
   classifyHiddenSyntheticInput,
   mapRawChatMessages,
-  isExecResumeEntry,
 } from "@/lib/message-converter";
 import type { TransformAssistantText } from "@/components/assistant-ui/AgentRuntimeProvider";
 import type { LiveCompaction } from "@/lib/compaction-episode";
@@ -84,6 +84,8 @@ import { chatDebug } from "@/lib/chat-debug";
 import { closeStreamText, isLateFrameOfClosedMessage, type ClosedStreamText } from "@/lib/late-stream-frame";
 import { isOverlayDurable, isOverlayEmpty, type LiveOverlay } from "@/lib/overlay-durable";
 import { findForeignInterruption } from "@/lib/interruption-row";
+import { mergeLiveReply } from "@/lib/live-reply-merge";
+import { captureStoppedReply, drawStoppedReplies, indexBelowStoppedReply, type StoppedReply } from "@/lib/stopped-replies";
 import {
   classifyPostEndActivity,
   STALE_POST_END_ACTIVITY_MS,
@@ -196,6 +198,8 @@ export interface UseChatSyncOptions {
   pollIntervalMs?: number;
   /** Agent ID for the runtime request. */
   agentId?: string;
+  /** Whose workspace a recording is uploaded to, when not `agentId`'s: an agent on another instance has none here. */
+  uploadAgentId?: string;
   /**
    * This chat's agent runs on another instance (`isRemoteAgent`, asked by the
    * caller). Its messages go through `chat.send`, which owns that branch in the
@@ -275,6 +279,8 @@ interface OptimisticIdleSend {
   previewAfterMessageId?: string;
   previewStartsTimeline?: boolean;
   previewAnchorPending?: boolean;
+  /** The stopped reply it was sent after, whose rows can still land: it goes under them. */
+  previewBelowStopped?: StoppedReply;
   /** The queue row the server will list for this send, as it will list it (state `queued`). */
   queueItem?: ServerComposerQueueItem;
 }
@@ -295,6 +301,8 @@ export type QueuedChatMessagePreview = {
   attachmentAtFault?: true;
   /** It can't join the running reply: it goes as a turn of its own once that ends. */
   ownTurn?: true;
+  /** Beside `ownTurn`: this message's own reply has started, so the running reply is its own. */
+  ownTurnStarted?: true;
   /** The server still owns a cancellable queued or preprocessing delivery. */
   cancellable?: boolean;
   /** True while the server allows editing this item before delivery starts. */
@@ -329,7 +337,17 @@ function queuedChatMessagePreviewOf(item: ServerComposerQueueItem): QueuedChatMe
   }
   const extracted = item.text ? extractAttachmentManifest(item.text) : { text: "", attachments: [] };
   const previewText = item.displayText ?? extracted.text;
-  const previewAttachments = item.attachments?.length ? item.attachments : extracted.attachments;
+  const seenRefs = new Set(
+    (item.attachments ?? [])
+      .filter((att) => att.workspaceId && att.path)
+      .map((att) => `${att.workspaceId}:${att.path}`),
+  );
+  const previewAttachments = [
+    ...(item.attachments ?? []),
+    ...extracted.attachments.filter(
+      (att) => !(att.workspaceId && att.path && seenRefs.has(`${att.workspaceId}:${att.path}`)),
+    ),
+  ];
   const preview = buildOptimisticUserMessage(item.idempotencyKey, previewText, previewAttachments);
   const editText = extracted.text || previewText;
   const deliveryIssue = item.deliveryIssue;
@@ -343,6 +361,7 @@ function queuedChatMessagePreviewOf(item: ServerComposerQueueItem): QueuedChatMe
     deliveryIssue,
     ...(item.attachmentAtFault ? { attachmentAtFault: true as const } : {}),
     ...(item.ownTurn ? { ownTurn: true as const } : {}),
+    ...(item.ownTurnStarted ? { ownTurnStarted: true as const } : {}),
     cancellable: item.cancellable,
     editable: item.editable,
     ...(item.agentRead || item.state === "read" ? { agentRead: true } : {}),
@@ -439,12 +458,21 @@ export interface CooldownWaitInfo {
   account?: string;
   /** Number of queued inputs waiting on the session. */
   queuedCount: number;
+  outage?: true;
+  hideSwitchModel?: true;
+  formatClock?: (until: number) => string;
+  onRunNow?: () => void;
 }
 
 export interface UseChatSyncResult {
   messages: RawChatMessage[];
   queuedMessages: QueuedChatMessagePreview[];
   queuedCount: number;
+  /**
+   * Joining queue rows whose durable bubble has landed in `serverMessages` and is waiting for `@assistant-ui/store`
+   * to publish it to `ThreadMessageList`. Empty outside that brief hand-off window.
+   */
+  awaitingBubbleItems?: QueuedChatMessagePreview[];
   isRunning: boolean;
   /**
    * A compaction is in flight for this session RIGHT NOW.
@@ -544,6 +572,8 @@ export interface UseChatSyncResult {
   }) => void;
   /** How the chat's own accounts bill, per provider (chat.activity); empty when not known. */
   sessionAccountBilling: SessionAccountBilling[];
+  /** True once this session's own settings have been read from the server without `settingsUnknown` or `damagedChat`. */
+  sessionSettingsRead: boolean;
   /** True when older history exists before the oldest currently-loaded message. */
   hasMoreOlder: boolean;
   /** Fetch and prepend the next older page via chat.history.page. Resolves to
@@ -578,7 +608,7 @@ export interface UseChatSyncResult {
   startEditingQueued: (id: string) => void;
   stopEditingQueued: () => void;
   pauseQueue: () => void;
-  resumeQueue: () => void;
+  resumeQueue: (id?: string) => void;
   cancelRun: () => Promise<void>;
 }
 
@@ -608,6 +638,7 @@ export type EntryWindowResult =
  * empty chat, as fast as whatever asked for the reset. One constant makes the
  * repeat a genuine no-op and leaves the first, real clear exactly as it was. */
 const NO_MESSAGES: RawChatMessage[] = [];
+const EMPTY_QUEUED_PREVIEWS: QueuedChatMessagePreview[] = [];
 
 // Backstop heartbeat interval. Targeted WebSocket events carry durable message
 // bodies, while the session-index feed signals structural mutations. Reconnects
@@ -1016,6 +1047,7 @@ function normalizeCooldownWait(raw: unknown): CooldownWaitInfo | null {
     until,
     ...(account ? { account } : {}),
     queuedCount,
+    ...(data.outage === true ? { outage: true as const } : {}),
   };
 }
 
@@ -1982,15 +2014,19 @@ function mergeOptimisticTimelinePreviews(
     if (durableEchoExists) continue;
 
     if (next === current) next = [...current];
+    const insertPreview = (at: number) => {
+      const stopped = pending.previewBelowStopped;
+      next.splice(stopped ? indexBelowStoppedReply(next, at, stopped) : at, 0, preview);
+    };
     const predecessorIndex = pending.previewAfterMessageId
       ? next.findIndex((message) => message.messageId === pending.previewAfterMessageId)
       : -1;
     if (predecessorIndex >= 0) {
-      next.splice(predecessorIndex + 1, 0, preview);
+      insertPreview(predecessorIndex + 1);
       continue;
     }
     if (pending.previewStartsTimeline) {
-      next.unshift(preview);
+      insertPreview(0);
       continue;
     }
     const previewAfterSeq = pending.previewAfterSeq;
@@ -2002,7 +2038,7 @@ function mergeOptimisticTimelinePreviews(
       const seq = maxTranscriptSeq(message);
       return seq != null && seq > previewAfterSeq;
     });
-    if (insertAt >= 0) next.splice(insertAt, 0, preview);
+    if (insertAt >= 0) insertPreview(insertAt);
     else next.push(preview);
   }
   return next;
@@ -2515,6 +2551,20 @@ function buildOptimisticUserContent(
             data: att.content,
           },
         } as ChatContentBlock);
+      } else if ((att.workspaceId && att.path) || att.fileName) {
+        // Paperclip pictures travel in the text's manifest with no inline bytes
+        // or signed URL (useComposerAttachmentUpload); keep the metadata block
+        // so queue previews count them while convertUserContentBlocks still
+        // drops data-less images instead of drawing a broken <img>.
+        blocks.push({
+          type: "image",
+          fileName: att.fileName,
+          mimeType: att.mimeType,
+          size: att.size,
+          workspaceId: att.workspaceId,
+          path: att.path,
+          origin: att.origin,
+        } as ChatContentBlock);
       }
       continue;
     }
@@ -2576,6 +2626,19 @@ function buildOptimisticUserContent(
         type: "file",
         source: { type: "url", url: att.url },
         url: att.url,
+        fileName: att.fileName,
+        mimeType: att.mimeType,
+        size: att.size,
+        workspaceId: att.workspaceId,
+        path: att.path,
+      } as ChatContentBlock);
+    } else if ((att.workspaceId && att.path) || att.fileName || att.content) {
+      // Ordinary files carried via the <chat-attachments> manifest have a
+      // workspace reference and name rather than a signed URL; keep the file
+      // block so waiting-message previews count them and an optimistic bubble
+      // can reserve the workspace file card.
+      blocks.push({
+        type: "file",
         fileName: att.fileName,
         mimeType: att.mimeType,
         size: att.size,
@@ -2939,6 +3002,7 @@ export function useChatSync(
   // The chat whose settings are on screen, so a read that cannot say what they
   // are keeps only this chat's, never another's.
   const settingsKeyRef = useRef<string | null>(null);
+  const [sessionSettingsKey, setSessionSettingsKey] = useState<string | null>(null);
   // A pending settings re-read belongs to its chat: a switch or unmount drops it.
   useEffect(() => () => {
     if (settingsReReadTimerRef.current) clearTimeout(settingsReReadTimerRef.current);
@@ -3016,6 +3080,13 @@ export function useChatSync(
   // has begun to fill is the turn's own and stays.
   const streamingMessageRef = useRef<RawChatMessage | null>(null);
   streamingMessageRef.current = streamingMessage;
+  const {
+    replies: stoppedReplies,
+    repliesRef: stoppedRepliesRef,
+    keep: keepStopped,
+    forget: forgetStopped,
+    settle: settleStopped,
+  } = useStoppedReplies(sessionKey);
   const liveCompactionOn = liveCompactionState.compacting;
   // Read by the send path: a message sent while the chat compacts goes to the server queue at once, never as a bubble
   // that the server then answers "queued" and the panel takes back (a half-second flash).
@@ -3108,7 +3179,9 @@ export function useChatSync(
     );
     composerQueueRef.current = snapshot;
     setComposerQueue(snapshot);
-    queueChanged(current, snapshot);
+    queueChanged(current, snapshot, (id) =>
+      serverMessagesRef.current.some((message) => durableEchoClientId(message) === id),
+    );
 
     // If an idle send raced another device's run and the server moved it onto
     // the composer queue, drop its optimistic timeline preview so it never
@@ -3136,6 +3209,18 @@ export function useChatSync(
     streamReasoningRef.current = "";
     lastEmittedRef.current = { text: "", toolCount: 0, toolsDone: 0, reasoningLen: 0 };
   }, []);
+
+  // At a stop: what is on screen of the reply stays there until its saved words have been read. Called before the live
+  // reply is dropped, in the same update. A command's "Running ..." line is no reply and is not kept.
+  const keepStoppedReply = useCallback(() => {
+    if (!streamTextRef.current && streamToolsRef.current.length === 0) return;
+    const reply = captureStoppedReply({
+      shown: streamingMessageRef.current,
+      rows: serverMessagesRef.current,
+      pendingSendId: optimisticSendsRef.current.filter((pending) => !pending.queueItem).at(-1)?.id,
+    });
+    if (reply) keepStopped(reply);
+  }, [keepStopped]);
 
   const acknowledgePendingSendsFromMessages = useCallback((
     messages: RawChatMessage[],
@@ -3698,6 +3783,8 @@ export function useChatSync(
         )
       );
       historyCursorRef.current = result.cursor;
+      // The places the stopped replies were kept at mean nothing in a rewritten transcript.
+      if (structuralReset) forgetStopped();
       if ((structuralReset || discardOlderPages) && olderMessagesRef.current.length > 0) {
         // Older pages either belong to the previous transcript lineage or no
         // longer touch the bounded recent window after an oversized delta.
@@ -3821,6 +3908,7 @@ export function useChatSync(
         if (settingsReReadTimerRef.current) clearTimeout(settingsReReadTimerRef.current);
         settingsReReadTimerRef.current = null;
         settingsKeyRef.current = result.settingsUnknown ? null : key;
+        setSessionSettingsKey(result.settingsUnknown || result.damagedChat ? null : key);
         setModelOverride(result.modelOverride);
         setModelInitiatedBy(result.modelInitiatedBy);
         setModelChosenBy(result.modelChosenBy);
@@ -4011,6 +4099,7 @@ export function useChatSync(
   }, [
     acknowledgePendingSendsFromMessages,
     applyServerQueueSnapshot,
+    forgetStopped,
     gateway,
     isSessionMarkedNotFound,
     markSessionNotFound,
@@ -4692,6 +4781,7 @@ export function useChatSync(
         action === "unpin" ||
         action === "project" ||
         action === "title" ||
+        action === "picture" ||
         action === "kind"
       ) {
         return;
@@ -5314,6 +5404,8 @@ export function useChatSync(
     return gateway.on("session.tool", (raw: unknown) => {
       const payload = raw as AgentEventPayload;
       if (payload.sessionKey !== sessionKey || payload.stream !== "tool") return;
+      // A frame still on its way when the run was stopped does not take the run up again.
+      if (!activeRunIdRef.current && cancelledRunIdsRef.current.has(payload.runId)) return;
       setReplyStuck(false);
       if (!activeRunIdRef.current) {
         liveToolFramesRef.current.clear();
@@ -5572,6 +5664,7 @@ export function useChatSync(
       );
       lastAppliedSettingsGenRef.current = seq;
       settingsKeyRef.current = key;
+      setSessionSettingsKey(settings.damagedChat ? null : key);
       noteDamagedChat(key, settings.damagedChat);
       if (refreshedActivity) {
         setCooldownWait(
@@ -5981,6 +6074,8 @@ export function useChatSync(
       chatDebug.log("state", "chat-aborted", { sessionKey, runId: evt.runId },
         `reason=${evt.abortReason ?? "unknown"}`);
 
+      // The page that pressed Stop has kept the reply already: one stop keeps one reply.
+      const stoppedHere = evt.runId !== undefined && cancelledRunIdsRef.current.has(evt.runId);
       // Ignore any late agent events for this aborted run.
       if (evt.runId) cancelledRunIdsRef.current.add(evt.runId);
 
@@ -5994,6 +6089,7 @@ export function useChatSync(
       noteRunCleared(lastRunClearedAtRef, lastClearedRunRef, sessionKeyRef.current, evt.runId ?? activeRunIdRef.current);
       activeRunIdRef.current = null;
       setIsRunning(false);
+      if (!stoppedHere) keepStoppedReply();
       setStreamingMessage(null);
       resetStreamState();
 
@@ -6010,7 +6106,7 @@ export function useChatSync(
     });
 
     return unsub;
-  }, [sessionKey, gateway, clearAutoContinuationPending, resetStreamState, setIsRunning, syncTranscriptDelta]);
+  }, [sessionKey, gateway, clearAutoContinuationPending, keepStoppedReply, resetStreamState, setIsRunning, syncTranscriptDelta]);
 
   // A message the runtime will never take as it stands goes back to the person
   // who wrote it: words return to the composer so nothing is lost.
@@ -6231,7 +6327,8 @@ export function useChatSync(
     if (localAttachments.length === 0) {
       return { text, attachments, localVoiceJobIds: [] };
     }
-    if (!options?.agentId) {
+    const uploadAgentId = options?.uploadAgentId ?? options?.agentId;
+    if (!uploadAgentId) {
       throw new Error("This voice note has no destination agent yet. It is still saved in the recorder.");
     }
 
@@ -6271,7 +6368,7 @@ export function useChatSync(
           ?? attachment.fileName
           ?? `recording-${new Date(job.createdAt).toISOString().replace(/[:.]/g, "-")}.${ext}`;
         const checkpoint = job.uploadCheckpoint as ChatAttachmentUploadCheckpoint | undefined;
-        ref = await uploadChatAttachment(gateway, options.agentId, {
+        ref = await uploadChatAttachment(gateway, uploadAgentId, {
           fileName,
           mimeType,
           file: blob,
@@ -6325,7 +6422,7 @@ export function useChatSync(
       attachments: preparedAttachments,
       localVoiceJobIds: completedJobIds,
     };
-  }, [gateway, options?.agentId]);
+  }, [gateway, options?.agentId, options?.uploadAgentId]);
 
   const refreshA2aReplyWindow = useCallback(async (key: string) => {
     try {
@@ -6673,13 +6770,14 @@ export function useChatSync(
       cancelAnimationFrame(animFrameRef.current);
       animFrameRef.current = null;
     }
+    keepStoppedReply();
     setStreamingMessage(null);
     resetStreamState();
     await gateway.request("chat.abort", runId ? { sessionKey: key, runId } : { sessionKey: key });
     if (streamGenRef.current === gen) {
       void syncTranscriptDelta("local-abort-complete");
     }
-  }, [gateway, clearAutoContinuationPending, setIsRunning, resetStreamState, syncTranscriptDelta]);
+  }, [gateway, clearAutoContinuationPending, keepStoppedReply, setIsRunning, resetStreamState, syncTranscriptDelta]);
 
   const sendMessage = useCallback(async (
     text: string,
@@ -6730,6 +6828,7 @@ export function useChatSync(
           previewAfterMessageId: previewPredecessor?.messageId,
           previewStartsTimeline: !previewPredecessor ? true : undefined,
           previewAnchorPending: historyCursorRef.current === null ? true : undefined,
+          previewBelowStopped: stoppedRepliesRef.current.at(-1),
         };
       };
 
@@ -6876,8 +6975,8 @@ export function useChatSync(
       isRunningRef.current ||
       serverEnqueueTailsRef.current.has(key) ||
       items.some((item) => item.kind === "message");
-    return onItsWay && !chatHasTakenAMessage(serverMessagesRef.current) ? "first-message" : null;
-  }, []);
+    return onItsWay && !cooldownWait && !chatHasTakenAMessage(serverMessagesRef.current) ? "first-message" : null;
+  }, [cooldownWait]);
 
   const enqueueSessionSettingsChange = useCallback((
     rawPatch: Record<string, unknown>,
@@ -7114,10 +7213,14 @@ export function useChatSync(
     });
   }, [applyServerQueueSnapshot, gateway]);
 
-  const resumeQueue = useCallback(() => {
+  const resumeQueue = useCallback((id?: string) => {
     const key = sessionKeyRef.current;
     if (!key) return;
-    void gateway.request("chat.queue.resume", { sessionKey: key }).then((res) => {
+    const idempotencyKey = typeof id === "string" && id.trim() ? id.trim() : undefined;
+    void gateway.request(
+      "chat.queue.resume",
+      idempotencyKey ? { sessionKey: key, idempotencyKey } : { sessionKey: key },
+    ).then((res) => {
       if (!isMountedRef.current || sessionKeyRef.current !== key) return;
       if (!res.ok) {
         const message =
@@ -7127,7 +7230,7 @@ export function useChatSync(
         toast.error(message);
         return;
       }
-      setCooldownWait(null);
+      if (!idempotencyKey) setCooldownWait(null);
       const snapshot = normalizeQueueSnapshot(
         (res.payload as { queue?: unknown } | undefined)?.queue,
         key,
@@ -7196,190 +7299,18 @@ export function useChatSync(
     [optimisticSends, transformedServer],
   );
 
-  // Merge server messages with the in-progress streaming message.
-  //
-  // Key insight: the runtime stores each API turn as a separate assistant
-  // message, so mid-run the server already has earlier turns. The streaming
-  // overlay contains the *current* turn's text + tools. Rather than appending
-  // the overlay as a separate message (which creates duplicate bubbles), we
-  // merge its content blocks into the last server assistant message. This
-  // produces one cohesive assistant message with all turns' content.
-  const mergedMessages = useMemo(() => {
-    if (!streamingMessage) {
-      chatDebug.log("state", "merge:no-overlay", undefined,
-        `server=${timelineServer.length}`);
-      return timelineServer;
-    }
+  // A stopped reply's words, until the transcript holds them (lib/stopped-replies.ts). Judged on the same rows that are
+  // drawn, so the saved row takes their place in one commit.
+  const timelineWithStopped = useMemo(
+    () => drawStoppedReplies(timelineServer, stoppedReplies),
+    [timelineServer, stoppedReplies],
+  );
+  useEffect(() => settleStopped(timelineServer), [settleStopped, stoppedReplies, timelineServer]);
 
-    // Extract info from streaming overlay
-    const streamBlocks: ChatContentBlock[] = Array.isArray(streamingMessage.content)
-      ? streamingMessage.content as ChatContentBlock[]
-      : [];
-    const streamText = streamBlocks
-      .filter((b) => b.type === "text" && b.text)
-      .map((b) => b.text)
-      .join("");
-    const streamToolUseBlocks = streamBlocks.filter((b) => b.type === "tool_use");
-    const streamToolResultBlocks = streamBlocks.filter((b) => b.type === "tool_result");
-    // Streamed reasoning is content too: before the first token of the answer
-    // it is the only thing the progress line has to say.
-    const streamThinking = streamBlocks
-      .filter((b) => b.type === "thinking" && b.thinking)
-      .map((b) => b.thinking)
-      .join("");
-
-    // If the overlay is empty (no text, no tools, no reasoning), skip it entirely
-    if (!streamText && streamToolUseBlocks.length === 0 && !streamThinking) {
-      chatDebug.log("state", "merge:empty-overlay", undefined,
-        `server=${timelineServer.length} (overlay empty)`);
-      return timelineServer;
-    }
-
-    // Find the last assistant message in server history (may not be the very
-    // last message -- tool_result messages with role=user can follow it).
-    // BUT: only merge if the assistant message belongs to the *current* turn.
-    // If a real user message (not tool_result) or a system boundary follows
-    // it, the assistant is from a previous visual group and we must append the
-    // overlay as a new message. The system case matters during model fallback:
-    // merging the new model's live text into the assistant above the
-    // "Switched model" divider makes that text jump to a new card when its
-    // durable row lands.
-    let lastAssistantIdx = -1;
-    let lastBoundaryIdx = -1;
-    for (let i = timelineServer.length - 1; i >= 0; i--) {
-      if (lastAssistantIdx < 0 && timelineServer[i].role === "assistant") {
-        lastAssistantIdx = i;
-      }
-      // The runtime's exec-event entry resumes the reply after a yielded
-      // command: the live text that follows it belongs to the same card.
-      if (isExecResumeEntry(timelineServer[i])) continue;
-      if (lastBoundaryIdx < 0 && timelineServer[i].role === "system") {
-        lastBoundaryIdx = i;
-      }
-      if (lastBoundaryIdx < 0 && timelineServer[i].role === "user") {
-        const content = timelineServer[i].content;
-        const contentBlocks: ChatContentBlock[] = Array.isArray(content)
-          ? content as ChatContentBlock[]
-          : [];
-        const isToolResult = Array.isArray(content) &&
-          contentBlocks.length > 0 &&
-          contentBlocks.every((block) => block.type === "tool_result");
-        if (!isToolResult) lastBoundaryIdx = i;
-      }
-    }
-
-    // Only merge if the last assistant is from the current visual group.
-    const canMerge = lastAssistantIdx >= 0 && lastAssistantIdx > lastBoundaryIdx;
-    const last = canMerge ? timelineServer[lastAssistantIdx] : null;
-
-    // If we found a current-turn assistant message, merge the overlay into it.
-    if (last) {
-      const lastBlocks: ChatContentBlock[] = typeof last.content === "string"
-        ? [{ type: "text", text: last.content }]
-        : Array.isArray(last.content)
-          ? last.content as ChatContentBlock[]
-          : [];
-      // Collect text from ALL server assistant messages (merged later by
-      // convertToThreadMessages) to properly dedup the overlay.
-      let allAssistantText = "";
-      let allAssistantThinking = "";
-      const allToolCallIds = new Set<string>();
-      const allToolResultIds = new Set<string>();
-      for (const msg of timelineServer) {
-        if (msg.role === "toolResult" && msg.toolCallId) {
-          allToolResultIds.add(msg.toolCallId);
-        }
-        const blocks: ChatContentBlock[] = typeof msg.content === "string"
-          ? [{ type: "text", text: msg.content }]
-          : Array.isArray(msg.content)
-            ? msg.content as ChatContentBlock[]
-            : [];
-        for (const b of blocks) {
-          if (msg.role === "assistant" && b.type === "text" && b.text) {
-            allAssistantText += b.text;
-          }
-          if (msg.role === "assistant" && b.type === "thinking" && b.thinking) {
-            allAssistantThinking += b.thinking;
-          }
-          if ((b.type === "tool_use" || b.type === "toolCall") && b.id) {
-            allToolCallIds.add(b.id);
-          }
-          if (b.type === "tool_result" && b.tool_use_id) {
-            allToolResultIds.add(b.tool_use_id);
-          }
-        }
-      }
-
-      // A durable tool call and its durable result arrive as separate rows.
-      // Keep the completed live result until the result row itself is present;
-      // seeing only the call does not mean the whole overlay is contained.
-      const textContained = !streamText || (allAssistantText && allAssistantText.includes(streamText));
-      const thinkingContained =
-        !streamThinking || (allAssistantThinking && allAssistantThinking.includes(streamThinking));
-      const toolCallsContained = streamToolUseBlocks.every(
-        (b) => b.id && allToolCallIds.has(b.id),
-      );
-      const toolResultsContained = streamToolResultBlocks.every(
-        (b) => b.tool_use_id && allToolResultIds.has(b.tool_use_id),
-      );
-      if (textContained && thinkingContained && toolCallsContained && toolResultsContained) {
-        chatDebug.log("state", "merge:dedup", undefined,
-          `server=${timelineServer.length} (overlay fully contained)`);
-        return timelineServer;
-      }
-
-      // Merge: append only NEW blocks from the overlay that aren't already
-      // in the server message (dedup by tool_use id, skip text if contained).
-      const newBlocks: ChatContentBlock[] = [];
-      for (const block of streamBlocks) {
-        if (block.type === "tool_use" && block.id && allToolCallIds.has(block.id)) {
-          continue; // tool already in server
-        }
-        if (block.type === "tool_result") {
-          const refId = block.tool_use_id;
-          if (refId && allToolResultIds.has(refId)) continue;
-        }
-        if (block.type === "text") {
-          if (block.text && allAssistantText && allAssistantText.includes(block.text)) continue;
-        }
-        if (block.type === "thinking") {
-          if (block.thinking && allAssistantThinking && allAssistantThinking.includes(block.thinking)) continue;
-        }
-        newBlocks.push(block);
-      }
-
-      if (newBlocks.length === 0) {
-        chatDebug.log("state", "merge:dedup-blocks", undefined,
-          `server=${timelineServer.length} (all overlay blocks already in server)`);
-        return timelineServer;
-      }
-      // The overlay is a further message of the same reply: the card draws
-      // a rule where it joins, the same place the durable row will join.
-      if (lastBlocks.length > 0) newBlocks[0] = { ...newBlocks[0], messageStart: true };
-
-      const merged: RawChatMessage = {
-        ...last,
-        content: [...lastBlocks, ...newBlocks],
-        createdAt: streamingMessage.createdAt ?? last.createdAt,
-        // The overlay is this card's tail now; a dedup later drops the flag
-        // with the overlay, and the card reads as durable again.
-        liveTail: true,
-      };
-
-      chatDebug.log("state", "merge:into-last", undefined,
-        `server=${timelineServer.length} +${newBlocks.length} blocks (text=${streamText.length} tools=${streamToolUseBlocks.length})`);
-      return [
-        ...timelineServer.slice(0, lastAssistantIdx),
-        merged,
-        ...timelineServer.slice(lastAssistantIdx + 1),
-      ];
-    }
-
-    // No server assistant message to merge into -- append as new message
-    chatDebug.log("state", "merge:append-overlay", undefined,
-      `server=${timelineServer.length} +overlay(text=${streamText.length} tools=${streamToolUseBlocks.length})`);
-    return [...timelineServer, streamingMessage];
-  }, [timelineServer, streamingMessage]);
+  const mergedMessages = useMemo(
+    () => mergeLiveReply(timelineWithStopped, streamingMessage),
+    [timelineWithStopped, streamingMessage],
+  );
 
   // The server's rows, then the sends it has not listed yet, in the order they
   // were sent. A send's own server row keeps its id (the row's key), so it takes
@@ -7390,6 +7321,18 @@ export function useChatSync(
     () => stillJoining(joining, (id) => serverMessages.some((message) => durableEchoClientId(message) === id || message.coveredClientIds?.includes(id))),
     [joining, serverMessages],
   );
+  const awaitingBubbleItems = useMemo<QueuedChatMessagePreview[]>(() => {
+    if (joining.length === 0) return EMPTY_QUEUED_PREVIEWS;
+    const listed = new Set(composerQueue.items.map((item) => item.idempotencyKey));
+    const pendingIds = new Set(optimisticSends.filter((pending) => pending.queueItem).map((pending) => pending.id));
+    const waiting = joining.filter(
+      (item) =>
+        !listed.has(item.idempotencyKey) &&
+        !pendingIds.has(item.idempotencyKey) &&
+        serverMessages.some((message) => durableEchoClientId(message) === item.idempotencyKey),
+    );
+    return waiting.length === 0 ? EMPTY_QUEUED_PREVIEWS : waiting.map(queuedChatMessagePreviewOf);
+  }, [composerQueue.items, joining, optimisticSends, serverMessages]);
   const queuedMessages = useMemo<QueuedChatMessagePreview[]>(() => {
     const items = withJoiningRows(joiningRows, composerQueue.items);
     const rows = items.map(queuedChatMessagePreviewOf);
@@ -7724,6 +7667,7 @@ export function useChatSync(
     messages,
     queuedMessages,
     queuedCount,
+    awaitingBubbleItems,
     isRunning: isRunning || hasAudioPreprocessing,
     isCompacting: liveCompactionState.compacting,
     liveCompaction: liveCompactionState.card,
@@ -7752,6 +7696,7 @@ export function useChatSync(
     cooldownWait,
     notifyDirectSessionSettingsApplied,
     sessionAccountBilling,
+    sessionSettingsRead: Boolean(sessionKey && sessionSettingsKey === sessionKey),
     hasMoreOlder,
     loadOlder,
     loadEntryWindow,

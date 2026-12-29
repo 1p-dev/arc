@@ -250,7 +250,7 @@ export function describeHarnessPoolChangeAsked(change: HarnessPoolRequestChange)
         ? `add the account ${label}, which ${billingWords(change.phrase)} and belongs to ${change.otherProject}, to ${accounts}, so that ${harnessLabel} can use it by itself in chats paid by a pool that has it`
         : `add the account ${label}, which belongs to ${change.otherProject}, to ${accounts}. ${harnessLabel} uses it only in chats paid by a pool that has it`;
     case undefined:
-      return `add the account ${label}, which ${billingWords(change.phrase)}, to ${accounts}, so that ${harnessLabel} uses it by itself in the list's order`;
+      return `add the account ${label}, which ${billingWords(change.phrase)}, to ${accounts}, so that ${harnessLabel} can use it by itself in chats paid by a pool that has it`;
   }
 }
 
@@ -267,9 +267,8 @@ function describeAllowedUse(change: HarnessPoolRequestChange): string {
     case "unknown-project":
       return `and a chat paid by a pool uses only the accounts in that pool${billing}`;
     case "other-pool":
-      return `and ${harnessLabel} can use it only in chats paid by a pool that has it${billing}`;
     case undefined:
-      return `and ${harnessLabel} uses it in the list's order; it ${billingWords(change.phrase)}`;
+      return `and ${harnessLabel} can use it only in chats paid by a pool that has it${billing}`;
   }
 }
 

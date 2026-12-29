@@ -598,30 +598,45 @@ export const PHONE_LINE_HELD_MESSAGE =
 /**
  * Holds every servable line in a staged snapshot of this store, at `file`,
  * which no process has open. Brings the copy's schema up to date first, as the
- * store would on open. Returns the ids it held; a line already refused
- * everywhere (registered before its secrets moved to the vault) is left alone.
+ * store would on open. Returns each held line's id and display name when set;
+ * a line already refused everywhere (registered before its secrets moved to
+ * the vault) is left alone.
  */
-export function holdPhoneLinesInStagedStore(file: string, heldAt: number): string[] {
+export function holdPhoneLinesWithNamesInStagedStore(
+  file: string,
+  heldAt: number,
+): Array<{ id: string; name?: string }> {
   const sqlite = requireNodeSqlite();
   const db = new sqlite.DatabaseSync(file);
   try {
     migrate(db);
     const rows = db
       .prepare(
-        `SELECT line_id FROM phone_lines
+        `SELECT line_id, name FROM phone_lines
           WHERE held_at IS NULL AND webhook_secret IS NULL
             AND key_vault_item_id IS NOT NULL AND webhook_secret_vault_item_id IS NOT NULL
           ORDER BY created_at ASC`,
       )
-      .all() as Array<{ line_id: string }>;
+      .all() as Array<{ line_id: string; name: string | null }>;
     const hold = db.prepare(`UPDATE phone_lines SET held_at = ? WHERE line_id = ?`);
     for (const row of rows) {
       hold.run(heldAt, row.line_id);
     }
-    return rows.map((row) => row.line_id);
+    return rows.map((row) => {
+      const name = typeof row.name === "string" ? row.name.trim() : "";
+      return name ? { id: row.line_id, name } : { id: row.line_id };
+    });
   } finally {
     db.close();
   }
+}
+
+/**
+ * Holds every servable line in a staged snapshot of this store, at `file`,
+ * which no process has open. Returns the ids it held.
+ */
+export function holdPhoneLinesInStagedStore(file: string, heldAt: number): string[] {
+  return holdPhoneLinesWithNamesInStagedStore(file, heldAt).map((line) => line.id);
 }
 
 /** Test-only: hold one line in the live store, as a restore's staged copy would have arrived. */

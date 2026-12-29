@@ -15,6 +15,7 @@ export {
   PHONE_HEADER,
   PHONE_STRIP_TAB,
   RAIL,
+  RAIL_FRAME,
   RAIL_SECTION_TITLE,
 } from "@/components/chat-settings/frame-layout";
 

@@ -1,4 +1,5 @@
 import { runBtwSideQuestion } from "../../agents/btw.js";
+import { isVoiceCallExtensionSessionKey } from "../../agents/tools/policy/inside-session.js";
 import { extractBtwQuestion } from "./btw-command.js";
 import { handCommandToHarness, rejectUnauthorizedCommand } from "./command-gates.js";
 import type { CommandHandler } from "./commands-types.js";
@@ -48,6 +49,10 @@ export const handleBtwCommand: CommandHandler = async (params, allowTextCommands
 
   try {
     await params.typing?.startTypingLoop();
+    const telephonyTurn =
+      isVoiceCallExtensionSessionKey(params.sessionKey) ||
+      params.ctx.Provider === "telephony" ||
+      params.ctx.Provider === "voice-call";
     const reply = await runBtwSideQuestion({
       cfg: params.cfg,
       agentDir: params.agentDir,
@@ -70,6 +75,8 @@ export const handleBtwCommand: CommandHandler = async (params, allowTextCommands
       resolvedBlockStreamingBreak: params.resolvedBlockStreamingBreak,
       opts: params.opts,
       isNewSession: false,
+      senderIsOwner: params.command.senderIsOwner,
+      ...(telephonyTurn ? { telephonyTurn: true } : {}),
     });
     return {
       shouldContinue: false,

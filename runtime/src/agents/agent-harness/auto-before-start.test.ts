@@ -50,8 +50,10 @@ useBundledProviderPlugins([anthropicPlugin, anthropicSubscriptionPlugin, openaiC
 type JudgeRequest = Parameters<typeof judgeFn>[0];
 
 const [firstRow, secondRow] = curatedAutoModelRows("anthropic");
+const agyRow = curatedAutoModelRows("anthropic").find((row) => row.id === "claude-sonnet-5-5");
 const FIRST = `${firstRow?.provider}/${firstRow?.id}`;
 const SECOND = `${secondRow?.provider}/${secondRow?.id}`;
+const AGY_MODEL = `${agyRow?.provider}/${agyRow?.id}`;
 const CHAT = "agent:planner:chat:11111111-1111-4111-8111-111111111111";
 const OWN: RoutingPredicate[] = [{ provider: "agent", value: "planner" }];
 const ENV_KEYS = ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"] as const;
@@ -82,7 +84,7 @@ function autoPicks(ref: string | undefined, effort: "low" | "medium" = "medium")
     const question = request.questions.model;
     const options = question?.type === "choice" ? Object.keys(question.criteria) : [];
     // An option is named by its model's family, or by its ref where the catalogue gives it none.
-    const row = [firstRow, secondRow].find((candidate) => `${candidate?.provider}/${candidate?.id}` === ref);
+    const row = [firstRow, secondRow, agyRow].find((candidate) => `${candidate?.provider}/${candidate?.id}` === ref);
     const pick = ref ? options.find((option) => option === (row?.family ?? ref)) : undefined;
     if (ref && question && !pick) {
       throw new Error(`the test's pick ${ref} is not among the options: ${options.join(", ")}`);
@@ -360,18 +362,18 @@ describe("Auto's pick on Antigravity while its sign-in is only at its limit", ()
       accountPlace: { "anthropic:sub": "routable" },
     });
     flushRouterCaches();
-    autoPicks(FIRST);
+    autoPicks(AGY_MODEL);
   });
 
-  it("can be the first model, which Antigravity has", () => {
-    expect(FIRST).toBe("anthropic/claude-opus-5-5");
+  it("can be an Anthropic model Antigravity has", () => {
+    expect(AGY_MODEL).toBe("anthropic/claude-sonnet-5-5");
   });
 
   it.each([
     ["the agent's own route", OWN],
     ["a rule for more than this agent", shared],
   ])("goes on to the next model on Arc, and keeps no pick, on %s", async (_name, when) => {
-    route({ auto: true, models: [`${FIRST}[harness=antigravity]`, SECOND] }, when);
+    route({ auto: true, models: [`${AGY_MODEL}[harness=antigravity]`, SECOND] }, when);
     const { opening, started } = await open();
     expect(started).toBeUndefined();
     expect(opening).toEqual({
@@ -384,7 +386,7 @@ describe("Auto's pick on Antigravity while its sign-in is only at its limit", ()
   });
 
   it("goes on to the next model in its own app, as the rule's model and not as Auto's pick", async () => {
-    route({ auto: true, models: [`${FIRST}[harness=antigravity]`, `${SECOND}[harness=claude]`] });
+    route({ auto: true, models: [`${AGY_MODEL}[harness=antigravity]`, `${SECOND}[harness=claude]`] });
     const { opening, started } = await open();
     expect(opening).toMatchObject({ kind: "opened" });
     expect(started).toMatchObject({ agent: "claude", model: SECOND, modelInitiatedBy: "rule" });
@@ -392,20 +394,20 @@ describe("Auto's pick on Antigravity while its sign-in is only at its limit", ()
   });
 
   it("keeps the pick and names no model in the line when a second entry runs the picked model on Arc", async () => {
-    route({ auto: true, models: [SECOND, `${FIRST}[harness=antigravity]`, FIRST] });
+    route({ auto: true, models: [SECOND, `${AGY_MODEL}[harness=antigravity]`, AGY_MODEL] });
     const { opening, started } = await open();
     expect(started).toBeUndefined();
     // The rule's first model on Arc is another one than the pick, which the row keeps and the chat runs.
     expect(opening).toMatchObject({
       kind: "none",
       passedOverHarnessNote: expect.stringMatching(/^This chat runs on Arc: /),
-      auto: { model: FIRST },
+      auto: { model: AGY_MODEL },
     });
   });
 
   describe("when the rule also names a removed account", () => {
     const REMOVED = `${SECOND}@anthropic:gone[harness=claude]`;
-    const LIMITED = `${FIRST}[harness=antigravity]`;
+    const LIMITED = `${AGY_MODEL}[harness=antigravity]`;
     beforeEach(() => {
       recordRemovedAccounts(["anthropic:gone"], "operator", Date.UTC(2026, 11, 21));
       flushRouterCaches();
@@ -436,7 +438,7 @@ describe("Auto's pick on Antigravity while its sign-in is only at its limit", ()
   });
 
   it("is refused when no other model is listed", async () => {
-    route({ auto: true, models: [`${FIRST}[harness=antigravity]`] });
+    route({ auto: true, models: [`${AGY_MODEL}[harness=antigravity]`] });
     expect((await open()).opening).toMatchObject({ kind: "refused" });
   });
 });

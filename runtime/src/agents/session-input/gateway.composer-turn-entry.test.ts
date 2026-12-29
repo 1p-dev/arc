@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { emitAgentEvent } from "../../infra/agent-events.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import type { SubagentRunParams } from "../../plugins/runtime/types.js";
 import { resetAllLanes } from "../../process/command-queue.js";
@@ -22,6 +23,7 @@ import { resetSessionLastTurnsForTests } from "../pi-embedded-runner/run/session
 import { resetRunTurnOriginsForTest } from "../turn-origin.js";
 import { createGatewaySessionInputDeliveryService } from "./gateway.js";
 import { createSessionInputQueueStore } from "./store.js";
+import type { QueuedSessionInput } from "./types.js";
 
 const OP_CHAT = "agent:main:aa:a8a053d2-0000-4000-8000-000000000017";
 const OP_SESSION_ID = "s-op-chat-turn-entry";
@@ -73,7 +75,13 @@ const PICTURE = {
 let envRestore: ReturnType<typeof captureEnv> | undefined;
 const services: Array<{ stop(): void }> = [];
 
-function startGateway() {
+function startGateway(
+  options: {
+    writeRowOnStart?: boolean;
+    isComposerSessionBusy?: () => boolean;
+    runComposerCommand?: (item: QueuedSessionInput, signal: AbortSignal, onDispatchStart: () => void) => Promise<void>;
+  } = {},
+) {
   const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn() };
   const dispatched: SubagentRunParams[] = [];
   let endRun: () => void = () => {};
@@ -84,18 +92,22 @@ function startGateway() {
   const service = createGatewaySessionInputDeliveryService({
     store,
     logger,
+    ...(options.isComposerSessionBusy ? { isComposerSessionBusy: options.isComposerSessionBusy } : {}),
+    ...(options.runComposerCommand ? { runComposerCommand: options.runComposerCommand } : {}),
     subagent: { waitForRun: vi.fn(() => runEnded) },
     runFromStoredAuthority: vi.fn(async (params: SubagentRunParams) => {
       dispatched.push(params);
-      // The run writes its user message first, stamped with the delivery's client message id
-      // (`applyClientMessageIdToUserMessage`), and then keeps running.
-      emitSessionTranscriptUpdate({
-        sessionFile: path.join(fixture.dir, `${OP_SESSION_ID}.jsonl`),
-        sessionKey: params.sessionKey,
-        message: { role: "user", content: params.message, clientMessageId: params.clientMessageId },
-        messageId: "user-entry-1",
-        messageSeq: 41,
-      });
+      if (options.writeRowOnStart !== false) {
+        // The run writes its user message first, stamped with the delivery's client message id
+        // (`applyClientMessageIdToUserMessage`), and then keeps running.
+        emitSessionTranscriptUpdate({
+          sessionFile: path.join(fixture.dir, `${OP_SESSION_ID}.jsonl`),
+          sessionKey: params.sessionKey,
+          message: { role: "user", content: params.message, clientMessageId: params.clientMessageId },
+          messageId: "user-entry-1",
+          messageSeq: 41,
+        });
+      }
       return { runId: params.idempotencyKey ?? "run-dispatched" };
     }),
   });
@@ -166,5 +178,121 @@ describe("a picture queued while the agent is busy leaves the queue when its tur
     expect(store.findComposerItemByKey(OP_CHAT, "frank-picture")).toBeUndefined();
     expect(service.getComposerQueueSnapshot(OP_CHAT).items).toEqual([]);
     expect(dispatched).toHaveLength(1);
+  });
+
+  it("marks ownTurnStarted at handoff when the chat is idle, before the user row is written", async () => {
+    const { service, dispatched, endRun } = startGateway({
+      writeRowOnStart: false,
+      isComposerSessionBusy: () => false,
+    });
+    expect(queuePicture(service, "idle-own-turn").status).toBe("queued");
+
+    service.start();
+    void service.drainNow();
+    await vi.waitFor(() => expect(dispatched).toHaveLength(1), { timeout: 10_000 });
+
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]).toMatchObject({
+      idempotencyKey: "idle-own-turn",
+      state: "delivering",
+      ownTurn: true,
+      ownTurnStarted: true,
+    });
+
+    endRun();
+    await service.waitForIdle();
+  });
+
+  it("waits for its own run's lifecycle start to mark ownTurnStarted when an earlier reply was still running", async () => {
+    const { service, dispatched, endRun } = startGateway({
+      writeRowOnStart: false,
+      isComposerSessionBusy: () => true,
+    });
+    expect(queuePicture(service, "behind-reply-turn").status).toBe("queued");
+
+    service.start();
+    void service.drainNow();
+    await vi.waitFor(() => expect(dispatched).toHaveLength(1), { timeout: 10_000 });
+
+    const runId = dispatched[0]?.idempotencyKey;
+    expect(runId).toBeTruthy();
+    if (!runId) {
+      throw new Error("expected dispatched runId");
+    }
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]).toMatchObject({
+      idempotencyKey: "behind-reply-turn",
+      state: "delivering",
+      ownTurn: true,
+    });
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]?.ownTurnStarted).toBeUndefined();
+
+    // Another run's lifecycle start does not mark this row as started.
+    emitAgentEvent({ runId: "earlier-reply-run", stream: "lifecycle", data: { phase: "start" } });
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]?.ownTurnStarted).toBeUndefined();
+
+    // This row's own run starts -> ownTurnStarted turns on before its user row is written.
+    emitAgentEvent({ runId, stream: "lifecycle", data: { phase: "start" } });
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]).toMatchObject({
+      idempotencyKey: "behind-reply-turn",
+      state: "delivering",
+      ownTurn: true,
+      ownTurnStarted: true,
+    });
+
+    endRun();
+    await service.waitForIdle();
+  });
+
+  it("marks ownTurnStarted for a queued /command waiting behind an earlier reply once its own run starts", async () => {
+    let commandDispatched = false;
+    let finishCommand: () => void = () => {};
+    const commandDone = new Promise<void>((resolve) => {
+      finishCommand = resolve;
+    });
+    const { service } = startGateway({
+      writeRowOnStart: false,
+      isComposerSessionBusy: () => true,
+      runComposerCommand: async (_item, _signal, onDispatchStart) => {
+        onDispatchStart();
+        commandDispatched = true;
+        await commandDone;
+      },
+    });
+    const queued = service.enqueueComposerMessage({
+      delivery: {
+        sessionKey: OP_CHAT,
+        idempotencyKey: "cmd-behind-reply",
+        input: { kind: "user", text: "/skill-run", isSlashCommand: true },
+        steerMode: "defer",
+      },
+      displayText: "/skill-run",
+      steerMode: "defer",
+      steerProvenance: OPERATOR_STEER_PROVENANCE,
+    });
+    expect(queued.status).toBe("queued");
+
+    service.start();
+    void service.drainNow();
+    await vi.waitFor(() => expect(commandDispatched).toBe(true), { timeout: 10_000 });
+
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]).toMatchObject({
+      idempotencyKey: "cmd-behind-reply",
+      state: "delivering",
+      ownTurn: true,
+    });
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]?.ownTurnStarted).toBeUndefined();
+
+    emitAgentEvent({ runId: "earlier-reply-run", stream: "lifecycle", data: { phase: "start" } });
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]?.ownTurnStarted).toBeUndefined();
+
+    emitAgentEvent({ runId: "cmd-behind-reply", stream: "lifecycle", data: { phase: "start" } });
+    expect(service.getComposerQueueSnapshot(OP_CHAT).items[0]).toMatchObject({
+      idempotencyKey: "cmd-behind-reply",
+      state: "delivering",
+      ownTurn: true,
+      ownTurnStarted: true,
+    });
+
+    finishCommand();
+    await service.waitForIdle();
   });
 });

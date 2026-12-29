@@ -1,7 +1,7 @@
 {
   "name": "@1p-dev/diagnostics-otel",
   "version": "2026.3.22",
-  "description": "Player One diagnostics OpenTelemetry exporter",
+  "description": "Diagnostics OpenTelemetry exporter for Arc",
   "type": "module",
   "dependencies": {
     "@opentelemetry/api": "^1.9.1",

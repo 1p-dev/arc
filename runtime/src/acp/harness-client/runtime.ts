@@ -960,6 +960,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
     handle: AcpRuntimeHandle;
     text: string;
     doNotCutToolCalls?: boolean;
+    withdrawn?: () => boolean;
   }): Promise<AcpSteerOutcome> {
     const session = this.sessions.get(input.handle.sessionKey);
     // The manager asks only while it holds a running turn, which it registers before the session has opened and sent
@@ -967,6 +968,9 @@ export class ArcHarnessRuntime implements AcpRuntime {
     // message as a prompt that cuts the turn just starting.
     if (session && !session.inTurn) {
       await waitForTurnStart(session, this.deps.steerTurnStartWaitMs ?? STEER_TURN_START_WAIT_MS);
+    }
+    if (input.withdrawn?.()) {
+      return "no-turn";
     }
     if (!session?.inTurn) {
       return "no-turn";
@@ -998,7 +1002,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       toolCallsInFlight: session.toolCallsInFlight,
     });
     if (usesSessionPromptSteering(session.plan.definition)) {
-      return await session.steerTurn(text);
+      return await session.steerTurn(text, input.withdrawn);
     }
     try {
       return readSteerOutcome(await session.request(HARNESS_STEER_METHOD, steerRequestParams(text)));

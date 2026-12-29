@@ -22441,7 +22441,7 @@
         "network"
       ],
       "label": "@1p-dev/mcp",
-      "help": "The coding-harness channel: a Player One agent's message to a harness connected over MCP, which the harness reads from its inbox.",
+      "help": "The coding-harness channel: an Arc agent's message to a harness connected over MCP, which the harness reads from its inbox.",
       "hasChildren": false
     },
     {
@@ -44545,7 +44545,7 @@
         "advanced"
       ],
       "label": "@1p-dev/amazon-bedrock-provider",
-      "help": "Player One Amazon Bedrock provider plugin (plugin: amazon-bedrock)",
+      "help": "Amazon Bedrock provider for Arc (plugin: amazon-bedrock)",
       "hasChildren": true
     },
     {
@@ -44666,7 +44666,7 @@
         "advanced"
       ],
       "label": "@1p-dev/anthropic",
-      "help": "Player One Anthropic API provider plugin (plugin: anthropic)",
+      "help": "Anthropic API provider for Arc (plugin: anthropic)",
       "hasChildren": true
     },
     {
@@ -44787,7 +44787,7 @@
         "advanced"
       ],
       "label": "@1p-dev/brave-plugin",
-      "help": "Player One Brave plugin (plugin: brave)",
+      "help": "Brave plugin for Arc (plugin: brave)",
       "hasChildren": true
     },
     {
@@ -44936,7 +44936,7 @@
         "advanced"
       ],
       "label": "@1p-dev/byteplus-provider",
-      "help": "Player One BytePlus provider plugin (plugin: byteplus)",
+      "help": "BytePlus provider for Arc (plugin: byteplus)",
       "hasChildren": true
     },
     {
@@ -45057,7 +45057,7 @@
         "advanced"
       ],
       "label": "@1p-dev/chutes-provider",
-      "help": "Player One Chutes.ai provider plugin (plugin: chutes)",
+      "help": "Chutes.ai provider for Arc (plugin: chutes)",
       "hasChildren": true
     },
     {
@@ -45453,7 +45453,7 @@
         "advanced"
       ],
       "label": "@1p-dev/cloudflare-ai-gateway-provider",
-      "help": "Player One Cloudflare AI Gateway provider plugin (plugin: cloudflare-ai-gateway)",
+      "help": "Cloudflare AI Gateway provider for Arc (plugin: cloudflare-ai-gateway)",
       "hasChildren": true
     },
     {
@@ -45574,7 +45574,7 @@
         "advanced"
       ],
       "label": "@1p-dev/copilot-proxy",
-      "help": "Player One Copilot Proxy provider plugin (plugin: copilot-proxy)",
+      "help": "Copilot Proxy provider for Arc (plugin: copilot-proxy)",
       "hasChildren": true
     },
     {
@@ -45695,7 +45695,7 @@
         "advanced"
       ],
       "label": "@1p-dev/deepgram-provider",
-      "help": "Player One Deepgram media-understanding provider (plugin: deepgram)",
+      "help": "Deepgram media-understanding provider for Arc (plugin: deepgram)",
       "hasChildren": true
     },
     {
@@ -45816,7 +45816,7 @@
         "advanced"
       ],
       "label": "@1p-dev/deepseek-provider",
-      "help": "Player One DeepSeek provider plugin (plugin: deepseek)",
+      "help": "DeepSeek provider for Arc (plugin: deepseek)",
       "hasChildren": true
     },
     {
@@ -46193,7 +46193,7 @@
         "observability"
       ],
       "label": "@1p-dev/diagnostics-otel",
-      "help": "Player One diagnostics OpenTelemetry exporter (plugin: diagnostics-otel)",
+      "help": "Diagnostics OpenTelemetry exporter for Arc (plugin: diagnostics-otel)",
       "hasChildren": true
     },
     {
@@ -46772,7 +46772,7 @@
         "advanced"
       ],
       "label": "@1p-dev/discord",
-      "help": "Player One Discord channel plugin (plugin: discord)",
+      "help": "Discord channel for Arc (plugin: discord)",
       "hasChildren": true
     },
     {
@@ -46893,7 +46893,7 @@
         "advanced"
       ],
       "label": "@1p-dev/duckduckgo-plugin",
-      "help": "Player One DuckDuckGo plugin (plugin: duckduckgo)",
+      "help": "DuckDuckGo plugin for Arc (plugin: duckduckgo)",
       "hasChildren": true
     },
     {
@@ -47057,7 +47057,7 @@
         "advanced"
       ],
       "label": "@1p-dev/elevenlabs-speech",
-      "help": "Player One ElevenLabs speech plugin (plugin: elevenlabs)",
+      "help": "ElevenLabs speech plugin for Arc (plugin: elevenlabs)",
       "hasChildren": true
     },
     {
@@ -47299,7 +47299,7 @@
         "advanced"
       ],
       "label": "@1p-dev/exa-plugin",
-      "help": "Player One Exa plugin (plugin: exa)",
+      "help": "Exa plugin for Arc (plugin: exa)",
       "hasChildren": true
     },
     {
@@ -47430,7 +47430,7 @@
         "advanced"
       ],
       "label": "@1p-dev/fal-provider",
-      "help": "Player One fal provider plugin (plugin: fal)",
+      "help": "fal provider for Arc (plugin: fal)",
       "hasChildren": true
     },
     {
@@ -47551,7 +47551,7 @@
         "advanced"
       ],
       "label": "@1p-dev/feishu",
-      "help": "Player One Feishu/Lark channel plugin (community maintained by @m1heng) (plugin: feishu)",
+      "help": "Feishu/Lark channel for Arc (community maintained by @m1heng) (plugin: feishu)",
       "hasChildren": true
     },
     {
@@ -47672,7 +47672,7 @@
         "advanced"
       ],
       "label": "@1p-dev/firecrawl-plugin",
-      "help": "Player One Firecrawl plugin (plugin: firecrawl)",
+      "help": "Firecrawl plugin for Arc (plugin: firecrawl)",
       "hasChildren": true
     },
     {
@@ -47803,7 +47803,7 @@
         "advanced"
       ],
       "label": "@1p-dev/github-copilot-provider",
-      "help": "Player One GitHub Copilot provider plugin (plugin: github-copilot)",
+      "help": "GitHub Copilot provider for Arc (plugin: github-copilot)",
       "hasChildren": true
     },
     {
@@ -47924,7 +47924,7 @@
         "advanced"
       ],
       "label": "@1p-dev/google",
-      "help": "Player One Google AI Studio plugin (plugin: google)",
+      "help": "Google AI Studio plugin for Arc (plugin: google)",
       "hasChildren": true
     },
     {
@@ -47938,7 +47938,7 @@
         "advanced"
       ],
       "label": "@1p-dev/google-antigravity",
-      "help": "Player One Google Antigravity own sign-in provider plugin (plugin: google-antigravity)",
+      "help": "Google Antigravity own sign-in provider for Arc (plugin: google-antigravity)",
       "hasChildren": true
     },
     {
@@ -48190,7 +48190,7 @@
         "advanced"
       ],
       "label": "@1p-dev/googlechat",
-      "help": "Player One Google Chat channel plugin (plugin: googlechat)",
+      "help": "Google Chat channel for Arc (plugin: googlechat)",
       "hasChildren": true
     },
     {
@@ -48311,7 +48311,7 @@
         "advanced"
       ],
       "label": "@1p-dev/groq-provider",
-      "help": "Player One Groq media-understanding provider (plugin: groq)",
+      "help": "Groq media-understanding provider for Arc (plugin: groq)",
       "hasChildren": true
     },
     {
@@ -48432,7 +48432,7 @@
         "advanced"
       ],
       "label": "@1p-dev/huggingface-provider",
-      "help": "Player One Hugging Face provider plugin (plugin: huggingface)",
+      "help": "Hugging Face provider for Arc (plugin: huggingface)",
       "hasChildren": true
     },
     {
@@ -48553,7 +48553,7 @@
         "advanced"
       ],
       "label": "@1p-dev/irc",
-      "help": "Player One IRC channel plugin (plugin: irc)",
+      "help": "IRC channel for Arc (plugin: irc)",
       "hasChildren": true
     },
     {
@@ -48674,7 +48674,7 @@
         "advanced"
       ],
       "label": "@1p-dev/kilocode-provider",
-      "help": "Player One Kilo Gateway provider plugin (plugin: kilocode)",
+      "help": "Kilo Gateway provider for Arc (plugin: kilocode)",
       "hasChildren": true
     },
     {
@@ -48795,7 +48795,7 @@
         "advanced"
       ],
       "label": "@1p-dev/kimi-provider",
-      "help": "Player One Kimi provider plugin (plugin: kimi)",
+      "help": "Kimi provider for Arc (plugin: kimi)",
       "hasChildren": true
     },
     {
@@ -48916,7 +48916,7 @@
         "advanced"
       ],
       "label": "@1p-dev/line",
-      "help": "Player One LINE channel plugin (plugin: line)",
+      "help": "LINE channel for Arc (plugin: line)",
       "hasChildren": true
     },
     {
@@ -49319,7 +49319,7 @@
         "advanced"
       ],
       "label": "@1p-dev/matrix",
-      "help": "Player One Matrix channel plugin (plugin: matrix)",
+      "help": "Matrix channel for Arc (plugin: matrix)",
       "hasChildren": true
     },
     {
@@ -49440,7 +49440,7 @@
         "advanced"
       ],
       "label": "@1p-dev/mattermost",
-      "help": "Player One Mattermost channel plugin (plugin: mattermost)",
+      "help": "Mattermost channel for Arc (plugin: mattermost)",
       "hasChildren": true
     },
     {
@@ -49561,7 +49561,7 @@
         "advanced"
       ],
       "label": "@1p-dev/mcp",
-      "help": "The coding-harness channel: a Player One agent's message to a harness connected over MCP, which the harness reads from its inbox. (plugin: mcp)",
+      "help": "The coding-harness channel: an Arc agent's message to a harness connected over MCP, which the harness reads from its inbox. (plugin: mcp)",
       "hasChildren": true
     },
     {
@@ -49682,7 +49682,7 @@
         "storage"
       ],
       "label": "@1p-dev/memory-lancedb",
-      "help": "Player One LanceDB-backed long-term memory plugin with auto-recall/capture (plugin: memory-lancedb)",
+      "help": "LanceDB-backed long-term memory plugin for Arc with auto-recall/capture (plugin: memory-lancedb)",
       "hasChildren": true
     },
     {
@@ -49901,7 +49901,7 @@
         "advanced"
       ],
       "label": "@1p-dev/microsoft-speech",
-      "help": "Player One Microsoft speech plugin (plugin: microsoft)",
+      "help": "Microsoft speech plugin for Arc (plugin: microsoft)",
       "hasChildren": true
     },
     {
@@ -50022,7 +50022,7 @@
         "performance"
       ],
       "label": "@1p-dev/minimax-provider",
-      "help": "Player One MiniMax provider and OAuth plugin (plugin: minimax)",
+      "help": "MiniMax provider and OAuth plugin for Arc (plugin: minimax)",
       "hasChildren": true
     },
     {
@@ -50143,7 +50143,7 @@
         "advanced"
       ],
       "label": "@1p-dev/mistral-provider",
-      "help": "Player One Mistral provider plugin (plugin: mistral)",
+      "help": "Mistral provider for Arc (plugin: mistral)",
       "hasChildren": true
     },
     {
@@ -50264,7 +50264,7 @@
         "advanced"
       ],
       "label": "@1p-dev/modelstudio-provider",
-      "help": "Player One Model Studio provider plugin (plugin: modelstudio)",
+      "help": "Model Studio provider for Arc (plugin: modelstudio)",
       "hasChildren": true
     },
     {
@@ -50385,7 +50385,7 @@
         "advanced"
       ],
       "label": "@1p-dev/moonshot-provider",
-      "help": "Player One Moonshot provider plugin (plugin: moonshot)",
+      "help": "Moonshot provider for Arc (plugin: moonshot)",
       "hasChildren": true
     },
     {
@@ -50548,7 +50548,7 @@
         "advanced"
       ],
       "label": "@1p-dev/msteams",
-      "help": "Player One Microsoft Teams channel plugin (plugin: msteams)",
+      "help": "Microsoft Teams channel for Arc (plugin: msteams)",
       "hasChildren": true
     },
     {
@@ -50669,7 +50669,7 @@
         "advanced"
       ],
       "label": "@1p-dev/nextcloud-talk",
-      "help": "Player One Nextcloud Talk channel plugin (plugin: nextcloud-talk)",
+      "help": "Nextcloud Talk channel for Arc (plugin: nextcloud-talk)",
       "hasChildren": true
     },
     {
@@ -50790,7 +50790,7 @@
         "advanced"
       ],
       "label": "@1p-dev/nostr",
-      "help": "Player One Nostr channel plugin for NIP-04 encrypted DMs (plugin: nostr)",
+      "help": "Nostr channel for Arc (NIP-04 encrypted DMs) (plugin: nostr)",
       "hasChildren": true
     },
     {
@@ -50911,7 +50911,7 @@
         "advanced"
       ],
       "label": "@1p-dev/nvidia-provider",
-      "help": "Player One NVIDIA provider plugin (plugin: nvidia)",
+      "help": "NVIDIA provider for Arc (plugin: nvidia)",
       "hasChildren": true
     },
     {
@@ -51032,7 +51032,7 @@
         "advanced"
       ],
       "label": "@1p-dev/ollama-provider",
-      "help": "Player One Ollama provider plugin (plugin: ollama)",
+      "help": "Ollama provider for Arc (plugin: ollama)",
       "hasChildren": true
     },
     {
@@ -51274,7 +51274,7 @@
         "advanced"
       ],
       "label": "@1p-dev/openai",
-      "help": "Player One OpenAI API provider plugin (plugin: openai)",
+      "help": "OpenAI API provider for Arc (plugin: openai)",
       "hasChildren": true
     },
     {
@@ -51288,7 +51288,7 @@
         "advanced"
       ],
       "label": "@1p-dev/openai-codex",
-      "help": "Player One OpenAI Codex (ChatGPT OAuth) provider plugin (plugin: openai-codex)",
+      "help": "OpenAI Codex (ChatGPT OAuth) provider for Arc (plugin: openai-codex)",
       "hasChildren": true
     },
     {
@@ -51516,7 +51516,7 @@
         "advanced"
       ],
       "label": "@1p-dev/opencode-provider",
-      "help": "Player One OpenCode Zen provider plugin (plugin: opencode)",
+      "help": "OpenCode Zen provider for Arc (plugin: opencode)",
       "hasChildren": true
     },
     {
@@ -51530,7 +51530,7 @@
         "advanced"
       ],
       "label": "@1p-dev/opencode-go-provider",
-      "help": "Player One OpenCode Go provider plugin (plugin: opencode-go)",
+      "help": "OpenCode Go provider for Arc (plugin: opencode-go)",
       "hasChildren": true
     },
     {
@@ -51758,7 +51758,7 @@
         "advanced"
       ],
       "label": "@1p-dev/openrouter-provider",
-      "help": "Player One OpenRouter provider plugin (plugin: openrouter)",
+      "help": "OpenRouter provider for Arc (plugin: openrouter)",
       "hasChildren": true
     },
     {
@@ -52191,7 +52191,7 @@
         "advanced"
       ],
       "label": "@1p-dev/perplexity-plugin",
-      "help": "Player One Perplexity plugin (plugin: perplexity)",
+      "help": "Perplexity plugin for Arc (plugin: perplexity)",
       "hasChildren": true
     },
     {
@@ -52564,7 +52564,7 @@
         "advanced"
       ],
       "label": "@1p-dev/qianfan-provider",
-      "help": "Player One Qianfan provider plugin (plugin: qianfan)",
+      "help": "Qianfan provider for Arc (plugin: qianfan)",
       "hasChildren": true
     },
     {
@@ -52685,7 +52685,7 @@
         "advanced"
       ],
       "label": "@1p-dev/sglang-provider",
-      "help": "Player One SGLang provider plugin (plugin: sglang)",
+      "help": "SGLang provider for Arc (plugin: sglang)",
       "hasChildren": true
     },
     {
@@ -52806,7 +52806,7 @@
         "advanced"
       ],
       "label": "@1p-dev/signal",
-      "help": "Player One Signal channel plugin (plugin: signal)",
+      "help": "Signal channel for Arc (plugin: signal)",
       "hasChildren": true
     },
     {
@@ -52927,7 +52927,7 @@
         "advanced"
       ],
       "label": "@1p-dev/slack",
-      "help": "Player One Slack channel plugin (plugin: slack)",
+      "help": "Slack channel for Arc (plugin: slack)",
       "hasChildren": true
     },
     {
@@ -53169,7 +53169,7 @@
         "advanced"
       ],
       "label": "@1p-dev/synthetic-provider",
-      "help": "Player One Synthetic provider plugin (plugin: synthetic)",
+      "help": "Synthetic provider for Arc (plugin: synthetic)",
       "hasChildren": true
     },
     {
@@ -53411,7 +53411,7 @@
         "advanced"
       ],
       "label": "@1p-dev/tavily-plugin",
-      "help": "Player One Tavily plugin (plugin: tavily)",
+      "help": "Tavily plugin for Arc (plugin: tavily)",
       "hasChildren": true
     },
     {
@@ -53542,7 +53542,7 @@
         "advanced"
       ],
       "label": "@1p-dev/telegram",
-      "help": "Player One Telegram channel plugin (plugin: telegram)",
+      "help": "Telegram channel for Arc (plugin: telegram)",
       "hasChildren": true
     },
     {
@@ -53822,7 +53822,7 @@
         "advanced"
       ],
       "label": "@1p-dev/tlon",
-      "help": "Player One Tlon/Urbit channel plugin (plugin: tlon)",
+      "help": "Tlon/Urbit channel for Arc (plugin: tlon)",
       "hasChildren": true
     },
     {
@@ -53943,7 +53943,7 @@
         "advanced"
       ],
       "label": "@1p-dev/together-provider",
-      "help": "Player One Together provider plugin (plugin: together)",
+      "help": "Together provider for Arc (plugin: together)",
       "hasChildren": true
     },
     {
@@ -54064,7 +54064,7 @@
         "advanced"
       ],
       "label": "@1p-dev/twitch",
-      "help": "Player One Twitch channel plugin (plugin: twitch)",
+      "help": "Twitch channel for Arc (plugin: twitch)",
       "hasChildren": true
     },
     {
@@ -54185,7 +54185,7 @@
         "advanced"
       ],
       "label": "@1p-dev/venice-provider",
-      "help": "Player One Venice provider plugin (plugin: venice)",
+      "help": "Venice provider for Arc (plugin: venice)",
       "hasChildren": true
     },
     {
@@ -54306,7 +54306,7 @@
         "advanced"
       ],
       "label": "@1p-dev/vercel-ai-gateway-provider",
-      "help": "Player One Vercel AI Gateway provider plugin (plugin: vercel-ai-gateway)",
+      "help": "Vercel AI Gateway provider for Arc (plugin: vercel-ai-gateway)",
       "hasChildren": true
     },
     {
@@ -54427,7 +54427,7 @@
         "advanced"
       ],
       "label": "@1p-dev/vllm-provider",
-      "help": "Player One vLLM provider plugin (plugin: vllm)",
+      "help": "vLLM provider for Arc (plugin: vllm)",
       "hasChildren": true
     },
     {
@@ -54548,7 +54548,7 @@
         "advanced"
       ],
       "label": "@1p-dev/voice-call",
-      "help": "Player One voice-call plugin (plugin: voice-call)",
+      "help": "Voice-call plugin for Arc (plugin: voice-call)",
       "hasChildren": true
     },
     {
@@ -55968,7 +55968,7 @@
         "advanced"
       ],
       "label": "@1p-dev/volcengine-provider",
-      "help": "Player One Volcengine provider plugin (plugin: volcengine)",
+      "help": "Volcengine provider for Arc (plugin: volcengine)",
       "hasChildren": true
     },
     {
@@ -56089,7 +56089,7 @@
         "advanced"
       ],
       "label": "@1p-dev/whatsapp",
-      "help": "Player One WhatsApp channel plugin (plugin: whatsapp)",
+      "help": "WhatsApp channel for Arc (plugin: whatsapp)",
       "hasChildren": true
     },
     {
@@ -56210,7 +56210,7 @@
         "advanced"
       ],
       "label": "@1p-dev/xai",
-      "help": "Player One xAI API plugin (plugin: xai)",
+      "help": "xAI API plugin for Arc (plugin: xai)",
       "hasChildren": true
     },
     {
@@ -56224,7 +56224,7 @@
         "advanced"
       ],
       "label": "@1p-dev/xai-subscription",
-      "help": "Player One xAI SuperGrok subscription attachment plugin (plugin: xai-subscription)",
+      "help": "xAI SuperGrok subscription attachment for Arc (plugin: xai-subscription)",
       "hasChildren": true
     },
     {
@@ -56490,7 +56490,7 @@
         "advanced"
       ],
       "label": "@1p-dev/xiaomi-provider",
-      "help": "Player One Xiaomi provider plugin (plugin: xiaomi)",
+      "help": "Xiaomi provider for Arc (plugin: xiaomi)",
       "hasChildren": true
     },
     {
@@ -56611,7 +56611,7 @@
         "advanced"
       ],
       "label": "@1p-dev/zai-provider",
-      "help": "Player One Z.AI provider plugin (plugin: zai)",
+      "help": "Z.AI provider for Arc (plugin: zai)",
       "hasChildren": true
     },
     {
@@ -56732,7 +56732,7 @@
         "advanced"
       ],
       "label": "@1p-dev/zalo",
-      "help": "Player One Zalo channel plugin (plugin: zalo)",
+      "help": "Zalo channel for Arc (plugin: zalo)",
       "hasChildren": true
     },
     {
@@ -56853,7 +56853,7 @@
         "advanced"
       ],
       "label": "@1p-dev/zalouser",
-      "help": "Player One Zalo Personal Account plugin via native zca-js integration (plugin: zalouser)",
+      "help": "Zalo Personal Account plugin for Arc via native zca-js integration (plugin: zalouser)",
       "hasChildren": true
     },
     {

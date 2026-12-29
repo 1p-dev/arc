@@ -42,6 +42,7 @@ import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { quoteAnswerPersonForModel, sanitizeAnswerPersonForModel } from "./answer-person.js";
 import type { InboxBodyCardSnapshot } from "./card-lifting.js";
 import type {
+  InboxHeldReply,
   InboxOptionFromCard,
   InboxThreadMessage,
   InboxThreadPointer,
@@ -223,6 +224,35 @@ export type OperatorChatBridge = {
   inspectReplyTarget?: (params: { agentId: string; sessionKey?: string }) => InboxThreadReplyTarget | null;
   /** Read one pointed turn from `(sessionKey, sessionId)` transcript, stripping non-card tool steps. */
   readThreadTurn?: (pointer: InboxThreadPointer) => Promise<InboxThreadMessage[]>;
+  /** Read held and outage-waiting Inbox replies/answers from `session_input_queue`, grouped by `requestId`. */
+  listHeldReplies?: (requestIds?: readonly string[]) => ReadonlyMap<string, InboxHeldReply[]>;
+  /** Retry a held Inbox reply/answer (new `runDispatchId`) or pull forward a waiting row ("Run now"). */
+  retryHeldReply?: (params: { requestId: string; idempotencyKey?: string; deliveryId?: string }) => Promise<
+    | {
+        retried: true;
+        previousState: "held" | "waiting";
+        deliveryId: string;
+        sessionKey: string;
+        idempotencyKey: string;
+        runDispatchId: string;
+        kind: "reply" | "answer";
+      }
+    | { retried: false }
+  >;
+  /** Discard a held or waiting Inbox reply/answer via `sessionInputService.cancel`. */
+  discardHeldReply?: (params: { requestId: string; idempotencyKey?: string; deliveryId?: string }) => Promise<
+    | {
+        discarded: true;
+        deliveryId: string;
+        sessionKey: string;
+        idempotencyKey: string;
+        kind: "reply" | "answer";
+        hasMoreHeld: boolean;
+      }
+    | { discarded: false }
+  >;
+  /** Preserve held reply words in a chat notice and drop held queue rows when an entry settles. */
+  settleHeldRepliesForEntry?: (params: { requestId: string; includeAnswers?: boolean }) => Promise<number>;
   /** Read a `ui_show` card snapshot from `ui_instances` for body-card choice lifting and revision capture. */
   getBodyCard?: (uiId: string) => InboxBodyCardSnapshot | null;
   /** Record a lifted body-card choice press in `ui_instances` (`open -> answered`). */
@@ -547,6 +577,96 @@ export async function readInboxThreadTurn(pointer: InboxThreadPointer): Promise<
   } catch (err) {
     bridge.warn?.(`inbox thread read failed for ${pointer.runId}: ${err instanceof Error ? err.message : String(err)}`);
     return [];
+  }
+}
+
+/** Read held and waiting Inbox replies/answers grouped by `requestId` (empty map when no bridge is installed). */
+export function listHeldInboxRepliesByRequestIds(
+  requestIds?: readonly string[],
+): ReadonlyMap<string, InboxHeldReply[]> {
+  const bridge = bridgeSlot.current;
+  if (!bridge?.listHeldReplies) {
+    return new Map();
+  }
+  try {
+    return bridge.listHeldReplies(requestIds);
+  } catch {
+    return new Map();
+  }
+}
+
+/** Read held and waiting Inbox replies/answers for one entry (oldest first). */
+export function listHeldInboxRepliesForRequest(requestId: string): InboxHeldReply[] {
+  const id = requestId.trim();
+  if (!id) {
+    return [];
+  }
+  return listHeldInboxRepliesByRequestIds([id]).get(id) ?? [];
+}
+
+/** Retry a held Inbox reply/answer or pull forward a waiting row via the installed gateway bridge. */
+export async function retryHeldInboxReplyViaBridge(params: {
+  requestId: string;
+  idempotencyKey?: string;
+  deliveryId?: string;
+}): Promise<
+  | {
+      retried: true;
+      previousState: "held" | "waiting";
+      deliveryId: string;
+      sessionKey: string;
+      idempotencyKey: string;
+      runDispatchId: string;
+      kind: "reply" | "answer";
+    }
+  | { retried: false }
+> {
+  const bridge = bridgeSlot.current;
+  if (!bridge?.retryHeldReply) {
+    return { retried: false };
+  }
+  return await bridge.retryHeldReply(params);
+}
+
+/** Discard a held or waiting Inbox reply/answer via the installed gateway bridge. */
+export async function discardHeldInboxReplyViaBridge(params: {
+  requestId: string;
+  idempotencyKey?: string;
+  deliveryId?: string;
+}): Promise<
+  | {
+      discarded: true;
+      deliveryId: string;
+      sessionKey: string;
+      idempotencyKey: string;
+      kind: "reply" | "answer";
+      hasMoreHeld: boolean;
+    }
+  | { discarded: false }
+> {
+  const bridge = bridgeSlot.current;
+  if (!bridge?.discardHeldReply) {
+    return { discarded: false };
+  }
+  return await bridge.discardHeldReply(params);
+}
+
+/** Preserve held reply words in a chat notice and drop held queue rows when an entry settles. */
+export async function settleHeldInboxRepliesForEntry(params: {
+  requestId: string;
+  includeAnswers?: boolean;
+}): Promise<number> {
+  const bridge = bridgeSlot.current;
+  if (!bridge?.settleHeldRepliesForEntry) {
+    return 0;
+  }
+  try {
+    return await bridge.settleHeldRepliesForEntry(params);
+  } catch (err) {
+    bridge.warn?.(
+      `held inbox settlement failed for ${params.requestId}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return 0;
   }
 }
 

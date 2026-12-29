@@ -35,6 +35,7 @@ import {
   isPageTitle,
   newlySiteScopedItems,
   readAppRef,
+  singleAppPageRef,
   slugFromPageTitle,
   uniquePageId,
 } from "./pages.js";
@@ -45,11 +46,16 @@ import {
   readAppPages,
   readAppPlacements,
   unplaceApp,
+  unwrapExtraPrefs,
   updateAppPages,
   updateAppPlacements,
   type AppPlacements,
+  type ExtraPrefsOutcome,
   type PlaceResult,
+  type UpdateAppPlacementsOptions,
 } from "./placements.js";
+import { nextRailPrefsWithStatus, RAIL_PAGES_UNREADABLE_REFUSAL, RAIL_UNREADABLE_REFUSAL } from "./rail-store.js";
+import type { RailAddedBy, RailChange, RailSyncChange } from "./rail.js";
 import { getApp, listApps } from "./registry.js";
 import { clearAppSiteWideConfirm } from "./site-wide-confirm.js";
 import {
@@ -61,6 +67,7 @@ import {
   PAGE_ITEM_SCOPES,
   appRefKey,
   emptyPlaceLists,
+  sameAppRef,
   type AppEntry,
   type AppPage,
   type AppPlace,
@@ -85,6 +92,8 @@ export type CreatePageParams = {
   items?: unknown;
   /** Who authorized any `scope: "site"` items in this write (for `app-page-scope-site` logging). Default `"operator"`. */
   actor?: PageSiteScopeActor;
+  /** Who added the page to the ribbon (`"person"`, `"system"`, or `agent:<id>`). */
+  railAddedBy?: RailAddedBy;
 };
 
 export type UpdatePageParams = {
@@ -95,6 +104,10 @@ export type UpdatePageParams = {
   items?: unknown;
   /** Who authorized any `scope: "site"` items in this write (for `app-page-scope-site` logging). Default `"operator"`. */
   actor?: PageSiteScopeActor;
+  /** Who added/removed the page on the ribbon when `onMenu` changes. */
+  railAddedBy?: RailAddedBy;
+  /** Explicit ribbon change from `apps.rail.update` committed in the same `ui_preferences` transaction. */
+  railChange?: { change: RailChange; addedBy: RailAddedBy };
 };
 
 export type DeletePageParams = {
@@ -130,8 +143,13 @@ export type AppsService = {
     place: AppPlace;
     position?: number;
     replaces?: AppRef;
+    railAddedBy?: RailAddedBy;
   }) => Promise<{ ok: true; placements: PlacementsView } | AppsRefusal>;
-  unplace: (params: { ref: AppRef; place?: AppPlace }) => Promise<{ ok: true; placements: PlacementsView }>;
+  unplace: (params: {
+    ref: AppRef;
+    place?: AppPlace;
+    railAddedBy?: RailAddedBy;
+  }) => Promise<{ ok: true; placements: PlacementsView } | AppsRefusal>;
   placements: () => Promise<PlacementsView>;
   listPages: () => Promise<AppPage[]>;
   createPage: (params: CreatePageParams) => Promise<PagesMutationResult>;
@@ -185,10 +203,54 @@ export function createAppsService(
     return titles;
   }
 
-  /** Writes the placements `change` answers, and emits only when they differ from what was stored. */
+  function removedMenuPageRailChanges(
+    filledPages: readonly AppPage[],
+    previousPages: readonly AppPage[],
+    skipPageId?: string,
+  ): RailSyncChange[] {
+    const changes: RailSyncChange[] = [];
+    for (const prev of previousPages) {
+      if (!prev.onMenu || isBuiltInPageId(prev.id) || prev.id === skipPageId) {
+        continue;
+      }
+      const after = filledPages.find((page) => page.id === prev.id);
+      if (!after || !after.onMenu) {
+        changes.push({ op: "remove", entry: { kind: "page", ref: prev.id } });
+      }
+    }
+    return changes;
+  }
+
+  function railExtraPrefs(
+    prefs: Parameters<typeof nextRailPrefsWithStatus>[0],
+    changes: readonly RailSyncChange[],
+    addedBy: RailAddedBy,
+    filledPages: readonly AppPage[],
+    previousPages?: readonly AppPage[],
+  ): ExtraPrefsOutcome {
+    const res = nextRailPrefsWithStatus(prefs, changes, addedBy, db(), {
+      pages: filledPages,
+      ...(previousPages ? { baselinePages: previousPages } : {}),
+      log,
+    });
+    if (res.status === "unreadable") {
+      return RAIL_UNREADABLE_REFUSAL;
+    }
+    if (res.status === "unreadable_pages") {
+      return RAIL_PAGES_UNREADABLE_REFUSAL;
+    }
+    return { ok: true, prefs: res.patch };
+  }
+
+  /** Writes the placements `change` answers, and emits only when they or the synced rail differ from what was stored. */
   async function changePlacements<R extends { ok: boolean; placements?: AppPlacements }>(
     change: (current: AppPlacements) => R,
-    opts?: { extraRefs?: readonly AppRef[]; knownTitles?: ReadonlyMap<string, string> },
+    opts?: {
+      extraRefs?: readonly AppRef[];
+      knownTitles?: ReadonlyMap<string, string>;
+      requireReadablePages?: boolean;
+      extraPrefs?: UpdateAppPlacementsOptions["extraPrefs"];
+    },
   ): Promise<R> {
     const titles = await resolvePageTitles(opts?.extraRefs, opts?.knownTitles);
     const resolveTitle = (ref: AppRef) => titles.get(appRefKey(ref));
@@ -200,9 +262,25 @@ export function createAppsService(
         return next;
       },
       db(),
-      { resolveTitle },
+      {
+        resolveTitle,
+        requireReadablePages: opts?.requireReadablePages,
+        extraPrefs: opts?.extraPrefs
+          ? (prefs, filledPages, previousPages) => {
+              const unwrapped = unwrapExtraPrefs(opts.extraPrefs!(prefs, filledPages, previousPages));
+              if (!unwrapped.ok) {
+                changed = false;
+                return unwrapped;
+              }
+              if (Object.keys(unwrapped.prefs).length > 0) {
+                changed = true;
+              }
+              return unwrapped;
+            }
+          : undefined,
+      },
     );
-    if (changed) {
+    if (changed && result.ok) {
       emitAppsChanged();
     }
     return result;
@@ -397,6 +475,12 @@ export function createAppsService(
         const titles = await resolvePageTitles();
         updateAppPlacements((current) => ({ ok: true, placements: unplaceApp(current, { ref: params.ref }) }), db(), {
           resolveTitle: (ref) => titles.get(appRefKey(ref)),
+          extraPrefs: (prefs, filledPages, previousPages) =>
+            nextRailPrefsWithStatus(prefs, removedMenuPageRailChanges(filledPages, previousPages), "system", db(), {
+              pages: filledPages,
+              baselinePages: previousPages,
+              log,
+            }).patch,
         });
         emitAppsChanged();
       }
@@ -418,14 +502,76 @@ export function createAppsService(
         };
       }
       const knownTitles = new Map<string, string>([[appRefKey(params.ref), entry.manifest.title]]);
-      const result: PlaceResult = await changePlacements((current) => placeApp(current, params), { knownTitles });
+      const railAddedBy: RailAddedBy = params.railAddedBy ?? "person";
+      const result: PlaceResult = await changePlacements((current) => placeApp(current, params), {
+        knownTitles,
+        requireReadablePages: true,
+        extraPrefs:
+          params.place === "page"
+            ? (prefs, filledPages, previousPages) => {
+                const replacedPage = params.replaces
+                  ? previousPages.find((page) => {
+                      if (!page.onMenu || isBuiltInPageId(page.id)) {
+                        return false;
+                      }
+                      const pageRef = singleAppPageRef(page);
+                      return pageRef !== null && sameAppRef(pageRef, params.replaces as AppRef);
+                    })
+                  : undefined;
+                const target = filledPages.find((page) => {
+                  if (!page.onMenu || isBuiltInPageId(page.id)) {
+                    return false;
+                  }
+                  const pageRef = singleAppPageRef(page);
+                  return pageRef !== null && sameAppRef(pageRef, params.ref);
+                });
+                const replaceInSlot =
+                  replacedPage !== undefined && target !== undefined && replacedPage.id !== target.id;
+                const changes = removedMenuPageRailChanges(
+                  filledPages,
+                  previousPages,
+                  replaceInSlot ? replacedPage.id : undefined,
+                );
+                if (replaceInSlot) {
+                  changes.push({
+                    op: "replace",
+                    entry: { kind: "page", ref: target.id },
+                    replaces: { kind: "page", ref: replacedPage.id },
+                  });
+                } else if (target) {
+                  changes.push({ op: "add", entry: { kind: "page", ref: target.id } });
+                }
+                return railExtraPrefs(prefs, changes, railAddedBy, filledPages, previousPages);
+              }
+            : undefined,
+      });
       if (!result.ok) {
         return result;
       }
       return { ok: true, placements: await view(result.placements) };
     },
     async unplace(params) {
-      const result = await changePlacements((current) => ({ ok: true, placements: unplaceApp(current, params) }));
+      const railAddedBy: RailAddedBy = params.railAddedBy ?? "person";
+      const result = await changePlacements<{ ok: true; placements: AppPlacements } | AppsRefusal>(
+        (current) => ({ ok: true, placements: unplaceApp(current, params) }),
+        {
+          requireReadablePages: true,
+          extraPrefs:
+            !params.place || params.place === "page"
+              ? (prefs, filledPages, previousPages) =>
+                  railExtraPrefs(
+                    prefs,
+                    removedMenuPageRailChanges(filledPages, previousPages),
+                    railAddedBy,
+                    filledPages,
+                    previousPages,
+                  )
+              : undefined,
+        },
+      );
+      if (!result.ok) {
+        return result;
+      }
       return { ok: true, placements: await view(result.placements) };
     },
     placements: async () => view(readAppPlacements(db())),
@@ -477,6 +623,7 @@ export function createAppsService(
       const icon = params.icon;
       const onMenu = params.onMenu ?? true;
       const actor: PageSiteScopeActor = params.actor ?? "operator";
+      const railAddedBy: RailAddedBy = params.railAddedBy ?? (actor === "operator" ? "person" : "system");
       let createdId: string | undefined;
       const result = updateAppPages<PagesMutationResult>(
         (current) => {
@@ -503,7 +650,21 @@ export function createAppsService(
           return { ok: true, pages: [...current, created] };
         },
         db(),
-        { resolveTitle: (ref) => titles.get(appRefKey(ref)) },
+        {
+          resolveTitle: (ref) => titles.get(appRefKey(ref)),
+          extraPrefs: onMenu
+            ? (prefs, filledPages, previousPages) =>
+                createdId && !isBuiltInPageId(createdId)
+                  ? railExtraPrefs(
+                      prefs,
+                      [{ op: "add", entry: { kind: "page", ref: createdId } }],
+                      railAddedBy,
+                      filledPages,
+                      previousPages,
+                    )
+                  : {}
+            : undefined,
+        },
       );
       if (result.ok && createdId) {
         logSiteScopedItems(log, createdId, newlySiteScopedItems(items), actor);
@@ -555,7 +716,10 @@ export function createAppsService(
       const nextIcon = params.icon;
       const nextOnMenu = params.onMenu;
       const actor: PageSiteScopeActor = params.actor ?? "operator";
+      const railAddedBy: RailAddedBy = params.railAddedBy ?? (actor === "operator" ? "person" : "system");
+      const explicitRailChange = params.railChange;
       let grantedSiteItems: PageItem[] = [];
+      let onMenuChangedTo: boolean | undefined;
       const result = updateAppPages<PagesMutationResult>(
         (current) => {
           const index = current.findIndex((page) => page.id === id);
@@ -564,6 +728,7 @@ export function createAppsService(
           }
           const existing = current[index];
           const icon = nextIcon === null ? undefined : nextIcon !== undefined ? nextIcon : existing.icon;
+          onMenuChangedTo = nextOnMenu !== undefined && nextOnMenu !== existing.onMenu ? nextOnMenu : undefined;
           const updated: AppPage = {
             id: existing.id,
             title: nextTitle ?? existing.title,
@@ -575,7 +740,31 @@ export function createAppsService(
           return { ok: true, pages: current.map((page, i) => (i === index ? updated : page)) };
         },
         db(),
-        { resolveTitle: (ref) => titles.get(appRefKey(ref)) },
+        {
+          resolveTitle: (ref) => titles.get(appRefKey(ref)),
+          requireReadablePages: explicitRailChange !== undefined,
+          extraPrefs: explicitRailChange
+            ? (prefs, filledPages, previousPages) =>
+                railExtraPrefs(
+                  prefs,
+                  [explicitRailChange.change],
+                  explicitRailChange.addedBy,
+                  filledPages,
+                  previousPages,
+                )
+            : nextOnMenu !== undefined && !isBuiltInPageId(id)
+              ? (prefs, filledPages, previousPages) =>
+                  onMenuChangedTo !== undefined
+                    ? railExtraPrefs(
+                        prefs,
+                        [{ op: onMenuChangedTo ? "add" : "remove", entry: { kind: "page", ref: id } }],
+                        railAddedBy,
+                        filledPages,
+                        previousPages,
+                      )
+                    : {}
+              : undefined,
+        },
       );
       if (result.ok) {
         logSiteScopedItems(log, id, grantedSiteItems, actor);
@@ -607,7 +796,15 @@ export function createAppsService(
           return { ok: true, pages: current.filter((page) => page.id !== id) };
         },
         db(),
-        { resolveTitle: (ref) => titles.get(appRefKey(ref)) },
+        {
+          resolveTitle: (ref) => titles.get(appRefKey(ref)),
+          extraPrefs: (prefs, filledPages, previousPages) =>
+            nextRailPrefsWithStatus(prefs, [{ op: "remove", entry: { kind: "page", ref: id } }], "system", db(), {
+              pages: filledPages,
+              baselinePages: previousPages,
+              log,
+            }).patch,
+        },
       );
     },
     async resetPage(params = {}) {

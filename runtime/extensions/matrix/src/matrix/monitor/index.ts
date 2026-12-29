@@ -287,7 +287,10 @@ export async function monitorMatrixProvider(opts: MonitorMatrixOpts = {}): Promi
       logger,
       logVerboseMessage,
       loadConfig: () => core.config.loadConfig() as CoreConfig,
-      writeConfigFile: async (nextCfg) => await core.config.writeConfigFile(nextCfg),
+      writeConfigFile: async (nextCfg) =>
+        await core.config.writeConfigFile(nextCfg, {
+          writerLabel: "extension/matrix.startup-avatar-sync",
+        }),
       loadWebMedia: async (url, maxBytes) => await core.media.loadWebMedia(url, maxBytes),
       env: process.env,
     });

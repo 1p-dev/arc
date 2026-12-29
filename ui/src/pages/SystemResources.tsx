@@ -38,6 +38,7 @@ import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useAgentList, useSystemResources } from "@/monitors/hooks";
 import { formatBytes } from "@/lib/bytes";
 import { Button } from "@/components/ui/button";
+import { ExpandingBody } from "@/components/ui/ExpandingBody";
 import { requestStorageCleanup } from "@/gateway/storageCleanupApi";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import {
@@ -163,7 +164,7 @@ function StatusPill({ tone, label }: { tone: StatusToneKey; label: string }) {
     warn: {
       dot: "bg-[hsl(var(--status-warn))]",
       bg: "bg-[hsl(var(--status-warn)/0.10)]",
-      text: "text-[hsl(var(--status-warn))]",
+      text: "text-[hsl(var(--tone-warning-fg))]",
     },
     bad: { dot: "bg-destructive", bg: "bg-destructive/10", text: "text-destructive" },
     unknown: { dot: "bg-muted-foreground", bg: "bg-muted", text: "text-muted-foreground" },
@@ -577,67 +578,79 @@ function StorageLegend({ breakdown }: { breakdown: DiskMountBreakdown }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   if (segments.length === 0) return null;
   return (
-    <ul className="mt-5 flex flex-wrap gap-x-6 gap-y-3">
-      {segments.map((segment) => {
-        const children = segment.children;
-        const isOpen = expanded === segment.key;
-        // "Workspace: 7.7 GB" is not actionable; "which workspace" is. The
-        // detail is opt-in so the legend stays a legend.
-        const row = (
-          <>
-            <span
-              aria-hidden="true"
-              className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
-              style={{ backgroundColor: segment.color }}
-            />
-            <span className="min-w-0 truncate text-muted-foreground">{segment.name}</span>
-            <span className="shrink-0 font-medium tabular-nums text-foreground">
-              {segment.unreadable ? (
-                <span className="font-normal italic text-muted-foreground">not measurable</span>
+    <div className="mt-5">
+      <ul className="flex flex-wrap gap-x-6 gap-y-3">
+        {segments.map((segment) => {
+          const children = segment.children;
+          const isOpen = expanded === segment.key;
+          // "Workspace: 7.7 GB" is not actionable; "which workspace" is. The
+          // detail is opt-in so the legend stays a legend.
+          const row = (
+            <>
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
+                style={{ backgroundColor: segment.color }}
+              />
+              <span className="min-w-0 truncate text-muted-foreground">{segment.name}</span>
+              <span className="shrink-0 font-medium tabular-nums text-foreground">
+                {segment.unreadable ? (
+                  <span className="font-normal italic text-muted-foreground">not measurable</span>
+                ) : (
+                  <>
+                    {formatBytes(segment.bytes)}
+                    {segment.truncated ? "+" : ""}
+                  </>
+                )}
+              </span>
+            </>
+          );
+          return (
+            <li key={segment.key} className="flex min-w-0 flex-col">
+              {children ? (
+                <button
+                  type="button"
+                  onClick={() => setExpanded(isOpen ? null : segment.key)}
+                  aria-expanded={isOpen}
+                  className="flex min-w-0 items-center gap-1.5 rounded text-xs hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--brand-icon))]"
+                >
+                  {row}
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={`h-3 w-3 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none ${isOpen ? "rotate-180" : ""}`}
+                  />
+                </button>
               ) : (
-                <>
-                  {formatBytes(segment.bytes)}
-                  {segment.truncated ? "+" : ""}
-                </>
+                <span className="flex min-w-0 items-center gap-1.5 text-xs">{row}</span>
               )}
-            </span>
-          </>
-        );
-        return (
-          <li key={segment.key} className="flex min-w-0 flex-col">
-            {children ? (
-              <button
-                type="button"
-                onClick={() => setExpanded(isOpen ? null : segment.key)}
-                aria-expanded={isOpen}
-                className="flex min-w-0 items-center gap-1.5 rounded text-xs hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--brand-icon))]"
-              >
-                {row}
-                <ChevronDown
-                  aria-hidden="true"
-                  className={`h-3 w-3 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none ${isOpen ? "rotate-180" : ""}`}
-                />
-              </button>
-            ) : (
-              <span className="flex min-w-0 items-center gap-1.5 text-xs">{row}</span>
-            )}
-            {children && isOpen ? (
-              <ul className="mb-1 ml-4 mt-2 space-y-1.5 border-l border-border pl-3">
-                {children.map((child) => (
-                  <li key={child.name} className="flex min-w-0 items-center gap-2 text-[11px]">
-                    <span className="min-w-0 truncate text-muted-foreground">{child.name}</span>
-                    <span className="shrink-0 tabular-nums text-foreground">
-                      {formatBytes(child.bytes)}
-                      {child.truncated ? "+" : ""}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </li>
-        );
-      })}
-    </ul>
+            </li>
+          );
+        })}
+      </ul>
+      {/* What fills a category opens under the whole legend, its edge in the category's colour: inside the category
+          its longer names made it wider and pushed the next ones aside. */}
+      {segments.map((segment) =>
+        segment.children ? (
+          <ExpandingBody key={segment.key} open={expanded === segment.key}>
+            <ul
+              aria-label={segment.name}
+              className="mt-3 space-y-1.5 border-l-2 pl-3"
+              style={{ borderColor: segment.color }}
+            >
+              {segment.children.map((child) => (
+                <li key={child.name} className="flex min-w-0 items-center gap-2 text-[11px]">
+                  <span className="min-w-0 truncate text-muted-foreground">{child.name}</span>
+                  <span className="shrink-0 tabular-nums text-foreground">
+                    {formatBytes(child.bytes)}
+                    {child.truncated ? "+" : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </ExpandingBody>
+        ) : null,
+      )}
+    </div>
   );
 }
 

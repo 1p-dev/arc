@@ -1542,18 +1542,20 @@ function convertUserContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
       }
     } else if (block.type === "file") {
       const url = extractFileUrl(block);
+      const workspaceId = typeof block.workspaceId === "string" && block.workspaceId ? block.workspaceId : undefined;
+      const path = typeof block.path === "string" && block.path ? block.path : undefined;
       const mimeType =
         typeof block.mimeType === "string" && block.mimeType.length > 0
           ? block.mimeType
           : "application/octet-stream";
-      if (url) {
+      if (url || (workspaceId && path)) {
         parts.push({
           type: "file",
-          data: url,
+          data: url ?? "",
           filename: typeof block.fileName === "string" ? block.fileName : undefined,
           mimeType,
-          workspaceId: typeof block.workspaceId === "string" ? block.workspaceId : undefined,
-          path: typeof block.path === "string" ? block.path : undefined,
+          workspaceId,
+          path,
           size: typeof block.size === "number" ? block.size : undefined,
         });
       }

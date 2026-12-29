@@ -279,6 +279,35 @@ describe("the redirect guard", () => {
       expect(refused.reason, JSON.stringify(overrides)).toBeTruthy();
     }
   });
+
+  it("accepts loopback redirects only from desktop platforms, while keeping a loopback instance's own page for the extension", () => {
+    const parse = (overrides: Record<string, string>, origin = "https://instance.example") =>
+      parseDeviceConnectQuery(new URLSearchParams(connectQuery(overrides).split("?")[1]), origin);
+    for (const platform of ["windows", "macos", "linux"]) {
+      expect(parse({ platform, redirect_uri: "http://127.0.0.1:53125/callback" }).request?.platform, platform).toBe(
+        platform,
+      );
+      expect(parse({ platform, redirect_uri: "http://localhost:53125/callback" }).request?.platform, platform).toBe(
+        platform,
+      );
+    }
+    for (const platform of ["browser", "ios", "android"]) {
+      for (const redirect_uri of ["http://127.0.0.1:53125/callback", "http://localhost:53125/callback"]) {
+        const refused = parse({ platform, redirect_uri });
+        expect(refused.request, `${platform} ${redirect_uri}`).toBeUndefined();
+        expect(refused.reason, `${platform} ${redirect_uri}`).toBeTruthy();
+      }
+    }
+    // An instance reached on loopback still allows the extension to return to its own /connect-device page.
+    const local = "http://localhost:18789";
+    expect(parse({ platform: "browser", redirect_uri: `${local}/connect-device` }, local).request?.redirectUri).toBe(
+      `${local}/connect-device`,
+    );
+    expect(parse({ platform: "browser", redirect_uri: `${local}/callback` }, local).request).toBeUndefined();
+    expect(
+      parse({ platform: "browser", redirect_uri: "http://127.0.0.1:18789/connect-device" }, local).request,
+    ).toBeUndefined();
+  });
 });
 
 describe("the consent page", () => {
@@ -409,6 +438,16 @@ describe("the consent page", () => {
     expect(screen.getByRole("heading", { name: /not valid/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Approve/ })).not.toBeInTheDocument();
     expect(state.navigate).not.toHaveBeenCalled();
+  });
+
+  it("refuses a browser or phone request asking for a loopback redirect, and offers no Approve", () => {
+    for (const platform of ["browser", "ios", "android"]) {
+      cleanup();
+      renderPage(connectQuery({ platform, redirect_uri: "http://127.0.0.1:53125/callback" }));
+      expect(screen.getByRole("heading", { name: /not valid/i }), platform).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Approve/ }), platform).not.toBeInTheDocument();
+      expect(state.navigate).not.toHaveBeenCalled();
+    }
   });
 
   it("keeps the computer's words for a computer, whatever the extension is shown", () => {

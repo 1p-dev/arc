@@ -10,6 +10,7 @@ import {
 import { createModelFallbackFailureError } from "../../agents/model-fallback-failure.js";
 import { noteRunQueued, resetQueuedRunsForTest } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "../../agents/pi-embedded-runner/runs.js";
+import { TurnGivenBackError } from "../../agents/session-input/given-back-turn.js";
 import { CONTACT_FAILURE_TEXT } from "../../canon/contact-failure.js";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
@@ -1041,6 +1042,38 @@ describe("gateway agent handler", () => {
     expect(mocks.persistChatRequestFailureInSessionLane).toHaveBeenCalledWith(
       expect.objectContaining({ rawError: CANCELLED_TURN_MESSAGE }),
     );
+  });
+
+  it("writes and tells nothing of a turn given back to the queue, and runs it when it comes again", async () => {
+    const runId = "agent-given-back";
+    primeMainAgentRun();
+    mocks.persistChatRequestFailureInSessionLane.mockReset();
+    mocks.emitAgentEvent.mockClear();
+    mocks.agentCommand.mockClear();
+    mocks.agentCommand.mockRejectedValueOnce(
+      new TurnGivenBackError(new CommandLaneClearedError("session:agent:main:main", true)),
+    );
+    const context = makeContext();
+    const request = { message: "Carry on", agentId: "main", sessionKey: "agent:main:main", idempotencyKey: runId };
+    const respond = vi.fn();
+
+    await invokeAgent(request, { context, respond, reqId: runId });
+    await waitForAssertion(() => expect(respond).toHaveBeenCalledTimes(2));
+
+    expect(respond.mock.calls[1]?.[1]).toMatchObject({ runId, status: "error", errorCode: "TURN_GIVEN_BACK" });
+    expect(mocks.persistChatRequestFailureInSessionLane).not.toHaveBeenCalled();
+    expect(mocks.emitAgentEvent).not.toHaveBeenCalled();
+
+    // Anyone else who repeats the request gets its answer; the queue's own dispatch runs it.
+    const repeated = await invokeAgent(request, { context, reqId: runId });
+    expect(repeated).toHaveBeenCalledWith(false, expect.objectContaining({ runId }), expect.anything(), {
+      cached: true,
+    });
+    expect(mocks.agentCommand).toHaveBeenCalledTimes(1);
+    primeMainAgentRun();
+    const queue = { internal: { allowRemoteAuthorAttribution: true } } as AgentHandlerArgs["client"];
+    await invokeAgent(request, { context, reqId: runId, client: queue });
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalledTimes(2));
   });
 
   it("registers canonical private team-chat reply context for transcript delivery", async () => {
@@ -2293,6 +2326,7 @@ describe("gateway agent handler", () => {
       nextRunId: "run-new",
       fallback: completedRun,
       runTimeoutSeconds: 0,
+      preserveFrozenResultFallback: true,
     });
     expect(broadcastToConnIds).toHaveBeenCalledWith(
       "sessions.changed",
@@ -2709,6 +2743,49 @@ describe("gateway agent handler", () => {
       sessionKey: "agent:main:main",
       agentId: "main",
     });
+  });
+
+  it("notes the chat UI's own request as person activity, never another operator-write client's", async () => {
+    const { listenToPersonActivity } = await import("../../test-helpers/person-activity.js");
+    let heard = 0;
+    const release = listenToPersonActivity(() => {
+      heard++;
+    });
+    try {
+      primeMainAgentRun();
+      await invokeAgent(
+        { message: "browser turn", sessionKey: "agent:main:main", idempotencyKey: "test-person-control-ui" },
+        {
+          reqId: "person-control-ui-1",
+          client: {
+            connect: { client: { id: "player-one-control-ui", mode: "backend" } },
+          } as AgentHandlerArgs["client"],
+          isWebchatConnect: () => false,
+        },
+      );
+      await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+      expect(heard).toBe(1);
+
+      mocks.agentCommand.mockClear();
+      primeMainAgentRun();
+      await invokeAgent(
+        { message: "operator probe", sessionKey: "agent:main:main", idempotencyKey: "test-person-script" },
+        {
+          reqId: "person-script-1",
+          client: {
+            connect: {
+              role: "operator",
+              scopes: ["operator.write"],
+              client: { id: "gateway-client", mode: "backend" },
+            },
+          } as AgentHandlerArgs["client"],
+        },
+      );
+      await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+      expect(heard).toBe(1);
+    } finally {
+      release();
+    }
   });
 
   it("records authenticated operator-write agent requests as external user turns", async () => {

@@ -33,6 +33,12 @@ export type InboxSourcesValue = {
   refreshShares: () => void;
   /** Runs an entry's action prompt through the server's lease (12A moves it to the entry page). */
   runAction: (raw: OperatorRequest) => Promise<void>;
+  /** Marks a clicked entry read on the server (and locally for Vault requests once accepted). */
+  markEntryRead: (raw: OperatorRequest) => Promise<void>;
+  /** Marks a browser-only Inbox item (approval, take-on, share join request, held alert) read on click. */
+  markLocalRead: (key: string) => void;
+  /** Clears a browser-local read mark (e.g. after "Mark unread"). */
+  unmarkLocalRead: (key: string) => void;
   openingId: string | null;
   openMail: (message: MailboxAlert) => Promise<void>;
   openReply: (alert: ReplyAlert) => void;

@@ -5,6 +5,8 @@ import { getPlayerOneDb } from "../player-one-db/database.js";
 import { CHAT_KINDS, type ChatKind } from "../sessions/session-kind.js";
 import { type SessionRoom, sessionRoomOf } from "../sessions/session-room.js";
 import { CHAT_TRASH_TYPE } from "../trash/types.js";
+import { chatPictureFields, type SidebarChatPicture } from "./chat-picture-fields.js";
+import { lastReplyFields, type SidebarLastReply } from "./last-reply-fields.js";
 
 export const SIDEBAR_CHAT_PAGE_SIZE = 40;
 export const SIDEBAR_CHAT_PAGE_SIZE_MAX = 100;
@@ -49,11 +51,14 @@ export type SidebarChatRow = {
   participantCount: number;
   lastTextAt: string | null;
   updatedAt: string;
-  /** When the requesting operator last wrote in this chat (populated in `participated` mode). */
+  /** When the requesting operator last wrote in this chat (sent in `participated` mode and with `pinnedOnly`). */
   lastOperatorAt?: string | null;
   /** The coding harness the chat runs on, added by the gateway from the chat's record (`gateway/chat-harness.ts`). */
   harness?: HarnessId;
-};
+  /** How many agents are in the chat, from 2 up, else null; added by the gateway (`sidebar/agent-count.ts`). */
+  agentCount?: number | null;
+} & SidebarLastReply &
+  SidebarChatPicture;
 
 export type SidebarFolderStat = SidebarFolderRef & {
   chatCount: number;
@@ -97,6 +102,20 @@ export type SidebarChatListOptions = {
    * `prefetchFolders` continue to exclude pinned chats. Off by default.
    */
   includePinned?: boolean;
+  /**
+   * Only the pinned chats of the scope, in the order of `updatedAt`: the chats
+   * and the order `session_index.list` gives for `isPinned: true, isArchived:
+   * false`. Every pinned chat counts, one without a message and a filed one
+   * included. For `folder: null`, and with no filter but the Project and agent
+   * scope: the handler refuses the others.
+   */
+  pinnedOnly?: boolean;
+  /**
+   * With `pinnedOnly`: whose `lastOperatorAt` the rows carry, null for a chat
+   * this person never wrote in and for a caller who is no person. It says
+   * something about each row and never decides which rows there are.
+   */
+  lastWrittenByOperatorId?: string | null;
   limit?: number;
   cursor?: SidebarChatCursor;
   includeFolderStats?: boolean;
@@ -252,7 +271,7 @@ function folderCteValues(options: SidebarChatListOptions): SQLInputValue[] {
  */
 const CHAT_SORT_AT = "COALESCE(chat.lastTextAt, chat.updatedAt)";
 
-function commonQueryParts(
+export function commonQueryParts(
   options: SidebarChatListOptions,
   includeUnreadFilter: boolean,
   includePinned = false,
@@ -267,9 +286,10 @@ function commonQueryParts(
          AND trash.snapshotVersion = 1
          AND json_extract(trash.snapshotJson, '$.currentSessionId') = chat.sessionId
     )`,
-    ...(includePinned ? [] : ["chat.isPinned = 0"]),
     "chat.isArchived = 0",
-    "chat.messageCount >= 1",
+    ...(options.pinnedOnly
+      ? ["chat.isPinned = 1"]
+      : [...(includePinned ? [] : ["chat.isPinned = 0"]), "chat.messageCount >= 1"]),
   ];
   const values: SQLInputValue[] = [CHAT_TRASH_TYPE];
 
@@ -344,7 +364,7 @@ function commonQueryParts(
   return { conditions, values };
 }
 
-function rowToSidebarChat(row: SidebarChatDbRow): SidebarChatRow {
+export function rowToSidebarChat(row: SidebarChatDbRow): SidebarChatRow {
   return {
     sessionKey: row.sessionKey,
     sessionId: row.sessionId,
@@ -361,6 +381,8 @@ function rowToSidebarChat(row: SidebarChatDbRow): SidebarChatRow {
     participantCount: Number(row.participantCount ?? 0),
     lastTextAt: row.lastTextAt,
     updatedAt: row.updatedAt,
+    ...lastReplyFields(row),
+    ...chatPictureFields(row),
     ...(row.lastOperatorAt !== undefined ? { lastOperatorAt: row.lastOperatorAt } : {}),
   };
 }
@@ -443,7 +465,8 @@ function readPrefetchedFolderPages(
                requested.ordinal AS folderOrdinal,
                chat.sessionKey, chat.sessionId, chat.agentId, chat.title,
                chat.isPinned, chat.pinLabel, chat.unread, chat.unreadAgentCount,
-               chat.kind, chat.chatKind, chat.participantCount, chat.lastTextAt, chat.updatedAt${participationSelect},
+               chat.kind, chat.chatKind, chat.participantCount, chat.lastTextAt, chat.updatedAt,
+               chat.lastReply, chat.lastReplyAt, chat.avatarKind, chat.avatarValue${participationSelect},
                ${sortExpr} AS sortAt,
                ROW_NUMBER() OVER (
                  PARTITION BY assignment.project_id, assignment.folder_id
@@ -512,9 +535,21 @@ export function listSidebarChats(
   const includePinnedInRecent = folder === null && options.includePinned === true;
   const query = commonQueryParts(normalizedOptions, true, includePinnedInRecent);
 
-  const sortExpr = participatedByOperatorId ? "participation.last_at" : CHAT_SORT_AT;
+  const sortExpr = options.pinnedOnly
+    ? "chat.updatedAt"
+    : participatedByOperatorId
+      ? "participation.last_at"
+      : CHAT_SORT_AT;
   const sortKeyExpr = participatedByOperatorId ? "participation.session_key" : "chat.sessionKey";
-  const participationSelect = participatedByOperatorId ? ", participation.last_at AS lastOperatorAt" : "";
+  const readsLastWritten = options.pinnedOnly === true && options.lastWrittenByOperatorId !== undefined;
+  const participationSelect = readsLastWritten
+    ? `, (SELECT participation.last_at
+                 FROM session_operator_last participation
+                WHERE participation.operator_id = ? AND participation.session_key = chat.sessionKey) AS lastOperatorAt`
+    : participatedByOperatorId
+      ? ", participation.last_at AS lastOperatorAt"
+      : "";
+  const selectValues: SQLInputValue[] = readsLastWritten ? [options.lastWrittenByOperatorId ?? null] : [];
 
   // Unfiled chats: walk the matching recency index (session_operator_last in
   // "My chats" mode, session_index otherwise) and drop the filed ones. One
@@ -523,7 +558,10 @@ export function listSidebarChats(
   let source: string;
   const leadingConditions: string[] = [];
   const leadingValues: SQLInputValue[] = [];
-  if (folder === null) {
+  if (options.pinnedOnly) {
+    // Named, so the few pinned chats are read whatever statistics the database holds.
+    source = "session_index AS chat INDEXED BY idx_session_index_pinned_recency";
+  } else if (folder === null) {
     if (participatedByOperatorId) {
       source = `session_operator_last participation
     CROSS JOIN session_index chat
@@ -601,14 +639,15 @@ export function listSidebarChats(
        SELECT chat.sessionKey, chat.sessionId, chat.agentId, chat.title,
               chat.projectId,
               chat.isPinned, chat.pinLabel, chat.unread, chat.unreadAgentCount,
-              chat.kind, chat.chatKind, chat.participantCount, chat.lastTextAt, chat.updatedAt${participationSelect},
+              chat.kind, chat.chatKind, chat.participantCount, chat.lastTextAt, chat.updatedAt,
+              chat.lastReply, chat.lastReplyAt, chat.avatarKind, chat.avatarValue${participationSelect},
               ${sortExpr} AS sortAt
          FROM ${source}
         WHERE ${allConditions.join(" AND ")}
      ORDER BY ${sortExpr} DESC, ${sortKeyExpr} ASC
         LIMIT ?`,
     )
-    .all(...folderCteValues(normalizedOptions), ...allValues, limit + 1) as SidebarChatDbRow[];
+    .all(...folderCteValues(normalizedOptions), ...selectValues, ...allValues, limit + 1) as SidebarChatDbRow[];
 
   const hasMore = rows.length > limit;
   const pageRows = hasMore ? rows.slice(0, limit) : rows;

@@ -5,19 +5,70 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { realCatalogue } from "../../../test/helpers/models.js";
 import { clearModelAccountRefusals, noteModelRefusedByAccount } from "../../canon/model-account-refusal.js";
+import { buildPublishedCatalogue } from "../../catalog/catalogue-format.js";
+import {
+  buildCatalogueSnapshot,
+  bundledCatalogue,
+  catalogueSourceDir,
+  readCatalogueSources,
+  replaceCatalogue,
+} from "../../catalog/catalogue-holder.js";
+import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles/types.js";
 import { writeAccountPool } from "../routing/pools-store.js";
 import { setRoutingDbPathForTests } from "../routing/store.js";
 import { newDefaultWouldBill, newDefaultWouldMoveChat } from "./model-declined-by-accounts.js";
 
-const NEW = realCatalogue.recommended("anthropic");
-const HELD = NEW.row.defaultFromTaken?.recommended ?? "";
+const HELD = realCatalogue.recommended("anthropic").id;
+const NEW = { id: "claude-test-newest" };
 const OTHER = "claude-haiku-5-5";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "new-default-bill-"));
 const at = "2026-12-01T00:00:00Z";
+
+function installDefaultFromCatalogue(): void {
+  const { index, files } = readCatalogueSources(catalogueSourceDir());
+  const file = structuredClone(files.get("anthropic")) as { models: Array<Record<string, unknown>> };
+  const before = file.models.find((row) => row.id === HELD);
+  if (!before) {
+    throw new Error("the recommended Anthropic row is not in the source file");
+  }
+  const {
+    alias: ownName,
+    harnessNames: _names,
+    otherIds: _ids,
+    defaultFrom: _claim,
+    recommended: _recommended,
+    ...row
+  } = before;
+  for (const each of file.models) {
+    delete each.defaultFrom;
+  }
+  file.models.unshift({
+    ...row,
+    id: NEW.id,
+    name: "Claude Test Newest",
+    releasedAt: "2099-01-01",
+    defaultFrom: {
+      requires: "default-model-fallback",
+      recommended: true,
+      ...(typeof ownName === "string" ? { alias: ownName } : {}),
+    },
+  });
+  const published = buildPublishedCatalogue(index, new Map([...files, ["anthropic", file]]));
+  const snapshot = buildCatalogueSnapshot({
+    index: published.index,
+    indexBytes: published.indexBytes,
+    files: new Map(published.providers.map((provider) => [provider.id, provider.bytes])),
+    origin: "bundled",
+  });
+  if (!snapshot.ok) {
+    throw new Error(snapshot.errors.join("\n"));
+  }
+  replaceCatalogue(snapshot.value);
+}
 
 const plan = (ref: string, servedModels: string[], paidExtra?: "on"): AuthProfileCredential => ({
   ...(paidExtra ? { metadata: { paidExtra } } : {}),
@@ -58,7 +109,12 @@ const asked = (
   more: { modelId?: string; held?: string; kind?: "image-description" | "pdf-reading"; onAccount?: string } = {},
 ) => newDefaultWouldBill({ cfg: {}, store, provider: "anthropic", modelId: NEW.id, ...more });
 
+beforeAll(() => {
+  installDefaultFromCatalogue();
+});
+
 afterAll(() => {
+  replaceCatalogue(bundledCatalogue());
   setRoutingDbPathForTests(null);
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -68,6 +124,9 @@ describe("newDefaultWouldBill", () => {
     setRoutingDbPathForTests(path.join(dir, "routing.db"));
     clearModelAccountRefusals();
     expect(HELD).not.toBe("");
+    const current = curatedRowsForProvider("anthropic").find((row) => row.recommended);
+    expect(current?.id).toBe(NEW.id);
+    expect(current?.defaultFromTaken?.recommended).toBe(HELD);
   });
 
   it.each([

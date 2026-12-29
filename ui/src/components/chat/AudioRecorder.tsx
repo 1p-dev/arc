@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
 import { ComposerActionTooltipPanel } from "@/components/chat/ComposerActionTooltip";
+import { AutoSendSendingPill } from "@/components/chat/DictationControls";
 import { VoiceRecordingOptions } from "@/components/chat/VoiceRecordingOptions";
 import type { ComposerMicMode } from "@/contexts/VoiceSettingsContext";
 import type { AutoSubmitSensitivity } from "@/lib/audio-auto-submit";
@@ -306,6 +307,7 @@ export function AudioRecorder({
   const isRecovered = state.phase === "recovered";
   const isSending = state.phase === "sending";
   const isWaiting = state.phase === "waiting";
+  const isAutoSendCountdown = state.phase === "recording" && Boolean(state.autoSendCountdownActive);
   // Audio exists once capture has started; before that the action only closes the recorder.
   const hasCapturedAudio = state.phase === "recording" || isPaused || isRecovered;
   const cancelTitle = isRecovered
@@ -476,7 +478,7 @@ export function AudioRecorder({
           </Tooltip>
         </div>
 
-        <div className="flex min-w-0 flex-1 items-center gap-1 px-0 sm:gap-2 sm:pl-1 sm:pr-2">
+        <div className="relative flex min-w-0 flex-1 items-center gap-1 px-0 sm:gap-2 sm:pl-1 sm:pr-2">
           {isSending || isWaiting ? (
             <div
               className="flex min-w-0 flex-1 items-center justify-center gap-2 text-muted-foreground"
@@ -506,7 +508,9 @@ export function AudioRecorder({
                   "mr-2 min-w-[3ch] shrink-0 text-sm font-medium tabular-nums text-foreground motion-reduce:!transition-none",
                   isPaused || isRecovered
                     ? `opacity-0 ${PAUSED_TIMER_SLIDE_CLASS}`
-                    : "ml-0 opacity-100",
+                    : isAutoSendCountdown
+                      ? "ml-0 opacity-0"
+                      : "ml-0 opacity-100",
                 )}
                 style={{
                   // The slide always runs with the same duration and curve as the Resume
@@ -514,12 +518,12 @@ export function AudioRecorder({
                   // the control slides over it. Pausing hides the timer at once; resuming
                   // slides it back while still invisible, then fades it in, so it never
                   // appears to fly out from behind the button.
-                  transition: isPaused || isRecovered
+                  transition: isPaused || isRecovered || isAutoSendCountdown
                     ? `margin-left ${RESUME_COLLAPSE_MS}ms ${RESUME_EASING}, opacity 0s`
                     : `margin-left ${RESUME_COLLAPSE_MS}ms ${RESUME_EASING}, opacity 150ms ${RESUME_EASING} ${RESUME_COLLAPSE_MS}ms`,
                 }}
                 data-testid="recorder-elapsed"
-                aria-hidden={isPaused || isRecovered}
+                aria-hidden={isPaused || isRecovered || isAutoSendCountdown}
               >
                 {elapsedLabel}
               </span>
@@ -527,6 +531,7 @@ export function AudioRecorder({
                 className={cn(
                   "relative min-w-0 flex-1",
                   (state.phase === "recording" || isPaused) && "cursor-pointer",
+                  isAutoSendCountdown && "opacity-20",
                 )}
                 data-testid="recorder-meter"
                 title={state.phase === "recording"
@@ -543,6 +548,15 @@ export function AudioRecorder({
                 >
                   Stream
                 </span>
+              ) : null}
+              {isAutoSendCountdown ? (
+                <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center">
+                  <AutoSendSendingPill
+                    testId="recorder-sending-countdown"
+                    title="Tap to cancel auto send and pause recording"
+                    onCancel={() => void (controls.cancelAutoSendCountdown ? controls.cancelAutoSendCountdown() : controls.pause())}
+                  />
+                </div>
               ) : null}
             </>
           )}

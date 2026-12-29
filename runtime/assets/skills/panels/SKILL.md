@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Tabs beside the chat
 
-In the web chat, the `panels` tool shows things in tabs beside the conversation. The person sees one tab at a time; with two or more, a strip of tab titles shows above them. While any tab is open the sidebar hides and the chat narrows beside the tabs. Tabs are stored per chat, so they come back after a reload and on any device with the chat open. The person can switch tabs and close them.
+In the web chat, the `panels` tool shows things in tabs beside the conversation. The person sees one tab at a time; with two or more, a strip of tab titles shows above them. While any tab is open the chat list hides (floating on hover; at 1280 px or narrower the ribbon hides too) and the chat narrows beside the tabs. Tabs are stored per chat, so they come back after a reload and on any device with the chat open. The person can switch tabs and close them.
 
 Show what you make. When you make or change something the person would look at (a page, a document, a picture, a game, a draft, a flow, a dashboard), open it in a tab without being asked. Only a file they need just to keep goes in the reply as a link. Never tell them to download files and open them locally.
 

@@ -98,6 +98,9 @@ describe("reply-path pin admission: fixture provider and the pool payer fence", 
     flushRouterCaches();
   }
 
+  /** The chat's row as the last `selectFor` left it. */
+  let chat: SessionEntry | undefined;
+
   async function selectFor(poolId: string, pin: { provider: string; model: string }) {
     const sessionKey = `agent:main:telegram:fixture-${poolId}-${pin.provider}`;
     const entry: SessionEntry = {
@@ -108,6 +111,7 @@ describe("reply-path pin admission: fixture provider and the pool payer fence", 
       providerOverride: pin.provider,
       modelOverride: pin.model,
     };
+    chat = entry;
     return createModelSelectionState({
       cfg: makeCfg(),
       agentId: "main",
@@ -195,6 +199,16 @@ describe("reply-path pin admission: fixture provider and the pool payer fence", 
         const state = await selectFor(poolId, { provider: DEV_FAKE, model: "echo-error" });
         expect(state.provider).toBe(DEV_FAKE);
         expect(state.model).toBe("echo-error");
+      });
+
+      it("records a pool notice for a dev-fake pin only while the fixture is off", async () => {
+        seedPools(otherPool);
+        const pin = { provider: DEV_FAKE, model: "echo-error" };
+        await selectFor(poolId, pin);
+        expect(chat?.temporaryFallback).toMatchObject({ active: true, poolFence: true });
+        process.env.PLAYER_ONE_DEV_FAKE_PROVIDER = "1";
+        await selectFor(poolId, pin);
+        expect(chat?.temporaryFallback).toBeUndefined();
       });
 
       it("still fences a dev-fake pin when the fixture is off (id claimed by a provider config)", async () => {

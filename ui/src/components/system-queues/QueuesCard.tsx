@@ -217,7 +217,7 @@ function Caption({
         tone === "danger"
           ? "text-destructive"
           : tone === "warn"
-            ? "text-[hsl(var(--status-warn))]"
+            ? "text-[hsl(var(--tone-warning-fg))]"
             : "text-muted-foreground",
       )}
     >

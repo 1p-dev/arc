@@ -224,6 +224,29 @@ describe("routeReply", () => {
     expect(mocks.sendMessageSlack).not.toHaveBeenCalled();
   });
 
+  it("marks what the reply carried as told once it was sent, and not when the send fails", async () => {
+    const onDelivered = vi.fn(async () => {});
+    const send = async () =>
+      await routeReply({
+        payload: { text: "hi", onDelivered },
+        channel: "slack",
+        to: "channel:C123",
+        cfg: {} as never,
+      });
+    mocks.sendMessageSlack.mockRejectedValueOnce(new Error("channel is down"));
+    expect((await send()).ok).toBe(false);
+    expect(onDelivered).not.toHaveBeenCalled();
+    expect((await send()).ok).toBe(true);
+    expect(onDelivered).toHaveBeenCalledTimes(1);
+    // A plugin's hook cancelled the send: no result, so nothing was told.
+    mocks.deliverOutboundPayloads.mockResolvedValueOnce([]);
+    expect((await send()).ok).toBe(true);
+    expect(onDelivered).toHaveBeenCalledTimes(1);
+    // A mark that can't be written doesn't turn a sent reply into a failed one, which would be sent again.
+    onDelivered.mockRejectedValueOnce(new Error("store is busy"));
+    expect((await send()).ok).toBe(true);
+  });
+
   it("no-ops on empty payload", async () => {
     await expectSlackNoSend({});
   });

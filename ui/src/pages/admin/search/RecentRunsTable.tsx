@@ -26,7 +26,7 @@ function runLabel(run: Run): string {
 
 function Outcome({ status }: { status?: string }) {
   const tone = status === "done"
-    ? "text-[hsl(var(--status-done))]"
+    ? "text-[hsl(var(--tone-success-fg))]"
     : status === "failed"
       ? "text-destructive"
       : "text-muted-foreground";

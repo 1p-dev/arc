@@ -22,7 +22,7 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 247,
+  "revision": 249,
   "news": null,
   // The news items published before this one, newest first, at most 5, so an instance that jumps a few revisions
   // still shows what it skipped. A revision that clears news moves the published item here unchanged, and the
@@ -157,11 +157,13 @@
     // figure left, there is no overall or agent grade.
     // Independent from Epoch AI's capability fit read on 2026-11-11 (import-epoch.mjs): overall 10, reasoning 9, coding 10.
     // No agent grade: Epoch has none of its licensed agent results for it, and the card's OSWorld figure is v2.1.
+    // No reference row since Opus 5.6 replaced Opus 5.5 on Anthropic's own API; other providers (including
+    // player-one-provider) still carry Opus 5.5. Anthropic's list price: $4 in, $20 out, $0.20 cache read.
     "claude-opus-5.5": {
       "name": "Claude Opus 5.5",
       "grades": { "overall": 10, "reasoning": 9, "coding": 10 },
       "evidence": "independent",
-      "reference": "anthropic/claude-opus-5-5",
+      "listPrice": { "input": 4, "output": 20, "cacheRead": 0.2 },
     },
     // No global grades yet: Epoch has no results for it, and neither the launch post nor the system card (read
     // 2026-12-21) publishes a figure on a benchmark and condition MAKER_BENCHMARKS takes (they report HLE Diamond,
@@ -365,6 +367,12 @@
       "grades": { "overall": 6, "reasoning": 6 },
       "evidence": "independent",
       "reference": "zai/glm-5.3",
+    },
+    // No global grades yet. The maker's list price, read 2026-12-26: https://docs.z.ai/guides/overview/pricing. No Z.ai row
+    // carries it, because the only row is Volcengine's plan.
+    "glm-5.4": {
+      "name": "GLM-5.4",
+      "listPrice": { "input": 1.4, "output": 4.4, "cacheRead": 0.26 },
     },
     "glm-5.3-flash": {
       "name": "GLM-5.3 Flash",

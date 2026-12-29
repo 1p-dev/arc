@@ -1,6 +1,6 @@
 import type { SessionGroupMemberRow } from "@/monitors/hooks";
 import { isAcpHarnessSession } from "@/lib/agent-detail-policy";
-import { harnessOfAgent } from "@/lib/harness-agents";
+import { harnessOfAgent, isRosterAgent } from "@/lib/harness-agents";
 
 /**
  * Product identity for ACP coding-harness sessions (`agent:<harness>:acp:*`).
@@ -88,9 +88,10 @@ export function acpHarnessSessionTag(sessionKey: string): string {
 export function acpHarnessAgentLike(
   sessionKey: string | null | undefined,
 ): { id: string; name: string } | undefined {
-  // A harness agent's chat speaks as the agent, with its own name and picture:
-  // the caller's ordinary agent object is the right one.
-  if (harnessOfAgent(acpKeyAgentId(sessionKey))) return undefined;
+  // Any roster agent's chat (a harness agent, or an ordinary agent running on a harness)
+  // speaks as the agent, with its own name and picture: the caller's ordinary agent object is the right one.
+  const agentId = acpKeyAgentId(sessionKey);
+  if (!agentId || harnessOfAgent(agentId) || isRosterAgent(agentId)) return undefined;
   const harnessId = acpHarnessIdFromSessionKey(sessionKey);
   if (!harnessId) return undefined;
   return {
@@ -100,15 +101,20 @@ export function acpHarnessAgentLike(
 }
 
 /**
- * Who a harness chat's composer speaks to. A harness agent's chat (`agent:robin:acp:<uuid>`, the seeded `claude` and
- * `codex` included) speaks to the agent: its own chip, and its name in the placeholder, as any agent's chat. A chat of
- * no harness agent speaks to its harness, by the harness's mark and name (`badge`). Null for any other chat.
+ * Who a harness chat's composer speaks to. A roster agent's chat (`agent:robin:acp:<uuid>`, an ordinary agent
+ * running on a harness, or the seeded `claude` and `codex`) speaks to the agent: its own chip, and its name in the
+ * placeholder, as any agent's chat. A chat of no roster agent speaks to its harness, by the harness's mark and name
+ * (`badge`). Null for any other chat.
  */
 export function harnessChatAddressee(
   sessionKey: string | null | undefined,
   chatAgent: { id: string; name?: string } | undefined,
 ): { name: string; badge?: { id: string; name: string } } | null {
   if (!isAcpHarnessSession(sessionKey)) return null;
+  const agentId = acpKeyAgentId(sessionKey);
+  if (agentId && chatAgent && chatAgent.id.toLowerCase() === agentId.toLowerCase()) {
+    return { name: chatAgent.name || chatAgent.id };
+  }
   const badge = acpHarnessAgentLike(sessionKey);
   if (badge) return { name: badge.name, badge };
   return { name: chatAgent ? chatAgent.name || chatAgent.id : acpHarnessDisplayName(acpHarnessIdFromSessionKey(sessionKey)) };

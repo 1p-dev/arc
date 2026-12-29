@@ -9,6 +9,7 @@ import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { PROJECT_A } from "./apps.test-helpers.js";
 import {
   APPS_PAGES_METHODS,
+  APPS_RAIL_METHODS,
   APPS_WRITE_SCOPE_METHODS,
   createAppsHandlers,
   SITE_SCOPE_NEEDS_OPERATOR_CODE,
@@ -89,7 +90,7 @@ async function call(
 }
 
 describe("the apps.* gateway methods", () => {
-  it("register all thirteen methods, including apps.pages.*", () => {
+  it("register every method, including apps.pages.* and apps.rail.*", () => {
     expect(Object.keys(createAppsHandlers({ service: fakeService })).toSorted()).toEqual(
       [...APPS_WRITE_SCOPE_METHODS].toSorted(),
     );
@@ -100,7 +101,8 @@ describe("the apps.* gateway methods", () => {
       "apps.pages.delete",
       "apps.pages.reset",
     ]);
-    for (const method of APPS_PAGES_METHODS) {
+    expect([...APPS_RAIL_METHODS]).toEqual(["apps.rail.get", "apps.rail.update"]);
+    for (const method of [...APPS_PAGES_METHODS, ...APPS_RAIL_METHODS]) {
       expect(APPS_WRITE_SCOPE_METHODS).toContain(method);
     }
   });

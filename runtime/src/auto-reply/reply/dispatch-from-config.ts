@@ -1,6 +1,7 @@
 import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { sessionRowPoolInput } from "../../agents/routing/session-pool-rule.js";
+import { appMessageIsOutside } from "../../apps/permissions/index.js";
 import { resolveConversationBindingRecord, touchConversationBindingRecord } from "../../bindings/records.js";
 import { stampInboundSessionProject } from "../../channels/inbound-session-project.js";
 import { logInboundUnclaimedDrop, resolveInboundUnclaimedPolicy } from "../../channels/inbound-unclaimed.js";
@@ -23,6 +24,7 @@ import {
 } from "../../hooks/message-hook-mappers.js";
 import { isDiagnosticsEnabled } from "../../infra/diagnostic-events.js";
 import { channelShowsProgressNotes, withoutProgressNotes } from "../../infra/outbound/progress-notes.js";
+import { notePersonActivity } from "../../infra/person-activity.js";
 import { generateSecureUuid } from "../../infra/secure-random.js";
 import { logMessageProcessed, logMessageQueued, logSessionStateChange } from "../../logging/diagnostic.js";
 import {
@@ -41,7 +43,11 @@ import { type DamagedChat, readDamagedChat } from "../../sessions/damaged-chat.j
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT } from "../../sessions/turn-use-context.js";
 import { normalizeTtsAutoMode, resolveConfiguredTtsMode } from "../../tts/tts-config.js";
-import { INTERNAL_MESSAGE_CHANNEL, normalizeMessageChannel } from "../../utils/message-channel.js";
+import {
+  INTERNAL_MESSAGE_CHANNEL,
+  isDeliverableMessageChannel,
+  normalizeMessageChannel,
+} from "../../utils/message-channel.js";
 import { isNonUserReplyTurn } from "../command-auth.js";
 import type { FinalizedMsgContext } from "../templating.js";
 import type { BlockReplyContext, GetReplyOptions, ReplyPayload } from "../types.js";
@@ -142,6 +148,24 @@ const resolveSessionStoreLookup = (
   }
 };
 
+/**
+ * A message someone wrote on one of this install's external messaging channels (Telegram, Slack, WhatsApp, Discord...),
+ * strangers included: a person using the install (`infra/person-activity.ts`). The channel is the one the turn is on,
+ * provider first as the reply routing reads it (a relayed flow's surface may carry its origin). Not a turn any door
+ * stamped with its provenance (the web chat, a queued or internal dispatch, another session), not an outside Arc app's
+ * (`appMessageIsOutside`) or a software caller's, and not email, whose inbox takes as much automatic mail as mail a
+ * person wrote.
+ */
+export function isPersonChannelMessage(
+  ctx: Pick<FinalizedMsgContext, "InputProvenance" | "SenderIsApp" | "SenderIsSoftware" | "Provider" | "Surface">,
+): boolean {
+  if (ctx.InputProvenance !== undefined || appMessageIsOutside(ctx) || ctx.SenderIsSoftware === true) {
+    return false;
+  }
+  const channel = normalizeMessageChannel(ctx.Provider) ?? normalizeMessageChannel(ctx.Surface);
+  return channel !== undefined && channel !== "email" && isDeliverableMessageChannel(channel);
+}
+
 export type DispatchFromConfigResult = {
   queuedFinal: boolean;
   counts: Record<ReplyDispatchKind, number>;
@@ -211,6 +235,9 @@ export async function dispatchReplyFromConfig(params: {
   if (shouldSkipDuplicateInbound(ctx)) {
     recordProcessed("skipped", { reason: "duplicate" });
     return { queuedFinal: false, counts: dispatcher.getQueuedCounts() };
+  }
+  if (isPersonChannelMessage(ctx)) {
+    notePersonActivity();
   }
 
   const sessionStoreEntry = resolveSessionStoreLookup(ctx, cfg);

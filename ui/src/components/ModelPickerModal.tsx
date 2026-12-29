@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { Link, useInRouterContext } from "react-router-dom";
 import { X, Search, Check, Brain, Shield, Globe, Key, AlertTriangle, Info, ChevronRight } from "lucide-react";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
+import { QuietScroller } from "@/components/QuietScroller";
 import { groupModelsByFamily, isCataloguedModel, splitUnclassified, UNCLASSIFIED_MODELS, resolveModelFamily, resolveProviderFamily, displayModelName, compareOllamaModels, compareModelsByRelease, isSubscriptionServed, collapseProviderRows, providerRow, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
 import { useOperatorProviderOrder } from "@/hooks/useOperatorProviderOrder";
 import { useRerenderAt } from "@/hooks/useRerenderAt";
@@ -34,10 +35,10 @@ import {
 function providerColor(provider: string): string {
   const familyId = resolveProviderFamily(provider).id;
   if (familyId === "anthropic" || familyId === "mistral") {
-    return "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]";
+    return "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--tone-warning-fg))]";
   }
   if (familyId === "openai" || familyId === "openai-codex") {
-    return "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]";
+    return "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--tone-success-fg))]";
   }
   if (familyId === "google" || familyId === "google-antigravity") {
     return "bg-blue-500/10 text-blue-600";
@@ -78,7 +79,7 @@ export function getRecommendation(
     tooltip: tagline
       ? `${tagline} — the recommended default for this provider.`
       : "The recommended default for this provider.",
-    className: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))]",
+    className: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--tone-success-fg))]",
   };
 }
 
@@ -460,7 +461,7 @@ export function ModelPickerModal({
       {/* Header with search */}
       <div className="shrink-0 h-16 border-b border-border bg-card/80 backdrop-blur-md flex items-center gap-2 sm:gap-3 px-3 sm:px-6">
         <div className="flex items-center gap-2 shrink-0">
-          <span className="inline-flex w-7 h-7 rounded-full bg-brand-icon/12 items-center justify-center">
+          <span className="inline-flex w-7 h-7 rounded-full bg-brand-icon/[0.12] items-center justify-center">
             <Brain className="w-4 h-4 text-brand-icon" strokeWidth={2.25} />
           </span>
           <span className="hidden sm:inline text-[15px] font-bold text-foreground">Select Model</span>
@@ -512,7 +513,7 @@ export function ModelPickerModal({
             className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 border ${
               !activeFilter
                 ? "bg-primary text-primary-foreground shadow-sm border-transparent"
-                : "text-muted-foreground hover:text-brand-icon hover:bg-brand-icon/8 border-border"
+                : "text-muted-foreground hover:text-brand-icon hover:bg-brand-icon/[0.08] border-border"
             }`}
           >
             All
@@ -527,7 +528,7 @@ export function ModelPickerModal({
               className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 border ${
                 activeFilter === family.id
                   ? "bg-primary text-primary-foreground shadow-sm border-transparent"
-                  : "text-muted-foreground hover:text-brand-icon hover:bg-brand-icon/8 border-border"
+                  : "text-muted-foreground hover:text-brand-icon hover:bg-brand-icon/[0.08] border-border"
               }`}
             >
               {family.label}
@@ -572,7 +573,7 @@ export function ModelPickerModal({
             className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 border ${
               capabilityFilters.has(f.key)
                 ? "bg-primary text-primary-foreground shadow-sm border-transparent"
-                : "text-muted-foreground hover:text-brand-icon hover:bg-brand-icon/8 border-border"
+                : "text-muted-foreground hover:text-brand-icon hover:bg-brand-icon/[0.08] border-border"
             }`}
           >
             {f.label}
@@ -592,8 +593,7 @@ export function ModelPickerModal({
       {/* Model columns -- one per provider family, scroll horizontally.
           When the columns overflow the viewport, floating left/right arrows
           page the scroll one column at a time. */}
-      <div className="relative flex-1 min-h-0">
-        <div className="h-full overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
+      <QuietScroller frameClassName="flex-1" className="overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
         {filtered.length === 0 ? (
           allOffInArc ? (
             <div className="flex flex-col items-center justify-center gap-3 py-12 text-center" data-empty-all-off-in-arc>
@@ -1050,8 +1050,7 @@ export function ModelPickerModal({
             })}
           </div>
         )}
-        </div>
-      </div>
+      </QuietScroller>
       {infoModel && (
         <ModelInfoModal
           model={infoModel}

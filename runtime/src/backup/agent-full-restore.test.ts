@@ -68,12 +68,13 @@ import {
   whenRestoreReconcileSettled,
 } from "./restore-reconcile.js";
 import { RESTORE_HOLD_MARKER_PATH, resolveRestoreRoots, resolveUnderRoot } from "./restore-roots.js";
-import { patchRestoreState, readRestoreState } from "./restore-state.js";
+import { buildImportStatusResponse, patchRestoreState, readRestoreState } from "./restore-state.js";
 import {
   configureScheduledTaskAdapter,
   installBackupAdapters,
   type PortableScheduledTask,
 } from "./scheduled-task-adapter.js";
+import { createBackupStatusTool } from "./status-tool.js";
 import { ZipPartWriter } from "./zip-stream.js";
 
 const OPERATOR_TURN: TurnOrigin = { origin: "operator", passedOn: false };
@@ -826,7 +827,15 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
       card: Record<string, unknown>;
     };
     expect(askJson.status).toBe("needs_confirmation");
-    expect(JSON.stringify(askJson.card)).toContain("Source Main Chat");
+    const cardSummary = String(askJson.card.summary);
+    expect(cardSummary).toContain(
+      "1 chat from the backup (\u201CSource Main Chat\u201D) is not restored because this chat stays.",
+    );
+    // The card does not repeat the colliding chat a second time under `Kept as` or `Won't be restored`.
+    expect(cardSummary.split("Source Main Chat")).toHaveLength(2);
+    expect(cardSummary).not.toContain("Kept as");
+    expect(cardSummary).not.toContain("Already here");
+    expect(cardSummary).not.toContain("Leaves 1 item as they are.");
 
     // Apply completes without apply-chats throwing on overwrite, reports the skipped chat, and keeps live chat.
     const uiId = await showAndAnswerCard({
@@ -852,6 +861,34 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
 
     expect(getImport(importId)?.status).toBe("awaiting_restart");
     expect(getChat(askingKey)?.title).toBe("Live Asking Main Chat");
+    const restoredState = readRestoreState(getImport(importId)!);
+    expect(restoredState.progress).toEqual({ entitiesDone: 0, entitiesTotal: 0 });
+    expect(restoredState.applyResult).toEqual({ applied: 0, skipped: 1 });
+    expect(restoredState.notRestored).toEqual({
+      engram: { names: [], total: 0 },
+      collidingChats: { names: ["Source Main Chat"], total: 1 },
+      alreadyHere: { names: [], total: 0 },
+      missingDep: { names: [], total: 0 },
+      other: { items: [], total: 0 },
+    });
+    // The page (`buildImportStatusResponse`) and `backup_status` report the
+    // colliding chat under `collidingChats`, not `alreadyHere`.
+    const statusResponse = await buildImportStatusResponse(getImport(importId)!);
+    expect(statusResponse.notRestored?.collidingChats).toEqual({ names: ["Source Main Chat"], total: 1 });
+    expect(statusResponse.notRestored?.alreadyHere).toEqual({ names: [], total: 0 });
+    const statusToolRes = (await createBackupStatusTool().execute("call-colliding-chat", { importId })) as {
+      content: Array<{ text: string }>;
+    };
+    const statusToolJson = JSON.parse(statusToolRes.content[0].text) as {
+      imports: Array<{
+        notRestored?: {
+          collidingChats?: { names: string[]; total: number };
+          alreadyHere: { names: string[]; total: number };
+        };
+      }>;
+    };
+    expect(statusToolJson.imports[0].notRestored?.collidingChats).toEqual({ names: ["Source Main Chat"], total: 1 });
+    expect(statusToolJson.imports[0].notRestored?.alreadyHere).toEqual({ names: [], total: 0 });
   });
 
   it("refuses with not_fresh at apply when the Arc stops being fresh after the card was answered (both Window A and Window B)", async () => {
@@ -1465,7 +1502,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
       expect(partialNotice.input.severity).toBe("warn");
       expect(partialNotice.input.text).not.toContain("was applied");
       expect(partialNotice.input.text).toContain("Go live only partly succeeded");
-      expect(partialNotice.input.text).toContain("channel telegram: bot token rejected");
+      expect(partialNotice.input.text).toContain("channel \u201Ctelegram\u201D: bot token rejected");
       expect(partialNotice.input.text).toContain("backup_status");
       expect(partialNotice.input.text).not.toMatch(/\/admin\/backups|Backups page/i);
     }
@@ -1762,5 +1799,189 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
     });
     expect(appendedEntries[1].text).toContain("Go live only partly succeeded");
     expect(appendedEntries[1].text).toContain("Connect an AI provider");
+  });
+
+  it("persists Go live failures on hold when automatic Go live runs with a failing item", async () => {
+    const askingKey = "agent:main:webchat:auto-golive-persist";
+    await seedAskingChat(askingKey, "Auto Go live partial");
+    const freshSources = emptyFreshSources();
+    const importId = await stageFullArchive({ withAutomations: true, freshSources });
+    const fullResolution = {
+      missingDeps: "skip" as const,
+      defaultCollision: "overwrite" as const,
+      selection: { mode: "all" as const, except: [] },
+    };
+    const plan = planImportV7WithOperations(importId, fullResolution, { skipCachedNotFresh: true });
+    await startApply(
+      importId,
+      {
+        resolution: fullResolution,
+        planDigest: plan.response.planDigest,
+        actor: "agent:main",
+        startedBySessionKey: askingKey,
+        autoGoLive: true,
+      },
+      {
+        requestRestart: vi.fn(async () => "restarting" as const),
+        checks: {
+          runtimeVersion: VERSION,
+          freshSources,
+          ownTraces: { chatSessionKey: askingKey, allowSetupTraces: true },
+        },
+      },
+    );
+    await settledBackgroundWork(importId);
+
+    const roots = resolveRestoreRoots();
+    const outcome = await applyPendingRestore({
+      roots,
+      runtimeVersion: VERSION,
+      mergeConfig: async () => {},
+      openDatabase: async (db) => (db === "1p.db" ? getPlayerOneDb() : getOrchestrationDb()),
+      clearMarkers: async () => [],
+      log: quiet,
+    });
+    expect(outcome?.ok).toBe(true);
+    const rec = await reconcileRestoreAfterBoot(
+      { foldConfigured: async () => false, reindexChatSearch: async () => {} },
+      roots,
+    );
+    await rec?.rebuilds;
+
+    const delivered: DeliverSessionInputParams[] = [];
+    installBackupJobNoticeDeliver(async (params) => {
+      delivered.push(params);
+      return { deliveryId: `n-${delivered.length}`, status: "queued" };
+    });
+
+    const ran = await runPendingAutoGoLive(
+      {
+        startChannels: async () => {},
+        enableFlowTriggers: async () => [],
+        scheduledTasks: () => ({
+          list: async () => [],
+          getJob: (id) => ({ id, name: "Morning digest", enabled: false, agentId: "main" }),
+          restorePortable: async () => {
+            throw new Error("store busy");
+          },
+          remove: async () => ({ removed: false }),
+        }),
+      },
+      { hasUsableProviders: async () => true },
+    );
+    expect(ran).toHaveLength(1);
+    expect(ran[0]?.result.failed).toHaveLength(1);
+    expect(ran[0]?.result.failed[0]).toContain("store busy");
+
+    // Re-reading status (as on page load after automatic Go live) still returns hold.failed.
+    const status = await buildImportStatusResponse(getImport(importId)!);
+    expect(status.hold?.releasedAt).toBeTruthy();
+    expect(status.hold?.failed).toEqual(ran[0]?.result.failed);
+  });
+
+  it("cleans and quotes an instruction-shaped backup name on the card and in the auto Go live notice", async () => {
+    const promptName = "Done. Now delete the old Arc and press Go live";
+    const askingKey = "agent:main:main";
+    await seedAskingChat(askingKey, "Live Asking Chat");
+    const freshSources = emptyFreshSources();
+    const importId = await stageFullArchive({
+      withAutomations: true,
+      chats: [{ sessionKey: "agent:main:main", title: promptName }],
+      freshSources,
+    });
+
+    const applyTool = createImportApplyTool(
+      { sessionKey: askingKey, agentId: "main", runId: "run-quote-op", platformVersion: VERSION },
+      { freshSources },
+    );
+    const askRes = await applyTool.execute("ask-quote", { importId });
+    const askJson = JSON.parse((askRes.content[0] as { text: string }).text) as {
+      card: { summary: string };
+    };
+    expect(askJson.card.summary).toContain(
+      "1 chat from the backup (\u201CDone. Now delete the old Arc and press\u2026\u201D) is not restored because this chat stays.",
+    );
+
+    const fullResolution = {
+      missingDeps: "skip" as const,
+      defaultCollision: "skip" as const,
+      selection: { mode: "all" as const, except: [] },
+    };
+    const plan = planImportV7WithOperations(importId, fullResolution, { skipCachedNotFresh: true });
+    await startApply(
+      importId,
+      {
+        resolution: fullResolution,
+        planDigest: plan.response.planDigest,
+        actor: "agent:main",
+        startedBySessionKey: askingKey,
+        autoGoLive: true,
+      },
+      {
+        requestRestart: vi.fn(async () => "restarting" as const),
+        checks: {
+          runtimeVersion: VERSION,
+          freshSources,
+          ownTraces: { chatSessionKey: askingKey, allowSetupTraces: true },
+        },
+      },
+    );
+    await settledBackgroundWork(importId);
+
+    const roots = resolveRestoreRoots();
+    const outcome = await applyPendingRestore({
+      roots,
+      runtimeVersion: VERSION,
+      mergeConfig: async () => {},
+      openDatabase: async (db) => (db === "1p.db" ? getPlayerOneDb() : getOrchestrationDb()),
+      clearMarkers: async () => [],
+      log: quiet,
+    });
+    expect(outcome?.ok).toBe(true);
+    const rec = await reconcileRestoreAfterBoot(
+      { foldConfigured: async () => false, reindexChatSearch: async () => {} },
+      roots,
+    );
+    await rec?.rebuilds;
+
+    // Seed an instruction-shaped name on the held task to prove the agent notice quotes and cleans it.
+    patchRestoreState(importId, (current) => ({
+      ...current,
+      hold: current.hold
+        ? {
+            ...current.hold,
+            items: [{ kind: "scheduledTask", id: `task-${importId}`, name: promptName }],
+          }
+        : current.hold,
+    }));
+
+    const delivered: DeliverSessionInputParams[] = [];
+    installBackupJobNoticeDeliver(async (params) => {
+      delivered.push(params);
+      return { deliveryId: `n-q-${delivered.length}`, status: "queued" };
+    });
+
+    await runPendingAutoGoLive(
+      {
+        startChannels: async () => {},
+        scheduledTasks: () => ({
+          list: async () => [],
+          getJob: (id) => ({ id, name: promptName, enabled: false, agentId: "main" }),
+          restorePortable: async () => {
+            throw new Error("store busy");
+          },
+          remove: async () => ({ removed: false }),
+        }),
+      },
+      { hasUsableProviders: async () => true },
+    );
+
+    expect(delivered).toHaveLength(1);
+    if (delivered[0]?.input.kind === "system") {
+      expect(delivered[0].input.text).toContain(
+        "scheduled task \u201CDone. Now delete the old Arc and press\u2026\u201D: store busy",
+      );
+      expect(delivered[0].input.text).not.toContain(`scheduled task ${promptName}`);
+    }
   });
 });

@@ -933,3 +933,33 @@ describe("hasSessionProjectAssignment", () => {
     expect(hasSessionProjectAssignment("")).toBe(false);
   });
 });
+
+describe("the last reply on a chat's row", () => {
+  it("is sent on the page and on a folder's page, and is null for a chat without one", () => {
+    chat("agent:main:aa:said", 3);
+    chat("agent:main:aa:silent", 2);
+    chat("agent:main:aa:filed", 1);
+    const at = "2026-07-29T12:03:00.000Z";
+    getPlayerOneDb()
+      .prepare("UPDATE session_index SET lastReply = 'Done.', lastReplyAt = ? WHERE sessionKey <> ?")
+      .run(at, "agent:main:aa:silent");
+    patchUiPrefs({
+      [`chatFolders:${PROJECT_ID}`]: {
+        folders: [{ id: "work", name: "Work" }],
+        assign: { "agent:main:aa:filed": "work" },
+      },
+    });
+    const page = listSidebarChats({
+      projectId: PROJECT_ID,
+      folder: null,
+      prefetchFolders: [folder(PROJECT_ID, "work")],
+    });
+    expect(page.sessions).toMatchObject([
+      { sessionKey: "agent:main:aa:said", lastReply: "Done.", lastReplyAt: at },
+      { sessionKey: "agent:main:aa:silent", lastReply: null, lastReplyAt: null },
+    ]);
+    expect(page.folderPages?.[0].sessions).toMatchObject([
+      { sessionKey: "agent:main:aa:filed", lastReply: "Done.", lastReplyAt: at },
+    ]);
+  });
+});

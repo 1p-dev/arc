@@ -20,7 +20,7 @@ import {
 } from "./jobs.js";
 import { locked } from "./locked.js";
 import { unlinkScheduledTaskFromProjects } from "./project-membership.js";
-import type { CronServiceState } from "./state.js";
+import { hasLiveRunForJob, type CronServiceState } from "./state.js";
 import { ensureLoaded, persist, warnIfDisabled } from "./store.js";
 import {
   applyJobResult,
@@ -685,7 +685,7 @@ async function inspectManualRunPreflight(
     // persist does not block manual triggers for up to STUCK_RUN_MS (#17554).
     recomputeNextRunsForMaintenance(state);
     const job = findJobOrThrow(state, id);
-    if (typeof job.state.runningAtMs === "number") {
+    if (typeof job.state.runningAtMs === "number" || hasLiveRunForJob(state, job.id)) {
       return { ok: true, ran: false, reason: "already-running" as const };
     }
     const now = state.deps.nowMs();
@@ -732,7 +732,7 @@ async function prepareManualRun(
     // Reserve this run under lock, then execute outside lock so read ops
     // (`list`, `status`) stay responsive while the run is in progress.
     const job = findJobOrThrow(state, id);
-    if (typeof job.state.runningAtMs === "number") {
+    if (typeof job.state.runningAtMs === "number" || hasLiveRunForJob(state, job.id)) {
       return { ok: true, ran: false, reason: "already-running" as const };
     }
     job.state.runningAtMs = preflight.now;

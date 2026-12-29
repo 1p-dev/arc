@@ -25,11 +25,17 @@ export function previewItemsHere(params: {
     return NOTHING_HERE;
   }
   const entities = master.entities.filter((entity) => params.restorableKeys.has(`${entity.type}:${entity.id}`));
-  return itemsHere(entities, extractDir, {
-    ...canonicalAgentTargets(entities),
-    ...bootDefaultWorkspaceTargets(master, extractDir),
-    ...defaultProjectHomeTargets(master.projects, params.projectIdMap),
-  });
+  const bootDefaults = bootDefaultWorkspaceTargets(master, extractDir);
+  return itemsHere(
+    entities,
+    extractDir,
+    {
+      ...canonicalAgentTargets(entities),
+      ...bootDefaults,
+      ...defaultProjectHomeTargets(master.projects, params.projectIdMap),
+    },
+    new Set(Object.keys(bootDefaults)),
+  );
 }
 
 /** Per flow, what the plan's warnings need from its files; empty for the oldest format, which has no plan to warn in. */

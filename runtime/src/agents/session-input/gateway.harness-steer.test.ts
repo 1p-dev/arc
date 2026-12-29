@@ -78,11 +78,14 @@ const { createGatewaySessionInputDeliveryService } = await import("./gateway.js"
 
 const databases: Array<{ close(): void }> = [];
 
-function gatewayTrySteer(logger?: {
-  info?: (msg: string) => void;
-  debug?: (msg: string) => void;
-  warn: (msg: string) => void;
-}): TrySteer {
+function gatewayTrySteer(
+  logger?: {
+    info?: (msg: string) => void;
+    debug?: (msg: string) => void;
+    warn: (msg: string) => void;
+  },
+  extra?: { isLockClaimHeld?: (claimId: string, nowMs: number) => boolean; now?: () => number },
+): TrySteer {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
   databases.push(db);
   migratePlayerOneDb(db);
@@ -92,6 +95,8 @@ function gatewayTrySteer(logger?: {
     logger: logger ?? { warn: vi.fn() },
     subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
     runFromStoredAuthority: vi.fn(async () => ({ runId: "run-1" })),
+    ...(extra?.isLockClaimHeld ? { isLockClaimHeld: extra.isLockClaimHeld } : {}),
+    ...(extra?.now ? { now: extra.now } : {}),
   });
   if (!hoisted.trySteer) {
     throw new Error("the gateway built no delivery service");
@@ -137,9 +142,10 @@ function callbacks() {
   const order: string[] = [];
   const onArmed = vi.fn(() => order.push("armed"));
   const onDrained = vi.fn(() => order.push("drained"));
+  const onDropped = vi.fn((reason: string) => order.push(`dropped:${reason}`));
   const onExpired = vi.fn(() => order.push("expired"));
   const onLost = vi.fn(() => order.push("lost"));
-  return { order, onArmed, onDrained, onExpired, onLost };
+  return { order, onArmed, onDrained, onDropped, onExpired, onLost };
 }
 
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -312,6 +318,109 @@ describe("a queued message for a working harness", () => {
     await settle();
     expect(cb.order).toEqual(["armed", "expired"]);
   });
+
+  it("steers a granted lock notice into a running harness turn with a staleness check and without lifting a halt", async () => {
+    hoisted.steerIntoHarnessTurn.mockResolvedValue("injected");
+    const isLockClaimHeld = vi.fn(() => true);
+    const cb = callbacks();
+    const notice = queued(
+      {
+        kind: "system",
+        type: "lock",
+        text: 'You now hold the exclusive lock "machine:runner-1".',
+        data: {
+          source: "lock",
+          event: "granted",
+          resource: "machine:runner-1",
+          claimId: "claim-9",
+          kind: "exclusive",
+        },
+      },
+      { steerMode: "interrupt" },
+    );
+
+    expect(gatewayTrySteer(undefined, { isLockClaimHeld, now: () => 5_000 })(notice, cb)).toBe(true);
+    expect(cb.order).toEqual(["armed"]);
+
+    await settle();
+    expect(cb.order).toEqual(["armed", "drained"]);
+    expect(hoisted.liftSessionHalt).not.toHaveBeenCalled();
+    const call = hoisted.steerIntoHarnessTurn.mock.calls[0]?.[0] as {
+      systemEntry?: { type: string; data?: Record<string, unknown> };
+      shouldDrop?: () => "keep" | "drop" | "defer";
+    };
+    expect(call.systemEntry).toMatchObject({
+      type: "lock",
+      data: { source: "lock", event: "granted", resource: "machine:runner-1", claimId: "claim-9" },
+    });
+    expect(call.shouldDrop?.()).toBe("keep");
+    expect(isLockClaimHeld).toHaveBeenCalledWith("claim-9", 5_000);
+  });
+
+  it("drops a granted lock notice when harness steering reports it stale and defers when the claim check throws", async () => {
+    hoisted.steerIntoHarnessTurn.mockResolvedValue("dropped");
+    const warn = vi.fn();
+    let checkThrows = false;
+    const isLockClaimHeld = vi.fn(() => {
+      if (checkThrows) {
+        throw new Error("sqlite busy");
+      }
+      return false;
+    });
+    const cb = callbacks();
+    const notice = queued(
+      {
+        kind: "system",
+        type: "lock",
+        text: 'You now hold the exclusive lock "machine:runner-1".',
+        data: {
+          source: "lock",
+          event: "granted",
+          resource: "machine:runner-1",
+          claimId: "claim-10",
+          kind: "exclusive",
+        },
+      },
+      { steerMode: "interrupt" },
+    );
+
+    expect(gatewayTrySteer({ warn }, { isLockClaimHeld })(notice, cb)).toBe(true);
+    await settle();
+    expect(cb.order).toEqual(["armed", "dropped:stale-lock-grant"]);
+    expect(cb.onExpired).not.toHaveBeenCalled();
+    expect(cb.onDrained).not.toHaveBeenCalled();
+
+    const call = hoisted.steerIntoHarnessTurn.mock.calls[0]?.[0] as {
+      shouldDrop?: () => "keep" | "drop" | "defer";
+    };
+    expect(call.shouldDrop?.()).toBe("drop");
+    checkThrows = true;
+    expect(call.shouldDrop?.()).toBe("defer");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("session input armed lock-grant check failed"));
+  });
+
+  it.each(["expired", "broken", "wait-expired"] as const)(
+    "leaves a %s lock notice in the queue instead of steering it into a running harness turn",
+    (event) => {
+      const cb = callbacks();
+      const notice = queued({
+        kind: "system",
+        type: "lock",
+        text: `Lock ${event}.`,
+        data: {
+          source: "lock",
+          event,
+          resource: "machine:runner-1",
+          claimId: "claim-11",
+          kind: "exclusive",
+        },
+      });
+
+      expect(gatewayTrySteer()(notice, cb)).toBe(false);
+      expect(hoisted.steerIntoHarnessTurn).not.toHaveBeenCalled();
+      expect(cb.onArmed).not.toHaveBeenCalled();
+    },
+  );
 
   it("is not steered when it carries attachments", () => {
     const cb = callbacks();

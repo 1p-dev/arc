@@ -229,7 +229,8 @@ export async function wakeWaiters(
   params: WakeWaitersParams,
   deps: WakeWaitersDeps = gatewayWakeWaitersDeps(),
 ): Promise<WakeWaitersResult> {
-  const ref = params.kind === "session" ? deps.canonicalSessionKey(params.ref) : params.ref.trim();
+  const ref =
+    params.kind === "session" || params.kind === "review" ? deps.canonicalSessionKey(params.ref) : params.ref.trim();
   if (!ref) {
     return { matched: 0, woken: 0 };
   }
@@ -350,28 +351,30 @@ export async function wakeSessionEndWaiters(
       ...(params.died ? { died: params.died } : {}),
       ...(latest ? { latest } : {}),
     });
-  return await wakeWaiters(
-    {
-      kind: "session",
-      ref: canonicalKey,
-      excludeSessionKey: canonicalKey,
-      sourceSessionKey: canonicalKey,
-      ...(params.writtenBefore !== undefined ? { writtenBefore: params.writtenBefore } : {}),
-      text: summary(),
-      ...(params.outcome === "ended"
-        ? { textFor: (wait: OpenWaitSubscriber) => summary(latestFor(wait.taskId) ?? latestFor()) }
-        : {}),
-      data: {
-        endedSessionKey: canonicalKey,
-        outcome: params.outcome,
-        ...(params.died ? { died: params.died } : {}),
-        // A harness's turn end quotes the harness's own journal words, so the turn it wakes never has owner authority
-        // and an inside stamp never lets the notice join a running turn (`isHarnessWorkNotice`).
-        ...(params.outcome === "ended" ? { ownerAuthorityWithheld: true } : {}),
-      },
+  const wakeParams = {
+    ref: canonicalKey,
+    excludeSessionKey: canonicalKey,
+    sourceSessionKey: canonicalKey,
+    ...(params.writtenBefore !== undefined ? { writtenBefore: params.writtenBefore } : {}),
+    text: summary(),
+    ...(params.outcome === "ended"
+      ? { textFor: (wait: OpenWaitSubscriber) => summary(latestFor(wait.taskId) ?? latestFor()) }
+      : {}),
+    data: {
+      endedSessionKey: canonicalKey,
+      outcome: params.outcome,
+      ...(params.died ? { died: params.died } : {}),
+      // A harness's turn end quotes the harness's own journal words, so the turn it wakes never has owner authority
+      // and an inside stamp never lets the notice join a running turn (`isHarnessWorkNotice`).
+      ...(params.outcome === "ended" ? { ownerAuthorityWithheld: true } : {}),
     },
-    deps,
-  );
+  };
+  const sessionRes = await wakeWaiters({ kind: "session", ...wakeParams }, deps);
+  const reviewRes = await wakeWaiters({ kind: "review", ...wakeParams }, deps);
+  return {
+    matched: sessionRes.matched + reviewRes.matched,
+    woken: sessionRes.woken + reviewRes.woken,
+  };
 }
 
 /**

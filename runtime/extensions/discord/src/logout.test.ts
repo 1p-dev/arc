@@ -21,7 +21,10 @@ describe("disconnecting a Discord account", () => {
   it("takes the token out of the config and keeps its other settings", async () => {
     const cfg = { channels: { discord: { token: "abc", dmPolicy: "pairing" } } }; // secret-scan-ok: a test fixture
     await expect(logout(cfg)).resolves.toMatchObject({ cleared: true, loggedOut: true, envToken: false });
-    expect(writeConfigFile).toHaveBeenCalledWith({ channels: { discord: { dmPolicy: "pairing" } } });
+    expect(writeConfigFile).toHaveBeenCalledWith(
+      { channels: { discord: { dmPolicy: "pairing" } } },
+      { writerLabel: "extension/discord.logout" },
+    );
   });
 
   it("says when a token in the environment keeps it connected", async () => {

@@ -171,6 +171,38 @@ describe("sandboxed provider account strip helpers", () => {
     });
     expect(withoutAccountEmails).toBe(stripSandboxedAccountRow);
   });
+
+  it("strips endpointLocation from keyless config rows without mutating input", () => {
+    const remote = {
+      id: "team-llm:config",
+      provider: "team-llm",
+      source: "config",
+      type: "api_key",
+      keyless: true,
+      endpointLocation: "llm.example.com",
+    };
+    const local = {
+      id: "local-llm:config",
+      provider: "local-llm",
+      source: "config",
+      type: "api_key",
+      keyless: true,
+      endpointLocation: "this machine",
+    };
+    const strippedRemote = stripSandboxedAccountRow(remote);
+    const strippedLocal = stripSandboxedAccountRow(local);
+    expect(strippedRemote).not.toHaveProperty("endpointLocation");
+    expect(strippedLocal).not.toHaveProperty("endpointLocation");
+    expect(strippedRemote).toEqual({
+      id: "team-llm:config",
+      provider: "team-llm",
+      source: "config",
+      type: "api_key",
+      keyless: true,
+    });
+    expect(remote.endpointLocation).toBe("llm.example.com");
+    expect(local.endpointLocation).toBe("this machine");
+  });
 });
 
 describe("stripSandboxedIssue", () => {

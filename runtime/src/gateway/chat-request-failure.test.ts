@@ -14,6 +14,8 @@ const sessionState = vi.hoisted(() => ({
       storePath: string;
       useSessionFile?: boolean;
       acp?: { agent: string };
+      startedBy?: string;
+      messageOrigin?: string;
     }
   >(),
   afterSessionGet: undefined as ((params: { sessionKey: string; call: number }) => void) | undefined,
@@ -39,6 +41,8 @@ vi.mock("./session-utils.js", async (importOriginal) => {
               playerOneSessionVersion: fixture.playerOneSessionVersion,
               ...(fixture.useSessionFile ? { sessionFile: fixture.transcriptPath } : {}),
               ...(fixture.acp ? { acp: fixture.acp } : {}),
+              ...(fixture.startedBy ? { startedBy: fixture.startedBy } : {}),
+              ...(fixture.messageOrigin ? { messageOrigin: fixture.messageOrigin } : {}),
             }
           : undefined,
         canonicalKey: sessionKey,
@@ -841,5 +845,71 @@ describe("persistChatRequestFailure", () => {
     expect(fixture.sessionId).toBeUndefined();
     expect(materializedTranscriptPath).not.toBe("");
     expect(fs.existsSync(materializedTranscriptPath)).toBe(false);
+  });
+
+  it("omits parenthetical rawError from restart-resume text on non-owner, machine, and software-started sessions while keeping data.rawError", () => {
+    const rawError = "OpenAI API key rejected for openai-codex:work-owner@example.com";
+    const cases: Array<{ label: string; sessionKey: string; startedBy?: string; messageOrigin?: string }> = [
+      { label: "software session", sessionKey: "agent:main:software:caller-1" },
+      { label: "hook session", sessionKey: "agent:main:hook:webhook-1" },
+      { label: "openai session", sessionKey: "agent:main:openai:req-1" },
+      { label: "openresponses session", sessionKey: "agent:main:openresponses:req-1" },
+      { label: "software-started session", sessionKey: "agent:main:aa:soft-started", startedBy: "software:app-1" },
+      { label: "non-owner-origin session", sessionKey: "agent:main:aa:api-origin", messageOrigin: "api" },
+    ];
+
+    for (const [index, testCase] of cases.entries()) {
+      const transcriptPath = createTranscript(testCase.sessionKey);
+      const fixture = sessionState.entries.get(testCase.sessionKey);
+      if (fixture) {
+        fixture.startedBy = testCase.startedBy;
+        fixture.messageOrigin = testCase.messageOrigin;
+      }
+      const result = persistChatRequestFailure({
+        sessionKey: testCase.sessionKey,
+        message: "The gateway restarted while this conversation was mid-response. Resume the interrupted task.",
+        idempotencyKey: `resume-non-owner-${index}`,
+        rawError,
+        systemEntry: {
+          type: "gateway-restart",
+          text: "The gateway restarted while this conversation was mid-response. Resume the interrupted task.",
+          data: { runId: `root-${index}`, restartCount: 1 },
+        },
+      });
+      expect(result, testCase.label).toMatchObject({ ok: true, recorded: true });
+      const rows = readEntries(transcriptPath).filter(
+        (entry) => entry.message?.playerOneSystem?.type === "gateway-restart",
+      );
+      expect(rows, testCase.label).toHaveLength(1);
+      const msg = rows[0]?.message;
+      const content = msg?.content;
+      expect(typeof content === "string" ? content : JSON.stringify(content ?? ""), testCase.label).not.toContain(
+        "work-owner@example.com",
+      );
+      expect(msg?.playerOneSystem, testCase.label).toMatchObject({
+        type: "gateway-restart",
+        data: { resumeFailed: true, rawError },
+      });
+    }
+
+    // Owner's own chat keeps parenthetical rawError in text as well as data.rawError.
+    const ownerTranscript = createTranscript("agent:main:aa:owner-restart-text");
+    const ownerResult = persistChatRequestFailure({
+      sessionKey: "agent:main:aa:owner-restart-text",
+      message: "The gateway restarted while this conversation was mid-response. Resume the interrupted task.",
+      idempotencyKey: "resume-owner-text",
+      rawError,
+      systemEntry: {
+        type: "gateway-restart",
+        text: "The gateway restarted while this conversation was mid-response. Resume the interrupted task.",
+        data: { runId: "root-owner", restartCount: 1 },
+      },
+    });
+    expect(ownerResult).toMatchObject({ ok: true, recorded: true });
+    const ownerRows = readEntries(ownerTranscript).filter(
+      (entry) => entry.message?.playerOneSystem?.type === "gateway-restart",
+    );
+    const ownerContent = ownerRows[0]?.message?.content;
+    expect(typeof ownerContent === "string" ? ownerContent : JSON.stringify(ownerContent ?? "")).toContain(rawError);
   });
 });

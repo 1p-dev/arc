@@ -263,4 +263,42 @@ describe("the card of a turn no account could answer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(screen.getByText(OLD_ADVICE).closest("[aria-hidden]")).toHaveAttribute("aria-hidden", "false");
   });
+
+  it("draws the free-trial busy card with no route name, no Details, and no Accounts link in read-only views", () => {
+    const trialFailure = {
+      reason: "rate_limit",
+      provider: "player-one-trial",
+      title: "Your free Player One AI is busy right now",
+      message: "It isn't used up, and it should be back later.",
+      action: { label: "Connect your own AI", path: "/admin/accounts" },
+      attempts: [
+        {
+          provider: "player-one-trial",
+          model: "player-one-ai",
+          error: "Provider player-one-trial is in cooldown",
+          reason: "rate_limit",
+        },
+      ],
+      availableProviders: [],
+      noAnswer: {
+        accounts: [],
+        cause: { reason: "trial_busy", canConnectOwnAi: true },
+        mayHaveActed: false,
+        ownMessage: true,
+      },
+    };
+    const { container } = draw(trialFailure);
+    expect(screen.getByText("Your free Player One AI is busy right now")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Connect your own AI" })).toHaveAttribute("href", "/admin/accounts");
+    expect(screen.queryByRole("button", { name: "Choose another model" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Details" })).toBeNull();
+    expect(container.textContent).not.toContain("player-one-trial/");
+    cleanup();
+
+    // Shared / read-only thread (chat = null): hides Connect your own AI even when saved on the entry.
+    draw(trialFailure, undefined, null);
+    expect(screen.getByText("Your free Player One AI is busy right now")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Connect your own AI" })).toBeNull();
+    expect(screen.queryByText(/connect your own AI/i)).toBeNull();
+  });
 });

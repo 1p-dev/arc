@@ -22,6 +22,7 @@
 
 import { useRef, useState, type RefObject } from "react";
 import { Plus } from "lucide-react";
+import { QuietScroller } from "@/components/QuietScroller";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ReadonlyCopyFooter, ReadonlyCopyPanel } from "./ReadonlyCopyPanel";
@@ -132,10 +133,11 @@ export function ShareDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div
-          data-share-dialog-body
+        <QuietScroller
+          data-share-dialog-body=""
           data-share-dialog-choice={choice}
-          className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-4 sm:px-5"
+          frameClassName="min-w-0 flex-auto"
+          className="min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-4 sm:px-5"
         >
           {/* In the body, so on a phone the two choices scroll away and leave the panel the screen. */}
           <ShareChoicePicker
@@ -187,7 +189,7 @@ export function ShareDialog({
               />
             )}
           </div>
-        </div>
+        </QuietScroller>
 
         {footer ? (
           <div

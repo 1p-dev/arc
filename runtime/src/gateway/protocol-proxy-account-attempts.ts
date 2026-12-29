@@ -1,6 +1,11 @@
 import { noteAccountResting } from "../agents/auth-profiles/account-rest.js";
-import { applyModelCooldownUpdate, getActiveModelCooldown } from "../agents/auth-profiles/model-cooldowns.js";
+import {
+  applyModelCooldownUpdate,
+  getActiveModelCooldown,
+  isNoLimitReason,
+} from "../agents/auth-profiles/model-cooldowns.js";
 import { recordProfileModelCooldown } from "../agents/auth-profiles/usage.js";
+import { restAccountIfFullAsync } from "../agents/cooldown/on-failure.js";
 import { classifyFailoverReasonFromHttpStatus } from "../agents/pi-embedded-helpers/errors.js";
 import { recordVirtualAccountFailureTrace } from "../agents/providers/outbound-transport.js";
 import { noteModelServedByAccount, recordModelRefusedByAccount } from "../canon/model-account-refusal.js";
@@ -226,6 +231,18 @@ export async function attemptAccounts<T>(params: {
             if (updatedStats) {
               walk.store.usageStats = { ...walk.store.usageStats, [account.profileId]: updatedStats };
             }
+          }
+          if (!isNoLimitReason(classified.reason)) {
+            await restAccountIfFullAsync({
+              provider: account.provider ?? provider,
+              profileId: account.profileId,
+              store: walk.store,
+              now,
+              agentDir: walk.agentDir,
+              cfg,
+            }).catch(() => {
+              // Fail-open bookkeeping: the refused model rests either way.
+            });
           }
         }
         lastWasLimit = true;

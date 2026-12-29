@@ -6,12 +6,14 @@ import { requestCardFromView } from "@/components/sharing/share-request-data";
 import type { OperatorRequest } from "@/gateway/jobsApi";
 import type { InboxView as InboxTab } from "@/lib/inbox/useInboxList";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
+import { cn } from "@/lib/utils";
 import { ApprovalDetail } from "./ApprovalDetail";
 import { backspaceGoesBack, scrollerOf } from "./inbox-back";
-import { InboxControls, InboxList, InboxPickOne, InboxPlainList, InboxTopBar } from "./InboxParts";
+import { InboxControls, InboxList, InboxModeSwitch, InboxPickOne, InboxPlainList, InboxSoundSwitch, InboxTopBar } from "./InboxParts";
 import { useInboxSources } from "./inbox-sources-context";
 import type { InboxEntryForm, InboxEntryViewProps } from "./inbox-entry-seam";
 import { entryAction, vaultRequestIdOf, type InboxListItem } from "./inbox-items";
+import { approvalLocalReadKey, heldLocalReadKey, shareLocalReadKey } from "./inbox-read-local";
 
 /**
  * The entry view, loaded when an entry first opens: it carries the chat's Thread and composer, which the Inbox's
@@ -59,6 +61,7 @@ export function InboxView({
   onOpenPage,
   onClose,
   split = false,
+  framed = split,
   frame,
 }: {
   form: InboxEntryForm;
@@ -79,7 +82,9 @@ export function InboxView({
    * is drawn beside it as `pane`, with no Back. Only the page asks for it; the panel and the phone stay one column.
    */
   split?: boolean;
-  /** The page's own frame (PageShell, its tabs and PageHeader) around the list, in place of the top bar. */
+  /** True when the split list sits in the page frame's list place beside the ribbon; false for an in-page split (Compact Sidebar). */
+  framed?: boolean;
+  /** The page's own frame around the list, in place of the top bar. With a `pane` the `tabs` carry the controls. */
   frame?: (parts: { controls: ReactNode; tabs: ReactNode; list: ReactNode; pane?: ReactNode }) => ReactNode;
 }) {
   const sources = useInboxSources();
@@ -167,6 +172,7 @@ export function InboxView({
       if (s.type === "entry") {
         const raw = s.row.raw as OperatorRequest | null | undefined;
         if (raw && tab !== "others" && entryAction(raw)) {
+          if (item.unread || s.row.updatedMark) void sources.markEntryRead(raw);
           void sources.runAction(raw);
           return;
         }
@@ -177,11 +183,18 @@ export function InboxView({
         leaveFor(s.row.id, "history");
         return;
       }
-      if (s.type === "approval") setDetail({ kind: "approval", itemId: id });
-      else if (s.type === "share") setDetail({ kind: "share", itemId: id });
-      else if (s.type === "mail") void sources.openMail(s.message);
+      if (s.type === "approval") {
+        if (item.unread) sources.markLocalRead(approvalLocalReadKey(s.approval.id, s.approval.createdAtMs));
+        setDetail({ kind: "approval", itemId: id });
+      } else if (s.type === "share") {
+        if (item.unread) sources.markLocalRead(shareLocalReadKey(s.request.requestId, s.request.createdAt));
+        setDetail({ kind: "share", itemId: id });
+      } else if (s.type === "mail") void sources.openMail(s.message);
       else if (s.type === "reply") sources.openReply(s.alert);
-      else if (s.type === "held") sources.openChat(s.alert.sessionKey, s.alert.projectId);
+      else if (s.type === "held") {
+        if (item.unread) sources.markLocalRead(heldLocalReadKey(s.alert.sessionKey, s.alert.updatedAt));
+        sources.openChat(s.alert.sessionKey, s.alert.projectId);
+      }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- listScroller reads refs only
     [onOpenEntry, sources, split, tab, tabItems],
@@ -252,27 +265,39 @@ export function InboxView({
   }, [entryId, split]);
   const shownMarkedId = split ? (detail ? detail.itemId : entryId ? `entry:${entryId}` : null) : (markedId ?? lastOpenedId);
 
+  const modeControls = {
+    onMode: (modeId: string) => void sources.switchMode(modeId),
+    onOpenAlertSettings: () => sources.goTo("/admin/alerts"),
+  };
   const controls = (
-    <InboxControls
-      sound={sources.sound}
-      onSound={sources.setSound}
-      mode={sources.mode}
-      onMode={(modeId) => void sources.switchMode(modeId)}
-      onOpenAlertSettings={() => sources.goTo("/admin/alerts")}
-      compact={form === "phone"}
-    />
+    <InboxControls sound={sources.sound} onSound={sources.setSound} mode={sources.mode} {...modeControls} compact={form === "phone"} />
   );
 
   const othersCount = list.counts.others;
+  const othersTab = othersCount > 0 || tab === "others";
+  // At the head of the narrow list beside an entry the mode always stands in the strip. The sound gives way before a tab
+  // does: a third tab or the third mode button (Away) sends it into the mode's menu, since the strip by itself would fold
+  // the tabs first.
+  const soundInMenu = framed && sources.mode !== null && (othersTab || Boolean(sources.mode.away));
+  const headActions = soundInMenu ? undefined : <InboxSoundSwitch sound={sources.sound} onSound={sources.setSound} wordless />;
+  const headMode = sources.mode ? (
+    <InboxModeSwitch
+      mode={sources.mode}
+      {...modeControls}
+      {...(soundInMenu ? { sound: { on: sources.sound, onChange: sources.setSound } } : {})}
+    />
+  ) : undefined;
+  const ownStrip = form === "page" && !framed;
   const tabs = (
-    // On the panel and the sheet the tabs sit flat in the top bar, with no strip of their own (no box in a box); on the
-    // page they are the page's own strip above its header.
+    // On the panel, the sheet and at the head of the list beside an entry the tabs sit flat in the top bar, with no strip
+    // of their own (no box in a box); on the page of one column (or an in-page split under Compact Sidebar) they are the page's own strip above its header.
     <ResponsiveTabHeader
       overflowLabel="More views"
-      // In the panel and the sheet the controls ride in the tab strip, so tabs and controls that don't fit share its one
+      // In a flat strip the controls ride along, so tabs and controls that don't fit share its one
       // overflow menu; the strip is flat, with no fill of its own behind the overflow button.
-      actions={form === "page" ? undefined : controls}
-      className={form === "page" ? undefined : "border-b-0 bg-transparent pl-0 pr-0 [&_.sticky]:bg-transparent"}
+      actions={ownStrip ? undefined : framed ? headActions : controls}
+      persistentActions={framed ? headMode : undefined}
+      className={ownStrip ? undefined : "border-b-0 bg-transparent pl-0 pr-0 [&_.sticky]:bg-transparent"}
     >
       <ResponsiveTab active={tab === "waiting"} onClick={() => onTab("waiting")}>
         Inbox
@@ -280,7 +305,7 @@ export function InboxView({
       <ResponsiveTab active={tab === "history"} onClick={() => onTab("history")}>
         History
       </ResponsiveTab>
-      {othersCount > 0 || tab === "others" ? (
+      {othersTab ? (
         <ResponsiveTab active={tab === "others"} onClick={() => onTab("others")} count={othersCount}>
           Waiting on others
         </ResponsiveTab>
@@ -385,7 +410,8 @@ export function InboxView({
           title={title}
           onBack={backFromDetail}
           controls={form === "phone" || split ? null : controls}
-          wrapControls={form === "page" && !split}
+          // The page's first row, so it ends clear of the status corner.
+          wrapControls={form === "page"}
           onOpenPage={split ? undefined : onOpenPage}
           onClose={split ? undefined : onClose}
         />
@@ -444,15 +470,15 @@ export function InboxView({
         </button>
       ) : null}
       {/* On the phone the sheet scrolls the list with its readouts below, so the list has no scroller of its own. */}
-      <div ref={listScrollRef} className={form === "phone" ? "px-2" : "min-h-0 flex-1 overflow-y-auto px-2 scrollbar-none"}>
+      <div ref={listScrollRef} data-inbox-list-scroller="" className={form === "phone" ? "px-2" : "min-h-0 flex-1 overflow-y-auto px-2 scrollbar-none"}>
         {listBody}
       </div>
-      {/* Rows pass under the top bar through a quiet fade, never a hard cut (ui-surfaces, Edges and dividers).
-          On the split page the panes sit under a hairline over PageShell's wash, where a flat from-background strip
-          would paint a seam across the left pane alone. */}
-      {!split ? (
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-background to-transparent" />
-      ) : null}
+      {/* Rows pass under the top bar through a quiet fade, never a hard cut (ui-surfaces, Edges and dividers), in the
+          tone they stand on: beside an entry the list has the sidebar's. */}
+      <div
+        aria-hidden="true"
+        className={cn("pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b to-transparent", framed ? "from-sidebar" : "from-background")}
+      />
     </div>
   );
 

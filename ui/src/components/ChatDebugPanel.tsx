@@ -20,8 +20,8 @@ const COLLAPSED_HEIGHT = 28;
 const CATEGORY_COLORS: Record<string, string> = {
   ws: "text-blue-400",
   ui: "text-brand-icon",
-  fetch: "text-[hsl(var(--status-done))]",
-  state: "text-[hsl(var(--status-warn))]",
+  fetch: "text-[hsl(var(--tone-success-fg))]",
+  state: "text-[hsl(var(--tone-warning-fg))]",
 };
 
 function EventRow({ event }: { event: DebugEvent }) {

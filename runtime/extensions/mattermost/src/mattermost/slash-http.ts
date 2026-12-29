@@ -26,6 +26,7 @@ import {
   type MattermostChannel,
 } from "./client.js";
 import {
+  canShowAccountInMattermostModelPicker,
   renderMattermostModelSummaryView,
   renderMattermostModelsPickerView,
   renderMattermostProviderPickerView,
@@ -375,22 +376,34 @@ async function handleSlashCommandAsync(params: {
       return;
     }
 
+    const preserveAccount = canShowAccountInMattermostModelPicker({
+      cfg,
+      accountId: account.accountId,
+      senderId,
+      kind,
+      chatType,
+      agentId: route.agentId,
+      sessionKey: route.sessionKey,
+    });
     const currentModel = resolveMattermostModelPickerCurrentModel({
       cfg,
       route,
       data,
+      preserveAccount,
     });
     const view =
       pickerEntry.kind === "summary"
         ? renderMattermostModelSummaryView({
             ownerUserId: senderId,
             currentModel,
+            preserveAccount,
           })
         : pickerEntry.kind === "providers"
           ? renderMattermostProviderPickerView({
               ownerUserId: senderId,
               data,
               currentModel,
+              preserveAccount,
             })
           : renderMattermostModelsPickerView({
               ownerUserId: senderId,
@@ -398,6 +411,7 @@ async function handleSlashCommandAsync(params: {
               provider: pickerEntry.provider,
               page: 1,
               currentModel,
+              preserveAccount,
             });
 
     await sendMessageMattermost(to, view.text, {

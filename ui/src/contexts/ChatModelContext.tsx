@@ -329,7 +329,14 @@ export interface ChatModelContextValue {
   /** The chat's own record of what chose its model (chat.activity's
    *  `modelChosenBy`), with the pin it describes and the chat's key, which
    *  the route is then asked with (routing.test's `chatSessionKey`). */
-  restoreChatChoice: (choice: { sessionKey: string; pin: string | null; chosenBy: ModelChosenBy | null }) => void;
+  restoreChatChoice: (choice: {
+    sessionKey: string;
+    pin: string | null;
+    chosenBy: ModelChosenBy | null;
+    settingsRead?: boolean;
+  }) => void;
+  /** True once the current started chat's settings have been read from the server. */
+  sessionSettingsRead?: boolean;
   /** What chose the chat's pinned model, while the pin it describes is the one shown. */
   sessionChosenBy: { pin: string | null; chosenBy: ModelChosenBy } | null;
   /** What chose the model routing gives this chat, as routing.test says it. */
@@ -604,14 +611,16 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     sessionKey: string;
     pin: string | null;
     chosenBy: ModelChosenBy | null;
+    settingsRead?: boolean;
   } | null>(null);
   const restoreChatChoice = useCallback(
-    (next: { sessionKey: string; pin: string | null; chosenBy: ModelChosenBy | null }) => {
+    (next: { sessionKey: string; pin: string | null; chosenBy: ModelChosenBy | null; settingsRead?: boolean }) => {
       setChatChoice((cur) =>
         // A read-back carries a fresh object each time: keep the state when it says the same.
         cur &&
         cur.sessionKey === next.sessionKey &&
         cur.pin === next.pin &&
+        Boolean(cur.settingsRead) === Boolean(next.settingsRead) &&
         JSON.stringify(cur.chosenBy) === JSON.stringify(next.chosenBy)
           ? cur
           : next,
@@ -1834,6 +1843,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 poolDraft,
                 selectPool,
                 modelReady,
+                sessionSettingsRead: Boolean(chatChoice?.settingsRead === true),
                 activeEffort,
                 activeEffortIsOverride,
                 activeEffortSource,

@@ -199,6 +199,7 @@ describe("the reads that cover every project", () => {
     expect(Object.keys(APP_PROJECT_PINS).toSorted()).toEqual(
       [
         "job.list",
+        "journal.board",
         "journal.query",
         "operator.inboxList",
         "operator.inboxThread",
@@ -209,6 +210,7 @@ describe("the reads that cover every project", () => {
         "session_index.search",
         "sessions.create",
         "sidebar.chats.list",
+        "sidebar.chats.unread_summary",
         "workspace.files.signUrl",
       ].toSorted(),
     );

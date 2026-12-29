@@ -4,6 +4,7 @@ import { ChatOpenerContext } from "@/contexts/ChatOpenerContext";
 import { useOptionalSession } from "@/contexts/SessionContext";
 import { beginEarlyChatOpen } from "@/gateway/chatOpenCoordinator";
 import { GatewayContext } from "@/gateway/store";
+import { requestChatProjectAdoption } from "@/lib/chat-project-adoption";
 import { afterNextPaint, beginChatSurfaceNavigation, pushSidebarChatHistoryEntry } from "@/lib/sidebar-navigation";
 
 /**
@@ -29,6 +30,7 @@ export function useOpenChat(): (sessionKey: string) => void {
   const openInPanel = useContext(ChatOpenerContext);
   return useCallback(
     (sessionKey: string) => {
+      requestChatProjectAdoption(sessionKey);
       // The chat already open needs no hidden transcript: the flag clears on
       // the route commit, and a move onto the same chat has nothing to
       // commit, so the transcript stayed hidden until a reload (operator,

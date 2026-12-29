@@ -35,6 +35,7 @@ import {
   updateAuthProfileStoreWithLock,
 } from "../../agents/auth-profiles/store.js";
 import { providersInStore } from "../../agents/auth-profiles/stored-providers.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { clearModelPicksPlanCache } from "../../agents/model-picks.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
@@ -66,7 +67,12 @@ import {
   knownProvidersWithoutPlugin,
   officialProviderEndpoints as knownOfficialProviderEndpoints,
 } from "../../agents/providers/known-providers.js";
-import { readSwitchedOffProviderIds } from "../../agents/providers/player-one-plans-own-chat.js";
+import {
+  hasStoredPlayerOneTrial,
+  newAccountEndsTrialOnConnect,
+  type OwnChatContext,
+  readSwitchedOffProviderIds,
+} from "../../agents/providers/player-one-plans-own-chat.js";
 import {
   heldPlayerOnePlanProfileIds,
   keepPlayerOnePlanMarker,
@@ -215,7 +221,7 @@ const PLAN_CHECK_META_PROTECTED_MESSAGE =
 const ROUTER_PANEL_META_PROTECTED_MESSAGE =
   "meta.routerPanel is server-owned and can only be managed via operator router panel RPCs.";
 const LINKED_ROUTER_OPERATOR_ONLY_MESSAGE =
-  "Only the operator may change the endpoint, type, enabled state, or registration of a router provider with a linked management key: they do it in Admin → Accounts, where the router's address is in its Settings.";
+  "Only the operator may change the endpoint, type, enabled state, or registration of a router provider with a linked management key: they do it in Admin → Accounts & Pools, where the router's address is in its Settings.";
 
 function routerProviderSecurityChange(
   existing: ReturnType<typeof getProvider>,
@@ -577,19 +583,78 @@ function parseConnectParams(params: Record<string, unknown>):
  * do, each with its own served kinds), so its card leaves image generation out, as `servedKindsOfStoredProfile` does
  * once it is stored.
  */
-function newAccountPreviewOfRow(providerId: string): {
+type TrialPreviewState =
+  | { kind: "known"; store: AuthProfileStore; context: OwnChatContext }
+  | { kind: "unknown"; context: OwnChatContext };
+
+const EMPTY_PREVIEW_STORE: AuthProfileStore = { version: 1, profiles: {} };
+
+/**
+ * Attaches `endsTrialOnConnect` / `endsTrialIfOnPlan` (or `endsTrialUnknown` / `endsTrialUnknownIfOnPlan` when the
+ * auth store could not be read) to a `newAccount` preview using `newAccountEndsTrialOnConnect` — the exact same
+ * `writeNewAccountPlacements` + `isRoutableOwnChatAccount` predicate that removes the trial on connect. Leaves all
+ * four fields absent when the store is readable and holds no free trial.
+ */
+function withTrialConnectFlags(
+  providerId: string,
+  preview: { key: NewAccountPreview; signIn: NewAccountPreview },
+  trial: TrialPreviewState | undefined,
+): { key: NewAccountPreview; signIn: NewAccountPreview } {
+  if (!trial) {
+    return preview;
+  }
+  const store = trial.kind === "known" ? trial.store : EMPTY_PREVIEW_STORE;
+  const assume = trial.kind === "unknown" ? { assumeTrialStored: true as const } : {};
+  const account = curatedProviderAccount(providerId);
+  const asksPlan = Boolean(account?.accountPlan || (account?.plan === "always" && account?.planUnlessDeclined));
+  let key: NewAccountPreview = preview.key;
+  if (asksPlan) {
+    const endsWhenOff = newAccountEndsTrialOnConnect(
+      store,
+      { provider: providerId, signIn: false, onPlan: false, ...assume },
+      trial.context,
+    );
+    const endsWhenOn = newAccountEndsTrialOnConnect(
+      store,
+      { provider: providerId, signIn: false, onPlan: true, ...assume },
+      trial.context,
+    );
+    if (endsWhenOff) {
+      key = trial.kind === "known" ? { ...key, endsTrialOnConnect: true } : { ...key, endsTrialUnknown: true };
+    } else if (endsWhenOn) {
+      key = trial.kind === "known" ? { ...key, endsTrialIfOnPlan: true } : { ...key, endsTrialUnknownIfOnPlan: true };
+    }
+  } else if (newAccountEndsTrialOnConnect(store, { provider: providerId, signIn: false, ...assume }, trial.context)) {
+    key = trial.kind === "known" ? { ...key, endsTrialOnConnect: true } : { ...key, endsTrialUnknown: true };
+  }
+  const signInEnds = newAccountEndsTrialOnConnect(
+    store,
+    { provider: providerId, signIn: true, ...assume },
+    trial.context,
+  );
+  const signIn: NewAccountPreview = signInEnds
+    ? trial.kind === "known"
+      ? { ...preview.signIn, endsTrialOnConnect: true }
+      : { ...preview.signIn, endsTrialUnknown: true }
+    : preview.signIn;
+  return { key, signIn };
+}
+
+function newAccountPreviewOfRow(
+  providerId: string,
+  trial?: TrialPreviewState,
+): {
   key: NewAccountPreview;
   signIn: NewAccountPreview;
 } {
   const preview = newAccountPreview(providerId);
-  if (!isRouterParentProvider(providerId)) {
-    return preview;
-  }
-  const withoutImages = (entry: NewAccountPreview): NewAccountPreview => ({
-    ...entry,
-    serves: entry.serves.filter((kind) => kind !== "image-generation"),
-  });
-  return { key: withoutImages(preview.key), signIn: withoutImages(preview.signIn) };
+  const shaped = isRouterParentProvider(providerId)
+    ? {
+        key: { ...preview.key, serves: preview.key.serves.filter((kind) => kind !== "image-generation") },
+        signIn: { ...preview.signIn, serves: preview.signIn.serves.filter((kind) => kind !== "image-generation") },
+      }
+    : preview;
+  return withTrialConnectFlags(providerId, shaped, trial);
 }
 
 const trimSlash = (url: string): string => url.trim().replace(/\/+$/, "").toLowerCase();
@@ -1586,7 +1651,7 @@ export const providersHandlers: GatewayRequestHandlers = {
           undefined,
           errorShape(
             ErrorCodes.INVALID_REQUEST,
-            `Provider "${id}" isn't connected, so nothing was saved. Connect it under Admin → Accounts first.`,
+            `Provider "${id}" isn't connected, so nothing was saved. Connect it under Admin → Accounts & Pools first.`,
           ),
         );
         return;
@@ -2036,7 +2101,7 @@ export const providersHandlers: GatewayRequestHandlers = {
             undefined,
             errorShape(
               ErrorCodes.INVALID_REQUEST,
-              `Cannot change ${providerId}'s baseUrl while other accounts (${otherProfiles.join(", ")}) use this provider row; only the operator may change a shared provider endpoint${isCliProxyTarget(providerId, parsed.value.type) ? " (Admin → Accounts, the router's address)" : ""}.`,
+              `Cannot change ${providerId}'s baseUrl while other accounts (${otherProfiles.join(", ")}) use this provider row; only the operator may change a shared provider endpoint${isCliProxyTarget(providerId, parsed.value.type) ? " (Admin → Accounts & Pools, the router's address)" : ""}.`,
             ),
           );
           return;
@@ -2468,10 +2533,26 @@ export const providersHandlers: GatewayRequestHandlers = {
           available.splice(index, 1);
         }
       }
+      const agentDir = resolvePlayerOneCodingAgentDir();
+      const trialContext: OwnChatContext = { switchedOffProviders: readSwitchedOffProviderIds(), now: Date.now() };
+      let trialPreview: TrialPreviewState | undefined;
+      try {
+        const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+        if (getAuthStoreLoadError(agentDir)) {
+          trialPreview = { kind: "unknown", context: trialContext };
+        } else if (hasStoredPlayerOneTrial(store)) {
+          trialPreview = { kind: "known", store, context: trialContext };
+        }
+      } catch {
+        // Unreadable auth store: mark chat-capable ways as unknown rather than silently hiding the warning.
+        trialPreview = { kind: "unknown", context: trialContext };
+      }
       for (const row of available) {
         // What a new key or sign-in would serve and how it would bill: the Add an account dialog groups and labels
         // its cards by these, rather than working out a sign-in's kinds itself.
-        Object.assign(row, connectCardFields(String(row.id)), { newAccount: newAccountPreviewOfRow(String(row.id)) });
+        Object.assign(row, connectCardFields(String(row.id)), {
+          newAccount: newAccountPreviewOfRow(String(row.id), trialPreview),
+        });
       }
       available.sort((a, b) => String(a.label).localeCompare(String(b.label)));
       // The catch-all: any OpenAI-compatible or Ollama endpoint by URL + captured ref.
@@ -2481,7 +2562,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         authKinds: ["api_key"],
         connectableByAgent: true,
         custom: true,
-        newAccount: newAccountPreview("custom"),
+        newAccount: withTrialConnectFlags("custom", newAccountPreview("custom"), trialPreview),
       });
       respond(true, { providers: available }, undefined);
     } catch (err) {

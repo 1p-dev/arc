@@ -1,5 +1,6 @@
 import type { InboxThreadSection } from "../../channels/operator/inbox-thread-section.js";
 import type { SessionOverrides } from "../../gateway/protocol/schema/agent.js";
+import type { AgentRunWorkKind } from "../../infra/agent-run-work.js";
 import type { InboundFileReadGrantRef } from "../../sessions/inbound-read-grants.js";
 import { isHostedOwnerInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
@@ -336,6 +337,8 @@ export type StoredSessionInputPayload = {
   composerAuthor?: ComposerRowAuthor;
   /** The row's delivery issue lies in its attached file (`isAttachmentAtFault`). Written with the issue, never caller supplied. */
   attachmentAtFault?: true;
+  /** Durable proof that a turn started work that must not be repeated automatically (`agent-run-work.ts`). Never caller supplied. */
+  workStarted?: AgentRunWorkKind;
 };
 
 /**
@@ -495,6 +498,8 @@ export type ComposerQueueLiveState = {
   agentRead?: boolean;
   /** Beside `delivering`: no reply took the message, so it is on its way to a turn of its own. */
   ownTurn?: true;
+  /** Beside `delivering` and `ownTurn`: this message's own reply has started, so the running reply is its own. */
+  ownTurnStarted?: true;
 };
 
 export type ServerComposerQueueItem = {
@@ -513,6 +518,8 @@ export type ServerComposerQueueItem = {
    * data, picks, a pressed button), or no reply took it.
    */
   ownTurn?: true;
+  /** Beside `ownTurn`: this message's own reply has started, so the running reply is its own. */
+  ownTurnStarted?: true;
   deliveryIssue?: string;
   /** Set beside `deliveryIssue` when the attached file is the problem, so another file can help. */
   attachmentAtFault?: true;

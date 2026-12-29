@@ -35,6 +35,15 @@ export function stillJoining(
   return left.length === 0 ? NONE : left.length === joining.length ? joining : left;
 }
 
+/**
+ * Whether `@assistant-ui/store` already holds the converted bubble for a queued message's `idempotencyKey`.
+ * Matches `message-converter.ts`'s `msg-client-<encoded>` id (and any `~` deduplication suffix).
+ */
+export function hasThreadBubble(messages: readonly { id?: string }[], clientId: string): boolean {
+  const prefix = `msg-client-${encodeURIComponent(clientId)}`;
+  return messages.some((message) => message.id === prefix || (message.id !== undefined && message.id.startsWith(`${prefix}~`)));
+}
+
 export function useJoiningQueueRows(sessionKey: string | null | undefined) {
   const [joining, setJoining] = useState<ServerComposerQueueItem[]>([]);
   const held = useRef(new Set<string>());
@@ -58,19 +67,28 @@ export function useJoiningQueueRows(sessionKey: string | null | undefined) {
     for (const id of [message.clientId, ...(message.coveredClientIds ?? [])]) if (id) held.current.add(id);
   }, []);
 
-  /** The queue changed: what left it while its bubble is held is joining. */
-  const queueChanged = useCallback((before: QueueSnapshot, after: QueueSnapshot) => {
-    const listed = new Set(after.items.map((item) => item.idempotencyKey));
-    const left = before.items.filter(
-      (item) => item.kind === "message" && !listed.has(item.idempotencyKey) && held.current.has(item.idempotencyKey),
-    );
-    if (left.length === 0) return;
-    setJoining((current) => [
-      ...current.filter((item) => !listed.has(item.idempotencyKey)),
-      // It is the reply's now: nothing to edit, move or take back.
-      ...left.map((item) => ({ ...item, state: "read" as const, agentRead: true, editable: false, cancellable: false })),
-    ]);
-  }, []);
+  /**
+   * The queue changed: what left it while its bubble is held (or just landed in the transcript before the thread's
+   * store has published it) is joining.
+   */
+  const queueChanged = useCallback(
+    (before: QueueSnapshot, after: QueueSnapshot, alreadyLanded?: (id: string) => boolean) => {
+      const listed = new Set(after.items.map((item) => item.idempotencyKey));
+      const left = before.items.filter(
+        (item) =>
+          item.kind === "message" &&
+          !listed.has(item.idempotencyKey) &&
+          (held.current.has(item.idempotencyKey) || alreadyLanded?.(item.idempotencyKey) === true),
+      );
+      if (left.length === 0) return;
+      setJoining((current) => [
+        ...current.filter((item) => !listed.has(item.idempotencyKey)),
+        // It is the reply's now: nothing to edit, move or take back.
+        ...left.map((item) => ({ ...item, state: "read" as const, agentRead: true, editable: false, cancellable: false })),
+      ]);
+    },
+    [],
+  );
 
   return { joining, bubbleHeld, queueChanged };
 }

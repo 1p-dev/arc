@@ -1,8 +1,10 @@
 import { resolveAgentDir, resolveDefaultAgentId, resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
-import { resolveModelAuthLabel } from "../../agents/model-auth-label.js";
+import { resolveModelAuthLabel, resolveModelAuthProfileId } from "../../agents/model-auth-label.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
+import { payingPoolIdOf } from "../../agents/routing/session-pool-rule.js";
+import { sessionSandboxedOrUnknown } from "../../agents/sandbox/runtime-status.js";
 import { listSubagentRunsForRequester } from "../../agents/subagent-registry.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "../../agents/tools/sessions-helpers.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -16,6 +18,7 @@ import {
   resolveUsageProviderId,
 } from "../../infra/provider-usage.js";
 import type { MediaUnderstandingDecision } from "../../media-understanding/types.js";
+import { resolvePoolOfSessionRow } from "../../sessions/model-pool-refusal.js";
 import { accountHiddenLine, shouldHideAccount } from "../account-visibility.js";
 import { normalizeGroupActivation } from "../group-activation.js";
 import { buildHarnessStatusCard } from "../harness-status.js";
@@ -90,6 +93,7 @@ export async function buildStatusReply(params: {
   }
   const hideAccount = shouldHideAccount({
     forOwner: command.senderIsOwner,
+    sandboxed: sessionSandboxedOrUnknown({ cfg, sessionKey, sessionId: sessionEntry?.sessionId }),
     sessionKey,
     isGroup,
     chatType: sessionEntry?.chatType,
@@ -110,23 +114,13 @@ export async function buildStatusReply(params: {
     selectedModel: model,
     sessionEntry,
   });
-  const selectedModelAuth = resolveModelAuthLabel({
-    provider,
-    cfg,
-    sessionEntry,
-    agentDir: statusAgentDir,
-    hideAccount,
-  });
+  const poolId = payingPoolIdOf(resolvePoolOfSessionRow({ entry: sessionEntry, sessionKey, agentId: statusAgentId }));
+  const chatAccount = { cfg, sessionEntry, agentDir: statusAgentDir, poolId };
+  const selectedModelAuth = resolveModelAuthLabel({ ...chatAccount, provider, hideAccount });
   const activeModelAuth = modelRefs.activeDiffers
-    ? resolveModelAuthLabel({
-        provider: modelRefs.active.provider,
-        cfg,
-        sessionEntry,
-        agentDir: statusAgentDir,
-        hideAccount,
-      })
+    ? resolveModelAuthLabel({ ...chatAccount, provider: modelRefs.active.provider, hideAccount })
     : selectedModelAuth;
-  const statusProfileOverride = sessionEntry?.authProfileOverride?.trim() || undefined;
+  const statusProfileId = resolveModelAuthProfileId({ ...chatAccount, provider });
   const { currentUsageProvider, meteredViaAccount } = (() => {
     let builtIn: string | undefined;
     try {
@@ -138,14 +132,10 @@ export async function buildStatusReply(params: {
     try {
       const store = ensureAuthProfileStore(statusAgentDir, { allowKeychainPrompt: false });
       const targetProvider = normalizeProviderId(provider);
-      const candidateCreds = statusProfileOverride
-        ? [store.profiles[statusProfileOverride]]
-        : Object.values(store.profiles ?? {});
-      hasMeteredVia = candidateCreds.some(
-        (cred) =>
-          isMeteredVirtualAccountCredential(cred, { config: cfg }) &&
-          normalizeProviderId(cred.provider) === targetProvider,
-      );
+      const cred = statusProfileId ? store.profiles[statusProfileId] : undefined;
+      hasMeteredVia =
+        isMeteredVirtualAccountCredential(cred, { config: cfg }) &&
+        normalizeProviderId(cred.provider) === targetProvider;
     } catch {
       hasMeteredVia = false;
     }
@@ -181,10 +171,10 @@ export async function buildStatusReply(params: {
           clearTimeout(usageTimeout);
         }
       });
+      // The usage of the account named above, or a reading that names no account; never another account's.
       const usageEntry =
-        (statusProfileOverride
-          ? usageSummary.providers.find((entry) => entry.profileId === statusProfileOverride)
-          : undefined) ?? usageSummary.providers[0];
+        usageSummary.providers.find((entry) => entry.profileId && entry.profileId === statusProfileId) ??
+        usageSummary.providers.find((entry) => !entry.profileId);
       if (usageEntry && !usageEntry.error && usageEntry.windows.length > 0) {
         const summaryLine = formatUsageWindowSummary(usageEntry, {
           now: Date.now(),
@@ -273,6 +263,7 @@ export async function buildStatusReply(params: {
     resolvedElevated: resolvedElevatedLevel,
     modelAuth: selectedModelAuth,
     activeModelAuth,
+    hideAccount,
     usageLine: usageLine ?? accountHiddenLine(hideAccount, selectedModelAuth, activeModelAuth),
     queue: {
       mode: queueSettings.mode,

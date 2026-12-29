@@ -141,7 +141,9 @@ export async function maybePersistResolvedTelegramTarget(params: {
   const { matchKey, resolvedTarget } = rewrite;
 
   try {
-    const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite();
+    const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite({
+      writerLabel: "extension/telegram.target-writeback",
+    });
     const nextConfig = structuredClone(snapshot.config ?? {});
     const configChanged = replaceTelegramDefaultToTargets({
       cfg: nextConfig,

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { __testing as authProfileUsageTesting, isProfileInCooldown } from "../auth-profiles/usage.js";
-import { noteProviderRateLimitAsync, resetCooldownCoordinatorForTests } from "./on-failure.js";
+import { noteProviderRateLimitAsync, resetCooldownCoordinatorForTests, restAccountIfFullAsync } from "./on-failure.js";
 import { resetRateLimitLogForTests } from "./rate-limit-log.js";
 import { setAccountUsageProviderForTests } from "./usage-provider.js";
 
@@ -404,5 +404,59 @@ describe("noteProviderRateLimit (per-account trigger)", () => {
 
     expect(reads).toBe(0);
     expect(storeMocks.updateAuthProfileStoreWithLock).not.toHaveBeenCalled();
+  });
+});
+
+describe("an account whose router refused one of its models at a limit", () => {
+  const refusedOnce = async (store: AuthProfileStore, at = NOW) =>
+    await restAccountIfFullAsync({ provider: "anthropic", profileId: "anthropic:work", store, now: at });
+  const meter = (snapshot: ProviderUsageSnapshot | null) =>
+    setAccountUsageProviderForTests(() => ({ getUsageNow: async () => snapshot }));
+
+  it("rests for every model until the reset, when its meter says all of it is used up", async () => {
+    meter(maxed);
+    const store = makeStore();
+    await refusedOnce(store);
+    expect(store.usageStats?.["anthropic:work"]).toMatchObject({
+      usageCooldownUntil: WEEK,
+      usageCooldownReason: "weekly-limit",
+    });
+    expect(isProfileInCooldown(store, "anthropic:default", NOW)).toBe(false);
+  });
+
+  it.each([
+    ["shows room", underLimit],
+    ["says usage credits still serve", maxedOnExtraUsage],
+    ["can't be read", null],
+    ["is an older reading of a full account", { ...maxed, stale: true }],
+    [
+      "kept its last reading of a full account after a failed one",
+      { ...maxed, refreshIssue: { message: "HTTP 500", observedAt: NOW } } as ProviderUsageSnapshot,
+    ],
+    ["answers with an error", { ...maxed, error: "HTTP 500" }],
+  ])(
+    "stays open for its other models when the meter %s, however often one model is refused",
+    async (_what, snapshot) => {
+      meter(snapshot);
+      const store = makeStore();
+      for (let refusal = 0; refusal < 10; refusal += 1) {
+        await refusedOnce(store, NOW + refusal);
+      }
+      expect(isProfileInCooldown(store, "anthropic:work", NOW + 10)).toBe(false);
+    },
+  );
+
+  it("stays open for its other models when it has no meter", async () => {
+    setAccountUsageProviderForTests(() => null);
+    const store = makeStore();
+    await refusedOnce(store);
+    expect(isProfileInCooldown(store, "anthropic:work", NOW)).toBe(false);
+  });
+
+  it("marks each chat's own copy of the account when several are refused at once", async () => {
+    meter(maxed);
+    const stores = [makeStore(), makeStore(), makeStore()];
+    await Promise.all(stores.map((store) => refusedOnce(store)));
+    expect(stores.every((store) => isProfileInCooldown(store, "anthropic:work", NOW))).toBe(true);
   });
 });

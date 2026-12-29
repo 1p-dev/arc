@@ -72,12 +72,52 @@ function teamRowTitle(row: SessionTeamRow): string {
   return row.displayName?.trim() || row.label?.trim() || row.key.split(":").slice(-1)[0] || row.key;
 }
 
+/**
+ * Horizontal geometry of indented helper rows under a two-line lead row:
+ * the lead row has `pl-[9px]`, a 40px round picture (centre at 29px) and a
+ * 10px gap, so its title begins at 59px. A helper button keeps 8px left
+ * padding (`px-2`), so a 51px left margin aligns its 16px picture with the
+ * lead's title while leaving 22px between the vertical dotted guide (2px
+ * strip at 28..30px, centred at 29px) and a hovered or selected pill.
+ * Depth 2 steps another 22px (16px picture + 6px gap) to align under its
+ * parent helper's title; depths 3 and 4 step 12px each (capped at depth 4)
+ * so deeper trees stay readable on narrow phone drawers.
+ */
+const HELPER_INDENT_BASE_PX = 51;
+const HELPER_GUIDE_LEFT_PX = 28;
+
+function helperRowMarginLeft(relativeDepth: number, indentOffset = 0): number {
+  const level = Math.max(1, Math.min(relativeDepth, 4));
+  if (level === 1) return indentOffset + HELPER_INDENT_BASE_PX;
+  return indentOffset + HELPER_INDENT_BASE_PX + 22 + (level - 2) * 12;
+}
+
+function HelperVerticalGuide({ indentOffset = 0 }: { indentOffset?: number }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-testid="sidebar-team-guide"
+      className="pointer-events-none absolute bottom-1.5 top-1 w-0.5"
+      style={{
+        left: `${indentOffset + HELPER_GUIDE_LEFT_PX}px`,
+        backgroundImage:
+          "radial-gradient(circle, color-mix(in srgb, hsl(var(--muted-foreground)) 36%, hsl(var(--sidebar-background))) 0.85px, transparent 0.85px)",
+        backgroundSize: "2px 5px",
+        backgroundPosition: "center top",
+        backgroundRepeat: "repeat-y",
+      }}
+    />
+  );
+}
+
 function TeamRow({
   row,
   direction,
   depth = row.depth,
   agents,
   current = false,
+  oneLine = false,
+  indentOffset = 0,
   onOpen,
   onNavigate,
 }: {
@@ -85,15 +125,19 @@ function TeamRow({
   /** "opener" is the open chat's parent on its "Opened by" line; "helper"
    *  is any chat below a lead. */
   direction: "opener" | "helper";
-  /** The level the row is indented to. A helper sits at its own depth; the
-   *  opener sits at the open chat's helpers' level, under the open chat,
-   *  never at its own depth, which is shallower than the row it hangs off. */
+  /** The level the row is indented to. In two-line lists this is the depth
+   *  relative to the anchor row (1 for direct helpers and the opener); in
+   *  Sidekick's one-line panel it keeps the row's own depth. */
   depth?: number;
   /** The agent list, so the avatar is the agent's real one (an uploaded
    *  identity avatar is only known from the list, not from the id). */
   agents?: readonly AgentEntry[];
   /** The open chat: highlighted like the list's active row. */
   current?: boolean;
+  /** Sidekick's one-line panel has no 40px lead picture and keeps its compact indent. */
+  oneLine?: boolean;
+  /** Extra left padding carried by a lead chat filed inside a folder. */
+  indentOffset?: number;
   /** Opens the chat the way a list row does (the sidebar's openSession):
    *  pending feedback, early transcript open, paint first. Without it the
    *  row falls back to a plain route change. */
@@ -108,6 +152,7 @@ function TeamRow({
   const description = opener ? undefined : row.description?.trim() || undefined;
   // A coding-harness chat is named by its harness, as on its list row.
   const harnessId = row.acp?.agent;
+  const marginLeft = oneLine ? 0 : helperRowMarginLeft(depth, indentOffset);
   return (
     <button
       type="button"
@@ -134,13 +179,18 @@ function TeamRow({
         onNavigate?.();
       }}
       className={cn(
-        "flex w-full items-center gap-1.5 rounded-md py-1 pr-2 text-left text-[12px] transition-colors",
+        "flex items-center gap-1.5 rounded-md py-1 text-left text-[12px] transition-colors",
+        oneLine ? "w-full pr-2" : "px-2",
         current
           ? "bg-sidebar-primary text-sidebar-primary-foreground"
           : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
       )}
       // Indent by level so a three-deep team reads as a shape rather than a list.
-      style={{ paddingLeft: `${8 + Math.min(depth, 4) * 8}px` }}
+      style={
+        oneLine
+          ? { paddingLeft: `${indentOffset + 8 + Math.min(depth, 4) * 8}px` }
+          : { marginLeft: `${marginLeft}px`, width: `calc(100% - ${marginLeft}px)` }
+      }
     >
       {opener ? (
         // The muted label; the parent's name after it is the link's text.
@@ -201,14 +251,37 @@ function TeamRow({
   );
 }
 
-function MoreHelpers({ count, onClick }: { count: number; onClick?: () => void }) {
+function MoreHelpers({
+  count,
+  oneLine = false,
+  indentOffset = 0,
+  onClick,
+}: {
+  count: number;
+  oneLine?: boolean;
+  indentOffset?: number;
+  onClick?: () => void;
+}) {
   if (count <= 0) return null;
+  if (oneLine) {
+    return (
+      <button
+        type="button"
+        data-testid="sidebar-team-more-helpers"
+        onClick={onClick}
+        className="py-1 pl-4 pr-2 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
+      >
+        {`More helpers (${count})`}
+      </button>
+    );
+  }
   return (
     <button
       type="button"
       data-testid="sidebar-team-more-helpers"
       onClick={onClick}
-      className="py-1 pl-4 pr-2 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
+      className="self-start rounded-md px-2 py-1 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
+      style={{ marginLeft: `${indentOffset + HELPER_INDENT_BASE_PX}px` }}
     >
       {`More helpers (${count})`}
     </button>
@@ -311,6 +384,8 @@ export function SidebarTeamRows({
   helpersFolded = false,
   helpersRevealed = false,
   agents,
+  oneLine = false,
+  indentOffset = 0,
   onShowAllHelpers,
   onOpen,
   onNavigate,
@@ -331,6 +406,10 @@ export function SidebarTeamRows({
   helpersRevealed?: boolean;
   /** The agent list, for the rows' real avatars. */
   agents?: readonly AgentEntry[];
+  /** Sidekick's one-line panel keeps the compact indent with no vertical guide. */
+  oneLine?: boolean;
+  /** Extra left padding when the anchor lead row sits inside a folder. */
+  indentOffset?: number;
   onShowAllHelpers?: () => void;
   /** The sidebar's own chat opener; see TeamRow. */
   onOpen?: (sessionKey: string, target: HTMLElement) => void;
@@ -351,11 +430,23 @@ export function SidebarTeamRows({
     );
     if (rows.length === 0 && moreCount === 0) return null;
     return (
-      <div className="flex flex-col" data-testid="sidebar-team-helpers">
+      <div className={oneLine ? "flex flex-col" : "relative flex flex-col"} data-testid="sidebar-team-helpers">
+        {oneLine ? null : <HelperVerticalGuide indentOffset={indentOffset} />}
         {rows.map(({ row, current }) => (
-          <TeamRow key={row.key} row={row} direction="helper" agents={agents} current={current} onOpen={onOpen} onNavigate={onNavigate} />
+          <TeamRow
+            key={row.key}
+            row={row}
+            direction="helper"
+            depth={oneLine ? row.depth : Math.max(1, row.depth)}
+            agents={agents}
+            current={current}
+            oneLine={oneLine}
+            indentOffset={indentOffset}
+            onOpen={onOpen}
+            onNavigate={onNavigate}
+          />
         ))}
-        <MoreHelpers count={moreCount} onClick={onShowAllHelpers} />
+        <MoreHelpers count={moreCount} oneLine={oneLine} indentOffset={indentOffset} onClick={onShowAllHelpers} />
       </div>
     );
   }
@@ -367,18 +458,39 @@ export function SidebarTeamRows({
   const moreCount = team.helpers.moreCount + hiddenHelpers;
   const showHelpers = !helpersFolded && (helpers.length > 0 || moreCount > 0);
   if (!parent && !showHelpers) return null;
-  const underRow = (team.current?.depth ?? team.leads.length) + 1;
+  const anchorDepth = team.current?.depth ?? team.leads.length;
+  const underRow = anchorDepth + 1;
   return (
     <>
       {parent ? (
-        <TeamRow row={parent} direction="opener" depth={underRow} agents={agents} onOpen={onOpen} onNavigate={onNavigate} />
+        <TeamRow
+          row={parent}
+          direction="opener"
+          depth={oneLine ? underRow : 1}
+          agents={agents}
+          oneLine={oneLine}
+          indentOffset={indentOffset}
+          onOpen={onOpen}
+          onNavigate={onNavigate}
+        />
       ) : null}
       {showHelpers ? (
-        <div className="flex flex-col" data-testid="sidebar-team-helpers">
+        <div className={oneLine ? "flex flex-col" : "relative flex flex-col"} data-testid="sidebar-team-helpers">
+          {oneLine ? null : <HelperVerticalGuide indentOffset={indentOffset} />}
           {helpers.map((row) => (
-            <TeamRow key={row.key} row={row} direction="helper" agents={agents} onOpen={onOpen} onNavigate={onNavigate} />
+            <TeamRow
+              key={row.key}
+              row={row}
+              direction="helper"
+              depth={oneLine ? row.depth : Math.max(1, row.depth - anchorDepth)}
+              agents={agents}
+              oneLine={oneLine}
+              indentOffset={indentOffset}
+              onOpen={onOpen}
+              onNavigate={onNavigate}
+            />
           ))}
-          <MoreHelpers count={moreCount} onClick={onShowAllHelpers} />
+          <MoreHelpers count={moreCount} oneLine={oneLine} indentOffset={indentOffset} onClick={onShowAllHelpers} />
         </div>
       ) : null}
     </>

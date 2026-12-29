@@ -5,6 +5,7 @@ import {
   TERMINAL_WALK_HEADLINE,
   type TraceStep,
 } from "../canon/displacement.js";
+import { isPlayerOneTrialProvider } from "../canon/player-one-plans.js";
 import { REASON_POLICY } from "../canon/reason-policy.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
 import {
@@ -36,6 +37,69 @@ import { settingsBusyWords, TURN_STOPPED_PARTWAY } from "./settings-busy-error.j
 
 const AUTH_REASONS = new Set<FailoverReason>(["auth", "auth_permanent", "session_expired"]);
 const LIMIT_REASONS = new Set<FailoverReason>(["billing", "rate_limit", "overloaded"]);
+
+/** Generic attempt error used when sandboxed failure details must not echo raw provider error text. */
+export function genericProviderAttemptError(provider: string | undefined): string {
+  const trimmed = provider?.trim();
+  return trimmed ? `The request to ${providerDisplayName(trimmed)} failed.` : "The provider request failed.";
+}
+
+/** Internal refusal codes whose messages come from Arc's sandbox-aware refusal builders, never raw providers. */
+function isArcInternalRefusalAttempt(attempt: FallbackAttempt, resolvedReason: FailoverReason | undefined): boolean {
+  if (resolvedReason !== "no_usable_account" || !attempt.code) {
+    return false;
+  }
+  return (
+    REFUSED_BY_CHOICE.has(attempt.code) ||
+    attempt.code === EXTENSION_STATE_UNREADABLE_ERROR_CODE ||
+    attempt.code === REMOVED_ACCOUNT_ERROR_CODE ||
+    attempt.code === REMOVED_ROUTE_ACCOUNT_ERROR_CODE ||
+    attempt.code === "not_listed_by_router" ||
+    attempt.code === "auth_expired"
+  );
+}
+
+/** Pre-dispatch provider skip summaries built by Arc's unavailable-accounts helper (stand-ins when sandboxed). */
+function isArcCooldownSkipAttempt(attempt: FallbackAttempt): boolean {
+  if (attempt.dispatched === true) {
+    return false;
+  }
+  const prefix = `Provider ${attempt.provider} `;
+  return (
+    attempt.error.startsWith(`${prefix}is in cooldown`) ||
+    attempt.error.startsWith(`${prefix}asked us not to retry before `) ||
+    attempt.error.startsWith(`${prefix}has `)
+  );
+}
+
+/** True when an attempt's message was authored by Arc's own sandbox-safe refusal or cooldown helpers. */
+function isSandboxedSafeAttemptError(attempt: FallbackAttempt, resolvedReason: FailoverReason | undefined): boolean {
+  if (isPoolsUnreadableAttempt(attempt)) {
+    return true;
+  }
+  if (isArcInternalRefusalAttempt(attempt, resolvedReason)) {
+    return true;
+  }
+  if (attempt.dispatched !== true && resolvedReason === "gateway_restarting") {
+    return true;
+  }
+  return isArcCooldownSkipAttempt(attempt);
+}
+
+/** Replaces raw provider attempt errors and router/account names with generic provider-level text for sandboxed chats. */
+export function sanitizeAttemptsForSandboxedDetails(attempts: readonly FallbackAttempt[]): FallbackAttempt[] {
+  return attempts.map((attempt) => {
+    const resolvedReason = attemptReason(attempt);
+    const { keyRejectedBy: _keyRejectedBy, namedAccount: _namedAccount, ...rest } = attempt;
+    return {
+      ...rest,
+      ...(resolvedReason ? { reason: resolvedReason } : {}),
+      error: isSandboxedSafeAttemptError(attempt, resolvedReason)
+        ? attempt.error
+        : genericProviderAttemptError(attempt.provider),
+    };
+  });
+}
 
 /** Refused because the chat's account pools can't be read. */
 function isPoolsUnreadableAttempt(attempt: FallbackAttempt): boolean {
@@ -190,10 +254,20 @@ export function withNoAnswer(
   if (!noAnswer || isEndedByArc(presentation)) {
     return presentation;
   }
-  const resetAt = noAnswer.card.accounts.find((account) => account.resetAt !== undefined)?.resetAt;
+  const cause = noAnswer.card.cause;
+  const isTrialCard = cause?.reason === "trial_busy" || cause?.reason === "trial_unknown";
+  const resetAt =
+    noAnswer.card.accounts.find((account) => account.resetAt !== undefined)?.resetAt ??
+    (cause?.untilGiven === true ? cause.resetAt : undefined);
+  const trialAction: TerminalModelFailureAction | undefined = isTrialCard
+    ? cause?.canConnectOwnAi === true
+      ? { label: "Connect your own AI", path: "/admin/accounts" }
+      : { label: "Back to the chat", path: "/" }
+    : undefined;
   return {
     ...presentation,
     ...noAnswer.words,
+    ...(trialAction ? { action: trialAction } : {}),
     ...(resetAt !== undefined ? { resetAt } : {}),
     ...(noAnswer.idsShown ? { accountIdsShown: "message" as const } : {}),
     noAnswer: noAnswer.card,
@@ -472,6 +546,10 @@ export function modelUsageLimitTurnText(params: {
   resetAtMs: number;
   now?: number;
 }): string | undefined {
+  // The free trial has one hidden model and must never show its route or suggest picking another model on it.
+  if (isPlayerOneTrialProvider(params.provider)) {
+    return undefined;
+  }
   const now = params.now ?? Date.now();
   const resetAtMs = params.resetAtMs;
   if (
@@ -1288,10 +1366,15 @@ export function createModelFallbackFailureError(params: {
   noAnswer?: NoAnswer;
   /** The same for the owner alone, on a turn from outside. */
   ownersNoAnswer?: NoAnswer;
+  /** Replace raw attempt error text in stored presentations and error attempts with generic provider-level copy. */
+  sanitizeAttemptErrors?: boolean;
   lastError?: unknown;
 }): ModelFallbackFailureError {
+  const shownAttempts = params.sanitizeAttemptErrors
+    ? sanitizeAttemptsForSandboxedDetails(params.attempts)
+    : params.attempts;
   const base = presentTerminalModelFailure({
-    attempts: params.attempts,
+    attempts: shownAttempts,
     availableProviderIds: params.availableProviderIds,
     fallbackConfigured: params.fallbackConfigured,
     priorTrace: params.priorTrace,
@@ -1306,7 +1389,10 @@ export function createModelFallbackFailureError(params: {
     params.ruleId && !isEndedByArc(shown)
       ? { ...shown, message: `${shown.message} This chat follows your routing rule "${params.ruleId}"${alone}.` }
       : shown;
-  const presentation = withRule(withNoAnswer(base, params.noAnswer));
+  const hideRuleOnPresentation = params.poolHint?.outside === true || params.sanitizeAttemptErrors === true;
+  const presentation = hideRuleOnPresentation
+    ? withNoAnswer(base, params.noAnswer)
+    : withRule(withNoAnswer(base, params.noAnswer));
   const profileId = isFailoverError(params.lastError) ? params.lastError.profileId : undefined;
   // A Player One AI plan whose allowance is used up ended the walk: its own card, with its two ways on (A3). Not when
   // Arc itself stopped the turn and the resting plan was only passed over after it: that sentence stands alone.
@@ -1317,7 +1403,7 @@ export function createModelFallbackFailureError(params: {
     : presentation;
   const accountIdsShown = accountIdsShownIn(card, params.shownAccountIds ?? []);
   const failure = new ModelFallbackFailureError(params.message, {
-    attempts: params.attempts,
+    attempts: shownAttempts,
     presentation: accountIdsShown ? { ...card, accountIdsShown } : card,
     profileId,
     retryAfterMs: params.retryAfterMs,

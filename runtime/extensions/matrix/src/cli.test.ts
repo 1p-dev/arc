@@ -366,6 +366,7 @@ describe("matrix CLI verification commands", () => {
           },
         },
       }),
+      { writerLabel: "extension/matrix.cli-account-add" },
     );
     expect(console.log).toHaveBeenCalledWith("Saved matrix account: ops");
     expect(console.log).toHaveBeenCalledWith(

@@ -145,6 +145,11 @@ describe("SystemNoticeCard explicit notice visibility", () => {
       text: "This conversation moved to Project Atlas.",
     },
     {
+      name: "agent type change",
+      data: { source: "agent-type", from: "worker", to: "coding" },
+      text: "This agent's type was changed from Worker to Coding. Its tools and skills are different from here on.",
+    },
+    {
       name: "harness start warning",
       data: { source: "harness-start", event: "gateway-unfenced" },
       text: "Arc's delete and protected-path checks don't apply here.",

@@ -20,8 +20,9 @@ import {
   resolveAcpDispatchPolicyError,
   scheduledHarnessTurnRefusal,
 } from "../agents/harness-permissions/index.js";
+import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
 import { sessionSandboxedOrUnknown } from "../agents/sandbox/runtime-status.js";
-import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js";
+import { chatIsHosted, withSessionPassOnMark } from "../agents/tools/policy/inside-session.js";
 // THIS is the live agent-run handler, and now the only one. The runtime
 // `agent` RPC (gateway/server-methods/agent.ts -> agentCommandFromIngress),
 // the CLI (cli/program/register.agent.ts), HTTP ingress (openai-http /
@@ -34,6 +35,7 @@ import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js"
 import { readTurnUseContextOfRun, runAnswersOwnersMessage, withTurnPool } from "../agents/turn-use-context-of-run.js";
 import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import { CONTACT_FAILURE_TEXT } from "../canon/contact-failure.js";
+import { channelCanAnswerAsOperator } from "../channels/operator/inbound-authority.js";
 import { clearOperatorAnswerRunGate } from "../channels/operator/operator-answer-run-gate.js";
 import { sessionIndexGetSessionKeyBySessionId } from "../chat-catalog/session-index.js";
 import { withEngramRunAdmission } from "../engram/admission.js";
@@ -47,6 +49,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import {
   CANCELLED_TURN_MESSAGE,
+  CommandLaneWithdrawnError,
   GatewayDrainingError,
   isCommandLaneCancelled,
   isGatewayDraining,
@@ -226,6 +229,7 @@ import { normalizeSpawnedRunMetadata } from "../agents/spawned-context.js";
 import { resolveAgentTimeoutMs } from "../agents/timeout.js";
 import { readTurnOrigin } from "../agents/turn-origin.js";
 import { ensureAgentWorkspace } from "../agents/workspace.js";
+import { shouldHideAccount } from "../auto-reply/account-visibility.js";
 import {
   buildFallbackAttemptSummaries,
   buildFallbackReasonSummary,
@@ -233,6 +237,7 @@ import {
   notOfferedNotice,
 } from "../auto-reply/fallback-state.js";
 import { extractModelDirective } from "../auto-reply/model.js";
+import { ownerAllowFromConfigured } from "../auto-reply/owner-allow-from.js";
 import {
   runMemoryReminderIfNeeded,
   shouldTrackMemoryReminderReplies,
@@ -272,6 +277,8 @@ function routeDroppedTraceSteps(
 import { checksInOrder, storedTurnEndsUnsent } from "../agents/command/stored-turn.js";
 import { turnMayHaveActed } from "../agents/no-answer/turn-acted.js";
 import { createHarnessPromptMark, isMessageHeldForNextProcess } from "../agents/session-input/drain-hold.js";
+import { isTurnGivenBack, TurnGivenBackError } from "../agents/session-input/given-back-turn.js";
+import { watchTurnWorkStarted } from "../agents/session-input/stopped-partway-notice.js";
 import { resolveAttemptThinking } from "../agents/thinking-resolution.js";
 import { checkAgentCommandUserPromptAnswer } from "../agents/tools/user-prompt-answer-check.js";
 import { formatCliCommand } from "../cli/command-format.js";
@@ -303,6 +310,7 @@ import {
   TURN_CUT_LIFECYCLE_FIELD,
   type TurnCut,
 } from "../infra/agent-events.js";
+import { isAgentRunWorkWatched, noteAgentRunWorkStarted } from "../infra/agent-run-work.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { runErrorCode } from "../infra/run-error-code.js";
 import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
@@ -313,6 +321,7 @@ import { resolveSessionProjectSkillsContext } from "../projects/skill-context.js
 import { isValidAgentId, normalizeAgentId, normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
 import { autoPinOrigin, isAutoPinOn, moveAutoModelPin } from "../sessions/auto-model-pin.js";
+import { externalDirectChatOf } from "../sessions/external-direct-chat.js";
 import {
   inputProvenanceAllowsCommands,
   isReceivedSessionMessage,
@@ -333,6 +342,7 @@ import {
 } from "../sessions/pin-drop-notice.js";
 import { reconcileSessionModelPinDetailed } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
+import { isSoftwareSessionKey } from "../sessions/session-key-utils.js";
 import type { InboundSystemEntry } from "../sessions/system-entry.js";
 import {
   furtherTeamChatChain,
@@ -691,6 +701,9 @@ function runAgentAttempt(params: {
   agentDir: string;
   /** True when the session holds a deliberate pin whose account has a `removed_accounts` record. */
   hasRemovedUserPin?: boolean;
+  /** Passed only while the turn has not yet started (`!runStarted`). */
+  withdrawSignal?: AbortSignal;
+  onRunStarted?: () => void;
   onAgentEvent: (evt: { stream: string; data?: Record<string, unknown> }) => void;
   authProfileProvider: string;
   sessionStore?: Record<string, SessionEntry>;
@@ -767,8 +780,8 @@ function runAgentAttempt(params: {
         senderIsOwner: params.opts.senderIsOwner,
       }),
     });
-    const runCliWithSession = (nextCliSessionId: string | undefined) =>
-      runCliAgent({
+    const runCliWithSession = (nextCliSessionId: string | undefined, allowWithdraw: boolean) => {
+      return runCliAgent({
         sessionId: params.sessionId,
         sessionKey: params.sessionKey,
         turn: cliTurnOfAgentCommand(params.opts, params.messageChannel, params.runContext),
@@ -783,6 +796,8 @@ function runAgentAttempt(params: {
         thinkLevel: params.resolvedThinkLevel,
         timeoutMs: params.timeoutMs,
         abortSignal: combineModelFallbackAbortSignals(params.opts.abortSignal, params.candidateAbortSignal),
+        ...(allowWithdraw && params.withdrawSignal ? { withdrawSignal: params.withdrawSignal } : {}),
+        ...(params.onRunStarted ? { onRunStarted: params.onRunStarted } : {}),
         runId: params.runId,
         extraSystemPrompt: params.opts.extraSystemPrompt,
         cliSessionId: nextCliSessionId,
@@ -792,11 +807,14 @@ function runAgentAttempt(params: {
         images: params.resumeFailedTurn ? undefined : params.opts.images,
         streamParams: params.opts.streamParams,
       });
-    const cliResult = runCliWithSession(cliSessionId).catch(async (err) => {
-      // Handle CLI session expired error
+    };
+    const cliResult = runCliWithSession(cliSessionId, true).catch(async (err) => {
+      // Handle CLI session expired error (skip re-spawning for queued session-input
+      // turns where supervisor.spawn already marked unobservable work started).
       if (
         err instanceof FailoverError &&
         err.reason === "session_expired" &&
+        !isAgentRunWorkWatched(params.runId) &&
         cliSessionId &&
         params.sessionKey &&
         params.sessionStore &&
@@ -834,7 +852,7 @@ function runAgentAttempt(params: {
         }
 
         // Retry with no session ID (will create a new session)
-        return runCliWithSession(undefined).then(async (result) => {
+        return runCliWithSession(undefined, false).then(async (result) => {
           // Update session store with new CLI session ID if available
           if (result.meta.agentMeta?.sessionId && params.sessionKey && params.sessionStore && params.storePath) {
             const entry = params.sessionStore[params.sessionKey];
@@ -1022,6 +1040,8 @@ function runAgentAttempt(params: {
     runId: params.runId,
     lane: params.opts.lane,
     abortSignal: combineModelFallbackAbortSignals(params.opts.abortSignal, params.candidateAbortSignal),
+    ...(params.withdrawSignal ? { withdrawSignal: params.withdrawSignal } : {}),
+    ...(params.onRunStarted ? { onRunStarted: params.onRunStarted } : {}),
     discardAbortedTurnWithoutReply:
       params.opts.discardAbortedTurnWithoutReply ?? isTelephonyRoutingScope(params.runContext.routing?.scope),
     ...(isTelephonyRoutingScope(params.runContext.routing?.scope) ? { telephonyTurn: true } : {}),
@@ -1556,6 +1576,31 @@ async function agentCommandInternalAdmitted(
       // A chat on a coding harness: `/model` and `/think` take the picker's check and write
       // (`directive-handling.harness-model.ts`), never Arc's pin by its routing or its own thinking level, which the
       // harness would not read. An agent's message meets the operator's rules on models kept out of automatic use there.
+      const fromOperator = isOperatorsOwnMessage(opts);
+      const harnessForOwner = opts.senderIsOwner === true || fromOperator;
+      const isGroupTurn = Boolean(opts.groupId || opts.runContext?.groupId);
+      const harnessDm = sessionKey ? externalDirectChatOf(sessionKey) : undefined;
+      const harnessUnownedLocalDm =
+        !harnessForOwner &&
+        !isGroupTurn &&
+        sessionEntry?.chatType !== "group" &&
+        sessionEntry?.chatType !== "channel" &&
+        !sessionSandboxedOrUnknown({ cfg, sessionKey, sessionId }) &&
+        !isAgentJailed(sessionAgentId, { sessionKey }) &&
+        !chatIsHosted({ sessionKey }) &&
+        !ownerAllowFromConfigured(cfg.commands?.ownerAllowFrom) &&
+        Boolean(harnessDm && channelCanAnswerAsOperator(harnessDm.channel));
+      const hideHarnessAccount =
+        !harnessUnownedLocalDm &&
+        (isGroupTurn ||
+          chatIsHosted({ sessionKey }) ||
+          Boolean(sessionKey && isSoftwareSessionKey(sessionKey)) ||
+          shouldHideAccount({
+            forOwner: harnessForOwner,
+            sessionKey: sessionKey ?? "",
+            isGroup: isGroupTurn,
+            chatType: sessionEntry?.chatType,
+          }));
       const harnessModelReply =
         acpResolution?.kind === "ready" && sessionKey && (modelDirective.hasDirective || harnessThink?.hasDirective)
           ? await maybeHandleHarnessModelDirective({
@@ -1574,7 +1619,8 @@ async function agentCommandInternalAdmitted(
               ...(opts.senderIsOwner === true || opts.inputProvenance?.kind === "external_user"
                 ? {}
                 : { initiatedBy: "agent" as const }),
-              fromOperator: isOperatorsOwnMessage(opts),
+              fromOperator,
+              ...(hideHarnessAccount ? { hideAccount: true } : {}),
             })
           : undefined;
       if (harnessModelReply) {
@@ -1725,17 +1771,48 @@ async function agentCommandInternalAdmitted(
         return turnSkipped;
       };
       const startedAt = Date.now();
+      let acpTurnStarted = false;
+      let lifecycleStartEmitted = false;
+      const markAcpTurnStarted = () => {
+        if (acpTurnStarted) {
+          return;
+        }
+        acpTurnStarted = true;
+        opts.onTurnStarted?.();
+      };
+      const emitStartOnce = () => {
+        if (lifecycleStartEmitted) {
+          return;
+        }
+        lifecycleStartEmitted = true;
+        emitAgentEvent({
+          runId,
+          stream: "lifecycle",
+          data: {
+            phase: "start",
+            startedAt,
+          },
+        });
+      };
+      if (!acpTurnStarted && opts.withdrawSignal?.aborted && !opts.abortSignal?.aborted) {
+        const withdrawal = new CommandLaneWithdrawnError(`session:${sessionKey}`);
+        if (
+          !opts.engramAdmission &&
+          isTurnGivenBack({
+            failure: withdrawal,
+            started: false,
+            stopped: false,
+            withdrawnForOperator: true,
+            sessionKey,
+            clientMessageId: opts.clientMessageId,
+          })
+        ) {
+          throw new TurnGivenBackError(withdrawal);
+        }
+      }
       registerAgentRunContext(runId, {
         sessionKey,
         beforeTranscriptWrite: passthroughGeneration ? assertCurrentPassthroughGeneration : undefined,
-      });
-      emitAgentEvent({
-        runId,
-        stream: "lifecycle",
-        data: {
-          phase: "start",
-          startedAt,
-        },
       });
 
       // The turn is written as it runs (acp-turn-transcript.ts): its user
@@ -1857,6 +1934,9 @@ async function agentCommandInternalAdmitted(
         if (agentUseRefusal) {
           throw new Error(agentUseRefusal);
         }
+        if (!acpTurnStarted && opts.withdrawSignal?.aborted && !opts.abortSignal?.aborted) {
+          throw new CommandLaneWithdrawnError(`session:${sessionKey}`);
+        }
 
         // A teammate's message with its reply route, the manager's tagged as
         // its manager's, anyone else's as sent: the one builder a steered
@@ -1923,6 +2003,7 @@ async function agentCommandInternalAdmitted(
               mode: systemEntries ? "steer" : "prompt",
               requestId: runId,
               signal: opts.abortSignal,
+              ...(opts.withdrawSignal ? { withdrawSignal: opts.withdrawSignal } : {}),
               ...(sentBy ? { sentBy } : {}),
               // A queued message cuts only a turn older than itself (`AcpRunTurnInput.queuedAt`).
               ...(opts.queuedAt !== undefined ? { queuedAt: opts.queuedAt } : {}),
@@ -1930,12 +2011,16 @@ async function agentCommandInternalAdmitted(
               onSteered: (row) => turnTranscript.writeSteered(row),
               skipTurn,
               onEvent: (event) => {
+                markAcpTurnStarted();
+                emitStartOnce();
                 if (event.type === "done") {
                   stopReason = event.stopReason;
                 }
                 turnTranscript.onEvent(event);
               },
               onTurnStart: () => {
+                markAcpTurnStarted();
+                emitStartOnce();
                 const incoming = opts.teamChat?.record.direction === "incoming" ? opts.teamChat.record : undefined;
                 // Its waking message's chain: a teammate's, else a harness's report to this harness (one a harness
                 // started, `InputProvenance.chain`), or the one its start queued for its first task
@@ -1952,6 +2037,10 @@ async function agentCommandInternalAdmitted(
               // Taken off just before the prompt goes, not after: a crash in between then loses the message (a few
               // milliseconds, as before this mark), where taking it off after could deliver it twice.
               onPromptSending: async () => {
+                // Once `session/prompt` leaves Arc for an out-of-process coding
+                // harness, Arc cannot guarantee zero side effects if the pipe
+                // or process fails mid-prompt, so the queue must not rerun it.
+                noteAgentRunWorkStarted(runId, "unobservable");
                 harnessPrompt.sent();
                 await lockNote.sent();
                 await shareTakeIn?.sent();
@@ -2028,6 +2117,22 @@ async function agentCommandInternalAdmitted(
             .catch(() => undefined);
         }
       } catch (error) {
+        if (
+          !opts.engramAdmission &&
+          isTurnGivenBack({
+            failure: error,
+            started: acpTurnStarted,
+            stopped: opts.abortSignal?.aborted === true,
+            withdrawnForOperator: opts.withdrawSignal?.aborted === true,
+            sessionKey,
+            clientMessageId: opts.clientMessageId,
+          })
+        ) {
+          harnessPrompt.settle();
+          restartRelay?.dispose();
+          releaseTurnChain?.();
+          throw new TurnGivenBackError(error);
+        }
         harnessPrompt.settle();
         // A turn that failed before it settled holds no chain past its end.
         releaseTurnChain?.();
@@ -2094,6 +2199,7 @@ async function agentCommandInternalAdmitted(
             .catch(() => undefined);
         }
         const errorCode = runErrorCode(acpError);
+        emitStartOnce();
         emitAgentEvent({
           runId,
           stream: "lifecycle",
@@ -2124,6 +2230,7 @@ async function agentCommandInternalAdmitted(
       // cut the turn itself (`gateway/session-end-notices.ts`). A halt, the
       // Trash and the gateway name nobody here: they tell their own story.
       const cutBy = cutShort && !turnSkipped ? harnessTurnCut({ supersededBy, signal: opts.abortSignal }) : undefined;
+      emitStartOnce();
       emitAgentEvent({
         runId,
         stream: "lifecycle",
@@ -3557,6 +3664,13 @@ async function agentCommandInternalAdmitted(
     const fallbackPromotionExpectedSelection = captureSessionSelectionSnapshot(sessionEntry);
     let postRunExpectedSelection = fallbackPromotionExpectedSelection;
     const startedAt = Date.now();
+    let runStarted = false;
+    const markTurnStarted = () => {
+      if (!runStarted) {
+        runStarted = true;
+        opts.onTurnStarted?.();
+      }
+    };
     let lifecycleEnded = false;
 
     let result: Awaited<ReturnType<typeof runEmbeddedPiAgent>>;
@@ -3564,13 +3678,15 @@ async function agentCommandInternalAdmitted(
     let fallbackModel = model;
     let turnPersisted = opts.storedTurn !== undefined;
     const terminalError = deferAgentTerminalError(runId);
+    const turnWork = watchTurnWorkStarted(runId);
     // `failure` is what ended the turn, given only where the turn never
     // started: a refusal at admission by a draining gateway leaves a queue-held
     // input to the next process instead of writing it (`drain-hold.ts`).
-    const ensureFailedTurnPersisted = async (failure?: unknown): Promise<void> => {
+    const ensureFailedTurnPersisted = async (failure?: unknown, persistOpts?: { stopped?: boolean }): Promise<void> => {
       if (turnPersisted || opts.inputSystemEntry) {
         return;
       }
+      const isStopped = opts.abortSignal?.aborted === true || persistOpts?.stopped === true;
       await persistFailedUserTurn({
         sessionFile,
         sessionId,
@@ -3586,6 +3702,9 @@ async function agentCommandInternalAdmitted(
         idempotencyKey: runId,
         beforeTranscriptWrite: passthroughGeneration ? assertCurrentPassthroughGeneration : undefined,
         failure,
+        ...(opts.sessionInputDispatch ? { sessionInputDispatch: true } : {}),
+        ...(isStopped ? { stopped: true } : {}),
+        ...(turnWork.started() ? { workStarted: true } : {}),
       });
       turnPersisted = true;
     };
@@ -3645,6 +3764,11 @@ async function agentCommandInternalAdmitted(
       // post-prompt fallback continues the stored turn; a pre-prompt fallback
       // still has to start the original task.
       let fallbackAttemptIndex = 0;
+      const throwIfWithdrawnBeforeStart = () => {
+        if (!runStarted && opts.withdrawSignal?.aborted) {
+          throw new CommandLaneWithdrawnError(`session:${sessionKey?.trim() || sessionId}`);
+        }
+      };
       const effectiveRunPoolId = effectiveTurnPoolId;
       let liveRunPoolId = effectiveRunPoolId;
       // A fallback continues only after Pi confirms the actionable input is in
@@ -3658,8 +3782,13 @@ async function agentCommandInternalAdmitted(
           ...(opts.inputSystemEntries?.map((entry) => entry.text) ??
             (opts.inputSystemEntry ? [opts.inputSystemEntry.text] : [body])),
         ),
-        compact: async (candidate) =>
-          await compactEmbeddedPiSession({
+        compact: async (candidate) => {
+          throwIfWithdrawnBeforeStart();
+          // It waits in the session's lane too: after an attempt, the turn has begun.
+          if (fallbackAttemptIndex > 0) {
+            markTurnStarted();
+          }
+          return await compactEmbeddedPiSession({
             sessionId,
             runId,
             sessionKey,
@@ -3715,13 +3844,16 @@ async function agentCommandInternalAdmitted(
             lane: opts.lane,
             extraSystemPrompt: opts.extraSystemPrompt,
             abortSignal: opts.abortSignal,
+            ...(!runStarted && opts.withdrawSignal ? { withdrawSignal: opts.withdrawSignal } : {}),
+            onStarted: markTurnStarted,
             beforeSessionAccess: checksInOrder(
               passthroughGeneration ? assertCurrentPassthroughGeneration : undefined,
               opts.storedTurn?.beforeSummary,
             ),
             allowGatewaySubagentBinding: opts.allowGatewaySubagentBinding,
             ...(savesNoChoice || onVoiceRouteAccount ? { keepSessionAccount: true as const } : {}),
-          }),
+          });
+        },
       });
       // What the turn is for the accounts it may use (T-1206), read as the run reads it, so the walk passes over a
       // model whose accounts are all switched off for it; handed to the caller for its own side calls (T-1207).
@@ -3774,6 +3906,7 @@ async function agentCommandInternalAdmitted(
                 { cfg, modelId: model, poolId: effectiveTurnPoolId },
               ),
             ));
+      throwIfWithdrawnBeforeStart();
       const fallbackResult = await runWithModelFallback({
         cfg,
         provider,
@@ -3859,7 +3992,9 @@ async function agentCommandInternalAdmitted(
         beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
         beforeCandidateDispatch: passthroughGeneration ? assertCurrentPassthroughGeneration : undefined,
         // A stored turn's message is in the transcript from the start, which says nothing of this run.
-        turnAlreadyRan: () => (opts.storedTurn ? turnMayHaveActed(runId, false) : turnPersisted),
+        // Also stop fallback once any embedded tool/output or CLI subprocess has acted (`turnMayHaveActed`).
+        turnAlreadyRan: () =>
+          opts.storedTurn ? turnMayHaveActed(runId, false) : turnPersisted || turnMayHaveActed(runId, false),
         // An entry of Arc's own is nobody's message to send.
         isMessageHeld: () =>
           opts.inputSystemEntry
@@ -3871,8 +4006,13 @@ async function agentCommandInternalAdmitted(
           // Dev-only: force a rate-limit failover for listed models so the
           // fallback chain can be tested without a live rate limit.
           maybeForceDevRateLimit(providerOverride, modelOverride);
+          throwIfWithdrawnBeforeStart();
           const isFirstDispatchedCandidate = fallbackAttemptIndex === 0;
           const isFallbackRetry = runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
+          // What an earlier attempt did is not known here, so only a turn's first one counts as not begun.
+          if (!isFirstDispatchedCandidate) {
+            markTurnStarted();
+          }
           fallbackAttemptIndex += 1;
           const attemptPoolId = runOptions && "poolId" in runOptions ? runOptions.poolId : liveRunPoolId;
           const poolChangedOnSwitch = !sameActivePoolId(attemptPoolId, effectiveRunPoolId);
@@ -3957,7 +4097,12 @@ async function agentCommandInternalAdmitted(
             ...(!poolChangedOnSwitch && effectiveResolvedPool.storeUnavailableFenced
               ? { poolStoreUnavailableFenced: true as const }
               : {}),
+            ...(!runStarted && opts.withdrawSignal ? { withdrawSignal: opts.withdrawSignal } : {}),
+            onRunStarted: markTurnStarted,
             onAgentEvent: (evt) => {
+              if (evt.stream === "lifecycle" && evt.data?.phase === "start") {
+                markTurnStarted();
+              }
               // Track lifecycle end for fallback emission below.
               if (
                 evt.stream === "lifecycle" &&
@@ -4136,7 +4281,9 @@ async function agentCommandInternalAdmitted(
         // fails ends the turn as failed, so the queue keeps the message. When the gateway's shutdown stopped it, not a
         // person, a message the queue holds stays there unwritten, and the next process runs it.
         const cutByShutdown = isGatewayDraining() && opts.abortSignal?.aborted !== true;
-        await ensureFailedTurnPersisted(cutByShutdown ? new GatewayDrainingError() : undefined);
+        await ensureFailedTurnPersisted(cutByShutdown ? new GatewayDrainingError() : undefined, {
+          stopped: !cutByShutdown,
+        });
       }
       if (!lifecycleEnded) {
         const stopReason = result.meta.stopReason;
@@ -4157,6 +4304,21 @@ async function agentCommandInternalAdmitted(
         });
       }
     } catch (err) {
+      if (
+        // An Engram run's admission is spent by its first try.
+        !opts.engramAdmission &&
+        isTurnGivenBack({
+          failure: err,
+          started: runStarted,
+          stopped: opts.abortSignal?.aborted === true,
+          withdrawnForOperator: opts.withdrawSignal?.aborted === true,
+          sessionKey,
+          clientMessageId: opts.clientMessageId,
+        })
+      ) {
+        // Nothing is written and no end is told: the same run comes again from the queue.
+        throw new TurnGivenBackError(err);
+      }
       if (!passthroughGenerationInvalidated) {
         try {
           await assertCurrentPassthroughGeneration();
@@ -4194,6 +4356,7 @@ async function agentCommandInternalAdmitted(
       }
       throw err;
     } finally {
+      turnWork.release();
       terminalError.cancel();
     }
 

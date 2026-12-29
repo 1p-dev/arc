@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertCircle, Copy, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { QuietScroller } from "@/components/QuietScroller";
 import { HarnessConnect } from "@/components/mcp/HarnessSetup";
 import { HarnessKeyPicker } from "@/components/mcp/HarnessKeyPicker";
 import {
@@ -120,7 +121,7 @@ function CreateKeyForm({
 
   return (
     <>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
+      <QuietScroller frameClassName="flex-auto" className="space-y-4 overflow-y-auto px-6 py-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_9.5rem]">
           <label className="block space-y-1.5 text-sm">
             <span className="font-medium">Name</span>
@@ -202,7 +203,7 @@ function CreateKeyForm({
             {COMPLETIONS_OWNER_WARNING}
           </p>
         </div>
-      </div>
+      </QuietScroller>
 
       <DialogFooter className="shrink-0 gap-2 border-t border-border/60 px-6 py-4 sm:gap-2">
         <Button variant="outline" className="[@media(pointer:coarse)]:min-h-11" onClick={onCancel} disabled={creating}>
@@ -345,7 +346,7 @@ function KeySettingsForm({
 
   return (
     <>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
+      <QuietScroller frameClassName="flex-auto" className="space-y-4 overflow-y-auto px-6 py-4">
         {pools.length > 1 || poolId !== null || poolsLoading || (Boolean(poolsError) && !poolsSupported) ? (
           <ApiKeyPoolField
             pools={pools}
@@ -388,7 +389,7 @@ function KeySettingsForm({
             <NoticeText>{saveError}</NoticeText>
           </Notice>
         ) : null}
-      </div>
+      </QuietScroller>
 
       <DialogFooter className="shrink-0 gap-2 border-t border-border/60 px-6 py-4 sm:gap-2">
         <Button variant="outline" className="[@media(pointer:coarse)]:min-h-11" onClick={onClose} disabled={saving}>
@@ -582,7 +583,7 @@ export function HarnessKeyDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? onOpen() : onClose())}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl" data-assist-surface="Admin › API keys › Harness key">
+      <DialogContent scrolls className="max-h-[90vh] sm:max-w-xl" data-assist-surface="Admin › API keys › Harness key">
         <DialogHeader>
           <DialogTitle>Harness key</DialogTitle>
           <DialogDescription>Create a key for a coding harness, or take one you have. Then connect the harness with it.</DialogDescription>

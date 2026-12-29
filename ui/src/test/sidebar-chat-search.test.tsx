@@ -10,6 +10,7 @@
  * The swap is read at every commit through a Profiler, as the project picker's is (shell-sidebar.test.tsx): no
  * commit, and so no frame, may have the results and the list both drawn, or both gone, or the card out of step.
  */
+import { readFileSync } from "node:fs";
 import { Profiler, useRef, useState, type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
@@ -30,8 +31,15 @@ vi.mock("@/gateway/hooks", () => ({
   useGatewayStatus: () => ({ status: "connected", error: null }),
 }));
 
+const events = vi.hoisted(() => ({ handler: undefined as undefined | ((event: { type: string; entityId?: string; payload?: unknown }) => void) }));
+vi.mock("@/gateway/useOrchestrationEvents", () => ({
+  useOrchestrationEvents: (handler: typeof events.handler) => { events.handler = handler; },
+}));
+
 import { SEARCH_QUERY_SETTLE_MS } from "@/components/shell/useShellSearch";
 import { SidebarChatSearch } from "@/components/sidebar/chat-search/SidebarChatSearch";
+import { DEFAULT_SIDEBAR_FILTER } from "@/lib/sidebarFilter";
+import type { SidebarChatSearchResultsProps } from "@/components/sidebar/chat-search/SidebarChatSearchResults";
 import { SIDEBAR_CHAT_SEARCH_LABEL } from "@/components/sidebar/chat-search/SidebarChatSearchField";
 import { chatRowClassName } from "@/components/sidebar/recent-chats/ChatRow";
 import {
@@ -72,12 +80,20 @@ function Column({
   projectId,
   pickingAgent = false,
   onOpen = vi.fn(),
+  onScrollRestored,
+  knownChat,
+  participated,
+  agentName = null,
 }: {
+  agentName?: string | null;
   agentId?: string | null;
   /** Undefined is All projects. */
   projectId?: string;
   pickingAgent?: boolean;
   onOpen?: (key: string, target: HTMLElement) => void;
+  onScrollRestored?: (scrollTop: number) => void;
+  knownChat?: SidebarChatSearchResultsProps["knownChat"];
+  participated?: boolean;
 }) {
   const [cardHidden, setCardHidden] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -89,14 +105,17 @@ function Column({
         enabled
         pickingAgent={pickingAgent}
         onOpenChange={setCardHidden}
+        onScrollRestored={onScrollRestored}
         scope={{ agentId, projectId }}
         scopeReady
         activeKey="agent:main:chat-2"
         onOpen={onOpen}
+        knownChat={knownChat}
+        participated={participated}
+        agentNameOf={() => "Mai"}
         scrollRef={scrollRef}
-        afterMenu={false}
-        rowPicker={<button type="button" aria-label="Switch agent (current: All agents)">All agents</button>}
-        rowEnd={<button type="button" aria-label="Filter chats (Lead)">≡</button>}
+        filterMenu={<button type="button" aria-label="Filter chats (My chats)">≡</button>}
+        quickFilters={{ filter: DEFAULT_SIDEBAR_FILTER, onFilter: vi.fn(), unread: 3, agentName, onDropAgent: vi.fn() }}
       >
         <div data-testid="list">{pickingAgent ? "agent list" : "Folders, Pinned, Recent"}</div>
       </SidebarChatSearch>
@@ -138,7 +157,7 @@ function holdSearches() {
     },
   };
 }
-const rowTitles = () => [...document.querySelectorAll("[data-sidebar-chat-search-row] button")].map((button) => button.textContent);
+const rowTitles = () => [...document.querySelectorAll("[data-sidebar-chat-search-row] [data-sidebar-chat-title]")].map((title) => title.textContent);
 
 describe("the sidebar's chat search results", () => {
   it("are one row per chat in the search's order, case and repeats folded, at most fifteen", () => {
@@ -280,8 +299,8 @@ describe("the sidebar's chat search", () => {
     const rows = [...document.querySelectorAll<HTMLElement>("[data-sidebar-chat-search-row]")];
     expect(rows).toHaveLength(15);
     const buttons = rows.map((row) => row.querySelector("button")!);
-    expect(buttons.map((button) => button.textContent)).toEqual(Array.from({ length: 15 }, (_, index) => `Chat ${index}`));
-    // No "more from this chat", no sub-rows, no second line: one button per chat, its title and nothing else.
+    expect(rowTitles()).toEqual(Array.from({ length: 15 }, (_, index) => `Chat ${index}`));
+    // No "more from this chat" and no sub-rows: one button per chat.
     const results = document.querySelector<HTMLElement>("[data-sidebar-chat-search-results]")!;
     expect(results.querySelectorAll("button")).toHaveLength(15);
     // Drawn as the list draws a chat: the chat row's own classes, and the open chat's row as the list's open row.
@@ -378,7 +397,8 @@ describe("the sidebar's chat search", () => {
   });
 
   it("leaves the list where it was scrolled, and spaces alone open nothing", () => {
-    render(<Column />);
+    const onScrollRestored = vi.fn();
+    render(<Column onScrollRestored={onScrollRestored} />);
     const scroller = screen.getByTestId("scroller");
     scroller.scrollTop = 120;
     fireEvent.change(field(), { target: { value: "  " } });
@@ -390,6 +410,20 @@ describe("the sidebar's chat search", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(listHidden()).toBe(false);
     expect(scroller.scrollTop).toBe(120);
+    expect(onScrollRestored).toHaveBeenCalledWith(120);
+  });
+
+  it("restores scroll to 0 when the agent scope changed while the search was open", () => {
+    const onScrollRestored = vi.fn();
+    const { rerender } = render(<Column agentId="scout" onScrollRestored={onScrollRestored} />);
+    const scroller = screen.getByTestId("scroller");
+    scroller.scrollTop = 240;
+    fireEvent.change(field(), { target: { value: "notes" } });
+    expect(scroller.scrollTop).toBe(0);
+    rerender(<Column agentId={null} onScrollRestored={onScrollRestored} />);
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(scroller.scrollTop).toBe(0);
+    expect(onScrollRestored).toHaveBeenCalledWith(0);
   });
 
   it("hides its results under the agent switcher's list in the render that opens it, and they come back with the text", async () => {
@@ -398,7 +432,7 @@ describe("the sidebar's chat search", () => {
     gateway.hits = [message("g1", "agent:main:chat-7", "Garden plan", "raised <mark>garden</mark> beds")];
     const commits: string[] = [];
     const onCommit = () => {
-      const fieldShown = Boolean(document.querySelector("label[data-sidebar-chat-search]"));
+      const fieldShown = Boolean(document.querySelector("[data-sidebar-chat-search]"));
       const panel = document.querySelector("[data-sidebar-chat-search-panel]");
       const results = Boolean(panel) && !panel!.classList.contains("hidden");
       const picker = screen.getByTestId("list").textContent === "agent list" && !listHidden();
@@ -481,71 +515,350 @@ describe("Open in search", () => {
   });
 });
 
-const slot = () => document.querySelector<HTMLElement>("[data-sidebar-agent-switcher-slot]")!;
-const fieldBox = () => document.querySelector<HTMLElement>("label[data-sidebar-chat-search]")!;
-const toggle = () => screen.getByRole("button", { name: SIDEBAR_CHAT_SEARCH_LABEL });
-const isOpen = () => fieldBox().classList.contains("visible");
+describe("the top of the list", () => {
+  const chips = () => [...document.querySelectorAll("[data-sidebar-quick-filter]")].map((chip) => chip.textContent);
 
-describe("the agent scope row", () => {
-  it("runs agent switcher, search icon, filter, in that order for focus too, the field closed (Frank, 2026-11-16)", () => {
-    render(<Column />);
-    const row = document.querySelector<HTMLElement>("[data-sidebar-scope-row]")!;
-    const buttons = [...row.querySelectorAll<HTMLElement>("button")].map((el) => el.getAttribute("aria-label"));
-    expect(buttons).toEqual(["Switch agent (current: All agents)", SIDEBAR_CHAT_SEARCH_LABEL, "Filter chats (Lead)"]);
-    expect(toggle()).toHaveAttribute("aria-expanded", "false");
-    expect(isOpen()).toBe(false);
-    expect(fieldBox()).toHaveClass("invisible");
-    // The filter is outside the area the field opens across, so it stays in reach.
-    const main = document.querySelector("[data-sidebar-scope-row-main]")!;
-    expect(main.contains(screen.getByRole("button", { name: "Filter chats (Lead)" }))).toBe(false);
+  it("is the search box, the filter in it, then the quick filters, for the focus too", () => {
+    render(<Column agentName="Juno" />);
+    const names = [...document.querySelectorAll("[data-testid=scroller] input, [data-testid=scroller] button")].map((el) => el.getAttribute("aria-label") ?? el.textContent);
+    expect(names).toEqual([SIDEBAR_CHAT_SEARCH_LABEL, "Filter chats (My chats)", "Show all agents, not only Juno", "My chats", "Unread 3", "All"]);
   });
 
-  it("opens the field over the row from the search icon, with the caret, the switcher and the icon inert under it", () => {
+  it("puts the quick filters away while something is typed, since the search looks through every chat, and back after", () => {
     render(<Column />);
-    fireEvent.click(toggle());
-    expect(isOpen()).toBe(true);
-    expect(fieldBox()).toHaveClass("w-[calc(100%-5px)]");
-    expect(document.activeElement).toBe(field());
-    expect(slot()).toHaveAttribute("aria-hidden", "true");
-    expect(slot()).toHaveAttribute("inert");
-    expect(document.querySelector("[data-sidebar-chat-search-toggle]")).toHaveAttribute("inert");
-    expect(document.querySelector("[data-sidebar-chat-search-toggle]")).toHaveAttribute("aria-expanded", "true");
+    fireEvent.change(field(), { target: { value: "order" } });
+    expect(document.querySelector("[data-sidebar-quick-filters]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(chips()).toEqual(["My chats", "Unread 3", "All"]);
   });
 
-  it("closes on Escape when empty, giving the caret back to the icon, and on letting go while empty", () => {
-    render(<Column />);
-    fireEvent.click(toggle());
-    fireEvent.keyDown(field(), { key: "Escape" });
-    expect(isOpen()).toBe(false);
-    expect(document.activeElement).toBe(toggle());
-    expect(slot()).not.toHaveAttribute("inert");
-
-    fireEvent.click(toggle());
-    expect(isOpen()).toBe(true);
-    act(() => { field().blur(); });
-    expect(isOpen()).toBe(false);
+  it("keeps a picked agent's chip while something is typed: it does narrow the search", () => {
+    render(<Column agentName="Juno" />);
+    fireEvent.change(field(), { target: { value: "order" } });
+    expect(chips()).toEqual([]);
+    expect(screen.getByRole("button", { name: "Show all agents, not only Juno" })).toBeInTheDocument();
   });
 
-  it("stays open while it holds text, even let go; the × and a first Escape clear it and keep the caret, a second Escape closes it", () => {
-    render(<Column />);
-    fireEvent.click(toggle());
-    fireEvent.change(field(), { target: { value: "lisbon" } });
-    act(() => { field().blur(); });
-    expect(isOpen()).toBe(true);
+  it("keeps the search box and filters outside a wrapped scroller, resets scroll for results and restores it on clear", () => {
+    function SplitColumn() {
+      const scrollRef = useRef<HTMLDivElement>(null);
+      return (
+        <MemoryRouter initialEntries={["/chat/main"]}>
+          <div data-testid="column">
+            <SidebarChatSearch
+              enabled
+              pickingAgent={false}
+              scope={{ agentId: null, projectId: undefined }}
+              scopeReady
+              activeKey={null}
+              onOpen={vi.fn()}
+              scrollRef={scrollRef}
+              filterMenu={<button type="button" aria-label="Filter chats (My chats)">≡</button>}
+              quickFilters={{ filter: DEFAULT_SIDEBAR_FILTER, onFilter: vi.fn(), unread: 3, agentName: null, onDropAgent: vi.fn() }}
+              wrapBody={(body) => (
+                <div data-testid="scroller" ref={scrollRef}>
+                  {body}
+                </div>
+              )}
+            >
+              <div data-testid="list">Folders, Pinned, Recent</div>
+            </SidebarChatSearch>
+          </div>
+        </MemoryRouter>
+      );
+    }
+    render(<SplitColumn />);
+    const scroller = screen.getByTestId("scroller");
+    const top = document.querySelector<HTMLElement>("[data-sidebar-list-top]");
+    expect(top).not.toBeNull();
+    expect(top).toHaveClass("relative", "z-10", "shrink-0", "bg-sidebar");
+    expect(scroller.contains(top)).toBe(false);
+    expect(top!.contains(field())).toBe(true);
+    expect(top!.contains(screen.getByRole("button", { name: "My chats" }))).toBe(true);
+    expect(scroller.contains(screen.getByTestId("list"))).toBe(true);
 
-    act(() => { field().focus(); });
-    fireEvent.click(screen.getByRole("button", { name: "Clear search" }), { detail: 1 });
-    expect(field()).toHaveValue("");
-    expect(document.activeElement).toBe(field());
-    expect(isOpen()).toBe(true);
+    scroller.scrollTop = 180;
+    fireEvent.change(field(), { target: { value: "studio" } });
+    expect(scroller.scrollTop).toBe(0);
+    expect(scroller.contains(document.querySelector("[data-sidebar-chat-search-panel]"))).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(scroller.scrollTop).toBe(180);
+  });
 
-    fireEvent.change(field(), { target: { value: "lisbon" } });
-    fireEvent.keyDown(field(), { key: "Escape" });
-    expect(field()).toHaveValue("");
-    expect(isOpen()).toBe(true);
-    fireEvent.keyDown(field(), { key: "Escape" });
-    expect(isOpen()).toBe(false);
-    expect(document.activeElement).toBe(toggle());
+  it("wires the real chat list with the search top outside the scroller, the scrollbar on the scroller alone and scroll padding for sticky headers", () => {
+    const source = readFileSync("src/components/sidebar/recent-chats/SidebarRecentChats.tsx", "utf8");
+    expect(source).toContain("wrapBody={(body) =>");
+    expect(source).toContain("scroll-pt-10");
+  });
+
+  it("places aboveTop above a sticky search top inside the scroller so the menu scrolls away first in Compact Sidebar", () => {
+    function CompactColumn() {
+      const scrollRef = useRef<HTMLDivElement>(null);
+      return (
+        <MemoryRouter>
+          <div data-sidebar-chat-list>
+            <SidebarChatSearch
+              enabled
+              pickingAgent={false}
+              scope={{ agentId: null, projectId: undefined }}
+              scopeReady
+              activeKey={null}
+              onOpen={vi.fn()}
+              scrollRef={scrollRef}
+              filterMenu={<button type="button" aria-label="Filter chats (My chats)">≡</button>}
+              quickFilters={{ filter: DEFAULT_SIDEBAR_FILTER, onFilter: vi.fn(), unread: 3, agentName: null, onDropAgent: vi.fn() }}
+              aboveTop={<nav data-testid="pages-menu">Pages menu</nav>}
+              wrapBody={(body) => (
+                <div data-testid="scroller" ref={scrollRef}>
+                  {body}
+                </div>
+              )}
+            >
+              <div data-testid="list">Folders, Pinned, Recent</div>
+            </SidebarChatSearch>
+          </div>
+        </MemoryRouter>
+      );
+    }
+    render(<CompactColumn />);
+    const scroller = screen.getByTestId("scroller");
+    const menu = screen.getByTestId("pages-menu");
+    const top = document.querySelector<HTMLElement>("[data-sidebar-list-top]");
+    const list = screen.getByTestId("list");
+    expect(top).not.toBeNull();
+    expect(scroller.contains(menu)).toBe(true);
+    expect(scroller.contains(top)).toBe(true);
+    expect(top).toHaveClass("sticky", "top-0", "z-20", "bg-sidebar");
+    // Order inside the scroller: menu first, then sticky search+filters, then chats.
+    expect(menu.compareDocumentPosition(top!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(top!.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+    // Scrolling past the menu keeps the sticky search box pinned at aboveTopHeight when search opens, and restores scroll on clear.
+    const above = document.querySelector<HTMLElement>("[data-sidebar-above-list-top]")!;
+    Object.defineProperty(above, "offsetHeight", { configurable: true, value: 140 });
+    scroller.scrollTop = 320;
+    fireEvent.change(field(), { target: { value: "studio" } });
+    expect(scroller.scrollTop).toBe(140);
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(scroller.scrollTop).toBe(320);
+  });
+
+  it("keeps the search results scroll position when the parent re-renders with a fresh aboveTop element", () => {
+    function CompactColumn({ tick }: { tick: number }) {
+      const scrollRef = useRef<HTMLDivElement>(null);
+      return (
+        <MemoryRouter>
+          <div data-sidebar-chat-list>
+            <SidebarChatSearch
+              enabled
+              pickingAgent={false}
+              scope={{ agentId: null, projectId: undefined }}
+              scopeReady
+              activeKey={null}
+              onOpen={vi.fn()}
+              scrollRef={scrollRef}
+              filterMenu={<button type="button" aria-label="Filter chats (My chats)">≡</button>}
+              quickFilters={{ filter: DEFAULT_SIDEBAR_FILTER, onFilter: vi.fn(), unread: 3, agentName: null, onDropAgent: vi.fn() }}
+              aboveTop={<nav data-testid="pages-menu" data-tick={tick}>Pages menu</nav>}
+              wrapBody={(body) => (
+                <div data-testid="scroller" ref={scrollRef}>
+                  {body}
+                </div>
+              )}
+            >
+              <div data-testid="list">Folders, Pinned, Recent</div>
+            </SidebarChatSearch>
+          </div>
+        </MemoryRouter>
+      );
+    }
+    const { rerender } = render(<CompactColumn tick={0} />);
+    const scroller = screen.getByTestId("scroller");
+    const above = document.querySelector<HTMLElement>("[data-sidebar-above-list-top]")!;
+    Object.defineProperty(above, "offsetHeight", { configurable: true, value: 140 });
+
+    scroller.scrollTop = 320;
+    fireEvent.change(field(), { target: { value: "studio" } });
+    expect(scroller.scrollTop).toBe(140);
+
+    // Scrolling down in the search results must hold across parent re-renders and further typing.
+    scroller.scrollTop = 460;
+    rerender(<CompactColumn tick={0} />);
+    expect(scroller.scrollTop).toBe(460);
+
+    fireEvent.change(field(), { target: { value: "studio timetable" } });
+    expect(scroller.scrollTop).toBe(460);
+
+    // Clearing the search still restores the chat list's scroll position from before search opened.
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(scroller.scrollTop).toBe(320);
+  });
+});
+
+describe("a result's second line", () => {
+  const lines = () => [...document.querySelectorAll("[data-sidebar-chat-search-row] [data-sidebar-chat-line-two]")].map((line) => line.textContent);
+  const asked = () => gateway.request.mock.calls.filter(([method]) => method === "sidebar.chats.get").map(([, params]) => params as Record<string, unknown>);
+  const flush = () => act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
+  let replies: Record<string, string | null>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    replies = { "agent:main:chat-3": "Three nights near the river." };
+    gateway.request.mockImplementation(async (method: string, params?: { sessionKey?: string }) => {
+      if (method === "search.query") return { ok: true, payload: { hits: gateway.hits, query: "", processingTimeMs: 1 } };
+      const sessionKey = params?.sessionKey ?? "";
+      const session = sessionKey in replies
+        ? { sessionKey, agentId: "main", projectId: "p", title: "", isPinned: false, pinLabel: null, updatedAt: "2026-12-01T09:00:00.000Z", lastTextAt: "2026-12-01T09:00:00.000Z", lastReply: replies[sessionKey] }
+        : null;
+      return { ok: true, payload: method === "sidebar.chats.get" ? { session } : {} };
+    });
+    gateway.hits = [
+      message("m2", "agent:main:chat-2", "Pottery studio timetable", "studio"),
+      message("m3", "agent:main:chat-3", "Trip to Lisbon", "studio"),
+      message("m4", "agent:main:chat-4", "Garden plan", "studio"),
+    ];
+  });
+  const known = (sessionKey: string) => (sessionKey === "agent:main:chat-2" ? { title: "Pottery", at: 1, lastReply: "The list has this." } : undefined);
+
+  it("is the list's own for a chat it has loaded, read once for any other, and the agent's name alone where there is no answer", async () => {
+    render(<Column knownChat={known} />);
+    fireEvent.change(field(), { target: { value: "studio" } });
+    await settle();
+    await flush();
+    expect(lines()).toEqual(["Mai: The list has this.", "Mai: Three nights near the river.", "Mai"]);
+    expect(asked()).toEqual([{ sessionKey: "agent:main:chat-3" }, { sessionKey: "agent:main:chat-4" }]);
+    // The same chats found by the next words are not asked again.
+    fireEvent.change(field(), { target: { value: "studio f" } });
+    await settle();
+    await flush();
+    expect(searchCalls()).toHaveLength(2);
+    expect(asked()).toHaveLength(2);
+  });
+
+  it("comes with the chat's picture and its number of agents, from the list or its own read", async () => {
+    const answered = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method: string, params?: { sessionKey?: string }) => {
+      const answer = await answered(method, params);
+      const session = (answer.payload as { session?: object | null }).session;
+      if (session) Object.assign(session, { avatarKind: "image", avatarValue: "river", agentCount: 3 });
+      return answer;
+    });
+    render(<Column knownChat={(sessionKey) => {
+      const chat = known(sessionKey);
+      return chat && { ...chat, picture: { kind: "icon-ref", value: "lucide:brain" } };
+    }} />);
+    fireEvent.change(field(), { target: { value: "studio" } });
+    await settle();
+    await flush();
+    const rows = [...document.querySelectorAll("[data-sidebar-chat-search-row]")];
+    expect(rows.map((row) => row.querySelector("[data-entry-picture]")?.getAttribute("data-entry-picture"))).toEqual(["icon", "image", "letters"]);
+    expect(rows[1].querySelector("img")?.getAttribute("src")).toContain("/__avatars__/chats/river.webp");
+    expect(rows[1].querySelector("[data-sidebar-chat-agent-count]")).toHaveTextContent("3");
+  });
+
+  it("shows unread bold title, unread count and pin like the list, hides unread on the open chat, and never guesses for unknown results", async () => {
+    const answered = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method: string, params?: { sessionKey?: string }) => {
+      const answer = await answered(method, params);
+      const session = (answer.payload as { session?: Record<string, unknown> | null }).session;
+      if (session && params?.sessionKey === "agent:main:chat-3") {
+        Object.assign(session, { unread: true, unreadAgentCount: 4, isPinned: true, agentCount: 2 });
+      }
+      return answer;
+    });
+    gateway.hits = [
+      message("m1", "agent:main:chat-1", "Wednesday taster booking", "studio"),
+      message("m2", "agent:main:chat-2", "Pottery studio timetable", "studio"),
+      message("m3", "agent:main:chat-3", "Trip to Lisbon", "studio"),
+      message("m4", "agent:main:chat-4", "Garden plan", "studio"),
+    ];
+    render(
+      <Column
+        knownChat={(sessionKey) => {
+          if (sessionKey === "agent:main:chat-1") {
+            return { title: "Wednesday taster booking", at: 1, lastReply: "Booked.", unread: true, unreadCount: 1, agentCount: 2, pinned: true };
+          }
+          if (sessionKey === "agent:main:chat-2") {
+            // Active open chat: unread in the store, so it must show no unread bold or pill, keeping agentCount.
+            return { title: "Pottery studio timetable", at: 2, lastReply: "Timetable.", unread: true, unreadCount: 2, agentCount: 3, pinned: false };
+          }
+          return undefined;
+        }}
+      />,
+    );
+    fireEvent.change(field(), { target: { value: "studio" } });
+    await settle();
+    await flush();
+    const rows = [...document.querySelectorAll<HTMLElement>("[data-sidebar-chat-search-row]")];
+    expect(rows).toHaveLength(4);
+
+    // Known unread & pinned chat: bold title, unread badge 1 (taking precedence over agentCount), pin mark.
+    expect(rows[0]).toHaveAttribute("data-sidebar-chat-unread", "true");
+    expect(rows[0].querySelector("button")).toHaveClass("font-semibold");
+    expect(rows[0].querySelector("[data-sidebar-chat-unread-badge]")).toHaveTextContent("1");
+    expect(rows[0].querySelector("[data-sidebar-chat-agent-count]")).toBeNull();
+    expect(rows[0].querySelector("[data-sidebar-chat-pin]")).not.toBeNull();
+
+    // Open active chat: not bold, no unread badge, falls through to agentCount 3.
+    expect(rows[1]).toHaveAttribute("data-sidebar-chat-unread", "false");
+    expect(rows[1].querySelector("button")).toHaveClass("font-medium");
+    expect(rows[1].querySelector("button")).not.toHaveClass("font-semibold");
+    expect(rows[1].querySelector("[data-sidebar-chat-unread-badge]")).toBeNull();
+    expect(rows[1].querySelector("[data-sidebar-chat-agent-count]")).toHaveTextContent("3");
+    expect(rows[1].querySelector("[data-sidebar-chat-pin]")).toBeNull();
+
+    // Result fetched via sidebar.chats.get: shows its unread bold, badge 4, and pin.
+    expect(rows[2]).toHaveAttribute("data-sidebar-chat-unread", "true");
+    expect(rows[2].querySelector("button")).toHaveClass("font-semibold");
+    expect(rows[2].querySelector("[data-sidebar-chat-unread-badge]")).toHaveTextContent("4");
+    expect(rows[2].querySelector("[data-sidebar-chat-pin]")).not.toBeNull();
+
+    // Unknown result (sidebar.chats.get returned null): shows no unread badge, no bold, no pin.
+    expect(rows[3]).toHaveAttribute("data-sidebar-chat-unread", "false");
+    expect(rows[3].querySelector("button")).toHaveClass("font-normal");
+    expect(rows[3].querySelector("[data-sidebar-chat-unread-badge]")).toBeNull();
+    expect(rows[3].querySelector("[data-sidebar-chat-pin]")).toBeNull();
+  });
+
+  it("is read again after a message in that chat", async () => {
+    render(<Column knownChat={known} />);
+    fireEvent.change(field(), { target: { value: "studio" } });
+    await settle();
+    await flush();
+    replies["agent:main:chat-3"] = "Booked.";
+    act(() => {
+      events.handler?.({ type: "session_index.updated", entityId: "agent:main:chat-3", payload: { action: "message" } });
+      events.handler?.({ type: "session_index.updated", entityId: "agent:main:elsewhere", payload: { action: "message" } });
+      vi.advanceTimersByTime(1_000);
+    });
+    await flush();
+    expect(lines()[1]).toBe("Mai: Booked.");
+    expect(asked()).toHaveLength(3);
+  });
+
+  it("waits for the tab to be shown, since the event stream may skip messages before", async () => {
+    const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      render(<Column knownChat={known} />);
+      fireEvent.change(field(), { target: { value: "studio" } });
+      await settle();
+      await flush();
+      expect(asked()).toHaveLength(0);
+      visible.mockReturnValue("visible");
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      await flush();
+      expect(asked()).toHaveLength(2);
+    } finally {
+      visible.mockRestore();
+    }
+  });
+
+  it("asks under My chats for the person's own row first, then for anyone's", async () => {
+    gateway.hits = [message("m4", "agent:main:chat-4", "Garden plan", "studio")];
+    render(<Column participated />);
+    fireEvent.change(field(), { target: { value: "studio" } });
+    await settle();
+    await flush();
+    expect(asked()).toEqual([{ sessionKey: "agent:main:chat-4", participated: true }, { sessionKey: "agent:main:chat-4" }]);
   });
 });
 
@@ -557,7 +870,7 @@ describe("where the list has no field", () => {
   it("draws the list as it is (the Sidekick panel)", () => {
     render(
       <Plain>
-        <SidebarChatSearch enabled={false} pickingAgent={false} scope={{ agentId: null, projectId: undefined }} scopeReady activeKey={null} onOpen={vi.fn()} afterMenu={false} rowPicker={null} rowEnd={null}>
+        <SidebarChatSearch enabled={false} pickingAgent={false} scope={{ agentId: null, projectId: undefined }} scopeReady activeKey={null} onOpen={vi.fn()} filterMenu={null} quickFilters={{ filter: DEFAULT_SIDEBAR_FILTER, onFilter: vi.fn(), unread: null, agentName: null, onDropAgent: vi.fn() }}>
           <div data-testid="list">rows</div>
         </SidebarChatSearch>
       </Plain>,

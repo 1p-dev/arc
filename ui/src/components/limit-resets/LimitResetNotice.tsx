@@ -110,8 +110,8 @@ export function LimitResetNotice({ profileId, providerName }: { profileId: strin
       ) : attempt.phase === "used" ? (
         <Line
           role="status"
-          tone="text-[hsl(var(--status-done))]"
-          icon={<Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-done))]" />}
+          tone="text-[hsl(var(--tone-success-fg))]"
+          icon={<Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--tone-success-fg))]" />}
         >
           {usedWords(attempt)}
         </Line>

@@ -5,7 +5,8 @@
  * - `InboxSectionHeader`: a section's one header, a real h2 with its count (ui-design, "one header").
  * - `InboxRow`: one flat row, email-client style: no box per row, dividers between (ui-surfaces, Edges and dividers).
  * - `InboxList`: "Needs you" then "Updates"; or one list (History, Waiting on others).
- * - `InboxControls`: the sound switch and the two-way notification mode, the bell's former controls.
+ * - `InboxControls`: the sound switch (`InboxSoundSwitch`) and the notification mode switch (`InboxModeSwitch`), the
+ *   bell's former controls.
  * - `InboxTopBar`: the top bar: the tabs or the way back, the controls, open as a page, close.
  * - `InboxEmpty`: the empty state.
  * - `InboxPickOne`: the wide page's right side with nothing open: the counts and Open the oldest.
@@ -26,13 +27,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { Switch } from "@/components/ui/switch";
-import { SegmentedFilter } from "@/components/SegmentedFilter";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { SegmentedFilter, type SegmentedFilterOption } from "@/components/SegmentedFilter";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { agoLabel } from "./inbox-ago";
 import { oldestAsk, pickOneSummary, type PickOneItem } from "./inbox-items";
-import type { ModeSwitchModel } from "./inbox-mode";
+import type { ModeSwitchModel, ModeSwitchSelection } from "./inbox-mode";
 
 export type InboxAvatar = { id?: string; name?: string; identity?: { avatarUrl?: string } | null; person?: boolean };
 
@@ -405,10 +406,99 @@ export function InboxPlainList({
   );
 }
 
+/** The sound switch. `wordless` leaves its word to a screen reader and its icon to the eye. */
+export function InboxSoundSwitch({ sound, onSound, wordless = false }: { sound: boolean; onSound: (on: boolean) => void; wordless?: boolean }) {
+  return (
+    <label className="flex shrink-0 items-center gap-2 text-xs text-foreground" title={wordless ? "Sound" : undefined}>
+      {sound ? (
+        <Volume2 className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+      ) : (
+        <VolumeX className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+      )}
+      {wordless ? <span className="sr-only">Sound</span> : <span>Sound</span>}
+      <Switch checked={sound} onCheckedChange={(on) => onSound(Boolean(on))} aria-label="Sound" />
+    </label>
+  );
+}
+
 /**
- * The sound switch and the two-way notification mode. The mode's segments are the operator's own day mode (named as
- * it is named, e.g. "Desk") and Sleep (`inbox-mode.ts`). Every other mode, and the alert settings, are in the ⋯ menu.
+ * The Inbox notification mode switch. Its segments are the operator's own day mode (named as it is named, e.g.
+ * "Desk"), Away (when present on the install) and Sleep (`inbox-mode.ts`). Every other mode, and the alert
+ * settings, are in the ⋯ menu.
  */
+export function InboxModeSwitch({
+  mode,
+  onMode,
+  onOpenAlertSettings,
+  menu = true,
+  sound,
+}: {
+  mode: ModeSwitchModel;
+  onMode: (modeId: string) => void;
+  onOpenAlertSettings?: () => void;
+  /** False on the phone, where the strip's one overflow menu is the only one: no second ⋯ for modes. */
+  menu?: boolean;
+  /** The sound, when its switch has no room beside this: the menu holds it. */
+  sound?: { on: boolean; onChange: (on: boolean) => void };
+}) {
+  const options: SegmentedFilterOption<ModeSwitchSelection>[] = mode.away
+    ? [
+        { value: "day", label: mode.day.label, truncate: true, title: mode.day.label, className: "max-w-[6.5rem]" },
+        { value: "away", label: mode.away.label, className: "shrink-0 whitespace-nowrap" },
+        { value: "sleep", label: mode.sleep.label, className: "shrink-0 whitespace-nowrap" },
+      ]
+    : [
+        { value: "day", label: mode.day.label, truncate: true, title: mode.day.label, className: "max-w-[9rem]" },
+        { value: "sleep", label: mode.sleep.label, className: "shrink-0 whitespace-nowrap" },
+      ];
+  return (
+    <div className="flex min-w-0 max-w-full items-center gap-1.5">
+      <SegmentedFilter<ModeSwitchSelection>
+        value={mode.selected}
+        onChange={(next) =>
+          onMode(next === "sleep" ? mode.sleep.modeId : next === "away" && mode.away ? mode.away.modeId : mode.day.modeId)
+        }
+        label="Notification mode"
+        options={options}
+        className="min-w-0 max-w-full"
+        itemClassName="px-2.5"
+        onCard
+      />
+      {menu && (sound || mode.others.length > 0 || onOpenAlertSettings) ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" className={ROUND_BUTTON} aria-label={sound ? "Sound and more modes" : "More modes"}>
+              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {sound ? (
+              <>
+                <DropdownMenuCheckboxItem checked={sound.on} onCheckedChange={(on) => sound.onChange(Boolean(on))}>
+                  Sound
+                </DropdownMenuCheckboxItem>
+                {mode.others.length > 0 || onOpenAlertSettings ? <DropdownMenuSeparator /> : null}
+              </>
+            ) : null}
+            {mode.others.map((other) => (
+              <DropdownMenuItem key={other.modeId} onSelect={() => onMode(other.modeId)}>
+                {other.label}
+              </DropdownMenuItem>
+            ))}
+            {onOpenAlertSettings ? (
+              <>
+                {mode.others.length > 0 ? <DropdownMenuSeparator /> : null}
+                <DropdownMenuItem onSelect={onOpenAlertSettings}>Alert settings</DropdownMenuItem>
+              </>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+    </div>
+  );
+}
+
+/** The two together, as the panel, the phone's sheet and the page of one column have them. */
 export function InboxControls({
   sound,
   onSound,
@@ -425,51 +515,9 @@ export function InboxControls({
   compact?: boolean;
 }) {
   return (
-    <div className="flex items-center gap-3">
-      <label className="flex items-center gap-2 text-xs text-foreground">
-        {sound ? (
-          <Volume2 className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-        ) : (
-          <VolumeX className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-        )}
-        {compact ? <span className="sr-only">Sound</span> : <span>Sound</span>}
-        <Switch checked={sound} onCheckedChange={(on) => onSound(Boolean(on))} aria-label="Sound" />
-      </label>
-      {mode ? (
-        <SegmentedFilter<"day" | "sleep">
-          value={mode.selected}
-          onChange={(next) => onMode(next === "sleep" ? mode.sleep.modeId : mode.day.modeId)}
-          label="Notification mode"
-          options={[
-            { value: "day", label: mode.day.label },
-            { value: "sleep", label: mode.sleep.label },
-          ]}
-          onCard
-        />
-      ) : null}
-      {/* On the phone the strip's one overflow menu is the only one: no second ⋯ for modes. */}
-      {!compact && mode && (mode.others.length > 0 || onOpenAlertSettings) ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button type="button" className={ROUND_BUTTON} aria-label="More modes">
-              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {mode.others.map((other) => (
-              <DropdownMenuItem key={other.modeId} onSelect={() => onMode(other.modeId)}>
-                {other.label}
-              </DropdownMenuItem>
-            ))}
-            {onOpenAlertSettings ? (
-              <>
-                {mode.others.length > 0 ? <DropdownMenuSeparator /> : null}
-                <DropdownMenuItem onSelect={onOpenAlertSettings}>Alert settings</DropdownMenuItem>
-              </>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
+    <div className="flex min-w-0 max-w-full items-center gap-3">
+      <InboxSoundSwitch sound={sound} onSound={onSound} wordless={compact} />
+      {mode ? <InboxModeSwitch mode={mode} onMode={onMode} onOpenAlertSettings={onOpenAlertSettings} menu={!compact} /> : null}
     </div>
   );
 }

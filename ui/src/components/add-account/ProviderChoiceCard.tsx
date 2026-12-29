@@ -65,7 +65,7 @@ export function ProviderChoiceCard({
               data-connected
               className={cn(
                 CHIP_BASE,
-                "gap-1 bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]",
+                "gap-1 bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--tone-success-fg))]",
               )}
             >
               <Check aria-hidden="true" className="h-3 w-3" strokeWidth={2.5} />

@@ -218,6 +218,59 @@ describe("a boot that migrates 1p.db copies it first", () => {
   );
 
   it(
+    "stops the boot when the migration fails after an earlier caller swallowed the error",
+    async () => {
+      useDatabaseFile();
+      setSchemaBehind();
+      const db = new DatabaseSync(databaseFile());
+      try {
+        db.exec(`
+          CREATE TRIGGER fail_schema_version_insert
+          BEFORE INSERT ON player_one_meta
+          WHEN NEW.key = 'schema_version'
+          BEGIN
+            SELECT RAISE(ABORT, 'simulated_migration_failure');
+          END;
+          CREATE TRIGGER fail_schema_version_update
+          BEFORE UPDATE ON player_one_meta
+          WHEN NEW.key = 'schema_version'
+          BEGIN
+            SELECT RAISE(ABORT, 'simulated_migration_failure');
+          END;
+        `);
+      } finally {
+        db.close();
+      }
+
+      // Simulate a module-load caller swallowing the first failed open before
+      // startOwnedGatewayServer calls getPlayerOneDb().
+      let firstFailure: unknown;
+      try {
+        getPlayerOneDb();
+      } catch (error) {
+        firstFailure = error;
+      }
+      expect(firstFailure).toBeInstanceOf(Error);
+      expect((firstFailure as Error).message).toContain("simulated_migration_failure");
+      expect(copies()).toHaveLength(1);
+
+      const bootFailure = await startGatewayServer(await getFreePort()).then(
+        async (server) => {
+          await server.close();
+          return null;
+        },
+        (error: unknown) => error,
+      );
+
+      expect(bootFailure).toBe(firstFailure);
+      expect(copies()).toHaveLength(1);
+      expect(recordedSchema(databaseFile())).toBe(BEHIND);
+      closePlayerOneDb();
+    },
+    BOOT_TIMEOUT_MS,
+  );
+
+  it(
     "puts the copy where no agent's file tool reaches it and a full backup leaves it",
     async () => {
       useDatabaseFile();

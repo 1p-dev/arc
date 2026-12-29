@@ -1,4 +1,5 @@
-import { type ReactNode, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type MutableRefObject, type ReactNode, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { BlankChatDraftSnapshot } from "@/lib/blank-chat-project-switch";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, MessageSquareText } from "lucide-react";
 import { toast } from "sonner";
@@ -106,6 +107,10 @@ interface ChatArtifactWorkspaceProps {
   /** Route-level loading start, retained while the chat runtime mounts. */
   historyLoadingStartedAt?: number;
   centerFooter?: ReactNode;
+  composerBelowLeading?: ReactNode;
+  composerDraftSwitchKey?: number;
+  composerDraftCarryOverRef?: MutableRefObject<BlankChatDraftSnapshot | null>;
+  composerLiveDraftRef?: MutableRefObject<(() => BlankChatDraftSnapshot) | null>;
   composerFootnote?: ReactNode;
   className?: string;
   onNewChat?: () => void;
@@ -264,6 +269,10 @@ function ChatArtifactWorkspaceView({
   historyLoading,
   historyLoadingStartedAt,
   centerFooter,
+  composerBelowLeading,
+  composerDraftSwitchKey,
+  composerDraftCarryOverRef,
+  composerLiveDraftRef,
   composerFootnote,
   className,
   onNewChat,
@@ -306,6 +315,10 @@ function ChatArtifactWorkspaceView({
   historyLoading?: boolean;
   historyLoadingStartedAt?: number;
   centerFooter?: ReactNode;
+  composerBelowLeading?: ReactNode;
+  composerDraftSwitchKey?: number;
+  composerDraftCarryOverRef?: MutableRefObject<BlankChatDraftSnapshot | null>;
+  composerLiveDraftRef?: MutableRefObject<(() => BlankChatDraftSnapshot) | null>;
   composerFootnote?: ReactNode;
   className?: string;
   onNewChat?: () => void;
@@ -1466,6 +1479,10 @@ function ChatArtifactWorkspaceView({
                     historyLoading={historyLoading}
                     historyLoadingStartedAt={historyLoadingStartedAt}
                     centerFooter={centerFooter}
+                    composerBelowLeading={composerBelowLeading}
+                    composerDraftSwitchKey={composerDraftSwitchKey}
+                    composerDraftCarryOverRef={composerDraftCarryOverRef}
+                    composerLiveDraftRef={composerLiveDraftRef}
                     composerFootnote={composerFootnote}
                     onWorkspaceOpen={handleWorkspaceOpen}
                     onPreviewUrlOpen={handlePreviewUrlOpen}
@@ -1517,6 +1534,10 @@ function ChatArtifactWorkspaceView({
                       historyLoading={historyLoading}
                       historyLoadingStartedAt={historyLoadingStartedAt}
                       centerFooter={centerFooter}
+                      composerBelowLeading={composerBelowLeading}
+                      composerDraftSwitchKey={composerDraftSwitchKey}
+                      composerDraftCarryOverRef={composerDraftCarryOverRef}
+                      composerLiveDraftRef={composerLiveDraftRef}
                       composerFootnote={composerFootnote}
                       onPreviewUrlOpen={handlePreviewUrlOpen}
                       onWorkspaceOpen={handleWorkspaceOpen}
@@ -1565,6 +1586,10 @@ export default function ChatArtifactWorkspace({
   historyLoading,
   historyLoadingStartedAt,
   centerFooter,
+  composerBelowLeading,
+  composerDraftSwitchKey,
+  composerDraftCarryOverRef,
+  composerLiveDraftRef,
   composerFootnote,
   className,
   onNewChat,
@@ -1663,6 +1688,10 @@ export default function ChatArtifactWorkspace({
         historyLoading={historyLoading}
         historyLoadingStartedAt={historyLoadingStartedAt}
         centerFooter={centerFooter}
+        composerBelowLeading={composerBelowLeading}
+        composerDraftSwitchKey={composerDraftSwitchKey}
+        composerDraftCarryOverRef={composerDraftCarryOverRef}
+        composerLiveDraftRef={composerLiveDraftRef}
         composerFootnote={composerFootnote}
         className={className}
         onNewChat={onNewChat}

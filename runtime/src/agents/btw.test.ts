@@ -1447,4 +1447,237 @@ describe("runBtwSideQuestion", () => {
       }),
     );
   });
+
+  it("omits failed restart-resume rawError from /btw context on non-owner, machine, and software-started chats while preserving owner context", async () => {
+    const rawError = "OpenAI API key rejected for openai-codex:btw-owner@example.com";
+    const restartFailedMessage = {
+      role: "user" as const,
+      content: `[system] The gateway restarted while this conversation was mid-response, and the automatic resume failed (${rawError}). Nothing has run since the restart.`,
+      timestamp: 2,
+      provenance: { kind: "internal_system" as const },
+      playerOneSystem: {
+        type: "gateway-restart",
+        severity: "warn",
+        data: { resumeFailed: true, resumeRunId: "resume-btw-1", rawError },
+      },
+    };
+    const seedMessages = [
+      { role: "user" as const, content: "Hello", timestamp: 1 },
+      restartFailedMessage,
+      { role: "assistant" as const, content: [{ type: "text" as const, text: "Hi" }], timestamp: 3 },
+    ];
+
+    const runCase = async (params: {
+      sessionKey: string;
+      sessionEntry?: Partial<SessionEntry>;
+      senderIsOwner?: boolean;
+      telephonyTurn?: boolean;
+    }): Promise<string> => {
+      streamSimpleMock.mockClear();
+      getActiveEmbeddedRunSnapshotMock.mockReturnValue({ transcriptLeafId: "leaf-1", messages: seedMessages });
+      streamSimpleMock.mockReturnValue(makeAsyncEvents([{ type: "text_delta", delta: "Side answer." }]));
+      await runBtwSideQuestion({
+        cfg: {} as never,
+        agentDir: "/tmp/agent",
+        provider: "anthropic",
+        model: "claude-sonnet-4-5",
+        question: "Status?",
+        sessionKey: params.sessionKey,
+        sessionEntry: createSessionEntry(params.sessionEntry),
+        resolvedReasoningLevel: "off",
+        opts: {},
+        isNewSession: false,
+        ...(params.senderIsOwner !== undefined ? { senderIsOwner: params.senderIsOwner } : {}),
+        ...(params.telephonyTurn !== undefined ? { telephonyTurn: params.telephonyTurn } : {}),
+      });
+      const [, context] = streamSimpleMock.mock.calls[0] ?? [];
+      return JSON.stringify(context);
+    };
+
+    const nonOwnerCases: Array<{
+      label: string;
+      sessionKey: string;
+      sessionEntry?: Partial<SessionEntry>;
+      senderIsOwner?: boolean;
+      telephonyTurn?: boolean;
+    }> = [
+      { label: "software session", sessionKey: "agent:main:software:app-1" },
+      { label: "hook session", sessionKey: "agent:main:hook:wh-1" },
+      { label: "openai session", sessionKey: "agent:main:openai:req-1" },
+      { label: "openresponses session", sessionKey: "agent:main:openresponses:req-1" },
+      {
+        label: "software-started session",
+        sessionKey: "agent:main:main",
+        sessionEntry: { startedBy: "software:app-1" },
+      },
+      {
+        label: "non-owner-origin session",
+        sessionKey: "agent:main:main",
+        sessionEntry: { messageOrigin: "api" },
+      },
+      {
+        label: "non-owner sender on main",
+        sessionKey: "agent:main:main",
+        senderIsOwner: false,
+      },
+      {
+        label: "non-owner telephony turn",
+        sessionKey: "agent:main:main",
+        telephonyTurn: true,
+        senderIsOwner: false,
+      },
+    ];
+
+    for (const testCase of nonOwnerCases) {
+      const sent = await runCase(testCase);
+      expect(sent, testCase.label).not.toContain("btw-owner@example.com");
+      expect(sent, testCase.label).toContain("automatic resume failed.");
+    }
+
+    const ownerSent = await runCase({ sessionKey: "agent:main:main", senderIsOwner: true });
+    expect(ownerSent).toContain(rawError);
+  });
+
+  it("omits non-sandboxed account-failover rows from /btw context on non-owner, machine, and software-started chats while preserving owner webchat context with an active runId", async () => {
+    const nonSandboxedFailover = {
+      role: "user" as const,
+      content: "[system] Work Account hit its limit; moved this turn to Spare Account.",
+      timestamp: 2,
+      provenance: { kind: "internal_system" as const },
+      playerOneSystem: {
+        type: "account-failover",
+        severity: "info",
+        data: {
+          fromProfileId: "anthropic:work-btw@example.com",
+          toProfileId: "anthropic:spare-btw@example.com",
+          fromLabel: "Work Account",
+          toLabel: "Spare Account",
+        },
+      },
+    };
+    const blankOperatorTextFailover = {
+      role: "user" as const,
+      content: "[system] Legacy Work Account moved to Backup Account.",
+      timestamp: 3,
+      provenance: { kind: "internal_system" as const },
+      playerOneSystem: {
+        type: "account-failover",
+        severity: "info",
+        data: {
+          fromProfileId: "anthropic:legacy-work@example.com",
+          toProfileId: "anthropic:legacy-backup@example.com",
+          operatorText: "   ",
+        },
+      },
+    };
+    const standInFailover = {
+      role: "user" as const,
+      content: "[system] Your pinned Claude account (anthropic:acct-1a2b3c4d5e) is cooling down.",
+      timestamp: 4,
+      provenance: { kind: "internal_system" as const },
+      playerOneSystem: {
+        type: "account-failover",
+        severity: "info",
+        data: {
+          fromProfileId: "anthropic:acct-1a2b3c4d5e",
+          operatorText: "Work Account is cooling down.",
+        },
+      },
+    };
+    const seedMessages = [
+      { role: "user" as const, content: "Hello", timestamp: 1 },
+      nonSandboxedFailover,
+      blankOperatorTextFailover,
+      standInFailover,
+      { role: "assistant" as const, content: [{ type: "text" as const, text: "Hi" }], timestamp: 5 },
+    ];
+
+    const runCase = async (params: {
+      sessionKey: string;
+      sessionEntry?: Partial<SessionEntry>;
+      senderIsOwner?: boolean;
+      telephonyTurn?: boolean;
+      runId?: string;
+    }): Promise<string> => {
+      streamSimpleMock.mockClear();
+      getActiveEmbeddedRunSnapshotMock.mockReturnValue({ transcriptLeafId: "leaf-1", messages: seedMessages });
+      streamSimpleMock.mockReturnValue(makeAsyncEvents([{ type: "text_delta", delta: "Side answer." }]));
+      await runBtwSideQuestion({
+        cfg: {} as never,
+        agentDir: "/tmp/agent",
+        provider: "anthropic",
+        model: "claude-sonnet-4-5",
+        question: "Status?",
+        sessionKey: params.sessionKey,
+        sessionEntry: createSessionEntry(params.sessionEntry),
+        resolvedReasoningLevel: "off",
+        opts: params.runId ? { runId: params.runId } : {},
+        isNewSession: false,
+        ...(params.senderIsOwner !== undefined ? { senderIsOwner: params.senderIsOwner } : {}),
+        ...(params.telephonyTurn !== undefined ? { telephonyTurn: params.telephonyTurn } : {}),
+      });
+      const [, context] = streamSimpleMock.mock.calls[0] ?? [];
+      return JSON.stringify(context);
+    };
+
+    const nonOwnerCases: Array<{
+      label: string;
+      sessionKey: string;
+      sessionEntry?: Partial<SessionEntry>;
+      senderIsOwner?: boolean;
+      telephonyTurn?: boolean;
+    }> = [
+      { label: "software session", sessionKey: "agent:main:software:app-1" },
+      { label: "hook session", sessionKey: "agent:main:hook:wh-1" },
+      { label: "openai session", sessionKey: "agent:main:openai:req-1" },
+      { label: "openresponses session", sessionKey: "agent:main:openresponses:req-1" },
+      {
+        label: "software-started session",
+        sessionKey: "agent:main:main",
+        sessionEntry: { startedBy: "software:app-1" },
+      },
+      {
+        label: "non-owner-origin session",
+        sessionKey: "agent:main:main",
+        sessionEntry: { messageOrigin: "api" },
+      },
+      {
+        label: "non-owner sender on main",
+        sessionKey: "agent:main:main",
+        senderIsOwner: false,
+      },
+      {
+        label: "non-owner telephony turn",
+        sessionKey: "agent:main:main",
+        telephonyTurn: true,
+        senderIsOwner: false,
+      },
+    ];
+
+    for (const testCase of nonOwnerCases) {
+      const sent = await runCase(testCase);
+      expect(sent, testCase.label).not.toContain("Work Account");
+      expect(sent, testCase.label).not.toContain("Legacy Work Account");
+      expect(sent, testCase.label).toContain("anthropic:acct-1a2b3c4d5e");
+    }
+
+    // Owner webchat /btw keeps context even when chat.send forwards an unheld client runId.
+    const ownerSent = await runCase({
+      sessionKey: "agent:main:main",
+      senderIsOwner: true,
+      runId: "chat-run-owner-1",
+    });
+    expect(ownerSent).toContain("Work Account");
+    expect(ownerSent).toContain("Legacy Work Account");
+
+    // Verified owner telephony /btw also preserves owner context.
+    const ownerPhoneSent = await runCase({
+      sessionKey: "agent:main:main",
+      sessionEntry: { messageOrigin: "phone" },
+      telephonyTurn: true,
+      senderIsOwner: true,
+      runId: "voice-run-owner-1",
+    });
+    expect(ownerPhoneSent).toContain("Work Account");
+  });
 });

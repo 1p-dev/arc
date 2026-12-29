@@ -20,7 +20,12 @@ import { listAudit } from "./audit.js";
 import type { MoveRefusal } from "./full-contracts.js";
 import { getPull } from "./move/store.js";
 import { preparedSetProgressSnapshot } from "./prepared-set.js";
-import { formatExportProgressLine, formatImportProgressLine, scrubBackupStatusText } from "./progress.js";
+import {
+  countFullRestoreLeftOut,
+  formatExportProgressLine,
+  formatImportProgressLine,
+  scrubBackupStatusText,
+} from "./progress.js";
 import {
   claimBackupEndNotice,
   getExport,
@@ -100,14 +105,20 @@ export function readImportApplyCounts(
     typeof state.applyResult.applied === "number" &&
     typeof state.applyResult.skipped === "number"
   ) {
-    return state.applyResult;
+    const skipped =
+      state.notRestored !== undefined
+        ? Math.max(state.applyResult.skipped, countFullRestoreLeftOut(state.notRestored))
+        : state.applyResult.skipped;
+    return { applied: state.applyResult.applied, skipped };
   }
   const rows = listAudit(5, 0, { action: "import.apply", targetId: importId });
   for (const row of rows) {
     const applied = row.details?.applied;
     const skipped = row.details?.skipped;
     if (typeof applied === "number" && typeof skipped === "number") {
-      return { applied, skipped };
+      const totalSkipped =
+        state?.notRestored !== undefined ? Math.max(skipped, countFullRestoreLeftOut(state.notRestored)) : skipped;
+      return { applied, skipped: totalSkipped };
     }
   }
   return null;

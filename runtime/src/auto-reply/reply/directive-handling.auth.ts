@@ -44,20 +44,76 @@ function formatFlagsSuffix(flags: string[]) {
   return flags.length > 0 ? ` (${flags.join(", ")})` : "";
 }
 
+const HIDDEN_AUTH_TYPE_ORDER = ["OAuth", "token", "api-key", "sign-in on a computer", "missing"] as const;
+
+function isProfileMissingOrMismatched(params: {
+  profile: ReturnType<typeof ensureAuthProfileStore>["profiles"][string] | undefined;
+  configProfile: NonNullable<PlayerOneConfig["auth"]>["profiles"] extends Record<string, infer T> | undefined
+    ? T | undefined
+    : undefined;
+}): boolean {
+  const { profile, configProfile } = params;
+  return (
+    !profile ||
+    Boolean(configProfile?.provider && configProfile.provider !== profile.provider) ||
+    Boolean(
+      configProfile?.mode &&
+      configProfile.mode !== profile.type &&
+      !(configProfile.mode === "oauth" && profile.type === "token"),
+    )
+  );
+}
+
+function summarizeHiddenAuthLabel(params: {
+  order: string[];
+  store: ReturnType<typeof ensureAuthProfileStore>;
+  cfg: PlayerOneConfig;
+}): { label: string; source: string; hasStoredAccounts: true } {
+  const types = new Set<(typeof HIDDEN_AUTH_TYPE_ORDER)[number]>();
+  for (const profileId of params.order) {
+    const profile = params.store.profiles[profileId];
+    const configProfile = params.cfg.auth?.profiles?.[profileId];
+    if (isProfileMissingOrMismatched({ profile, configProfile }) || !profile) {
+      types.add("missing");
+      continue;
+    }
+    if (profile.type === "api_key") {
+      types.add("api-key");
+    } else if (profile.type === "token") {
+      types.add("token");
+    } else if (profile.type === "machine") {
+      types.add("sign-in on a computer");
+    } else {
+      types.add("OAuth");
+    }
+  }
+  if (types.size > 1) {
+    types.delete("missing");
+  }
+  const ordered = HIDDEN_AUTH_TYPE_ORDER.filter((kind) => types.has(kind));
+  return {
+    label: ordered.length > 0 ? ordered.join(", ") : "missing",
+    source: "",
+    hasStoredAccounts: true,
+  };
+}
+
 export const resolveAuthLabel = async (
   provider: string,
   cfg: PlayerOneConfig,
   _modelsPath: string,
   agentDir?: string,
   mode: ModelAuthDetailMode = "compact",
-  /** Verbose only: each account as its sign-in type, without its name, key or token, or its cooldown. */
+  /** When true, return deduplicated coarse sign-in types only, with no host store path, slot count, order, or expiry. */
   hideAccounts = false,
-): Promise<{ label: string; source: string }> => {
+  /** The account pool the chat pays from: only its accounts are listed. Unset: Default. */
+  poolId?: string,
+): Promise<{ label: string; source: string; hasStoredAccounts?: boolean }> => {
   const formatPath = (value: string) => shortenHomePath(value);
   const store = ensureAuthProfileStore(agentDir, {
     allowKeychainPrompt: false,
   });
-  const order = resolveAuthProfileOrder({ cfg, store, provider });
+  const order = resolveAuthProfileOrder({ cfg, store, provider, ...(poolId ? { poolId } : {}) });
   const providerKey = normalizeProviderId(provider);
   const lastGood = findNormalizedProviderValue(store.lastGood, providerKey);
   const nextProfileId = order[0];
@@ -65,6 +121,9 @@ export const resolveAuthLabel = async (
   const formatUntil = (timestampMs: number) => formatRemainingShort(timestampMs - now, { underMinuteLabel: "soon" });
 
   if (order.length > 0) {
+    if (hideAccounts) {
+      return summarizeHiddenAuthLabel({ order, store, cfg });
+    }
     if (mode === "compact") {
       const profileId = nextProfileId;
       if (!profileId) {
@@ -198,6 +257,7 @@ export const resolveAuthLabel = async (
     return {
       label: labels.join(", "),
       source: `auth-profiles.json: ${formatPath(resolveAuthStorePathForDisplay(agentDir))}`,
+      hasStoredAccounts: true,
     };
   }
 
@@ -205,7 +265,10 @@ export const resolveAuthLabel = async (
   // cloud identity); an environment or inline config key is never used to call
   // a provider (plan one-provider-connection, phase 7).
   if (hasStaticProviderAuth({ provider, cfg })) {
-    return { label: "no key needed", source: mode === "verbose" ? "local server or host credentials" : "" };
+    return {
+      label: "no key needed",
+      source: mode === "verbose" && !hideAccounts ? "local server or host credentials" : "",
+    };
   }
   return { label: "missing", source: "missing" };
 };

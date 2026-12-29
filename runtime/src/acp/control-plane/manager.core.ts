@@ -40,6 +40,7 @@ import { readMachine } from "../../machines/store.js";
 import { harnessSessionStarter } from "../../mcp-server/harness-session/standing.js";
 import { prependHostRules } from "../../plugins/operator-extensions/first-prompt.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
+import { CommandLaneWithdrawnError } from "../../process/command-queue.js";
 import { normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import type { SeatKeyEndReason } from "../../seat-keys/types.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
@@ -2047,6 +2048,9 @@ export class AcpSessionManager {
     if (!sessionKey) {
       throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "ACP session key is required.");
     }
+    if (input.withdrawSignal?.aborted && !input.signal?.aborted) {
+      throw new CommandLaneWithdrawnError(`session:${sessionKey}`);
+    }
     // A turn queued, or starting, when the session's work is ended does not run
     // (`endSessionWork`); one sent after, such as a restored chat's next message,
     // does. Read before anything this call waits for.
@@ -2054,6 +2058,9 @@ export class AcpSessionManager {
     const workEnds = this.workEndCount(actorKey);
     const stillWanted = () => this.workEndCount(actorKey) === workEnds;
     await this.evictIdleRuntimeHandles({ cfg: input.cfg });
+    if (input.withdrawSignal?.aborted && !input.signal?.aborted) {
+      throw new CommandLaneWithdrawnError(`session:${sessionKey}`);
+    }
     const cutRunningTurn = () => this.cancelTurnForNewPrompt(input.cfg, sessionKey, input.sentBy, input.queuedAt);
     const sendsPrompt = input.mode === "prompt" && !input.signal?.aborted;
     const waiting =
@@ -2081,6 +2088,9 @@ export class AcpSessionManager {
           await runTurnHook(sessionKey, "settled", () => input.onTurnSettled?.({ failed: false, cancelled: true }));
           return;
         }
+        if (input.withdrawSignal?.aborted && !input.signal?.aborted) {
+          throw new CommandLaneWithdrawnError(`session:${sessionKey}`);
+        }
         await runTurnHook(sessionKey, "start", () => input.onTurnStart?.());
         let failed = true;
         const cancelState: { cancelled: boolean; supersededBy?: string } = { cancelled: false };
@@ -2096,6 +2106,7 @@ export class AcpSessionManager {
         }
       },
       input.signal,
+      input.withdrawSignal,
     );
     try {
       await (waiting ? Promise.race([turn, waiting.joined]) : turn);
@@ -3001,6 +3012,7 @@ export class AcpSessionManager {
       handle: activeTurn.handle,
       text: params.text,
       ...(params.doNotCutToolCalls ? { doNotCutToolCalls: true } : {}),
+      ...(params.withdrawn ? { withdrawn: params.withdrawn } : {}),
     });
     log.info(`evt=acp-steer session=${sessionKey} outcome=${outcome}`);
     if (outcome === "injected") {
@@ -3948,24 +3960,37 @@ export class AcpSessionManager {
     }
   }
 
-  private async withSessionActor<T>(sessionKey: string, op: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  private async withSessionActor<T>(
+    sessionKey: string,
+    op: () => Promise<T>,
+    signal?: AbortSignal,
+    withdrawSignal?: AbortSignal,
+  ): Promise<T> {
     const actorKey = normalizeActorKey(sessionKey);
     this.throwIfAborted(signal);
+    if (withdrawSignal?.aborted) {
+      throw new CommandLaneWithdrawnError(`session:${sessionKey}`);
+    }
 
     let actorStarted = false;
+    let withdrawn = false;
     const queued = this.actorQueue.run(actorKey, async () => {
+      if (withdrawn || (withdrawSignal?.aborted && !signal?.aborted)) {
+        return undefined as T;
+      }
       actorStarted = true;
       this.throwIfAborted(signal);
       return await op();
     });
-    if (!signal) {
+    if (!signal && !withdrawSignal) {
       return await queued;
     }
 
     return await new Promise<T>((resolve, reject) => {
       let settled = false;
       const cleanup = () => {
-        signal.removeEventListener("abort", onAbort);
+        signal?.removeEventListener("abort", onAbort);
+        withdrawSignal?.removeEventListener("abort", onWithdraw);
       };
       const settleValue = (value: T) => {
         if (settled) {
@@ -3993,11 +4018,21 @@ export class AcpSessionManager {
           settleError(error);
         }
       };
+      const onWithdraw = () => {
+        if (actorStarted || signal?.aborted) {
+          return;
+        }
+        withdrawn = true;
+        settleError(new CommandLaneWithdrawnError(`session:${sessionKey}`));
+      };
 
-      signal.addEventListener("abort", onAbort, { once: true });
+      signal?.addEventListener("abort", onAbort, { once: true });
+      withdrawSignal?.addEventListener("abort", onWithdraw, { once: true });
       queued.then(settleValue, settleError);
-      if (signal.aborted) {
+      if (signal?.aborted) {
         onAbort();
+      } else if (withdrawSignal?.aborted) {
+        onWithdraw();
       }
     });
   }

@@ -10,7 +10,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/amazon-bedrock-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Amazon Bedrock provider plugin",
+    packageDescription: "Amazon Bedrock provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -72,7 +72,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/anthropic",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Anthropic API provider plugin",
+    packageDescription: "Anthropic API provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -134,7 +134,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/anthropic-subscription",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Anthropic Claude subscription attachment plugin",
+    packageDescription: "Anthropic Claude subscription attachment for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -205,7 +205,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/brave-plugin",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Brave plugin",
+    packageDescription: "Brave plugin for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -244,7 +244,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/byteplus-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One BytePlus provider plugin",
+    packageDescription: "BytePlus provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -305,7 +305,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/chutes-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Chutes.ai provider plugin",
+    packageDescription: "Chutes.ai provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -515,7 +515,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/cloudflare-ai-gateway-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Cloudflare AI Gateway provider plugin",
+    packageDescription: "Cloudflare AI Gateway provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -577,7 +577,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/copilot-proxy",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Copilot Proxy provider plugin",
+    packageDescription: "Copilot Proxy provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -632,7 +632,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/deepgram-provider",
     packageVersion: "2026.3.14",
-    packageDescription: "Player One Deepgram media-understanding provider",
+    packageDescription: "Deepgram media-understanding provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -654,7 +654,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/deepseek-provider",
     packageVersion: "2026.3.14",
-    packageDescription: "Player One DeepSeek provider plugin",
+    packageDescription: "DeepSeek provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -742,7 +742,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/diagnostics-otel",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One diagnostics OpenTelemetry exporter",
+    packageDescription: "Diagnostics OpenTelemetry exporter for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -764,7 +764,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/diffs",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One diff viewer plugin",
+    packageDescription: "Diff viewer plugin for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -964,7 +964,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/discord",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Discord channel plugin",
+    packageDescription: "Discord channel for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
       setupEntry: "./setup-entry.ts",
@@ -1004,7 +1004,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/duckduckgo-plugin",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One DuckDuckGo plugin",
+    packageDescription: "DuckDuckGo plugin for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -1050,7 +1050,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/elevenlabs-speech",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One ElevenLabs speech plugin",
+    packageDescription: "ElevenLabs speech plugin for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -1109,7 +1109,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/exa-plugin",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Exa plugin",
+    packageDescription: "Exa plugin for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -1137,7 +1137,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/fal-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One fal provider plugin",
+    packageDescription: "fal provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -1204,7 +1204,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/feishu",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Feishu/Lark channel plugin (community maintained by @m1heng)",
+    packageDescription: "Feishu/Lark channel for Arc (community maintained by @m1heng)",
     packageManifest: {
       extensions: ["./index.ts"],
       setupEntry: "./setup-entry.ts",
@@ -1249,7 +1249,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/firecrawl-plugin",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Firecrawl plugin",
+    packageDescription: "Firecrawl plugin for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -1277,7 +1277,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/github-copilot-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One GitHub Copilot provider plugin",
+    packageDescription: "GitHub Copilot provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -1369,7 +1369,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/google",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Google AI Studio plugin",
+    packageDescription: "Google AI Studio plugin for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -1447,7 +1447,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/google-antigravity",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Google Antigravity own sign-in provider plugin",
+    packageDescription: "Google Antigravity own sign-in provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -1496,7 +1496,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/googlechat",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Google Chat channel plugin",
+    packageDescription: "Google Chat channel for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
       setupEntry: "./setup-entry.ts",
@@ -1537,7 +1537,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/groq-provider",
     packageVersion: "2026.3.14",
-    packageDescription: "Player One Groq media-understanding provider",
+    packageDescription: "Groq media-understanding provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -1559,7 +1559,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/huggingface-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Hugging Face provider plugin",
+    packageDescription: "Hugging Face provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -1625,7 +1625,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/irc",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One IRC channel plugin",
+    packageDescription: "IRC channel for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
       setupEntry: "./setup-entry.ts",
@@ -1662,7 +1662,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/kilocode-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Kilo Gateway provider plugin",
+    packageDescription: "Kilo Gateway provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -1724,7 +1724,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/kimi-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Kimi provider plugin",
+    packageDescription: "Kimi provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -1810,7 +1810,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/line",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One LINE channel plugin",
+    packageDescription: "LINE channel for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
       setupEntry: "./setup-entry.ts",
@@ -1850,7 +1850,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/llm-task",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One JSON-only LLM task plugin",
+    packageDescription: "JSON-only LLM task plugin for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -1916,7 +1916,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/matrix",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Matrix channel plugin",
+    packageDescription: "Matrix channel for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
       setupEntry: "./setup-entry.ts",
@@ -1963,7 +1963,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/mattermost",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Mattermost channel plugin",
+    packageDescription: "Mattermost channel for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
       setupEntry: "./setup-entry.ts",
@@ -2006,7 +2006,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     packageName: "@1p-dev/mcp",
     packageVersion: "0.1.0",
     packageDescription:
-      "The coding-harness channel: a Player One agent's message to a harness connected over MCP, which the harness reads from its inbox.",
+      "The coding-harness channel: an Arc agent's message to a harness connected over MCP, which the harness reads from its inbox.",
     packageManifest: {
       extensions: ["./index.ts"],
       startup: {
@@ -2033,7 +2033,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/memory-lancedb",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One LanceDB-backed long-term memory plugin with auto-recall/capture",
+    packageDescription: "LanceDB-backed long-term memory plugin for Arc with auto-recall/capture",
     packageManifest: {
       extensions: ["./index.ts"],
       install: {
@@ -2121,7 +2121,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/microsoft-speech",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Microsoft speech plugin",
+    packageDescription: "Microsoft speech plugin for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -2143,7 +2143,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/minimax-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One MiniMax provider and OAuth plugin",
+    packageDescription: "MiniMax provider and OAuth plugin for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -2261,7 +2261,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/mistral-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Mistral provider plugin",
+    packageDescription: "Mistral provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -2322,7 +2322,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/modelstudio-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Model Studio provider plugin",
+    packageDescription: "Model Studio provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -2428,7 +2428,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/moonshot-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Moonshot provider plugin",
+    packageDescription: "Moonshot provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -2539,7 +2539,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/msteams",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Microsoft Teams channel plugin",
+    packageDescription: "Microsoft Teams channel for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
       setupEntry: "./setup-entry.ts",
@@ -2586,7 +2586,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/nextcloud-talk",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Nextcloud Talk channel plugin",
+    packageDescription: "Nextcloud Talk channel for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
       setupEntry: "./setup-entry.ts",
@@ -2634,7 +2634,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/nostr",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Nostr channel plugin for NIP-04 encrypted DMs",
+    packageDescription: "Nostr channel for Arc (NIP-04 encrypted DMs)",
     packageManifest: {
       extensions: ["./index.ts"],
       setupEntry: "./setup-entry.ts",
@@ -2677,7 +2677,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/nvidia-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One NVIDIA provider plugin",
+    packageDescription: "NVIDIA provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -2738,7 +2738,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/ollama-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Ollama provider plugin",
+    packageDescription: "Ollama provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -2823,7 +2823,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/openai",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One OpenAI API provider plugin",
+    packageDescription: "OpenAI API provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -2887,7 +2887,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/openai-codex",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One OpenAI Codex (ChatGPT OAuth) provider plugin",
+    packageDescription: "OpenAI Codex (ChatGPT OAuth) provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -2961,7 +2961,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/opencode-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One OpenCode Zen provider plugin",
+    packageDescription: "OpenCode Zen provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -3022,7 +3022,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/opencode-go-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One OpenCode Go provider plugin",
+    packageDescription: "OpenCode Go provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -3083,7 +3083,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/openrouter-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One OpenRouter provider plugin",
+    packageDescription: "OpenRouter provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -3166,7 +3166,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/openshell-sandbox",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One OpenShell sandbox backend",
+    packageDescription: "OpenShell sandbox backend for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -3280,7 +3280,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/perplexity-plugin",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Perplexity plugin",
+    packageDescription: "Perplexity plugin for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -3348,7 +3348,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     packageName: "@1p-dev/player-one-models",
     packageVersion: "0.1.0",
     packageDescription:
-      "Curated model catalogues for the Player One gateway: prunes each bundled provider to the gateway's curated model set.",
+      "Curated model catalogues for the Arc gateway: prunes each bundled provider to the gateway's curated model set.",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -3518,7 +3518,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/qianfan-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Qianfan provider plugin",
+    packageDescription: "Qianfan provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -3608,7 +3608,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/sglang-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One SGLang provider plugin",
+    packageDescription: "SGLang provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -3670,7 +3670,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/signal",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Signal channel plugin",
+    packageDescription: "Signal channel for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
       setupEntry: "./setup-entry.ts",
@@ -3708,7 +3708,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/slack",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Slack channel plugin",
+    packageDescription: "Slack channel for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
       setupEntry: "./setup-entry.ts",
@@ -3788,7 +3788,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/synthetic-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Synthetic provider plugin",
+    packageDescription: "Synthetic provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -3815,7 +3815,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
           choiceLabel: "Synthetic API key",
           groupId: "synthetic",
           groupLabel: "Synthetic",
-          groupHint: "Open-weight models, billed per token or by Subscription Pack",
+          groupHint: "Open-weight models, billed per token or by subscription",
           optionKey: "syntheticApiKey",
           cliFlag: "--synthetic-api-key",
           cliOption: "--synthetic-api-key <key>",
@@ -3849,7 +3849,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/tavily-plugin",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Tavily plugin",
+    packageDescription: "Tavily plugin for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -3882,7 +3882,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/telegram",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Telegram channel plugin",
+    packageDescription: "Telegram channel for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
       setupEntry: "./setup-entry.ts",
@@ -3920,7 +3920,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/tlon",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Tlon/Urbit channel plugin",
+    packageDescription: "Tlon/Urbit channel for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
       setupEntry: "./setup-entry.ts",
@@ -3964,7 +3964,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/together-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Together provider plugin",
+    packageDescription: "Together provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -4025,7 +4025,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/twitch",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Twitch channel plugin",
+    packageDescription: "Twitch channel for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
       channel: {
@@ -4062,7 +4062,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/venice-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Venice provider plugin",
+    packageDescription: "Venice provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -4123,7 +4123,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/vercel-ai-gateway-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Vercel AI Gateway provider plugin",
+    packageDescription: "Vercel AI Gateway provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -4184,7 +4184,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/vllm-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One vLLM provider plugin",
+    packageDescription: "vLLM provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -4242,7 +4242,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/voice-call",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One voice-call plugin",
+    packageDescription: "Voice-call plugin for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
       install: {
@@ -4844,7 +4844,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/volcengine-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Volcengine provider plugin",
+    packageDescription: "Volcengine provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -4923,7 +4923,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/whatsapp",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One WhatsApp channel plugin",
+    packageDescription: "WhatsApp channel for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
       setupEntry: "./setup-entry.ts",
@@ -4964,7 +4964,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/xai",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One xAI API plugin",
+    packageDescription: "xAI API plugin for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -5049,7 +5049,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/xai-subscription",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One xAI SuperGrok subscription attachment plugin",
+    packageDescription: "xAI SuperGrok subscription attachment for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -5103,7 +5103,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/xiaomi-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Xiaomi provider plugin",
+    packageDescription: "Xiaomi provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -5199,7 +5199,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/zai-provider",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Z.AI provider plugin",
+    packageDescription: "Z.AI provider for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
     },
@@ -5330,7 +5330,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/zalo",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Zalo channel plugin",
+    packageDescription: "Zalo channel for Arc",
     packageManifest: {
       extensions: ["./index.ts"],
       setupEntry: "./setup-entry.ts",
@@ -5378,7 +5378,7 @@ export const GENERATED_BUNDLED_PLUGIN_METADATA = [
     },
     packageName: "@1p-dev/zalouser",
     packageVersion: "2026.3.22",
-    packageDescription: "Player One Zalo Personal Account plugin via native zca-js integration",
+    packageDescription: "Zalo Personal Account plugin for Arc via native zca-js integration",
     packageManifest: {
       extensions: ["./index.ts"],
       setupEntry: "./setup-entry.ts",

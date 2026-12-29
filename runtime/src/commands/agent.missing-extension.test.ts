@@ -108,14 +108,14 @@ const PICK_KINDS: readonly PickKind[] = [
 /** A chat's row with the sign-in picked in each way a pick can be stored. */
 function pickedRow(kind: PickKind, sessionId: string): SessionEntry {
   const base = { sessionId, updatedAt: NOW };
-  const model = { providerOverride: "anthropic", modelOverride: "claude-opus-5-5" };
+  const model = { providerOverride: "anthropic", modelOverride: "claude-opus-5-6" };
   switch (kind) {
     case "user-account":
       return { ...base, ...model, authProfileOverride: EMAIL_SUB, authProfileOverrideSource: "user" };
     case "older-user-account-no-source":
       return { ...base, ...model, authProfileOverride: EMAIL_SUB };
     case "model-at-account":
-      return { ...base, ...model, modelOverride: `claude-opus-5-5@${EMAIL_SUB}` };
+      return { ...base, ...model, modelOverride: `claude-opus-5-6@${EMAIL_SUB}` };
     case "account-only":
       return { ...base, authProfileOverride: EMAIL_SUB, authProfileOverrideSource: "user" };
   }
@@ -164,7 +164,7 @@ describe("agentCommand missing-extension stop for picked accounts", () => {
     vi.clearAllMocks();
     clearSessionStoreCacheForTest();
     vi.mocked(loadModelCatalog).mockResolvedValue([
-      { provider: "anthropic", id: "claude-opus-5-5", name: "Claude Opus", contextWindow: 200_000 },
+      { provider: "anthropic", id: "claude-opus-5-6", name: "Claude Opus", contextWindow: 200_000 },
       { provider: "openai", id: "gpt-5.5", name: "GPT 5.5", contextWindow: 200_000 },
     ]);
     vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(() => false);
@@ -237,7 +237,7 @@ describe("agentCommand missing-extension stop for picked accounts", () => {
       strategy: { kind: "inherit" },
     });
     writeRoutingTable({
-      default: { models: ["anthropic/claude-opus-5-5", "openai/gpt-5.5"] },
+      default: { models: ["anthropic/claude-opus-5-6", "openai/gpt-5.5"] },
     });
     flushRouterCaches();
     return { storePath, cfg };
@@ -253,7 +253,7 @@ describe("agentCommand missing-extension stop for picked accounts", () => {
                 sessionId: `s-${kind}`,
                 updatedAt: NOW,
                 providerOverride: "anthropic",
-                modelOverride: "claude-opus-5-5",
+                modelOverride: "claude-opus-5-6",
                 authProfileOverride: EMAIL_SUB,
                 authProfileOverrideSource: "user",
               }
@@ -261,7 +261,7 @@ describe("agentCommand missing-extension stop for picked accounts", () => {
                 sessionId: `s-${kind}`,
                 updatedAt: NOW,
                 providerOverride: "anthropic",
-                modelOverride: `claude-opus-5-5@${EMAIL_SUB}`,
+                modelOverride: `claude-opus-5-6@${EMAIL_SUB}`,
               };
         const { storePath } = await seedWebEnv(home, sessionKey, entry);
         unmountAnthropicSubscription();
@@ -292,9 +292,9 @@ describe("agentCommand missing-extension stop for picked accounts", () => {
         if (kind === "user-account") {
           expect(persisted?.authProfileOverride).toBe(EMAIL_SUB);
           expect(persisted?.authProfileOverrideSource).toBe("user");
-          expect(persisted?.modelOverride).toBe("claude-opus-5-5");
+          expect(persisted?.modelOverride).toBe("claude-opus-5-6");
         } else {
-          expect(persisted?.modelOverride).toBe(`claude-opus-5-5@${EMAIL_SUB}`);
+          expect(persisted?.modelOverride).toBe(`claude-opus-5-6@${EMAIL_SUB}`);
         }
 
         // Reinstall the extension: the same chat now dispatches on anthropic.
@@ -304,7 +304,7 @@ describe("agentCommand missing-extension stop for picked accounts", () => {
           payloads: [{ text: "back-online" }],
           meta: {
             durationMs: 10,
-            agentMeta: { sessionId: entry.sessionId, provider: "anthropic", model: "claude-opus-5-5" },
+            agentMeta: { sessionId: entry.sessionId, provider: "anthropic", model: "claude-opus-5-6" },
           },
         } as never);
 
@@ -388,7 +388,7 @@ describe("agentCommand missing-extension stop for picked accounts", () => {
         accountOrder: [EMAIL_SUB],
         strategy: { kind: "inherit" },
       });
-      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5"] } });
+      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-6"] } });
       flushRouterCaches();
 
       let caughtNoRoute: unknown;
@@ -424,7 +424,7 @@ describe("agentCommand missing-extension stop for picked accounts", () => {
             provider: "anthropic",
             key: "cliproxy-client-key", // secret-scan-ok: test fixture
             accountKind: "subscription",
-            servedModels: ["claude-opus-5-5"],
+            servedModels: ["claude-opus-5-6"],
             servedKinds: ["chat"],
             via: {
               adapter: "cliproxy",
@@ -449,7 +449,7 @@ describe("agentCommand missing-extension stop for picked accounts", () => {
         accountOrder: [viaProfile, FALLBACK_OPENAI],
         strategy: { kind: "inherit" },
       });
-      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5", "openai/gpt-5.5"] } });
+      writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-6", "openai/gpt-5.5"] } });
       flushRouterCaches();
 
       // Adapter not registered in memory yet, while manifest says installed -> unknown state.
@@ -461,7 +461,7 @@ describe("agentCommand missing-extension stop for picked accounts", () => {
         payloads: [{ text: "router answered" }],
         meta: {
           durationMs: 10,
-          agentMeta: { sessionId: "s-acct-only-router-web", provider: "anthropic", model: "claude-opus-5-5" },
+          agentMeta: { sessionId: "s-acct-only-router-web", provider: "anthropic", model: "claude-opus-5-6" },
         },
       } as never);
 
@@ -470,7 +470,7 @@ describe("agentCommand missing-extension stop for picked accounts", () => {
       expect(vi.mocked(runEmbeddedPiAgent).mock.calls[0]?.[0]).toEqual(
         expect.objectContaining({
           provider: "anthropic",
-          model: "claude-opus-5-5",
+          model: "claude-opus-5-6",
           authProfileId: viaProfile,
         }),
       );
@@ -499,7 +499,7 @@ describe("agentCommand missing-extension stop for picked accounts", () => {
             provider: "anthropic",
             key: "cliproxy-client-key", // secret-scan-ok: test fixture
             accountKind: "subscription",
-            servedModels: ["claude-opus-5-5"],
+            servedModels: ["claude-opus-5-6"],
             servedKinds: ["chat"],
             via: {
               adapter: "cliproxy",
@@ -541,7 +541,7 @@ describe("agentCommand missing-extension stop for picked accounts", () => {
           agentMeta: {
             sessionId: "s-acct-only-router-web-no-defaults",
             provider: "anthropic",
-            model: "claude-opus-5-5",
+            model: "claude-opus-5-6",
           },
         },
       } as never);

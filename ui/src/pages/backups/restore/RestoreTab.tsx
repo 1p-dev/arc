@@ -1,5 +1,5 @@
-import { useCallback, useId, useState, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, Circle, Loader2, Lock, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import {
   describeHeldItem,
   describeMoveRefusal,
   describeRestoreAccessStore,
+  formatGoLiveFailure,
   goLiveRestarts,
   type FinishChecklistItem,
   type HeldItem,
@@ -29,6 +30,7 @@ import {
 import ImportsPanel from "../ImportsPanel";
 import { MOVE_PANELS_WIRED, PullMount } from "../move-mount";
 import { useReauthCheck } from "../ReauthCheck";
+import { CHOSEN_ITEMS_PATH } from "../sections";
 import { DropZone } from "./DropZone";
 import { ExistingProjectsLine } from "./ExistingProjectsLine";
 import { BuiltInsReplaced, FreshFindings, ItemProblems, OrphanAgentItems } from "./PreviewLists";
@@ -38,6 +40,7 @@ import {
   countedEntities,
   describeFreshFindings,
   describeReplacedBuiltIns,
+  formatNotRestoredLines,
   holdAwaitingGoLive,
   passphraseAskedAgain,
   totalDroppedBytes,
@@ -47,6 +50,12 @@ import {
 } from "./restore-state";
 import { useRestoreFlow } from "./useRestoreFlow";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
+
+const STOPPED_RESTORE_TAIL =
+  " If it stops at the same point again, don't delete the old Arc or the backup file, and write to support with the message above.";
+
+const CHOSEN_ITEMS_BACKUP_TITLE = "This backup holds chosen items, not a whole Arc.";
+const CONNECT_FIRST_FOR_CHOSEN = "To import chosen items from it, connect a provider first.";
 
 const RESTORE_ASSIST_DEF = defineAssist({
   id: "backups-restore",
@@ -265,10 +274,31 @@ function numberFrom(detail: Record<string, unknown> | null, key: string): number
  * came. `intent="chosen"` is Import chosen items: the same arrival, then the
  * merge review, and never a full restore.
  */
-export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
+export default function RestoreTab({
+  intent,
+  preAccount = false,
+  fallbackImportId,
+  onGoLiveDone,
+  onRestoreFinishedChange,
+}: {
+  intent: RestoreIntent;
+  /** Rendered inside OnboardingGate before any AI account exists; suppresses links to gated routes. */
+  preAccount?: boolean;
+  /** Pending post-restore import to open when the URL carries no `?import=` query param. */
+  fallbackImportId?: string;
+  /** Called once Go live succeeds so callers can refresh cached readiness state. */
+  onGoLiveDone?: () => void;
+  /** Reports whether the page is currently showing a finished restore (Restored, or waiting for Go live). */
+  onRestoreFinishedChange?: (finished: boolean) => void;
+}) {
   useAssistDefinition(RESTORE_ASSIST_DEF, "tab");
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const openedImportId = searchParams.get("import");
+  const [dismissedFallbackId, setDismissedFallbackId] = useState<string | null>(null);
+  const urlImportId = searchParams.get("import");
+  const activeFallbackId =
+    preAccount && fallbackImportId && dismissedFallbackId !== fallbackImportId ? fallbackImportId : null;
+  const openedImportId = urlImportId ?? activeFallbackId;
   const onImportId = useCallback(
     (importId: string | null) => {
       setSearchParams(
@@ -284,11 +314,32 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
     [setSearchParams],
   );
   const flow = useRestoreFlow({ intent, importId: openedImportId, onImportId });
+  const handleReset = useCallback(async () => {
+    if (fallbackImportId) setDismissedFallbackId(fallbackImportId);
+    await flow.reset();
+  }, [fallbackImportId, flow]);
+  const handleClose = useCallback(() => {
+    if (fallbackImportId) setDismissedFallbackId(fallbackImportId);
+    flow.close();
+  }, [fallbackImportId, flow]);
   const { state, dispatch } = flow;
+  const openChosenItems = useCallback(() => {
+    if (preAccount) return;
+    dispatch({ type: "merge/open" });
+    const next = new URLSearchParams(searchParams);
+    if (state.importId) next.set("import", state.importId);
+    const query = next.toString();
+    navigate(`${CHOSEN_ITEMS_PATH}${query ? `?${query}` : ""}`);
+  }, [dispatch, navigate, preAccount, searchParams, state.importId]);
   const [passwordDialog, askReauth] = useReauthCheck();
   const [restoring, setRestoring] = useState(false);
   const phase = state.phase;
   const server = state.server;
+  const isRestoreFinished =
+    phase === "done" || (server?.status === "needs_attention" && holdAwaitingGoLive(state));
+  useEffect(() => {
+    onRestoreFinishedChange?.(isRestoreFinished);
+  }, [isRestoreFinished, onRestoreFinishedChange]);
   const summary = server?.preview?.summary ?? state.pull?.summary ?? state.manifest?.summary ?? null;
   // Where the backup comes from: for a pull the host in the code, which the code proves, never the name the
   // archive gives itself; for dropped files, that name.
@@ -316,6 +367,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
   const goLive = async () => {
     try {
       await flow.goLive();
+      onGoLiveDone?.();
     } catch (err) {
       toast.error(describeBackupError(err));
     }
@@ -332,7 +384,9 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
     <div className="space-y-6" data-assist-surface="Backups › Restore">
       {/* One polite region, present before any text lands in it. */}
       <div role="status" aria-live="polite" className="sr-only" data-testid="restore-live-region">
-        {announcement(state)}
+        {preAccount && phase === "merge"
+          ? `${CHOSEN_ITEMS_BACKUP_TITLE} ${CONNECT_FIRST_FOR_CHOSEN}`
+          : announcement(state)}
       </div>
 
       {phase === "passphraseNeeded" ? <PassphrasePrompt state={state} onUnlock={flow.unlock} /> : null}
@@ -350,7 +404,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
             dispatch={dispatch}
             unlock={flow.unlock}
             confirm={flow.confirmPull}
-            cancel={flow.reset}
+            cancel={handleReset}
             askReauth={askReauth}
           />
         </section>
@@ -374,7 +428,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
             onDrag={(over) => dispatch({ type: "drag", over })}
             onPause={flow.pause}
             onResume={flow.resume}
-            onCancel={() => void flow.reset()}
+            onCancel={() => void handleReset()}
             onKeepBackup={(exportId) => dispatch({ type: "files/keepBackup", exportId })}
           />
         </section>
@@ -395,23 +449,30 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
               </p>
             );
           })()}
-          <StartOver onClick={() => void flow.reset()} />
+          <StartOver onClick={() => void handleReset()} />
         </RestoreNotice>
       ) : null}
 
       {phase === "tooNew" && !refusedInPull ? (
         <RestoreNotice tone="error" title="This backup is from a newer version of Arc">
           <p className="text-muted-foreground">Update this instance first, then restore it.</p>
-          <StartOver onClick={() => void flow.reset()} />
+          <StartOver onClick={() => void handleReset()} />
         </RestoreNotice>
       ) : null}
 
       {phase === "tooOld" ? (
         <RestoreNotice tone="error" title="This backup is too old for this version of Arc">
-          <p className="text-muted-foreground">Its instance settings need a migration this version no longer has. Import chosen items can still bring its chats, agents and other items.</p>
+          <p className="text-muted-foreground">
+            {preAccount
+              ? "Its instance settings need a migration this version no longer has."
+              : "Its instance settings need a migration this version no longer has. Import chosen items can still bring its chats, agents and other items."}
+          </p>
+          {preAccount ? <p className="text-muted-foreground">{CONNECT_FIRST_FOR_CHOSEN}</p> : null}
           <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" onClick={() => dispatch({ type: "merge/open" })}>Import chosen items</Button>
-            <StartOver onClick={() => void flow.reset()} />
+            {!preAccount ? (
+              <Button type="button" size="sm" onClick={openChosenItems}>Import chosen items</Button>
+            ) : null}
+            <StartOver onClick={() => void handleReset()} />
           </div>
         </RestoreNotice>
       ) : null}
@@ -423,10 +484,14 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
           ) : (
             <p className="text-muted-foreground">This one is already in use.</p>
           )}
-          <p className="text-muted-foreground">You can still import chosen items from the backup into it.</p>
+          <p className="text-muted-foreground">
+            {preAccount ? CONNECT_FIRST_FOR_CHOSEN : "You can still import chosen items from the backup into it."}
+          </p>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" onClick={() => dispatch({ type: "merge/open" })}>Import chosen items</Button>
-            <StartOver onClick={() => void flow.reset()} />
+            {!preAccount ? (
+              <Button type="button" size="sm" onClick={openChosenItems}>Import chosen items</Button>
+            ) : null}
+            <StartOver onClick={() => void handleReset()} />
           </div>
         </RestoreNotice>
       ) : null}
@@ -434,11 +499,16 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
       {phase === "unrestorable" ? (
         <RestoreNotice tone="error" title="This backup can't be restored whole">
           <p className="text-muted-foreground">
-            {UNRESTORABLE_BACKUP_WORDS} Import chosen items can still bring its chats, agents and other items.
+            {preAccount
+              ? UNRESTORABLE_BACKUP_WORDS
+              : `${UNRESTORABLE_BACKUP_WORDS} Import chosen items can still bring its chats, agents and other items.`}
           </p>
+          {preAccount ? <p className="text-muted-foreground">{CONNECT_FIRST_FOR_CHOSEN}</p> : null}
           <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" onClick={() => dispatch({ type: "merge/open" })}>Import chosen items</Button>
-            <StartOver onClick={() => void flow.reset()} />
+            {!preAccount ? (
+              <Button type="button" size="sm" onClick={openChosenItems}>Import chosen items</Button>
+            ) : null}
+            <StartOver onClick={() => void handleReset()} />
           </div>
         </RestoreNotice>
       ) : null}
@@ -458,7 +528,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" onClick={() => void flow.checkAgain()}>Check again</Button>
-            <StartOver onClick={() => void flow.reset()} />
+            <StartOver onClick={() => void handleReset()} />
           </div>
         </RestoreNotice>
       ) : null}
@@ -500,13 +570,20 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
               {restoring ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
               Restore everything
             </Button>
-            <StartOver onClick={() => void flow.reset()} label="Cancel" />
+            <StartOver onClick={() => void handleReset()} label="Cancel" />
           </div>
         </section>
       ) : null}
 
-      {phase === "merge" && server?.preview && state.importId ? (
-        <ImportsPanel importId={state.importId} preview={server.preview} askReauth={askReauth} onApplied={flow.refreshStatus} />
+      {phase === "merge" ? (
+        preAccount ? (
+          <RestoreNotice tone="warn" title={CHOSEN_ITEMS_BACKUP_TITLE}>
+            <p className="text-muted-foreground">{CONNECT_FIRST_FOR_CHOSEN}</p>
+            <StartOver onClick={() => void handleReset()} />
+          </RestoreNotice>
+        ) : server?.preview && state.importId ? (
+          <ImportsPanel importId={state.importId} preview={server.preview} askReauth={askReauth} onApplied={flow.refreshStatus} />
+        ) : null
       ) : null}
 
       {phase === "restoring" ? (
@@ -536,7 +613,14 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
         </RestoreNotice>
       ) : null}
 
-      {phase === "done" ? <DoneView state={state} onGoLive={() => void goLive()} onStartOver={() => void flow.reset()} /> : null}
+      {phase === "done" ? (
+        <DoneView
+          state={state}
+          preAccount={preAccount}
+          onGoLive={() => void goLive()}
+          onStartOver={() => void handleReset()}
+        />
+      ) : null}
 
       {phase === "failed" ? (
         <RestoreNotice tone="error" title="The restore stopped">
@@ -564,6 +648,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
             <PoolsToChoose
               items={server.checklist.filter((item) => item.kind === "chooseAccountPools")}
               canRestoreAgain={!server.stoppedRestoreLeft}
+              preAccount={preAccount}
             />
           ) : null}
           {holdAwaitingGoLive(state) ? null : server?.stoppedRestoreLeft || server?.tryAgainInChat ? (
@@ -576,10 +661,12 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
                   live={state.goLive.status === "done" || Boolean(server.hold?.releasedAt)}
                 />
               ) : (
-                <p className="text-muted-foreground">To try again, ask in the chat that started this restore.</p>
+                <p className="text-muted-foreground">
+                  {`To try again, ask in the chat that started this restore.${STOPPED_RESTORE_TAIL}`}
+                </p>
               )}
               {/* The import stays in the page's address, so a reload brings it back: this is the way to the ordinary page. */}
-              <Button type="button" variant="outline" size="sm" className="h-8" onClick={flow.close}>
+              <Button type="button" variant="outline" size="sm" className="h-8" onClick={handleClose}>
                 Close
               </Button>
             </>
@@ -588,11 +675,13 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
               {/* A restore reads each part once and deletes it, so there is nothing
                   to retry from: the backup has to come in again. */}
               <p className="text-muted-foreground">
-                {state.source === "pull"
-                  ? "Start over and pull the backup again with a new code from the old instance."
-                  : "Start over and upload the backup again."}
+                {`${
+                  state.source === "pull"
+                    ? "Start over and pull the backup again with a new code from the old instance."
+                    : "Start over and upload the backup again."
+                }${STOPPED_RESTORE_TAIL}`}
               </p>
-              <StartOver onClick={() => void flow.reset()} />
+              <StartOver onClick={() => void handleReset()} />
             </>
           )}
         </RestoreNotice>
@@ -612,12 +701,27 @@ function HoldPanel({ state, onGoLive }: { state: RestoreState; onGoLive: () => v
   const hold = state.server?.hold ?? null;
   const released = state.goLive.status === "done" || Boolean(hold?.releasedAt);
   const heldCount = hold?.items.length ?? 0;
-  const failed = state.goLive.failed;
+  const failed = state.goLive.failed.length > 0 ? state.goLive.failed : (hold?.failed ?? []);
   if (!hold || heldCount === 0) return null;
   if (released) {
     return (
       <div className="space-y-2">
-        <p className="text-sm text-muted-foreground">Live: everything that was on at the old instance is switched back on here.</p>
+        {failed.length > 0 ? (
+          <div className="space-y-1">
+            <p className="text-sm font-medium">
+              Live, but not everything could be switched on. Switch these on by hand:
+            </p>
+            <ul className="list-inside list-disc text-sm text-muted-foreground" aria-label="Could not be switched on">
+              {failed.map((item, index) => (
+                <li key={`${index}-${item}`} className="break-words">{formatGoLiveFailure(item)}</li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Live: everything that was on at the old instance is switched back on here.
+          </p>
+        )}
         {state.goLive.restarting ? (
           <RestoreNotice tone="info" title="Arc is restarting">
             <p className="flex items-center gap-2 text-muted-foreground">
@@ -625,16 +729,6 @@ function HoldPanel({ state, onGoLive }: { state: RestoreState; onGoLive: () => v
               Arc restarts once so the restored plugins and hooks load. This page reconnects by itself.
             </p>
           </RestoreNotice>
-        ) : null}
-        {failed.length > 0 ? (
-          <div className="space-y-1">
-            <p className="text-sm font-medium">These could not be switched on; switch them on by hand:</p>
-            <ul className="list-inside list-disc text-sm text-muted-foreground" aria-label="Could not be switched on">
-              {failed.map((item) => (
-                <li key={item} className="break-words">{item}</li>
-              ))}
-            </ul>
-          </div>
         ) : null}
       </div>
     );
@@ -658,14 +752,42 @@ function HoldPanel({ state, onGoLive }: { state: RestoreState; onGoLive: () => v
   );
 }
 
+/** True when a safe app path points back to the standalone Restore route itself. */
+function isPreAccountLinkTarget(target: string): boolean {
+  const pathname = target.split(/[?#]/, 1)[0] ?? "";
+  const normalized = pathname.replace(/\/+$/, "") || "/";
+  return normalized === "/admin/backups/restore";
+}
+
 /** A finish step's words, linked when its link is one of the app's own paths (`safeAppPath`), else plain. */
-function ChecklistLabel({ label, link }: { label: string; link: string | null }) {
+function ChecklistLabel({
+  label,
+  link,
+  preAccount = false,
+}: {
+  label: string;
+  link: string | null;
+  preAccount?: boolean;
+}) {
   const target = safeAppPath(link);
-  return target ? <Link to={target} className="text-primary hover:underline">{label}</Link> : <>{label}</>;
+  const allowLink = target !== null && (!preAccount || isPreAccountLinkTarget(target));
+  return allowLink && target ? (
+    <Link to={target} className="text-primary hover:underline">
+      {label}
+    </Link>
+  ) : (
+    <>{label}</>
+  );
 }
 
 /** What the restore could not finish, one line each. */
-function FinishChecklist({ items }: { items: readonly FinishChecklistItem[] }) {
+function FinishChecklist({
+  items,
+  preAccount = false,
+}: {
+  items: readonly FinishChecklistItem[];
+  preAccount?: boolean;
+}) {
   if (items.length === 0) return null;
   return (
     <div className="space-y-2">
@@ -680,7 +802,7 @@ function FinishChecklist({ items }: { items: readonly FinishChecklistItem[] }) {
             )}
             <span className="min-w-0">
               <span className={item.done ? "text-muted-foreground line-through" : ""}>
-                <ChecklistLabel label={item.label} link={item.link} />
+                <ChecklistLabel label={item.label} link={item.link} preAccount={preAccount} />
               </span>
               <span className="sr-only">{item.done ? " (done)" : " (to do)"}</span>
               {item.detail ? <span className="block text-xs text-muted-foreground">{item.detail}</span> : null}
@@ -696,7 +818,15 @@ function FinishChecklist({ items }: { items: readonly FinishChecklistItem[] }) {
  * The projects whose pools must be chosen, on a restore that stopped. The backup's account pools come with its last
  * part, so here they may be missing, and choosing Default Pool because it is the only one listed makes its accounts pay.
  */
-function PoolsToChoose({ items, canRestoreAgain }: { items: readonly FinishChecklistItem[]; canRestoreAgain: boolean }) {
+function PoolsToChoose({
+  items,
+  canRestoreAgain,
+  preAccount = false,
+}: {
+  items: readonly FinishChecklistItem[];
+  canRestoreAgain: boolean;
+  preAccount?: boolean;
+}) {
   if (items.length === 0) return null;
   return (
     <>
@@ -704,12 +834,22 @@ function PoolsToChoose({ items, canRestoreAgain }: { items: readonly FinishCheck
         The backup's account pools may not be on this Arc yet.
         {canRestoreAgain ? " If you restore the backup again, choose the pools after that restore has finished." : null}
       </p>
-      <FinishChecklist items={items} />
+      <FinishChecklist items={items} preAccount={preAccount} />
     </>
   );
 }
 
-function DoneView({ state, onGoLive, onStartOver }: { state: RestoreState; onGoLive: () => void; onStartOver: () => void }) {
+function DoneView({
+  state,
+  preAccount = false,
+  onGoLive,
+  onStartOver,
+}: {
+  state: RestoreState;
+  preAccount?: boolean;
+  onGoLive: () => void;
+  onStartOver: () => void;
+}) {
   const server = state.server;
   const summary = server?.preview?.summary ?? null;
   const progress = server?.progress;
@@ -719,6 +859,17 @@ function DoneView({ state, onGoLive, onStartOver }: { state: RestoreState; onGoL
         .filter(([type]) => type !== "instance")
         .reduce((sum, [, count]) => sum + (count ?? 0), 0)
     : null;
+  // Records saved before `notRestored` existed counted the `instance` part in
+  // `progress.entitiesDone` while `inBackup` excludes it; show no pair where
+  // the restored count cannot be known cleanly. Only a real full restore sets
+  // `hold` or `notRestored`; a chosen-items merge of a full backup sets neither
+  // even when reopened at `/admin/backups/restore?import=…`.
+  const isFullRestore = Boolean(server?.notRestored !== undefined || server?.hold);
+  const showCounts = progress !== undefined && (!isFullRestore || server?.notRestored !== undefined);
+  const restoredLine = showCounts
+    ? `${progress.entitiesDone.toLocaleString()} ${progress.entitiesDone === 1 ? "item" : "items"} restored${inBackup !== null ? ` of ${inBackup.toLocaleString()} in the backup.` : "."}`
+    : "The backup is restored.";
+  const notRestoredLines = formatNotRestoredLines(server?.notRestored);
 
   return (
     <section aria-labelledby="restore-done-heading" className="space-y-5">
@@ -726,18 +877,20 @@ function DoneView({ state, onGoLive, onStartOver }: { state: RestoreState; onGoL
         <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[hsl(var(--status-done))]" aria-hidden="true" />
         <div>
           <h2 id="restore-done-heading" className="text-lg font-semibold">Restored</h2>
-          <p className="text-sm text-muted-foreground">
-            {progress ? `${progress.entitiesDone.toLocaleString()} items restored` : "The backup is restored"}
-            {inBackup !== null ? ` of ${inBackup.toLocaleString()} in the backup.` : "."}
-          </p>
+          <p className="text-sm text-muted-foreground">{restoredLine}</p>
+          {notRestoredLines.map((line, index) => (
+            <p key={index} className="text-sm text-muted-foreground">{line}</p>
+          ))}
         </div>
       </div>
       {summary ? <SummaryCounts summary={summary} /> : null}
-      {server?.existingProjects?.length ? <ExistingProjectsLine projects={server.existingProjects} /> : null}
+      {server?.existingProjects?.length ? (
+        <ExistingProjectsLine projects={server.existingProjects} preAccount={preAccount} />
+      ) : null}
 
       <HoldPanel state={state} onGoLive={onGoLive} />
 
-      <FinishChecklist items={checklist} />
+      <FinishChecklist items={checklist} preAccount={preAccount} />
 
       <StartOver onClick={onStartOver} label="Restore another backup" />
     </section>

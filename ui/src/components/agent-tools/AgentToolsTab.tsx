@@ -38,22 +38,12 @@ import {
 import { AgentTypeDialog } from "./AgentTypeDialog";
 import { StaleToolNameDialog } from "./StaleToolNameDialog";
 import { ToolPickerDrawer } from "./ToolPickerDrawer";
+import { relativeTime } from "@/lib/relativeTime";
 
 type Props = {
   agentId: string;
   agentLabel?: string;
 };
-
-function formatAge(timestamp: number): string {
-  const diffMs = Date.now() - timestamp;
-  if (diffMs < 60_000) return "just now";
-  const mins = Math.floor(diffMs / 60_000);
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  const days = Math.floor(hrs / 24);
-  return `${days}d ago`;
-}
 
 /**
  * Tools tab on Agent Detail.
@@ -444,7 +434,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
                     <span className="text-sm font-semibold text-foreground tabular-nums">
                       {liveCapture.count}
                     </span>
-                    <span>in its last prompt · {formatAge(liveCapture.capturedAt)}</span>
+                    <span>in its last prompt · {relativeTime(liveCapture.capturedAt)}</span>
                   </>
                 ) : (
                   <span>No prompt captured yet: send it a message</span>

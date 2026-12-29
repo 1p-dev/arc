@@ -16,7 +16,7 @@ import type { GatewayRequestContext } from "./types.js";
 // row already in hand is rewritten; the store gets one guarded point update,
 // off the response, that yields to an operator's pick made in between. The
 // operator opened a chat pinned to claude-opus-4-8, which the catalogue
-// supersedes to claude-opus-5-5, and the chip still said "Opus 4.8" (2026-09-26).
+// supersedes to claude-opus-5-6, and the chip still said "Opus 4.8" (2026-09-26).
 
 const state = vi.hoisted(() => ({
   stored: {} as Record<string, SessionEntry>,
@@ -98,14 +98,14 @@ describe("opening a chat brings its pin up to date", () => {
 
     const opened = await resolveChatActivitySnapshot(key, context());
     expect(opened.providerOverride).toBe("anthropic");
-    expect(opened.modelOverride).toBe("claude-opus-5-5");
+    expect(opened.modelOverride).toBe("claude-opus-5-6");
 
-    await vi.waitFor(() => expect(state.stored[key].modelOverride).toBe("claude-opus-5-5"));
+    await vi.waitFor(() => expect(state.stored[key].modelOverride).toBe("claude-opus-5-6"));
     expect(state.updates).toBe(1);
 
     // Opened again: the stored row already names the successor, so nothing more is written.
     const reopened = await resolveChatActivitySnapshot(key, context());
-    expect(reopened.modelOverride).toBe("claude-opus-5-5");
+    expect(reopened.modelOverride).toBe("claude-opus-5-6");
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(state.updates).toBe(1);
   });
@@ -119,7 +119,7 @@ describe("opening a chat brings its pin up to date", () => {
     });
 
     const opened = await resolveChatActivitySnapshot(key, context());
-    expect(opened.modelOverride).toBe("claude-opus-5-5");
+    expect(opened.modelOverride).toBe("claude-opus-5-6");
     // The operator picks another model before the store's locked update runs.
     state.stored[key] = pinned("openai-codex", "gpt-6-sol");
     release();
@@ -146,8 +146,8 @@ describe("opening a chat brings its pin up to date", () => {
 
   it("reports a current pin, and an unpinned chat, as stored and writes nothing", async () => {
     const key = "agent:main:aa:current-pin";
-    state.stored[key] = pinned("anthropic", "claude-opus-5-5");
-    expect((await resolveChatActivitySnapshot(key, context())).modelOverride).toBe("claude-opus-5-5");
+    state.stored[key] = pinned("anthropic", "claude-opus-5-6");
+    expect((await resolveChatActivitySnapshot(key, context())).modelOverride).toBe("claude-opus-5-6");
     state.stored["agent:main:aa:unpinned"] = {
       sessionId: "s",
       updatedAt: 1,
@@ -164,11 +164,11 @@ describe("opening a chat brings its pin up to date", () => {
     state.stored[key] = legacy as SessionEntry;
 
     const opened = await resolveChatActivitySnapshot(key, context());
-    expect(opened.modelOverride).toBe("claude-opus-5-5");
+    expect(opened.modelOverride).toBe("claude-opus-5-6");
 
     await vi.waitFor(() => {
       expect(state.stored[key].playerOneSessionVersion).toBe(1);
-      expect(state.stored[key].modelOverride).toBe("claude-opus-5-5");
+      expect(state.stored[key].modelOverride).toBe("claude-opus-5-6");
     });
     // Two point updates, one per fact, each over what the other left.
     expect(state.updates).toBe(2);
@@ -241,11 +241,11 @@ describe("opening a chat brings its pin up to date", () => {
         });
         const key = "agent:main:aa:waiting-pick";
         const told = buildUnlistedAccountFallback({
-          pinned: { provider: "anthropic", model: "claude-opus-5-5" },
+          pinned: { provider: "anthropic", model: "claude-opus-5-6" },
           route: { provider: "openai", model: "gpt-5.5" },
         });
         state.stored[key] = {
-          ...pinned("anthropic", "claude-opus-5-5"),
+          ...pinned("anthropic", "claude-opus-5-6"),
           authProfileOverride: picked,
           authProfileOverrideSource: "user",
           temporaryFallback: told,
@@ -254,7 +254,7 @@ describe("opening a chat brings its pin up to date", () => {
         const opened = await resolveChatActivitySnapshot(key, context());
         expect(opened).toMatchObject({
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-5-5",
+          modelOverride: "claude-opus-5-6",
           temporaryFallback: told,
         });
         expect(opened).not.toHaveProperty("repinNotice");

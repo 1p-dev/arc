@@ -40,6 +40,7 @@ import {
 } from "../agents/tools/policy/take-on-card-restart.js";
 import { runtimeNoticeOriginForSession } from "../agents/turn-origin.js";
 import { getAppCredentialStore } from "../apps/app-credential.js";
+import { migrateDashboardBoardPageAtStartup } from "../apps/placements.js";
 import { isArcConfigPath } from "../arc-live/pretend.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
 import {
@@ -50,10 +51,14 @@ import {
 import { isMinimalTestGateway, isVitestRun } from "../canon/test-gateway-mode.js";
 import type { CanvasHostServer } from "../canvas-host/server.js";
 import {
+  noteOperatorInboxRowHeld,
+  noteOperatorInboxRowSettled,
+  noteOperatorInboxRowWaiting,
   observeOperatorReplyAssistantOutput,
   observeOperatorReplyRunProgress,
+  syncOperatorReplyTurnDispatch,
 } from "../channels/operator/conversation-state.js";
-import { noteOperatorBodyCardUpdated } from "../channels/operator/registry.js";
+import { noteOperatorBodyCardUpdated, reconcileHeldInboxRepliesOnBoot } from "../channels/operator/registry.js";
 import {
   installOperatorChatBridge,
   isSameAgentSessionKey,
@@ -653,6 +658,14 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // a caller there may have swallowed it.
   getPlayerOneDb();
 
+  // One-time non-destructive Dashboard upgrade: prepend the Board tab on customized
+  // Dashboard pages at startup (never inside readAppPages).
+  try {
+    migrateDashboardBoardPageAtStartup();
+  } catch (error) {
+    log.warn(`dashboard board page migration skipped: ${String(error)}`);
+  }
+
   // Recompute degraded-boot state fresh for this boot (covers in-process restarts).
   clearStartupDegraded();
 
@@ -813,6 +826,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       await writeConfigFile(migrated, {
         ...initialConfigRead.writeOptions,
         unsetPaths: [...(initialConfigRead.writeOptions.unsetPaths ?? []), ...unsetPaths],
+        writerLabel: "gateway/legacy-config-migration",
       });
       if (changes.length > 0) {
         log.info(`gateway: migrated legacy config entries:\n${changes.map((entry) => `- ${entry}`).join("\n")}`);
@@ -866,7 +880,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   const autoEnable = applyPluginAutoEnable({ config: configSnapshot.config, env: process.env });
   if (autoEnable.changes.length > 0) {
     try {
-      await writeConfigFile(autoEnable.config);
+      await writeConfigFile(autoEnable.config, { writerLabel: "gateway/plugin-auto-enable" });
       configSnapshot = await readConfigFileSnapshot();
       assertValidGatewayStartupConfigSnapshot(configSnapshot);
       log.info(`gateway: auto-enabled plugins:\n${autoEnable.changes.map((entry) => `- ${entry}`).join("\n")}`);
@@ -1121,7 +1135,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // non-loopback installs that upgraded to v2026.2.26+ without required origins.
   cfgAtStart = await maybeSeedControlUiAllowedOriginsAtStartup({
     config: cfgAtStart,
-    writeConfig: writeConfigFile,
+    writeConfig: async (nextCfg) =>
+      await writeConfigFile(nextCfg, { writerLabel: "gateway/startup-control-ui-origins" }),
     log,
   });
   // Keep the source snapshot that matches cfgAtStart. Later startup work can
@@ -1233,6 +1248,18 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         }),
         runComposerCommand: createComposerCommandRunner({ loadGatewayModelCatalog }),
         refreshInboxThread: refreshInboxReplyThread,
+        onInboxRowHeld: (_item, info) => {
+          noteOperatorInboxRowHeld(info);
+        },
+        onInboxRowWaiting: (_item, info) => {
+          noteOperatorInboxRowWaiting(info);
+        },
+        onInboxRowSettled: (_item, info) => {
+          noteOperatorInboxRowSettled(info);
+        },
+        onInboxReplyDispatching: (_item, info) => {
+          syncOperatorReplyTurnDispatch(info);
+        },
         streamGate: getAcpSessionManager().createSessionInputStreamGate(),
       });
   const connectionService = minimalTestGateway
@@ -2642,6 +2669,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       return sessionInputService.deliver(params);
     },
     readRunDispatchId: (deliveryId) => sessionInputService?.readRunDispatchIdForGateway(deliveryId),
+    listHeldReplies: (options) => sessionInputService?.listHeldInboxItems(options) ?? [],
+    retryHeldReply: (retryParams) => sessionInputService?.retryHeldInboxItem(retryParams) ?? { retried: false },
+    discardHeldReply: async (discardParams) =>
+      sessionInputService ? await sessionInputService.discardHeldInboxItem(discardParams) : { discarded: false },
+    settleHeldRepliesForEntry: async (settleParams) =>
+      sessionInputService ? await sessionInputService.settleHeldInboxItemsForEntry(settleParams) : 0,
     loadGatewayModelCatalog,
     emitSessionsChanged: (sessionKey) => {
       const connIds = sessionEventSubscribers.getAll();
@@ -2678,6 +2711,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     resolveReplySession: inboxReplyBridge.resolveReplySession,
     inspectReplyTarget: inboxReplyBridge.inspectReplyTarget,
     readThreadTurn: inboxReplyBridge.readThreadTurn,
+    listHeldReplies: inboxReplyBridge.listHeldReplies,
+    retryHeldReply: inboxReplyBridge.retryHeldReply,
+    discardHeldReply: inboxReplyBridge.discardHeldReply,
+    settleHeldRepliesForEntry: inboxReplyBridge.settleHeldRepliesForEntry,
     getBodyCard: inboxReplyBridge.getBodyCard,
     recordCardResponse: inboxReplyBridge.recordCardResponse,
     chatTitle: (sessionKey) => {
@@ -3001,6 +3038,13 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     if (restartRecovery.found > 0) {
       logSessionInput.info(
         `gateway restart recovery: found=${restartRecovery.found} queued=${restartRecovery.queued} alreadyOwned=${restartRecovery.alreadyOwned} suppressed=${restartRecovery.suppressed} failed=${restartRecovery.failed}`,
+      );
+    }
+    try {
+      reconcileHeldInboxRepliesOnBoot();
+    } catch (error: unknown) {
+      logSessionInput.warn(
+        `inbox held reply boot reconciliation failed: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
     sessionInputService.start();

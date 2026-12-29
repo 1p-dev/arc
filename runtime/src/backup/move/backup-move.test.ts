@@ -22,6 +22,8 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { scaleTestTimeout } from "../../../test/helpers/timeout-scale.js";
+import { setProcessPlayerOneAuthServiceForTest } from "../../gateway/player-one-auth-process.js";
+import type { PlayerOneAuthService } from "../../gateway/player-one-auth-service.js";
 import type { SharedInstanceTransfer } from "../../instance-transfer-host/consumers.js";
 import { composeInstanceTransferPorts } from "../../instance-transfer-host/dispatch.js";
 import { createInstanceTransfer, LIMITS, type InstanceTransferPorts } from "../../instance-transfer/index.js";
@@ -934,16 +936,31 @@ describe("pulling", () => {
     const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
     const { importId } = await next.move.puller.start({ code, reauth }, null);
     cleanups.push(() => resetBackupMoveForTests());
+    setProcessPlayerOneAuthServiceForTest({
+      getUserByDeviceId: (deviceId: string) =>
+        deviceId === "admin-browser"
+          ? { id: "admin-1", username: "admin", role: "admin", createdAt: "2026-01-01T00:00:00.000Z", isSeedUser: true }
+          : null,
+    } as unknown as PlayerOneAuthService);
+    cleanups.push(() => setProcessPlayerOneAuthServiceForTest(undefined));
     const handlers = new Map<
       string,
-      (ctx: { params?: Record<string, unknown>; respond: () => void }) => Promise<void>
+      (ctx: {
+        params?: Record<string, unknown>;
+        respond: () => void;
+        client?: Record<string, unknown>;
+      }) => Promise<void>
     >();
     registerBackupGatewayMethods(
       { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
       { platformVersion: "test" },
     );
     const respond = vi.fn();
-    await handlers.get("backup.import.cancel")!({ params: { importId }, respond });
+    await handlers.get("backup.import.cancel")!({
+      params: { importId },
+      respond,
+      client: { connect: { scopes: ["operator.admin"], device: { id: "admin-browser" } } },
+    });
     expect(respond).toHaveBeenCalledWith(true, { ok: true });
     expect(getImport(importId)?.status).toBe("cancelled");
     expect(getPull(importId)).toMatchObject({ state: "failed", signingKey: "", claim: "" });

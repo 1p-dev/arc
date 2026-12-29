@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { onUiPrefsUpdated } from "../../ui-prefs/events.js";
+import { updateUiPref } from "../../ui-prefs/store.js";
 import { uiPrefsHandlers } from "./ui-prefs.js";
 
 let directory = "";
@@ -81,6 +82,19 @@ describe("UI preferences gateway handlers", () => {
       expect(result.error?.message).toContain("apps.pages");
     }
     expect(await call("ui.prefs.get")).toMatchObject({ ok: true, payload: { prefs: {} } });
+  });
+
+  it("refuses the apps.rail key, which only the rail's own methods write, and leaves what is stored as it was", async () => {
+    updateUiPref("apps.rail", () => ({ v: 1, entries: [{ kind: "builtin", ref: "inbox", addedBy: "person" }] }));
+    const before = await call("ui.prefs.get");
+    for (const key of ["apps.rail", " apps.rail "]) {
+      for (const value of [{ v: 1, entries: [] }, null]) {
+        const result = await call("ui.prefs.set", { prefs: { density: "compact", [key]: value } });
+        expect(result.ok).toBe(false);
+        expect(result.error?.message).toContain("apps.rail");
+      }
+    }
+    expect(await call("ui.prefs.get")).toEqual(before);
   });
 
   it("carries the UI source through the preference update event", async () => {

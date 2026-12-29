@@ -17,6 +17,7 @@ import {
   type ConversationTodoEditItem,
   type ConversationTodoItem,
   type ConversationTodoState,
+  isOpenTodo,
   normaliseConversationTodoItems,
   parseConversationTodoState,
   renderConversationTodosMarkdown,
@@ -70,12 +71,70 @@ type TodoSessionEntry = {
 
 export type TodoSessionStore = {
   get(storePath: string, sessionKey: string): TodoSessionEntry | undefined;
+  getManyFields?(
+    targets: ReadonlyArray<{ storePath: string; sessionKey: string }>,
+    fields: readonly ("todos" | "todoLists")[],
+  ): Map<string, { todos?: unknown; todoLists?: unknown }>;
   update(
     storePath: string,
     sessionKey: string,
     update: (entry: TodoSessionEntry) => Promise<Partial<TodoSessionEntry> | null>,
   ): Promise<TodoSessionEntry | null>;
 };
+
+/** Compact progress summary of a conversation's active to-do list (counts only for hidden lists). */
+export type SessionTodoSummary = {
+  done: number;
+  total: number;
+  failed: number;
+  currentText?: string;
+  currentStatus?: "in_progress" | "pending";
+  hidden: boolean;
+  updatedAt: number | null;
+};
+
+type CandidateList = { hidden: boolean; updatedAt: number | null; items: ConversationTodoItem[]; order: number };
+
+/** Picks the most recently updated list with an open step; returns counts only when hidden, or undefined if none. */
+export function summariseSessionTodos(
+  raw: { todos?: unknown; todoLists?: unknown } | undefined,
+): SessionTodoSummary | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  const unnamed = parseConversationTodoState(raw.todos);
+  const candidates: CandidateList[] = unnamed.items.some(isOpenTodo)
+    ? [{ hidden: false, updatedAt: unnamed.updatedAt, items: unnamed.items, order: 0 }]
+    : [];
+  parseTodoLists(raw.todoLists).forEach((list, i) => {
+    if (list.items.some(isOpenTodo)) {
+      candidates.push({ hidden: list.hidden, updatedAt: list.updatedAt, items: list.items, order: i + 1 });
+    }
+  });
+  const chosen = candidates.toSorted(
+    (a, b) =>
+      (b.updatedAt ?? -1) - (a.updatedAt ?? -1) ||
+      Number(a.hidden) - Number(b.hidden) ||
+      (a.order === 0 || b.order === 0 ? a.order - b.order : b.order - a.order),
+  )[0];
+  if (!chosen) {
+    return undefined;
+  }
+  const base: SessionTodoSummary = {
+    done: chosen.items.filter((i) => i.status === "completed").length,
+    total: chosen.items.length,
+    failed: chosen.items.filter((i) => i.status === "failed").length,
+    hidden: chosen.hidden,
+    updatedAt: chosen.updatedAt,
+  };
+  if (chosen.hidden) {
+    return base;
+  }
+  const cur = chosen.items.find((i) => i.status === "in_progress") ?? chosen.items.find((i) => i.status === "pending");
+  return cur
+    ? { ...base, currentText: cur.text, currentStatus: cur.status === "in_progress" ? "in_progress" : "pending" }
+    : base;
+}
 
 export class TodoSessionNotFoundError extends Error {}
 
@@ -227,6 +286,28 @@ export function createTodoService(
         throw new TodoSessionNotFoundError("The current conversation is not in the session store yet.");
       }
       return nextList;
+    },
+
+    /** Summarise the active to-do list for many sessions in one store read. */
+    summaryMany(sessionKeys: readonly string[]): Record<string, SessionTodoSummary> {
+      const summaries: Record<string, SessionTodoSummary> = {};
+      if (sessionKeys.length === 0) {
+        return summaries;
+      }
+      const loaded = store.getManyFields
+        ? store.getManyFields(
+            sessionKeys.map((sessionKey) => ({ storePath: resolveStorePath(sessionKey), sessionKey })),
+            ["todos", "todoLists"],
+          )
+        : null;
+      for (const sessionKey of sessionKeys) {
+        const raw = loaded ? loaded.get(sessionKey) : store.get(resolveStorePath(sessionKey), sessionKey);
+        const summary = summariseSessionTodos(raw);
+        if (summary) {
+          summaries[sessionKey] = summary;
+        }
+      }
+      return summaries;
     },
   };
 }

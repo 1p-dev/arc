@@ -76,7 +76,7 @@ test.describe("a toast over a modal layer can be pressed", () => {
   test("another modal dialog: a toast under the Empty Trash confirm can be pressed, and the confirm stays", async ({ page }) => {
     await fakeInboxGateway(page).install();
     await page.goto("/");
-    await page.getByRole("button", { name: "Trash, 2 chats" }).click({ button: "right", timeout: 60_000 });
+    await page.getByRole("link", { name: "Trash, 2 chats" }).click({ button: "right", timeout: 60_000 });
     await page.getByRole("menuitem", { name: "Empty Trash now" }).click();
     const confirm = page.getByRole("alertdialog", { name: "Empty Trash now?" });
     await expect(confirm).toBeVisible();

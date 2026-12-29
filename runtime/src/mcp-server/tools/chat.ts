@@ -148,16 +148,35 @@ const notifyOperator = defineMcpTool({
       .describe("Required when urgency is urgent (or legacy critical): one-line reason shown to the operator."),
   },
   async run(ctx, args) {
-    const result = await ctx.call<{ notified?: boolean; channels?: string[] }>("operator.notify", {
+    const result = await ctx.call<{
+      notified?: boolean;
+      inInbox?: boolean;
+      channels?: string[];
+      mode?: string;
+      note?: string;
+    }>("operator.notify", {
       message: args.text,
       urgency: args.urgency ?? "normal",
       ...(args.reason ? { reason: args.reason } : {}),
     });
     const channels = Array.isArray(result.channels) ? result.channels : [];
+    const text =
+      channels.length > 0
+        ? `Notified the operator on ${channels.join(", ")}.`
+        : typeof result.note === "string" && result.note.trim()
+          ? result.note.trim()
+          : result.inInbox === true
+            ? "Recorded in the operator's Inbox. No alert channel was pinged."
+            : "No channel took the notification.";
     return {
-      text:
-        channels.length > 0 ? `Notified the operator on ${channels.join(", ")}.` : "No channel took the notification.",
-      structured: { notified: result.notified === true, channels },
+      text,
+      structured: {
+        notified: result.notified === true,
+        ...(result.inInbox === true ? { inInbox: true } : {}),
+        channels,
+        ...(typeof result.mode === "string" && result.mode ? { mode: result.mode } : {}),
+        ...(typeof result.note === "string" && result.note ? { note: result.note } : {}),
+      },
     };
   },
 });

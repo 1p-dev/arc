@@ -98,8 +98,9 @@ function toolResult(id: string, content: unknown[], toolName = "read") {
   return { role: "toolResult", toolCallId: id, toolName, content, isError: false, timestamp: 1 };
 }
 
-async function sound(name: string, seconds = 60) {
-  const bytes = Buffer.from(`sound of ${name}`);
+async function sound(name: string, seconds = 60, size?: number) {
+  const label = Buffer.from(`sound of ${name}`);
+  const bytes = size && size > label.length ? Buffer.concat([label, Buffer.alloc(size - label.length)]) : label;
   const file = path.join(dir, name);
   await fs.writeFile(file, bytes);
   const reference = {
@@ -165,8 +166,9 @@ async function wrappedBodies(base: StreamFn, model: Model, context: Context, aut
 }
 
 type BodyItem = { type?: string; call_id?: string; output?: unknown };
+const inputOf = (body: string | undefined) => (JSON.parse(body ?? "{}") as { input: BodyItem[] }).input;
 const outputsOf = (body: string | undefined) =>
-  (JSON.parse(body ?? "{}") as { input: BodyItem[] }).input
+  inputOf(body)
     .filter((item) => item.type === "function_call_output")
     .map((item) => item.output);
 
@@ -285,14 +287,162 @@ describe("a chat that holds a sound read", () => {
     expect(body).toContain(clip.url);
   });
 
-  it("carries at most five minutes, newest first, and names the older ones", async () => {
-    const clips = [await sound("a.mp3", 30), await sound("b.mp3", 150), await sound("c.mp3", 150)];
+  it("keeps the earlier request byte for byte the same in at least four of five reads at the limit", async () => {
+    const initial = await Promise.all([
+      sound("init-0.mp3", 60),
+      sound("init-1.mp3", 60),
+      sound("init-2.mp3", 60),
+      sound("init-3.mp3", 60),
+      sound("init-4.mp3", 60),
+    ]);
+    const history: unknown[] = initial.flatMap((clip, index) => read(`init_${index}|fc_init_${index}`, clip.block));
+    const [firstBody] = await wrappedBodies(streamCodex as unknown as StreamFn, signInModel, chat(...history));
+    expect(initial.map((clip) => firstBody?.includes(clip.url))).toEqual([true, true, true, true, true]);
+    let previousInput = inputOf(firstBody);
+
+    let unchangedPrefixes = 0;
+    for (let step = 0; step < 5; step += 1) {
+      const clip = await sound(`short-${step}.mp3`, 20);
+      history.push(...read(`short_${step}|fc_short_${step}`, clip.block));
+      const [body] = await wrappedBodies(streamCodex as unknown as StreamFn, signInModel, chat(...history));
+      expect(body).toContain(clip.url);
+      const nextInput = inputOf(body);
+      if (JSON.stringify(nextInput.slice(0, previousInput.length)) === JSON.stringify(previousInput)) {
+        unchangedPrefixes += 1;
+      }
+      previousInput = nextInput;
+    }
+    expect(unchangedPrefixes).toBeGreaterThanOrEqual(4);
+  });
+
+  it("carries up to five minutes, and trims older reads down to about half once over the limit", async () => {
+    const a = await sound("a.mp3", 30);
+    const b = await sound("b.mp3", 150);
+    const c = await sound("c.mp3", 150);
+    const [atLimit] = await wrappedBodies(
+      streamCodex as unknown as StreamFn,
+      signInModel,
+      chat(...read("p0|fc_p0", b.block), ...read("p1|fc_p1", c.block)),
+    );
+    expect([b, c].map((clip) => atLimit?.includes(clip.url))).toEqual([true, true]);
+
+    resetPlayedSoundFailuresForTest();
+    const clips = [a, b, c];
     const context = chat(...clips.flatMap((clip, index) => read(`c${index}|fc_${index}`, clip.block)));
     const [body] = await wrappedBodies(streamCodex as unknown as StreamFn, signInModel, context);
-    expect(clips.map((clip) => body?.includes(clip.url))).toEqual([false, true, true]);
-    const [oldest] = outputsOf(body);
+    expect(clips.map((clip) => body?.includes(clip.url))).toEqual([false, false, true]);
+    const [oldest, middle] = outputsOf(body);
     expect(oldest).toContain("Audio file [audio/mpeg]: a.mp3");
     expect(oldest).toContain("Read it again to hear it.");
+    expect(middle).toContain("Audio file [audio/mpeg]: b.mp3");
+    expect(middle).toContain("Read it again to hear it.");
+  });
+
+  it("trims down to about half of the byte limit too, keeping later reads on the same prefix", async () => {
+    const mib = 1024 * 1024;
+    const a = await sound("a.wav", 10, 11 * mib);
+    const b = await sound("b.wav", 10, 11 * mib);
+    const c = await sound("c.wav", 10, 11 * mib);
+    const d = await sound("d.wav", 10, 1 * mib);
+
+    const history: unknown[] = [...read("b0|fc_b0", a.block), ...read("b1|fc_b1", b.block)];
+    const [first] = await wrappedBodies(streamCodex as unknown as StreamFn, signInModel, chat(...history));
+    expect([a, b].map((clip) => first?.includes(clip.url))).toEqual([true, true]);
+
+    history.push(...read("b2|fc_b2", c.block));
+    const [trimmed] = await wrappedBodies(streamCodex as unknown as StreamFn, signInModel, chat(...history));
+    expect([a, b, c].map((clip) => trimmed?.includes(clip.url))).toEqual([false, false, true]);
+    const trimmedInput = inputOf(trimmed);
+
+    history.push(...read("b3|fc_b3", d.block));
+    const [after] = await wrappedBodies(streamCodex as unknown as StreamFn, signInModel, chat(...history));
+    expect([a, b, c, d].map((clip) => after?.includes(clip.url))).toEqual([false, false, true, true]);
+    expect(JSON.stringify(inputOf(after).slice(0, trimmedInput.length))).toBe(JSON.stringify(trimmedInput));
+  });
+
+  it("remembers dropped older reads so they never return, while reading the file again plays it", async () => {
+    const a = await sound("a.mp3", 100);
+    const b = await sound("b.mp3", 100);
+    const c = await sound("c.mp3", 100);
+    const d = await sound("d.mp3", 30);
+    const e = await sound("e.mp3", 30);
+
+    const history: unknown[] = [
+      ...read("c0|fc_0", a.block),
+      ...read("c1|fc_1", b.block),
+      ...read("c2|fc_2", c.block),
+      ...read("c3|fc_3", d.block),
+    ];
+    const bodies: string[] = [];
+    let failOnce = true;
+    const base: StreamFn = (model, context, options) =>
+      (streamCodex as unknown as StreamFn)(model, context, {
+        ...options,
+        apiKey: fakeToken,
+        onPayload: async (payload, payloadModel) => {
+          await options?.onPayload?.(payload, payloadModel);
+          bodies.push(JSON.stringify(payload));
+          if (failOnce) {
+            failOnce = false;
+            throw new Error("audio_too_large");
+          }
+          throw new Error("insufficient_quota: stopped by the test");
+        },
+      });
+    const wrapped = wrapStreamFnPlayedSound(base, { sessionId: "s1" });
+    await drain(wrapped, signInModel, chat(...history));
+    expect([a, b, c, d].map((clip) => bodies[0]?.includes(clip.url))).toEqual([false, false, true, true]);
+    expect([a, b, c, d].map((clip) => bodies[1]?.includes(clip.url))).toEqual([false, false, false, false]);
+    expect(outputsOf(bodies[1])[0]).toContain("Read it again to hear it.");
+    expect(outputsOf(bodies[1])[2]).toContain("You are not hearing this file, and must not say that you did.");
+
+    history.push(...read("c4|fc_4", e.block));
+    await drain(wrapped, signInModel, chat(...history));
+    expect([a, b, c, d, e].map((clip) => bodies[2]?.includes(clip.url))).toEqual([false, false, false, false, true]);
+    expect(outputsOf(bodies[2])[0]).toContain("Read it again to hear it.");
+
+    const trimmedInput = inputOf(bodies[2]);
+    history.push(...read("c5|fc_5", a.block));
+    await drain(wrapped, signInModel, chat(...history));
+    const finalOutputs = outputsOf(bodies[3]);
+    expect(finalOutputs[0]).toContain("Read it again to hear it.");
+    expect(JSON.stringify(finalOutputs[5])).toContain(a.url);
+    expect(JSON.stringify(inputOf(bodies[3]).slice(0, trimmedInput.length))).toBe(JSON.stringify(trimmedInput));
+  });
+
+  it("still plays a large clip or parallel batch over half the limit while trimming older sounds", async () => {
+    const old1 = await sound("old1.mp3", 80);
+    const old2 = await sound("old2.mp3", 80);
+    const big = await sound("big.mp3", 250);
+    const [singleBody] = await wrappedBodies(
+      streamCodex as unknown as StreamFn,
+      signInModel,
+      chat(...read("c0|fc_0", old1.block), ...read("c1|fc_1", old2.block), ...read("c2|fc_2", big.block)),
+    );
+    expect([old1, old2, big].map((clip) => singleBody?.includes(clip.url))).toEqual([false, false, true]);
+
+    resetPlayedSoundFailuresForTest();
+    const par1 = await sound("par1.mp3", 120);
+    const par2 = await sound("par2.mp3", 120);
+    const parallelCall: AssistantMessage = {
+      ...toolCall("p1|fc_p1"),
+      content: [
+        { type: "toolCall", id: "p1|fc_p1", name: "read", arguments: { path: "par1.mp3" } },
+        { type: "toolCall", id: "p2|fc_p2", name: "read", arguments: { path: "par2.mp3" } },
+      ],
+    };
+    const [batchBody] = await wrappedBodies(
+      streamCodex as unknown as StreamFn,
+      signInModel,
+      chat(
+        ...read("c0|fc_0", old1.block),
+        ...read("c1|fc_1", old2.block),
+        parallelCall,
+        toolResult("p1|fc_p1", [par1.block]),
+        toolResult("p2|fc_p2", [par2.block]),
+      ),
+    );
+    expect([old1, old2, par1, par2].map((clip) => batchBody?.includes(clip.url))).toEqual([false, false, true, true]);
   });
 
   it("sends only what the read opened: not a changed file, a link put in its place, or a gone one", async () => {

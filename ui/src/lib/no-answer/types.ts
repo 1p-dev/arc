@@ -56,6 +56,12 @@ export type NoAnswerCause = {
   /** Why the pool has no account for chat, where it is not simply empty. */
   poolState?: "chat_off" | "gone";
   removedAt?: number;
+  /** Epoch ms when the router stated a busy trial's reset time; used only alongside `untilGiven`. */
+  resetAt?: number;
+  /** True only when the provider/router really stated `resetAt` (never Arc's own fallback pause). */
+  untilGiven?: boolean;
+  /** True only when the viewer is the owner who may connect their own AI under Accounts. */
+  canConnectOwnAi?: boolean;
 };
 
 export type NoAnswerChoice = "use" | "paid" | "again";

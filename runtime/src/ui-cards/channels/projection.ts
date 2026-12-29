@@ -1,6 +1,7 @@
 import {
   chartPointText,
   CHOICE_COMPONENT_NAMES,
+  childrenOnlyControls,
   RATING_DEFAULT_SCALE,
   readChart,
   readChoiceReveal,
@@ -576,7 +577,8 @@ function choiceTemplateLines(
 /**
  * A choice that draws each option from a row template child (`children: { componentId, path }` over a list as
  * long as its options): one line per option, that row's words joined (what a row folds away, its Disclosure,
- * stays the web card's), its title when the row says nothing. Undefined for a choice with no row child.
+ * stays the web card's), its title when the row says nothing. A row child of only links and buttons names no
+ * option, so its words follow the option's title, as the web card draws it. Undefined for a choice with no row child.
  */
 function choiceSlotLines(
   walk: Walk,
@@ -585,9 +587,11 @@ function choiceSlotLines(
   scope: Scope,
   depth: number,
 ): string[] | undefined {
-  return choiceTemplateLines(walk, component.children, options, scope, depth, true)?.map(
-    (line, index) => line || options[index].label,
-  );
+  const under = childrenOnlyControls(component.children, (id) => walk.byId.get(id));
+  return choiceTemplateLines(walk, component.children, options, scope, depth, true)?.map((line, index) => {
+    const { label, detail = "" } = options[index];
+    return under ? joinParts([label, detail, line]) : line || label;
+  });
 }
 
 function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope: Scope, depth: number): string[] {

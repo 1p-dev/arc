@@ -122,7 +122,7 @@ gateway.request = (async (method: string, request?: Record<string, unknown>): Pr
       type: "res",
       id: method,
       ok: true,
-      payload: { sessions: CLEAN_CHATS.filter((c) => !c.isPinned), nextCursor: null, folderStats: [], folderPages: [] },
+      payload: { sessions: CLEAN_CHATS.filter((c) => c.isPinned === (request?.pinnedOnly === true)), nextCursor: null, folderStats: [], folderPages: [] },
     } as ResponseFrame;
   }
   if (method === "session_index.list") {

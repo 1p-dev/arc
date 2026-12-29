@@ -464,10 +464,6 @@ describe("an account that stands", () => {
       },
     ],
     [
-      "it is behind a router and the chat stays on its model",
-      () => (answers["onboard.status"] = { providers: [studio({ via: ROUTER })] }),
-    ],
-    [
       "only another account has an issue",
       () => (answers["providers.health"] = { issues: [{ profileId: "anthropic:other", source: "oauth_refresh" }] }),
     ],
@@ -519,6 +515,427 @@ describe("the model the next message goes to", () => {
   it("isn't settled while the runtime says the chat runs another provider's than the one that answered", async () => {
     await openPicker(vi.fn(), { ...readAs, readAs: { ...readAs, running: GPT } });
     await waitFor(() => expect(payer()?.querySelector("dd")?.textContent).toBe("Work Pool, this project's pool"));
+  });
+
+  it("still names the account when useStartedHarnessChat cleared display running before a reply, while the runtime answered running", async () => {
+    mocks.agents = [ORDINARY];
+    const { running: _cleared, ...withoutDisplayRunning } = readAs;
+    await openPicker(vi.fn(), { ...withoutDisplayRunning, readAs: { ...readAs, agentDefault: CLAUDE } });
+    await waitFor(() => expect(payer()).toHaveTextContent("Studio (Claude Max 20x)"));
+    cleanup();
+    // Still fails closed when the agent default belongs to another provider.
+    await openPicker(vi.fn(), { ...withoutDisplayRunning, readAs: { ...readAs, agentDefault: GPT } });
+    await waitFor(() => expect(payer()?.querySelector("dd")?.textContent).toBe("Work Pool, this project's pool"));
+  });
+
+  it("doesn't name a router account until models.running is known too, and names it once models.running matches", async () => {
+    mocks.agents = [ORDINARY];
+    answers["onboard.status"] = { providers: [studio({ via: ROUTER })] };
+    const { running: _cleared, ...withoutDisplayRunning } = readAs;
+    // With models.running cleared before a reply, the router's servedModels may lack the model (protocol-proxy-account-walk.ts:368).
+    await openPicker(vi.fn(), { ...withoutDisplayRunning, readAs: { ...readAs, agentDefault: CLAUDE } });
+    await waitFor(() => expect(payer()?.querySelector("dd")?.textContent).toBe("Work Pool, this project's pool"));
+    cleanup();
+    // Once models.running is present and every candidate model matches it, the router account is named.
+    await openPicker(vi.fn(), { ...readAs, readAs: { ...readAs, agentDefault: CLAUDE } });
+    await waitFor(() => expect(payer()).toHaveTextContent("Studio (Claude Max 20x)"));
+    cleanup();
+    // If models.running is present but another same-provider model may run next, the router account isn't named.
+    const SONNET = "anthropic/claude-sonnet-5-6";
+    await openPicker(vi.fn(), { ...readAs, readAs: { ...readAs, agentDefault: SONNET } });
+    await waitFor(() => expect(payer()?.querySelector("dd")?.textContent).toBe("Work Pool, this project's pool"));
+  });
+
+  it("doesn't name a router account in a harness agent's own chat before a model-named reply (no models.readAs)", async () => {
+    answers["onboard.status"] = { providers: [studio({ via: ROUTER })] };
+    // Before any model-named reply, useStartedHarnessChat.ts:192 returns raw runtime models without readAs, whose
+    // running is only what the runtime expects (not a reply the router already served).
+    await openPicker(vi.fn(), readAs);
+    await waitFor(() => expect(payer()?.querySelector("dd")?.textContent).toBe("Work Pool, this project's pool"));
+    cleanup();
+    // Same when useChatPayer asks agent.harness.models directly (no readAs).
+    await openPicker();
+    await waitFor(() => expect(payer()?.querySelector("dd")?.textContent).toBe("Work Pool, this project's pool"));
+    cleanup();
+    // Once a model-named reply has arrived (models.readAs is set) and matches nextModels, the router account is named.
+    await openPicker(vi.fn(), { ...readAs, readAs });
+    await waitFor(() => expect(payer()).toHaveTextContent("Studio (Claude Max 20x)"));
+    cleanup();
+    // A direct non-router account is still named without readAs.
+    answers["onboard.status"] = { providers: [studio()] };
+    await openPicker(vi.fn(), readAs);
+    await waitFor(() => expect(payer()).toHaveTextContent("Studio (Claude Max 20x)"));
+  });
+});
+
+describe("a pay-per-use key when the pool also holds a plan (planFor)", () => {
+  const POOL_ALONE = "Work Pool, this project's pool";
+  const apiKey = (over: Record<string, unknown> = {}) => ({
+    id: "anthropic:billing-key",
+    provider: "anthropic",
+    source: "profile",
+    type: "api_key",
+    accountKind: "api",
+    customName: "Anthropic API",
+    ...over,
+  });
+  const includedPlan = (over: Record<string, unknown> = {}) => ({
+    id: "anthropic:included",
+    provider: "anthropic",
+    source: "profile",
+    type: "api_key",
+    accountKind: "included",
+    customName: "Included Plan",
+    ...over,
+  });
+
+  beforeEach(() => {
+    row.providerAccount = { profileId: "anthropic:billing-key", source: "harness-pin" };
+    answers["pools.list"] = poolsWith({ accountOrder: ["anthropic:studio", "anthropic:billing-key"] });
+    answers["onboard.status"] = { providers: [studio(), apiKey()] };
+  });
+
+  it.each<[string, () => void]>([
+    ["a subscription plan stands in the pool (default spread placement)", () => {}],
+    [
+      "a subscription plan sits after the key in default spread placement",
+      () => (answers["pools.list"] = poolsWith({ accountOrder: ["anthropic:billing-key", "anthropic:studio"] })),
+    ],
+    [
+      "a subscription plan sits ahead of the key in fill placement",
+      () =>
+        (answers["pools.list"] = poolsWith({
+          placement: "fill",
+          accountOrder: ["anthropic:studio", "anthropic:billing-key"],
+        })),
+    ],
+    [
+      "an included plan stands in the pool",
+      () => {
+        answers["pools.list"] = poolsWith({ accountOrder: ["anthropic:included", "anthropic:billing-key"] });
+        answers["onboard.status"] = { providers: [includedPlan(), apiKey()] };
+      },
+    ],
+    [
+      "the plan is switched off only for agents (operator's own chat can still return to it)",
+      () =>
+        (answers["onboard.status"] = {
+          providers: [studio({ uses: { arc: { allowed: true, default: "on" }, agents: { allowed: false, default: "on" } } }), apiKey()],
+        }),
+    ],
+    [
+      "the plan only has a model-scoped cooldown for a different model",
+      () =>
+        (answers["cooldowns.list"] = {
+          cooldowns: [
+            {
+              profileId: "anthropic:studio",
+              provider: "anthropic",
+              label: "Studio",
+              until: Date.now() + 60_000,
+              reason: "limit",
+              scope: "model",
+              models: ["claude-sonnet-5-6"],
+            },
+          ],
+        }),
+    ],
+  ])("doesn't name the key when %s", async (_name, change) => {
+    change();
+    await openPicker();
+    await waitFor(() => expect(payer()?.querySelector("dd")?.textContent).toBe(POOL_ALONE));
+  });
+
+  it.each<[string, () => void]>([
+    [
+      "the plan rests at an account-wide limit",
+      () =>
+        (answers["cooldowns.list"] = {
+          cooldowns: [{ profileId: "anthropic:studio", until: Date.now() + 60_000, reason: "limit", scope: "account" }],
+        }),
+    ],
+    [
+      "the plan rests on a model-scoped cooldown covering the chat's model",
+      () =>
+        (answers["cooldowns.list"] = {
+          cooldowns: [
+            {
+              profileId: "anthropic:studio",
+              provider: "anthropic",
+              label: "Studio",
+              until: Date.now() + 60_000,
+              reason: "limit",
+              scope: "model",
+              models: ["claude-opus-5-6"],
+            },
+          ],
+        }),
+    ],
+    [
+      "the plan has a dead sign-in",
+      () =>
+        (answers["providers.health"] = {
+          issues: [{ profileId: "anthropic:studio", provider: "anthropic", source: "oauth_refresh", reason: "auth_permanent" }],
+        }),
+    ],
+    [
+      "the plan is disabled by the operator",
+      () => (answers["onboard.status"] = { providers: [studio({ disabled: { until: null, setAt: 1 } }), apiKey()] }),
+    ],
+    [
+      "the plan is switched off in Arc",
+      () =>
+        (answers["onboard.status"] = {
+          providers: [studio({ uses: { arc: { allowed: false, default: "on" } } }), apiKey()],
+        }),
+    ],
+    [
+      "the plan is kept only for explicit picks (not routable)",
+      () => (answers["onboard.status"] = { providers: [studio({ routable: false }), apiKey()] }),
+    ],
+    [
+      "the pool uses fill placement with the key ahead of the plan",
+      () =>
+        (answers["pools.list"] = poolsWith({
+          placement: "fill",
+          accountOrder: ["anthropic:billing-key", "anthropic:studio"],
+        })),
+    ],
+    [
+      "the provider does not rotate accounts (noAccountRotation)",
+      () =>
+        (answers["onboard.status"] = {
+          providers: [studio(), apiKey({ catalogueAccount: { noAccountRotation: true } })],
+        }),
+    ],
+    [
+      "the pool holds only pay-per-use keys (no plan)",
+      () => {
+        const secondKey = apiKey({ id: "anthropic:backup-key", customName: "Backup Key" });
+        answers["pools.list"] = poolsWith({ accountOrder: ["anthropic:backup-key", "anthropic:billing-key"] });
+        answers["onboard.status"] = { providers: [secondKey, apiKey()] };
+      },
+    ],
+    [
+      "the plan belongs to a different provider",
+      () => {
+        const otherPlan = studio({ id: "openai:plus", provider: "openai", customName: "OpenAI Plus" });
+        answers["pools.list"] = poolsWith({ accountOrder: ["openai:plus", "anthropic:billing-key"] });
+        answers["onboard.status"] = { providers: [otherPlan, apiKey()] };
+      },
+    ],
+  ])("still names the key when %s", async (_name, change) => {
+    change();
+    await openPicker();
+    await waitFor(() => expect(payer()).toHaveTextContent("Anthropic API · Work Pool, this project's pool"));
+  });
+});
+
+describe("a model billed differently from its account (ownerBilling)", () => {
+  const POOL_ALONE = "Work Pool, this project's pool";
+  const AT = "2026-12-25T00:00:00Z";
+  const override = (mode: "pay_per_use" | "flat_rate" | "free") => ({ mode, by: "operator", at: AT });
+  const apiKey = (over: Record<string, unknown> = {}) => ({
+    id: "anthropic:billing-key",
+    provider: "anthropic",
+    source: "profile",
+    type: "api_key",
+    accountKind: "api",
+    customName: "Anthropic API",
+    ...over,
+  });
+
+  it("names only the pool when the account that would be named has a per-model ownerBilling override for nextModels", async () => {
+    answers["onboard.status"] = {
+      providers: [
+        studio({
+          ownerBilling: { configurable: true, default: override("flat_rate"), models: { "claude-opus-5-6": override("pay_per_use") } },
+        }),
+      ],
+    };
+    await openPicker();
+    await waitFor(() => expect(payer()?.querySelector("dd")?.textContent).toBe(POOL_ALONE));
+    cleanup();
+    // Same for an api key whose model override matches case-insensitively.
+    row.providerAccount = { profileId: "anthropic:billing-key", source: "harness-pin" };
+    answers["pools.list"] = poolsWith({ accountOrder: ["anthropic:billing-key"] });
+    answers["onboard.status"] = {
+      providers: [
+        apiKey({
+          ownerBilling: { configurable: true, models: { "Claude-Opus-5-6": override("flat_rate") } },
+        }),
+      ],
+    };
+    await openPicker();
+    await waitFor(() => expect(payer()?.querySelector("dd")?.textContent).toBe(POOL_ALONE));
+  });
+
+  it("names only the pool when a pay-per-use key shares a pool with another api account that overrides nextModels", async () => {
+    const otherApi = apiKey({
+      id: "anthropic:custom",
+      customName: "Custom Gateway",
+      ownerBilling: { configurable: true, models: { "claude-opus-5-6": override("flat_rate") } },
+    });
+    row.providerAccount = { profileId: "anthropic:billing-key", source: "harness-pin" };
+    answers["pools.list"] = poolsWith({ accountOrder: ["anthropic:custom", "anthropic:billing-key"] });
+    answers["onboard.status"] = { providers: [otherApi, apiKey()] };
+    await openPicker();
+    await waitFor(() => expect(payer()?.querySelector("dd")?.textContent).toBe(POOL_ALONE));
+  });
+
+  it("still names the account when ownerBilling has only a connection default or overrides only other models", async () => {
+    answers["onboard.status"] = {
+      providers: [
+        studio({
+          ownerBilling: {
+            configurable: true,
+            default: override("flat_rate"),
+            models: { "claude-sonnet-5-6": override("pay_per_use") },
+          },
+        }),
+      ],
+    };
+    await openPicker();
+    await waitFor(() => expect(payer()).toHaveTextContent("Studio (Claude Max 20x) · Work Pool, this project's pool"));
+    cleanup();
+    // Another api account whose per-model override is only for a different model does not hide the key.
+    const otherApi = apiKey({
+      id: "anthropic:custom",
+      customName: "Custom Gateway",
+      ownerBilling: { configurable: true, models: { "claude-sonnet-5-6": override("flat_rate") } },
+    });
+    row.providerAccount = { profileId: "anthropic:billing-key", source: "harness-pin" };
+    answers["pools.list"] = poolsWith({ accountOrder: ["anthropic:custom", "anthropic:billing-key"] });
+    answers["onboard.status"] = { providers: [otherApi, apiKey()] };
+    await openPicker();
+    await waitFor(() => expect(payer()).toHaveTextContent("Anthropic API · Work Pool, this project's pool"));
+    cleanup();
+    // Another api account with a matching override that rests at a limit (or sits behind in fill) still lets the key be named.
+    const restingOther = apiKey({
+      id: "anthropic:custom",
+      customName: "Custom Gateway",
+      ownerBilling: { configurable: true, models: { "claude-opus-5-6": override("flat_rate") } },
+    });
+    answers["onboard.status"] = { providers: [restingOther, apiKey()] };
+    answers["cooldowns.list"] = {
+      cooldowns: [{ profileId: "anthropic:custom", until: Date.now() + 60_000, reason: "limit", scope: "account" }],
+    };
+    await openPicker();
+    await waitFor(() => expect(payer()).toHaveTextContent("Anthropic API · Work Pool, this project's pool"));
+    cleanup();
+    answers["cooldowns.list"] = { cooldowns: [] };
+    answers["pools.list"] = poolsWith({
+      placement: "fill",
+      accountOrder: ["anthropic:billing-key", "anthropic:custom"],
+    });
+    await openPicker();
+    await waitFor(() => expect(payer()).toHaveTextContent("Anthropic API · Work Pool, this project's pool"));
+  });
+});
+
+describe("a routing entry that names an account (model@account)", () => {
+  const POOL_ALONE = "Work Pool, this project's pool";
+  const OPUS = "anthropic/claude-opus-5-6";
+  const SONNET = "anthropic/claude-sonnet-5-6";
+  const workAcct = (over: Record<string, unknown> = {}) =>
+    studio({ id: "anthropic:work", customName: "Work", ...over });
+  const apiKey = (over: Record<string, unknown> = {}) => ({
+    id: "anthropic:billing-key",
+    provider: "anthropic",
+    source: "profile",
+    type: "api_key",
+    accountKind: "api",
+    customName: "Anthropic API",
+    ...over,
+  });
+
+  it("doesn't name another account on the chat's row when the entry names a different account, even while the entry's account rests", async () => {
+    answers["pools.list"] = poolsWith({ accountOrder: ["anthropic:work", "anthropic:studio"] });
+    answers["onboard.status"] = { providers: [workAcct(), studio()] };
+    answers["agent.harness.models"] = {
+      agentId: "robin",
+      harness: "claude",
+      models: [OPUS],
+      source: "arc",
+      running: OPUS,
+      entryAccounts: { [OPUS]: "anthropic:work" },
+    };
+    await openPicker();
+    await waitFor(() => expect(payer()?.querySelector("dd")?.textContent).toBe(POOL_ALONE));
+    cleanup();
+    // Even while anthropic:work rests at a limit, the stand-in is memory-only (sticky.ts:52) and lost on restart.
+    answers["cooldowns.list"] = {
+      cooldowns: [{ profileId: "anthropic:work", until: Date.now() + 60_000, reason: "limit", scope: "account" }],
+    };
+    await openPicker();
+    await waitFor(() => expect(payer()?.querySelector("dd")?.textContent).toBe(POOL_ALONE));
+  });
+
+  it("still names the account when the chat's row matches the routing entry's named account", async () => {
+    answers["agent.harness.models"] = {
+      agentId: "robin",
+      harness: "claude",
+      models: [OPUS],
+      source: "arc",
+      running: OPUS,
+      entryAccounts: { [OPUS]: "anthropic:studio" },
+    };
+    await openPicker();
+    await waitFor(() => expect(payer()).toHaveTextContent("Studio (Claude Max 20x) · Work Pool, this project's pool"));
+  });
+
+  it("keeps naming a pay-per-use key when the routing entry explicitly names that key (pool.ts:739 skips planFor)", async () => {
+    row.providerAccount = { profileId: "anthropic:billing-key", source: "harness-pin" };
+    answers["pools.list"] = poolsWith({ accountOrder: ["anthropic:studio", "anthropic:billing-key"] });
+    answers["onboard.status"] = { providers: [studio(), apiKey()] };
+    answers["agent.harness.models"] = {
+      agentId: "robin",
+      harness: "claude",
+      models: [OPUS],
+      source: "arc",
+      running: OPUS,
+      entryAccounts: { [OPUS]: "anthropic:billing-key" },
+    };
+    await openPicker();
+    await waitFor(() => expect(payer()).toHaveTextContent("Anthropic API · Work Pool, this project's pool"));
+  });
+
+  it("doesn't name the chat's row when a picked next model's routing entry names another account", async () => {
+    mocks.picked = SONNET;
+    answers["agent.harness.models"] = {
+      agentId: "robin",
+      harness: "claude",
+      models: [OPUS, SONNET],
+      source: "arc",
+      running: OPUS,
+      entryAccounts: { [SONNET]: "anthropic:work" },
+    };
+    await openPicker();
+    await waitFor(() => expect(payer()?.querySelector("dd")?.textContent).toBe(POOL_ALONE));
+  });
+
+  it("doesn't name an account when agent.harness.models reports source unreadable (entryAccounts unreadable)", async () => {
+    answers["agent.harness.models"] = {
+      agentId: "robin",
+      harness: "claude",
+      models: [],
+      source: "unreadable",
+      running: OPUS,
+    };
+    await openPicker();
+    await waitFor(() => expect(payer()?.querySelector("dd")?.textContent).toBe(POOL_ALONE));
+    cleanup();
+    // Same when the agent's own list was readable (source: "agent") but the route could not be read.
+    answers["agent.harness.models"] = {
+      agentId: "robin",
+      harness: "claude",
+      models: [OPUS],
+      source: "agent",
+      running: OPUS,
+      routeUnreadable: true,
+    };
+    await openPicker();
+    await waitFor(() => expect(payer()?.querySelector("dd")?.textContent).toBe(POOL_ALONE));
   });
 });
 

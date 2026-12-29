@@ -1064,9 +1064,9 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     },
   },
   // Synthetic: an OpenAI-compatible host for open-weight models, billed per
-  // token or covered by a Subscription Pack. Its models are the curated
+  // token or covered by a subscription. Its models are the curated
   // catalogue's synthetic rows (curated:true keeps the live /models scan off),
-  // and the card asks whether the account is on a pack (the catalogue's
+  // and the card asks whether the account is on a plan (the catalogue's
   // account.accountPlan). The API key shows only once signed in
   // (https://dev.synthetic.new/docs/api/getting-started, "Log in to see your API key").
   synthetic: {
@@ -1079,7 +1079,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     envVars: ["SYNTHETIC_API_KEY"],
     card: {
       auth: "api_key",
-      description: "Open-weight models, billed per token or covered by a Subscription Pack",
+      description: "Open-weight models, billed per token or covered by a subscription",
       keyPlaceholder: "Synthetic API key",
       keyHelp: {
         url: "https://dev.synthetic.new/docs/api/getting-started",

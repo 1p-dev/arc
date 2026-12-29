@@ -26,6 +26,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
+import { notePersonActivity } from "../../infra/person-activity.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   armVoiceSessionPreparationLease,
@@ -493,6 +494,8 @@ export async function resolveTelephonyTurn(params: {
   let meta = readTelephonyCallMetadata(session);
   const utterance = request.utterance;
   if (utterance) {
+    // A caller speaking on the line, the operator or anyone else: a person using the install.
+    notePersonActivity();
     // Intercept armed PIN attempts and scrub any PIN digit/word runs from EVERY
     // caller utterance before `buildCallerTurn` and before idempotency hashing,
     // so the raw PIN never reaches the model, transcript, logs, or hashes.

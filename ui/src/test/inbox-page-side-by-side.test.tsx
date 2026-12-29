@@ -1,15 +1,16 @@
 /** @vitest-environment jsdom */
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * The Inbox page side by side (Frank, 17 Dec 2026, on the 12:58 mockups): on a wide page the list stays on the left
- * and the open entry is drawn beside it; with nothing open the right side counts what waits and offers Open the
+ * The Inbox page side by side: on a wide page the list stays on the left, in
+ * the page frame's list place where there is a frame, and the open entry is drawn beside it; with nothing open the right side counts what waits and offers Open the
  * oldest, and nothing opens by itself. A narrow page and a phone stay list-then-entry with Back, and the panel stays
  * one column.
  */
-const view = vi.hoisted(() => ({ phone: false, width: 1440 }));
+const view = vi.hoisted(() => ({ phone: false, width: 1440, modes: [] as { id: string; name: string }[] }));
+const DESK_ACTIVE = vi.hoisted(() => ({ modeId: "desk", modeName: "Desk" }));
 
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => ({ id: "gateway", request: vi.fn(async () => ({ ok: true })) }),
@@ -29,7 +30,7 @@ vi.mock("@/gateway/jobsApi", async (importOriginal) => ({
 }));
 vi.mock("@/gateway/notificationsApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/notificationsApi")>()),
-  useActiveContactMode: () => ({ active: null, modes: [], refresh: vi.fn(async () => undefined) }),
+  useActiveContactMode: () => ({ active: view.modes.length > 0 ? DESK_ACTIVE : null, modes: view.modes, refresh: vi.fn(async () => undefined) }),
 }));
 vi.mock("@/components/sharing/useChatShares", () => ({
   useShareJoinRequests: () => ({ loaded: true, requests: [] }),
@@ -64,16 +65,22 @@ vi.mock("@/components/inbox-unified/InboxEntryView", () => ({
 }));
 
 import OperatorInbox from "@/components/OperatorInbox";
+import { RAIL_STRIP_PX } from "@/components/app-rail/app-rail-measures";
 import { InboxSourcesProvider } from "@/components/inbox-unified/InboxSources";
+import { ShellListProvider } from "@/components/shell/shell-list";
+import { SidebarFrame } from "@/components/sidebar/SidebarFrame";
+import { SIDEBAR_HIDDEN_STORAGE_KEY, SidebarCollapseProvider, useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import {
+  INBOX_FRAME_LIST_PX,
   INBOX_SPLIT_LIST_PX,
   INBOX_SPLIT_MIN_PX,
   InboxPanelHost,
 } from "@/components/inbox-unified/InboxSurfaces";
 import { oldestAsk, pickOneSummary } from "@/components/inbox-unified/inbox-items";
 import { resetInboxPanelForTests } from "@/lib/inbox/inbox-open";
+import { showSidebarLayout } from "@/lib/sidebar-layout";
 import InboxRoute from "@/pages/Inbox";
-import { resetFakeInboxList, setInboxEntries } from "./helpers/inbox-fake-list";
+import { resetFakeInboxList, setInboxEntries, setInboxOthers } from "./helpers/inbox-fake-list";
 
 const created = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 // As `operator.inboxList` sends a waiting entry (`toRequest` plus the list's `conversationState`).
@@ -131,7 +138,46 @@ function App({ path }: { path: string }) {
   );
 }
 
+/** The page frame as the app has it on the desktop: the app rail, the chat list in its place, and the page beside them. */
+function Frame({ compact = false }: { compact?: boolean }) {
+  const { hidden, overrideHidden, setPeeking, requestHide, requestShow } = useSidebarCollapse();
+  return (
+    <>
+      <SidebarFrame rail={compact ? undefined : { width: RAIL_STRIP_PX.desktop, content: null }} hidden={hidden || overrideHidden} onClickCapture={() => {}}>
+        <p data-testid="chat-list">chats</p>
+      </SidebarFrame>
+      <button type="button" onClick={() => setPeeking(true)}>float it</button>
+      {/* What the side chat does to the frame (SiteAssistSidebarFloat). */}
+      <button type="button" onClick={() => requestHide()}>open the side chat</button>
+      <button type="button" onClick={() => requestShow()}>close the side chat</button>
+    </>
+  );
+}
+
+function FramedApp({ path, compact = false }: { path: string; compact?: boolean }) {
+  return (
+    <MemoryRouter initialEntries={["/before", path]} initialIndex={1}>
+      <SidebarCollapseProvider>
+        <ShellListProvider>
+          <InboxSourcesProvider>
+            <Frame compact={compact} />
+            <Where />
+            <Routes>
+              <Route path="/inbox" element={<InboxRoute />} />
+              <Route path="/inbox/:segment" element={<InboxRoute />} />
+              <Route path="*" element={<p>Another page</p>} />
+            </Routes>
+          </InboxSourcesProvider>
+        </ShellListProvider>
+      </SidebarCollapseProvider>
+    </MemoryRouter>
+  );
+}
+
 const where = () => screen.getByTestId("where").textContent;
+const aside = () => document.querySelector<HTMLElement>("aside[data-sidebar-navigation-scope]")!;
+const listPane = () => document.querySelector<HTMLElement>("[data-inbox-list-pane]");
+const LIST_PX = 500;
 const entry = () => screen.queryByTestId("entry");
 const row = (id: string, root: ParentNode = document) => root.querySelector<HTMLElement>(`[data-inbox-row="entry:${id}"] button`);
 const press = (el: Element) => act(() => void fireEvent.click(el));
@@ -141,20 +187,25 @@ const page = () => document.querySelector<HTMLElement>("[data-inbox-page]");
 const rectDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, "getBoundingClientRect");
 
 beforeEach(() => {
+  showSidebarLayout("ribbon");
   view.phone = false;
   view.width = 1440;
+  view.modes = [];
+  localStorage.clear();
   resetFakeInboxList();
   resetInboxPanelForTests();
   setInboxEntries(ASKS);
   Element.prototype.scrollIntoView = vi.fn();
-  // jsdom lays nothing out: the page's own box is as wide as the test says.
+  // jsdom lays nothing out: the page and the list beside it are together as wide as the test says.
   Element.prototype.getBoundingClientRect = function (this: Element) {
-    const width = this.hasAttribute("data-inbox-page") ? view.width : 0;
+    const list = document.querySelector("aside[data-sidebar-state='pinned'] [data-shell-page-list]") ? LIST_PX : 0;
+    const width = this.hasAttribute("data-inbox-page") ? view.width - list : this === aside() ? list : 0;
     return { width, height: 0, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 0, toJSON: () => ({}) } as DOMRect;
   };
 });
 
 afterEach(() => {
+  showSidebarLayout("ribbon");
   if (rectDescriptor) Object.defineProperty(Element.prototype, "getBoundingClientRect", rectDescriptor);
 });
 
@@ -168,23 +219,70 @@ describe("the Inbox page side by side", () => {
     expect(where()).toBe("/inbox");
   });
 
-  it("uses the shared PageShell header band and padding in both side-by-side and single forms", () => {
-    const splitRender = render(<App path="/inbox" />);
+  it("has the tabs and the controls at the head of its list, and no title row over the two", () => {
+    const { container } = render(<App path="/inbox" />);
     expect(page()).toHaveAttribute("data-inbox-page", "split");
-    const splitSticky = splitRender.container.querySelector("[data-page-shell-sticky-header]");
-    const splitHeaderBox = screen.getByRole("heading", { name: "Inbox" }).closest(".py-10");
-    expect(splitSticky).not.toBeNull();
-    expect(splitHeaderBox).toHaveClass("px-[var(--page-gutter)]", "py-10", "pb-0");
-    expect(splitHeaderBox).not.toHaveClass("pt-2");
-    splitRender.unmount();
+    expect(within(listPane()!).getByRole("button", { name: "History" })).toBeInTheDocument();
+    expect(within(listPane()!).getByRole("switch", { name: "Sound" })).toBeInTheDocument();
+    expect(container.querySelector("[data-page-shell-sticky-header]")).toBeNull();
+    expect(screen.queryByText("What needs you, and what happened.")).toBeNull();
+    // The page still has its name for a screen reader.
+    expect(screen.getByRole("heading", { level: 1, name: "Inbox" })).toHaveClass("sr-only");
+  });
 
+  it("shows Desk, Away and Sleep with both Inbox and History tabs and moves Sound into the mode menu when Away exists", async () => {
+    view.modes = [
+      { id: "desk", name: "Desk" },
+      { id: "away", name: "Away" },
+      { id: "sleep", name: "Sleep" },
+    ];
+    render(<App path="/inbox" />);
+    const pane = listPane()!;
+    const always = pane.querySelector<HTMLElement>("[data-tab-header-persistent-actions]")!;
+    expect(within(always).getAllByRole("radio").map((el) => el.textContent?.trim())).toEqual(["Desk", "Away", "Sleep"]);
+    expect(within(pane).getByRole("button", { name: "Inbox" })).toBeInTheDocument();
+    expect(within(pane).getByRole("button", { name: "History" })).toBeInTheDocument();
+    expect(within(pane).queryByRole("switch", { name: "Sound" })).toBeNull();
+
+    const openMenu = () => act(() => void fireEvent.keyDown(screen.getByRole("button", { name: "Sound and more modes" }), { key: "Enter" }));
+    openMenu();
+    const initial = (await screen.findByRole("menuitemcheckbox", { name: "Sound" })).getAttribute("aria-checked");
+    press(screen.getByRole("menuitemcheckbox", { name: "Sound" }));
+    openMenu();
+    const toggled = (await screen.findByRole("menuitemcheckbox", { name: "Sound" })).getAttribute("aria-checked");
+    expect(toggled).not.toBe(initial);
+    press(screen.getByRole("menuitemcheckbox", { name: "Sound" }));
+    openMenu();
+    expect((await screen.findByRole("menuitemcheckbox", { name: "Sound" })).getAttribute("aria-checked")).toBe(initial);
+  });
+
+  it("always shows Desk and Sleep at the head of its list; with a third tab the sound goes into the menu beside them", async () => {
+    view.modes = [{ id: "desk", name: "Desk" }, { id: "sleep", name: "Sleep" }];
+    const always = () => listPane()!.querySelector<HTMLElement>("[data-tab-header-persistent-actions]")!;
+    const two = render(<App path="/inbox" />);
+    expect(within(always()).getByRole("radio", { name: "Desk" })).toBeInTheDocument();
+    expect(within(always()).getByRole("radio", { name: "Sleep" })).toBeInTheDocument();
+    expect(within(listPane()!).getByRole("switch", { name: "Sound" })).toBeInTheDocument();
+    two.unmount();
+
+    setInboxOthers([ask("theirs", "Can the stall be ready by nine?", 60)]);
+    render(<App path="/inbox" />);
+    expect(within(always()).getByRole("radio", { name: "Sleep" })).toBeInTheDocument();
+    expect(within(listPane()!).queryByRole("switch", { name: "Sound" })).toBeNull();
+    const openMenu = () => act(() => void fireEvent.keyDown(screen.getByRole("button", { name: "Sound and more modes" }), { key: "Enter" }));
+    openMenu();
+    const before = (await screen.findByRole("menuitemcheckbox", { name: "Sound" })).getAttribute("aria-checked");
+    press(screen.getByRole("menuitemcheckbox", { name: "Sound" }));
+    openMenu();
+    expect((await screen.findByRole("menuitemcheckbox", { name: "Sound" })).getAttribute("aria-checked")).not.toBe(before);
+  });
+
+  it("keeps the pages' shared header band and title row as a single column", () => {
     view.width = 1000;
-    const singleRender = render(<App path="/inbox" />);
+    const { container } = render(<App path="/inbox" />);
     expect(page()).toHaveAttribute("data-inbox-page", "single");
-    const singleSticky = singleRender.container.querySelector("[data-page-shell-sticky-header]");
-    const singleHeaderBox = screen.getByRole("heading", { name: "Inbox" }).closest(".py-10");
-    expect(singleSticky).not.toBeNull();
-    expect(singleHeaderBox).toHaveClass("px-[var(--page-gutter)]", "py-10", "pb-0");
+    expect(container.querySelector("[data-page-shell-sticky-header]")).not.toBeNull();
+    expect(screen.getByRole("heading", { name: "Inbox" }).closest(".py-10")).toHaveClass("px-[var(--page-gutter)]", "py-10", "pb-0");
   });
 
   it("counts an entry the agent revised in place, as Needs you does (Roll 159: \"1 new reply\" beside Needs you 2)", async () => {
@@ -354,5 +452,140 @@ describe("the pick-one counts", () => {
     expect(oldestAsk([item("w", "working", 1), item("a2", "ask", 5), item("a1", "ask", 3)])?.id).toBe("a1");
     expect(oldestAsk([item("w2", "working", 4), item("w1", "working", 2)])?.id).toBe("w1");
     expect(oldestAsk([])).toBeNull();
+  });
+});
+
+describe("the Inbox page in the page frame", () => {
+  it("puts its list in the frame's list place and leaves the page to the entry", async () => {
+    render(<FramedApp path="/inbox" />);
+    expect(page()).toHaveAttribute("data-inbox-page", "split");
+    expect(aside().contains(listPane())).toBe(true);
+    expect(page()!.contains(listPane())).toBe(false);
+    expect(aside()).toHaveAttribute("data-sidebar-state", "pinned");
+    // The share is of the room right of the rail, though the place counts from under it.
+    expect(INBOX_FRAME_LIST_PX).toBe(`clamp(400px, calc((100% - ${RAIL_STRIP_PX.desktop}px) * 0.36), 560px)`);
+    expect(screen.getByTestId("chat-list").closest("[data-shell-chat-list]")).toHaveClass("hidden");
+
+    press(row("newer", aside())!);
+    await waitFor(() => expect(entry()).not.toBeNull());
+    expect(page()!.contains(entry())).toBe(true);
+    expect(row("newer", aside())).toHaveAttribute("aria-current", "true");
+  });
+
+  it("stays side by side though the page alone is narrower than the limit once the list stands beside it", () => {
+    view.width = INBOX_SPLIT_MIN_PX;
+    render(<FramedApp path="/inbox" />);
+    expect(page()!.getBoundingClientRect().width).toBeLessThan(INBOX_SPLIT_MIN_PX);
+    expect(page()).toHaveAttribute("data-inbox-page", "split");
+  });
+
+  it("hides the list from the one icon, and the entry stays as it is", async () => {
+    render(<FramedApp path="/inbox/newer" />);
+    await waitFor(() => expect(entry()).not.toBeNull());
+    const shown = entry();
+    press(screen.getByRole("button", { name: "Hide sidebar" }));
+    expect(aside()).toHaveAttribute("data-sidebar-state", "hidden");
+    expect(page()).toHaveAttribute("data-inbox-page", "split");
+    expect(entry()).toBe(shown);
+    expect(screen.queryByRole("button", { name: "Back to the Inbox" })).toBeNull();
+  });
+
+  it("pins a floating list with a press on a row, which opens as well", async () => {
+    localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, "1");
+    render(<FramedApp path="/inbox" />);
+    press(screen.getByRole("button", { name: "float it" }));
+    expect(aside()).toHaveAttribute("data-sidebar-state", "peek");
+    press(row("older", aside())!);
+    expect(aside()).toHaveAttribute("data-sidebar-state", "pinned");
+    await waitFor(() => expect(entry()?.dataset.entryId).toBe("older"));
+    expect(where()).toBe("/inbox/older");
+  });
+
+  it("keeps its list beside the entry while the side chat is open, in the page, at the row it was left at", async () => {
+    render(<FramedApp path="/inbox/newer" />);
+    await waitFor(() => expect(entry()).not.toBeNull());
+    const shown = entry();
+    const scroller = () => document.querySelector<HTMLElement>("[data-inbox-list-scroller]")!;
+    scroller().scrollTop = 120;
+    fireEvent.scroll(scroller());
+
+    press(screen.getByRole("button", { name: "open the side chat" }));
+    expect(aside()).toHaveAttribute("data-sidebar-state", "hidden");
+    expect(page()).toHaveAttribute("data-inbox-page", "split");
+    expect(page()!.contains(listPane())).toBe(true);
+    expect(within(listPane()!).getByRole("button", { name: "History" })).toBeInTheDocument();
+    expect(row("older", page()!)).not.toBeNull();
+    expect(scroller().scrollTop).toBe(120);
+    expect(entry()).toBe(shown);
+
+    press(screen.getByRole("button", { name: "close the side chat" }));
+    expect(aside()).toHaveAttribute("data-sidebar-state", "pinned");
+    expect(aside().contains(listPane())).toBe(true);
+    expect(document.querySelectorAll("[data-inbox-list-pane]")).toHaveLength(1);
+    expect(scroller().scrollTop).toBe(120);
+    expect(entry()).toBe(shown);
+  });
+
+  it("leaves a list the person hid hidden while the side chat is open", () => {
+    localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, "1");
+    render(<FramedApp path="/inbox" />);
+    press(screen.getByRole("button", { name: "open the side chat" }));
+    expect(aside()).toHaveAttribute("data-sidebar-state", "hidden");
+    expect(aside().contains(listPane())).toBe(true);
+    expect(page()!.contains(listPane())).toBe(false);
+  });
+
+  it("asks for no list when it is too narrow for the two: the page is the list, as it was", () => {
+    view.width = INBOX_SPLIT_MIN_PX - 1;
+    render(<FramedApp path="/inbox" />);
+    expect(page()).toHaveAttribute("data-inbox-page", "single");
+    expect(aside()).toHaveAttribute("data-sidebar-state", "hidden");
+    expect(page()!.contains(row("newer"))).toBe(true);
+    expect(document.querySelector("[data-sidebar-toggle]")).toBeDisabled();
+  });
+});
+
+describe("the Inbox page beside Compact Sidebar", () => {
+  beforeEach(() => {
+    showSidebarLayout("compact");
+  });
+
+  it("keeps Compact Sidebar intact, skips useShellList, and renders PageHeader plus an in-page split on wide screens", async () => {
+    view.width = 1280;
+    view.modes = [{ id: "desk", name: "Desk" }, { id: "away", name: "Away" }, { id: "sleep", name: "Sleep" }];
+    const { container } = render(<FramedApp path="/inbox" compact />);
+    expect(page()).toHaveAttribute("data-inbox-page", "split");
+    // Sidebar keeps the chat list mounted and visible; Inbox does not claim the frame's list slot.
+    expect(aside()).toHaveAttribute("data-sidebar-state", "pinned");
+    expect(screen.getByTestId("chat-list").closest("[data-shell-chat-list]")).toHaveClass("contents");
+    expect(aside().contains(listPane())).toBe(false);
+    expect(page()!.contains(listPane())).toBe(true);
+    expect(page()!.querySelector("[data-inbox-entry-pane]")).not.toBeNull();
+    // Visible page header, sticky tab strip, and Desk / Away / Sleep controls stay in the page.
+    expect(container.querySelector("[data-page-shell-sticky-header]")).not.toBeNull();
+    const heading = screen.getByRole("heading", { level: 1, name: "Inbox" });
+    expect(heading).not.toHaveClass("sr-only");
+    expect(screen.getByText("What needs you, and what happened.")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Desk" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Away" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Sleep" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Sound" })).toBeInTheDocument();
+    // Scroll fade uses the page background tone, not the sidebar tone.
+    expect(listPane()!.querySelector(".from-background")).not.toBeNull();
+    expect(listPane()!.querySelector(".from-sidebar")).toBeNull();
+
+    press(row("newer", page()!)!);
+    await waitFor(() => expect(entry()?.dataset.entryId).toBe("newer"));
+    expect(page()!.contains(entry())).toBe(true);
+  });
+
+  it("stacks single-column when the page area beside Compact Sidebar is below 1160px while keeping Compact Sidebar pinned", () => {
+    view.width = 960;
+    render(<FramedApp path="/inbox" compact />);
+    expect(page()).toHaveAttribute("data-inbox-page", "single");
+    expect(aside()).toHaveAttribute("data-sidebar-state", "pinned");
+    expect(document.querySelector("[data-sidebar-toggle]")).toBeEnabled();
+    expect(page()!.contains(row("newer"))).toBe(true);
+    expect(listPane()).toBeNull();
   });
 });

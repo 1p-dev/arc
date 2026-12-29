@@ -7,6 +7,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { MarkdownEditor } from "@/components/MarkdownEditor";
+import { QuietScroller } from "@/components/QuietScroller";
 import { useNotes, type NoteEntry } from "@/contexts/useNotes";
 import { cn } from "@/lib/utils";
 import "./note-editor.css";
@@ -88,7 +89,7 @@ export function NotesDrawerEditor({ note, onBack, onDelete, onTogglePin, pinned 
   );
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-1 min-h-0 flex-col">
       {/* Its right end is left to the sheet's cross (NotesDrawer). */}
       <div className="flex items-center gap-2 pl-3 pr-12 py-3 border-b border-border shrink-0">
         <button
@@ -138,7 +139,7 @@ export function NotesDrawerEditor({ note, onBack, onDelete, onTogglePin, pinned 
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <div className="flex-1 overflow-y-auto px-4 py-3 scrollbar-thin">
+      <QuietScroller frameClassName="flex-1" className="overflow-y-auto px-4 py-3">
         <MarkdownEditor
           value={note.content}
           readOnly={false}
@@ -146,7 +147,7 @@ export function NotesDrawerEditor({ note, onBack, onDelete, onTogglePin, pinned 
           placeholder="Type your note..."
           className="note-editor prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-full text-sm"
         />
-      </div>
+      </QuietScroller>
     </div>
   );
 }

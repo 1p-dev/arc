@@ -39,7 +39,7 @@ export const PAGE_ITEM_SCOPES = ["project", "site"] as const;
 export type PageItemScope = (typeof PAGE_ITEM_SCOPES)[number];
 
 /** Real main-app pages that can sit inside a configurable page as a tab (never rebuilt in a frame). */
-export const ARC_PAGE_IDS = ["dashboard"] as const;
+export const ARC_PAGE_IDS = ["board", "dashboard"] as const;
 export type ArcPageId = (typeof ARC_PAGE_IDS)[number];
 
 export type ArcPageTarget = { kind: "arc"; page: ArcPageId };

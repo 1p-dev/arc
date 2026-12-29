@@ -81,7 +81,7 @@ export function PinnedItemRow({
           </label>
         ) : null}
         {item.unreadable ? (
-          <p className="text-xs leading-[18px] text-[hsl(var(--status-warn))]">{unreadableText(item.unreadable)}</p>
+          <p className="text-xs leading-[18px] text-[hsl(var(--tone-warning-fg))]">{unreadableText(item.unreadable)}</p>
         ) : null}
       </div>
       {showSize ? (

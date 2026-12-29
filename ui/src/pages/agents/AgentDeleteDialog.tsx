@@ -53,7 +53,7 @@ export function AgentDeleteDialog({
               <li>Connected cloud storage (Google Drive, etc.)</li>
               <li>Security group assignment</li>
             </ul>
-            <p className="text-xs text-[hsl(var(--status-warn))]">
+            <p className="text-xs text-[hsl(var(--tone-warning-fg))]">
               The runtime will restart after deletion. The page will reload automatically.
             </p>
             <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
@@ -83,7 +83,7 @@ export function AgentDeleteDialog({
             <p className="text-sm text-muted-foreground">
               All data will be lost{moveFiles ? " (workspace files will be copied to the default workspace first)" : ""}. There is no way to recover this agent after deletion.
             </p>
-            <p className="text-xs text-[hsl(var(--status-warn))]">The runtime will restart after this operation completes.</p>
+            <p className="text-xs text-[hsl(var(--tone-warning-fg))]">The runtime will restart after this operation completes.</p>
             <DialogFooter>
               <Button type="button" variant="ghost" size="sm" className="h-8 text-xs" disabled={deleting} onClick={() => onStepChange(0)}>
                 Cancel

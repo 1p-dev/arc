@@ -5,7 +5,8 @@
  * account's `email`, `name`, `orgName`, `accountId`, `userId`, `accountUserId`, and identifying keys inside `details`
  * (`displayName`, `organizationUuid`, `accountId`, `userId`, `accountUserId`, `preferredUsername`, `viaRef`, `email`),
  * a derived router account's `routerAccount.label` / `routerAccount.ref` and `via.ref`, a computer sign-in's
- * `machineSignIn.email`, `nodeId`, `computerName` and `customName` (so its `signIn` line says "its computer"), the
+ * `machineSignIn.email`, `nodeId`, `computerName` and `customName` (so its `signIn` line says "its computer"), a
+ * keyless endpoint's `endpointLocation` (its host name or `"this machine"`), the
  * row's own `customName`, and a health issue's `label` / `accountSubject` (the account's display name). Trusted agents
  * read them as the operator does; sandboxed callers receive none of them.
  *
@@ -105,6 +106,7 @@ export function stripSandboxedAccountRow(row: Record<string, unknown>): Record<s
   }
   delete out.email;
   delete out.customName;
+  delete out.endpointLocation;
   return out;
 }
 

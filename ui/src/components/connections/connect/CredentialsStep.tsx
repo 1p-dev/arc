@@ -90,7 +90,8 @@ export function CredentialsStep({
               No saved client credentials found in Vault. Switch to &ldquo;Enter or upload client&rdquo; to add one now.
             </p>
           ) : (
-            <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-lg border p-2">
+            // The scroller cuts at the rows' edges, so a row draws its keyboard ring inside itself.
+            <div className="max-h-44 space-y-1.5 overflow-y-auto">
               {vaultPicker.items.map((item) => {
                 const selected = vaultPicker.selectedItemId === item.id;
                 return (
@@ -102,8 +103,8 @@ export function CredentialsStep({
                     onClick={() => vaultPicker.onSelectItem(item.id)}
                     className={
                       selected
-                        ? "flex w-full items-center justify-between rounded-md border border-[var(--brand)] bg-[color-mix(in_srgb,var(--brand)_8%,transparent)] px-3 py-2 text-left text-xs"
-                        : "flex w-full items-center justify-between rounded-md border border-transparent px-3 py-2 text-left text-xs hover:bg-muted/60"
+                        ? "flex w-full items-center justify-between rounded-md border border-[var(--brand)] bg-[color-mix(in_srgb,var(--brand)_8%,transparent)] px-3 py-2 text-left text-xs focus-visible:outline-offset-[-2px]"
+                        : "flex w-full items-center justify-between rounded-md border border-transparent px-3 py-2 text-left text-xs hover:bg-muted/60 focus-visible:outline-offset-[-2px]"
                     }
                   >
                     <span className="min-w-0 truncate font-medium text-foreground">{item.title}</span>

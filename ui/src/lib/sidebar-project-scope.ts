@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { noteExplicitProjectChoice } from "@/lib/chat-project-adoption";
 
 export const SIDEBAR_PROJECT_SCOPE_STORAGE_KEY = "aa:sidebarProjectScope";
 
@@ -49,6 +50,7 @@ export function readSidebarProjectScope(): SidebarProjectScopeMode {
 }
 
 export function writeSidebarProjectScope(mode: SidebarProjectScopeMode): void {
+  noteExplicitProjectChoice();
   try {
     localStorage.setItem(SIDEBAR_PROJECT_SCOPE_STORAGE_KEY, mode);
   } catch {

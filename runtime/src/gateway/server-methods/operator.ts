@@ -6,7 +6,11 @@ import {
   normalizeStoredInboxHoldSettings,
   validateInboxHoldSettingsUpdate,
 } from "../../channels/operator/held-questions.js";
-import type { InboxConversationState, InboxEntryOption } from "../../channels/operator/inbox-conversation-contract.js";
+import type {
+  InboxConversationState,
+  InboxEntryOption,
+  InboxHeldReply,
+} from "../../channels/operator/inbox-conversation-contract.js";
 import {
   classifyInboxItem,
   isInboxListPresetId,
@@ -16,10 +20,12 @@ import {
   resolveInboxPresetTagFilter,
   type InboxItemKind,
 } from "../../channels/operator/inbox-query.js";
+import { formatOperatorNotifyOutcome } from "../../channels/operator/notify-outcome.js";
 import {
   askOperator,
   cancelOperatorRequest,
   claimOperatorRequestAction,
+  discardHeldOperatorReply,
   dismissOperatorRequest,
   explainOperatorRequest,
   finaliseOperatorRequestAction,
@@ -35,6 +41,7 @@ import {
   releaseOperatorRequestAction,
   replyToOperatorRequest,
   respondToOperatorRequest,
+  retryHeldOperatorReply,
   undoDismissOperatorRequest,
   validateReplyAttachments,
   type OperatorAnswerSender,
@@ -44,7 +51,11 @@ import {
   type OperatorRequestSource,
   type Urgency,
 } from "../../channels/operator/registry.js";
-import { operatorRequestSourceChat } from "../../channels/operator/request-entries.js";
+import {
+  listHeldInboxRepliesByRequestIds,
+  listHeldInboxRepliesForRequest,
+  operatorRequestSourceChat,
+} from "../../channels/operator/request-entries.js";
 import {
   listUnverifiedOperatorChannelRows,
   readOperatorChannelConfig,
@@ -221,8 +232,9 @@ async function handleInboxList(params: {
     const nameCache = new Map<string, string | undefined>();
     // Owner callers only (gated above, as `handleInboxThread`), so a row names no more than its entry's header does.
     const agentNames = new Map<string, string>();
+    const heldByRequestId = listHeldInboxRepliesByRequestIds(result.requests.map((req) => req.id));
     const requests = result.requests.map((req) => {
-      const decorated = forTheInbox(req, agentNames);
+      const decorated = forTheInbox(req, agentNames, heldByRequestId);
       const taggedProjectId = req.tags?.find((tag) => tag.startsWith("project:"))?.slice("project:".length);
       const rowProjectId =
         decorated.projectId && decorated.projectId !== DEFAULT_PROJECT_ID
@@ -394,7 +406,8 @@ async function handleInboxThread(params: {
     if (result.request.heldUntil) {
       return respond(false, { error: "not_found" });
     }
-    const decorated = forTheInbox(result.request, new Map());
+    const heldByRequestId = new Map<string, InboxHeldReply[]>([[result.request.id, result.thread.heldReplies ?? []]]);
+    const decorated = forTheInbox(result.request, new Map(), heldByRequestId);
     const taggedProjectId = result.request.tags?.find((tag) => tag.startsWith("project:"))?.slice("project:".length);
     const installationWide = isInstallationWideSource(result.request.source);
     // An installation-wide entry names no project, as its list row does, so its action files nothing in one.
@@ -573,18 +586,45 @@ function withAgentName<T extends { source: OperatorRequestSource }>(request: T, 
   return { ...request, source: { ...source, agentName: inboxAgentName(source.agentId.trim(), names) } };
 }
 
+function earliestWaitingAttemptIso(heldReplies: readonly InboxHeldReply[]): string | undefined {
+  let earliestMs: number | undefined;
+  let earliestIso: string | undefined;
+  for (const item of heldReplies) {
+    if (item.state !== "waiting" || !item.nextAttemptAt) {
+      continue;
+    }
+    const ms = Date.parse(item.nextAttemptAt);
+    if (Number.isFinite(ms) && (earliestMs === undefined || ms < earliestMs)) {
+      earliestMs = ms;
+      earliestIso = item.nextAttemptAt;
+    }
+  }
+  return earliestIso;
+}
+
 function forTheInbox(
   request: OperatorRequest,
   names?: Map<string, string>,
+  heldByRequestId?: ReadonlyMap<string, InboxHeldReply[]>,
 ): OperatorRequest & {
   inboxKind: InboxItemKind;
   unread: boolean;
   projectId?: string;
   explainable?: true;
   conversationState?: InboxConversationState;
+  nextAttemptAt?: string;
   optionDetails?: InboxEntryOption[];
 } {
-  const conversationState = computeOperatorConversationState(request);
+  const heldReplies = heldByRequestId
+    ? (heldByRequestId.get(request.id) ?? [])
+    : listHeldInboxRepliesForRequest(request.id);
+  const hasHeldReply = heldReplies.some((entry) => entry.state === "held");
+  const nextAttemptAt = hasHeldReply ? undefined : earliestWaitingAttemptIso(heldReplies);
+  const hasWaitingReply = !hasHeldReply && heldReplies.some((entry) => entry.state === "waiting");
+  const conversationState = computeOperatorConversationState(request, Date.now(), {
+    hasHeldReply,
+    hasWaitingReply,
+  });
   const optionDetails = buildOptionDetails(request);
   return {
     ...withAgentName(withProjectId(request), names),
@@ -592,6 +632,7 @@ function forTheInbox(
     inboxKind: classifyInboxItem(request),
     ...(operatorRequestExplainable(request) ? { explainable: true as const } : {}),
     ...(conversationState ? { conversationState } : {}),
+    ...(nextAttemptAt ? { nextAttemptAt } : {}),
     ...(optionDetails ? { optionDetails } : {}),
   };
 }
@@ -866,13 +907,14 @@ export const operatorHandlers: GatewayRequestHandlers = {
     }
     try {
       const result = await undoDismissOperatorRequest({ requestId });
+      const heldByRequestId = result.request ? listHeldInboxRepliesByRequestIds([result.request.id]) : undefined;
       respond(
         result.ok,
         result.ok && result.request
-          ? { ok: true, request: forTheInbox(result.request) }
+          ? { ok: true, request: forTheInbox(result.request, new Map(), heldByRequestId) }
           : {
               ...result,
-              ...(result.request ? { request: forTheInbox(result.request) } : {}),
+              ...(result.request ? { request: forTheInbox(result.request, new Map(), heldByRequestId) } : {}),
             },
       );
     } catch (e: unknown) {
@@ -968,6 +1010,107 @@ export const operatorHandlers: GatewayRequestHandlers = {
     } catch (e: unknown) {
       respond(false, {
         error: "reply_failed",
+        message: e instanceof Error ? e.message : String(e),
+      });
+    }
+  },
+
+  "operator.retryHeldReply": async ({ params: raw, respond, client }) => {
+    if (!isOperatorDismissCaller(client)) {
+      return respond(false, {
+        error: "operator_only",
+        message: "Only the operator or an Arc app may retry a held inbox reply.",
+      });
+    }
+    const params = readParams(raw);
+    const requestId = typeof params?.requestId === "string" ? params.requestId.trim() : "";
+    if (!requestId) {
+      return respond(false, { error: "missing_param", message: "requestId is required" });
+    }
+    const idempotencyKey =
+      typeof params?.idempotencyKey === "string" && params.idempotencyKey.trim()
+        ? params.idempotencyKey.trim().slice(0, 256)
+        : undefined;
+    const deliveryId =
+      typeof params?.deliveryId === "string" && params.deliveryId.trim()
+        ? params.deliveryId.trim().slice(0, 128)
+        : undefined;
+    try {
+      const result = await retryHeldOperatorReply({
+        requestId,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+        ...(deliveryId ? { deliveryId } : {}),
+      });
+      const heldByRequestId = result.request ? listHeldInboxRepliesByRequestIds([result.request.id]) : undefined;
+      respond(
+        result.ok,
+        result.ok
+          ? {
+              ok: true,
+              requestId: result.requestId,
+              deliveryId: result.deliveryId,
+              idempotencyKey: result.idempotencyKey,
+              runId: result.runId,
+              request: forTheInbox(result.request, new Map(), heldByRequestId),
+            }
+          : {
+              ...result,
+              ...(result.request ? { request: forTheInbox(result.request, new Map(), heldByRequestId) } : {}),
+            },
+      );
+    } catch (e: unknown) {
+      respond(false, {
+        error: "retry_held_reply_failed",
+        message: e instanceof Error ? e.message : String(e),
+      });
+    }
+  },
+
+  "operator.discardHeldReply": async ({ params: raw, respond, client }) => {
+    if (!isOperatorDismissCaller(client)) {
+      return respond(false, {
+        error: "operator_only",
+        message: "Only the operator or an Arc app may discard a held inbox reply.",
+      });
+    }
+    const params = readParams(raw);
+    const requestId = typeof params?.requestId === "string" ? params.requestId.trim() : "";
+    if (!requestId) {
+      return respond(false, { error: "missing_param", message: "requestId is required" });
+    }
+    const idempotencyKey =
+      typeof params?.idempotencyKey === "string" && params.idempotencyKey.trim()
+        ? params.idempotencyKey.trim().slice(0, 256)
+        : undefined;
+    const deliveryId =
+      typeof params?.deliveryId === "string" && params.deliveryId.trim()
+        ? params.deliveryId.trim().slice(0, 128)
+        : undefined;
+    try {
+      const result = await discardHeldOperatorReply({
+        requestId,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+        ...(deliveryId ? { deliveryId } : {}),
+      });
+      const heldByRequestId = result.request ? listHeldInboxRepliesByRequestIds([result.request.id]) : undefined;
+      respond(
+        result.ok,
+        result.ok
+          ? {
+              ok: true,
+              requestId: result.requestId,
+              deliveryId: result.deliveryId,
+              idempotencyKey: result.idempotencyKey,
+              request: forTheInbox(result.request, new Map(), heldByRequestId),
+            }
+          : {
+              ...result,
+              ...(result.request ? { request: forTheInbox(result.request, new Map(), heldByRequestId) } : {}),
+            },
+      );
+    } catch (e: unknown) {
+      respond(false, {
+        error: "discard_held_reply_failed",
         message: e instanceof Error ? e.message : String(e),
       });
     }
@@ -1136,8 +1279,9 @@ export const operatorHandlers: GatewayRequestHandlers = {
           ...(before ? { before } : {}),
           includeCounts: params?.includeCounts === true,
         });
+        const heldByRequestId = listHeldInboxRepliesByRequestIds(result.requests.map((request) => request.id));
         return respond(true, {
-          requests: result.requests.map((request) => forTheInbox(request)),
+          requests: result.requests.map((request) => forTheInbox(request, undefined, heldByRequestId)),
           hasMore: result.hasMore,
           nextCursor: result.nextCursor,
           ...(result.counts ? { counts: result.counts } : {}),
@@ -1147,7 +1291,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
         resolveInboxPresetTagFilter(params?.preset),
         parsedTagFilter.filter,
       );
-      const requests = listOperatorRequests({
+      const rawRequests = listOperatorRequests({
         status: params?.status,
         limit: typeof params?.limit === "number" ? params.limit : undefined,
         ...(after ? { after } : {}),
@@ -1156,7 +1300,9 @@ export const operatorHandlers: GatewayRequestHandlers = {
         // The notices the bell still shows (#880); they are closed rows, so no
         // status finds them.
         ...(params?.unreadNotices === true ? { unreadNotices: true } : {}),
-      }).map((request) => forTheInbox(request));
+      });
+      const heldByRequestId = listHeldInboxRepliesByRequestIds(rawRequests.map((request) => request.id));
+      const requests = rawRequests.map((request) => forTheInbox(request, undefined, heldByRequestId));
       respond(true, { requests });
     } catch (e: any) {
       respond(false, { error: "list_failed", message: e?.message ?? String(e) });
@@ -1442,17 +1588,15 @@ export const operatorHandlers: GatewayRequestHandlers = {
               displayName: identity.caller.displayName,
             }
           : { kind: "agent", agentId: "ui" };
-      const { requestId, notifiedChannels, failedChannels } = await notifyOperator({
+      const result = await notifyOperator({
         message,
         source,
         urgency,
         ...(reasonCheck.reason ? { reason: reasonCheck.reason } : {}),
       });
       respond(true, {
-        requestId,
-        notified: notifiedChannels.length > 0,
-        channels: notifiedChannels,
-        failedChannels,
+        requestId: result.requestId,
+        ...formatOperatorNotifyOutcome(result, urgency),
       });
     } catch (e: unknown) {
       respond(false, {

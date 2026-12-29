@@ -112,6 +112,7 @@ export type DiscordModelPickerProviderViewParams = {
   data: ModelsProviderData;
   page?: number;
   currentModel?: string;
+  preserveAccount?: boolean;
   layout?: DiscordModelPickerLayout;
 };
 
@@ -123,6 +124,7 @@ export type DiscordModelPickerModelViewParams = {
   page?: number;
   providerPage?: number;
   currentModel?: string;
+  preserveAccount?: boolean;
   pendingModel?: string;
   pendingModelIndex?: number;
   quickModels?: string[];
@@ -214,24 +216,76 @@ function paginateItems<T>(params: { items: T[]; page: number; pageSize: number }
   };
 }
 
-function parseCurrentModelRef(raw?: string): DiscordModelPickerCurrentModelRef | null {
+const TRAILING_MODEL_BRACKET =
+  /^([\s\S]*?)(\s*\[\s*(?:(?:default|off|minimal|low|medium|high|xhigh|max|adaptive)(?:\s*,\s*harness\s*=\s*(?:auto|arc|claude|codex|kimi|opencode|copilot|antigravity))?|harness\s*=\s*(?:auto|arc|claude|codex|kimi|opencode|copilot|antigravity)(?:\s*,\s*(?:default|off|minimal|low|medium|high|xhigh|max|adaptive))?)\s*\])$/i;
+
+function stripProfileSuffix(value: string): string {
+  let cursor = value.startsWith("@") ? 1 : 0;
+  while (cursor < value.length) {
+    const at = value.indexOf("@", cursor);
+    if (at <= 0 || at >= value.length - 1) {
+      break;
+    }
+    if (value[at - 1] === "/") {
+      const nextSlash = value.indexOf("/", at + 1);
+      if (nextSlash > at + 1 && !value.slice(at + 1, nextSlash).includes(":")) {
+        cursor = nextSlash + 1;
+        continue;
+      }
+    }
+    if (/^\d{8}(?:@|$)/.test(value.slice(at + 1))) {
+      cursor = at + 9;
+      continue;
+    }
+    const before = value.slice(0, at).trim();
+    if (before && !before.endsWith("/")) {
+      return before;
+    }
+    break;
+  }
+  return value;
+}
+
+export function stripDiscordModelProfileSuffix(raw?: string): string {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed || !trimmed.includes("@")) {
+    return trimmed;
+  }
+  const bracketMatch = TRAILING_MODEL_BRACKET.exec(trimmed);
+  if (bracketMatch) {
+    const base = bracketMatch[1].trim();
+    const strippedBase = stripProfileSuffix(base);
+    if (strippedBase !== base) {
+      return `${strippedBase}${bracketMatch[2].trim()}`;
+    }
+  }
+  return stripProfileSuffix(trimmed);
+}
+
+function parseCurrentModelRef(raw?: string, preserveAccount = false): DiscordModelPickerCurrentModelRef | null {
   const trimmed = raw?.trim();
   const match = trimmed?.match(/^([^/]+)\/(.+)$/u);
   if (!match) {
     return null;
   }
   const provider = normalizeProviderId(match[1]);
-  // Preserve the model suffix exactly as entered after "/" so select defaults
-  // continue to mirror the stored ref for Discord interactions.
-  const model = match[2];
+  // Preserve leading model spacing as entered after "/"; omit any trailing account selector unless explicitly allowed.
+  const rawModel = match[2];
+  const model = preserveAccount
+    ? rawModel
+    : (() => {
+        const leadingWhitespace = rawModel.match(/^\s*/u)?.[0] ?? "";
+        const strippedModel = stripDiscordModelProfileSuffix(rawModel);
+        return strippedModel ? `${leadingWhitespace}${strippedModel}` : "";
+      })();
   if (!provider || !model) {
     return null;
   }
   return { provider, model };
 }
 
-function formatCurrentModelLine(currentModel?: string): string {
-  const parsed = parseCurrentModelRef(currentModel);
+function formatCurrentModelLine(currentModel?: string, preserveAccount = false): string {
+  const parsed = parseCurrentModelRef(currentModel, preserveAccount);
   if (!parsed) {
     return "Current model: default";
   }
@@ -714,7 +768,7 @@ export function renderDiscordModelPickerProvidersView(
   });
 
   const detailLines = [
-    formatCurrentModelLine(params.currentModel),
+    formatCurrentModelLine(params.currentModel, params.preserveAccount),
     `Select a provider (${page.totalItems} available).`,
   ];
   return buildRenderedShell({
@@ -756,7 +810,7 @@ export function renderDiscordModelPickerModelsView(
       layout: params.layout ?? "v2",
       title: "Model Picker",
       detailLines: [
-        formatCurrentModelLine(params.currentModel),
+        formatCurrentModelLine(params.currentModel, params.preserveAccount),
         `Provider not found: ${normalizeProviderId(params.provider)}`,
       ],
       rows,
@@ -785,7 +839,7 @@ export function renderDiscordModelPickerModelsView(
   return buildRenderedShell({
     layout: params.layout ?? "v2",
     title: "Model Picker",
-    detailLines: [formatCurrentModelLine(params.currentModel), `Default: ${defaultModel}`],
+    detailLines: [formatCurrentModelLine(params.currentModel, params.preserveAccount), `Default: ${defaultModel}`],
     preRowText: pendingLine,
     rows,
     trailingRows: [buttonRow],
@@ -798,6 +852,7 @@ export type DiscordModelPickerRecentsViewParams = {
   data: ModelsProviderData;
   quickModels: string[];
   currentModel?: string;
+  preserveAccount?: boolean;
   provider?: string;
   page?: number;
   providerPage?: number;
@@ -892,7 +947,10 @@ export function renderDiscordModelPickerRecentsView(
   return buildRenderedShell({
     layout: params.layout ?? "v2",
     title: "Recents",
-    detailLines: ["Models you've previously selected appear here.", formatCurrentModelLine(params.currentModel)],
+    detailLines: [
+      "Models you've previously selected appear here.",
+      formatCurrentModelLine(params.currentModel, params.preserveAccount),
+    ],
     preRowText: "Tap a model to switch.",
     rows,
     trailingRows: [backRow],

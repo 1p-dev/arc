@@ -55,9 +55,10 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { PermissionModeIcon, ProgramIcon } from "@/components/permissions/PermissionModeBadge";
+import { useNowAt } from "@/components/permissions/PermissionRequestCard";
 import { useCommandSeen } from "@/components/chat/useCommandSeen";
 import { TAKE_ON_TEXT_CLASS, withMutedEscapes } from "@/components/chat/takeOnText";
 import { limitResetAskTitle, readLimitResetAsk, readLimitResetAskOutcome } from "@/components/limit-resets/limit-reset-ask";
@@ -113,25 +114,6 @@ function readDecision(value: unknown): ExecApprovalDecision | undefined {
 function readModeChoice(value: unknown): PermissionModeChoice | undefined {
   return value === "custom" || isPermissionMode(value) ? value : undefined;
 }
-
-/**
- * Re-renders at each of the given instants and at no other time, and says what
- * the time is. A card can wait half an hour, and a timer a second for that long
- * would keep the whole thread rendering for nothing.
- */
-function useNowAt(instants: ReadonlyArray<number | undefined>): number {
-  const [now, setNow] = useState(() => Date.now());
-  const next = instants
-    .filter((at): at is number => at !== undefined && at > now)
-    .reduce<number | undefined>((soonest, at) => (soonest === undefined || at < soonest ? at : soonest), undefined);
-  useEffect(() => {
-    if (next === undefined) return;
-    const timer = window.setTimeout(() => setNow(Math.max(Date.now(), next)), Math.max(0, next - Date.now()));
-    return () => window.clearTimeout(timer);
-  }, [next]);
-  return now;
-}
-
 
 export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
   const gateway = useGateway();
@@ -521,12 +503,12 @@ function AnsweredLine({
   const [Icon, label, tone] = denied
     ? ([X, "No", "text-muted-foreground"] as const)
     : decision === "allow-always"
-      ? ([Check, "Always", "text-[hsl(var(--status-done))]"] as const)
+      ? ([Check, "Always", "text-[hsl(var(--tone-success-fg))]"] as const)
       : decision === "allow-once"
         ? ([Play, "Once", "text-muted-foreground"] as const)
         : failed
-          ? ([X, "Failed", "text-amber-500"] as const)
-          : ([Check, "Ran", "text-[hsl(var(--status-done))]"] as const);
+          ? ([X, "Failed", "text-[hsl(var(--tone-warning-fg))]"] as const)
+          : ([Check, "Ran", "text-[hsl(var(--tone-success-fg))]"] as const);
   return (
     <p
       role="status"

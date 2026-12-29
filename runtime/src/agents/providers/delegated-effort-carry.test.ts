@@ -54,7 +54,7 @@ const TEST_API_KEY = "sk-ant-api03-test-delegated-effort"; // secret-scan-ok: te
 function makeOnePProviderConfig(opts?: { withExplicitCanonicalRef?: boolean }): PlayerOneConfig {
   const models = [
     {
-      id: "claude-opus-5-5",
+      id: "claude-opus-5-6",
       name: "Claude Opus 5.5 (1p-provider)",
       api: "anthropic-messages" as const,
       reasoning: true,
@@ -62,7 +62,7 @@ function makeOnePProviderConfig(opts?: { withExplicitCanonicalRef?: boolean }): 
       cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
       contextWindow: 1_000_000,
       maxTokens: 128_000, // secret-scan-ok: model output token limit
-      ...(opts?.withExplicitCanonicalRef ? { canonicalRef: "anthropic/claude-opus-5-5" } : {}),
+      ...(opts?.withExplicitCanonicalRef ? { canonicalRef: "anthropic/claude-opus-5-6" } : {}),
     },
     {
       id: "claude-sonnet-5-5",
@@ -163,11 +163,11 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     );
 
     const catalog = await loadModelCatalog({ config: cfg, useCache: false });
-    const opus = catalog.find((entry) => entry.provider === "1p-provider" && entry.id === "claude-opus-5-5");
+    const opus = catalog.find((entry) => entry.provider === "1p-provider" && entry.id === "claude-opus-5-6");
     const sonnet = catalog.find((entry) => entry.provider === "1p-provider" && entry.id === "claude-sonnet-5-5");
     const haiku = catalog.find((entry) => entry.provider === "1p-provider" && entry.id === "claude-haiku-5-5");
 
-    expect(opus?.effort).toEqual(curatedEffortSpec("anthropic", "claude-opus-5-5"));
+    expect(opus?.effort).toEqual(curatedEffortSpec("anthropic", "claude-opus-5-6"));
     expect(sonnet?.effort).toEqual(curatedEffortSpec("anthropic", "claude-sonnet-5-5"));
     expect(haiku?.effort).toEqual(curatedEffortSpec("anthropic", "claude-haiku-5-5"));
 
@@ -177,18 +177,18 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     expect(opus?.billing).toBeUndefined();
 
     // models.list configuredEffort and models(action=levels) both reflect Anthropic's real defaults and notes.
-    expect(resolveThinkingDefault({ cfg, provider: "1p-provider", model: "claude-opus-5-5", catalog })).toBe("high");
+    expect(resolveThinkingDefault({ cfg, provider: "1p-provider", model: "claude-opus-5-6", catalog })).toBe("medium");
     expect(resolveThinkingDefault({ cfg, provider: "1p-provider", model: "claude-sonnet-5-5", catalog })).toBe("high");
     expect(resolveThinkingDefault({ cfg, provider: "1p-provider", model: "claude-haiku-5-5", catalog })).toBe("high");
 
     const describedOpus = describeModelLevels(
       catalog as unknown as Parameters<typeof describeModelLevels>[0],
-      "1p-provider/claude-opus-5-5",
+      "1p-provider/claude-opus-5-6",
     );
     expect(describedOpus).toMatchObject({
-      model: "1p-provider/claude-opus-5-5",
-      levels: curatedEffortSpec("anthropic", "claude-opus-5-5")?.levels,
-      catalogueDefault: "high",
+      model: "1p-provider/claude-opus-5-6",
+      levels: curatedEffortSpec("anthropic", "claude-opus-5-6")?.levels,
+      catalogueDefault: "medium",
       native: "adaptive",
       adaptive: true,
     });
@@ -201,14 +201,14 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
   it("reconciles attempt thinking, clamps off on always-think Opus/Sonnet 5.5, and allows xhigh/max", () => {
     const cfg = makeOnePProviderConfig();
 
-    const defaultOpus = resolveAttemptThinking({ cfg, provider: "1p-provider", model: "claude-opus-5-5" });
-    expect(defaultOpus.level).toBe("high");
-    expect(defaultOpus.allowed).toEqual(curatedEffortSpec("anthropic", "claude-opus-5-5")?.levels);
+    const defaultOpus = resolveAttemptThinking({ cfg, provider: "1p-provider", model: "claude-opus-5-6" });
+    expect(defaultOpus.level).toBe("medium");
+    expect(defaultOpus.allowed).toEqual(curatedEffortSpec("anthropic", "claude-opus-5-6")?.levels);
 
     const xhighOpus = resolveAttemptThinking({
       cfg,
       provider: "1p-provider",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       explicit: "xhigh",
     });
     expect(xhighOpus.level).toBe("xhigh");
@@ -227,7 +227,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     const offOpus = resolveAttemptThinking({
       cfg,
       provider: "1p-provider",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       explicit: "off",
     });
     expect(offOpus.level).toBe("low");
@@ -243,16 +243,16 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
 
     // Synced global metadata also serves callers that do not pass `cfg` (e.g. directive / slash command choices).
     syncConfiguredModelMetadata(cfg);
-    expect(listThinkingLevels("1p-provider", "claude-opus-5-5")).toEqual(
-      curatedEffortSpec("anthropic", "claude-opus-5-5")?.levels,
+    expect(listThinkingLevels("1p-provider", "claude-opus-5-6")).toEqual(
+      curatedEffortSpec("anthropic", "claude-opus-5-6")?.levels,
     );
-    expect(supportsXHighThinking("1p-provider", "claude-opus-5-5")).toBe(true);
-    expect(reconcileThinkLevel({ level: "off", provider: "1p-provider", model: "claude-opus-5-5" }).level).toBe("low");
-    expect(reconcileThinkLevel({ level: "max", provider: "1p-provider", model: "claude-opus-5-5" }).level).toBe("max");
+    expect(supportsXHighThinking("1p-provider", "claude-opus-5-6")).toBe(true);
+    expect(reconcileThinkLevel({ level: "off", provider: "1p-provider", model: "claude-opus-5-6" }).level).toBe("low");
+    expect(reconcileThinkLevel({ level: "max", provider: "1p-provider", model: "claude-opus-5-6" }).level).toBe("max");
     expect(
       resolveCompactorReasoningLevel({
         provider: "1p-provider",
-        id: "claude-opus-5-5",
+        id: "claude-opus-5-6",
         api: "anthropic-messages",
         reasoning: true,
       } as Model<Api>),
@@ -267,7 +267,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     expect(
       resolvePromptCacheLifetime({
         provider: "1p-provider",
-        modelId: "claude-opus-5-5",
+        modelId: "claude-opus-5-6",
         api: "anthropic-messages",
         requestParams: undefined,
       }),
@@ -276,7 +276,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     // Effort wrapper sends adaptive thinking + output_config.effort and clamps `off` to `low`.
     const high = captureAnthropicPayload({
       provider: "1p-provider",
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       thinkingLevel: "xhigh",
       cfg,
     });
@@ -286,7 +286,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
 
     const off = captureAnthropicPayload({
       provider: "1p-provider",
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       thinkingLevel: "off",
       cfg,
     });
@@ -323,7 +323,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
       agent,
       cfg,
       "1p-provider",
-      "claude-opus-5-5",
+      "claude-opus-5-6",
       undefined,
       "high",
       "main",
@@ -331,7 +331,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
       toolPlan,
     );
     void agent.streamFn?.(
-      { api: "anthropic-messages", provider: "1p-provider", id: "claude-opus-5-5" } as Model<"anthropic-messages">,
+      { api: "anthropic-messages", provider: "1p-provider", id: "claude-opus-5-6" } as Model<"anthropic-messages">,
       { messages: [] } as Context,
       { apiKey: TEST_API_KEY }, // secret-scan-ok: test fixture
     );
@@ -344,7 +344,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     let probePayload: Record<string, unknown> | undefined;
     const prepared = prepareModelForSimpleCompletion({
       model: {
-        id: "claude-opus-5-5",
+        id: "claude-opus-5-6",
         name: "Claude Opus 5.5 (1p-provider)",
         provider: "1p-provider",
         api: "anthropic-messages",
@@ -378,35 +378,35 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     expect(probePayload?.output_config).toEqual({ effort: "low" });
 
     // Request contract holds Anthropic's refused sampling parameters and effort ladder too.
-    const body: Record<string, unknown> = { model: "claude-opus-5-5", top_k: 40, temperature: 0.5 };
+    const body: Record<string, unknown> = { model: "claude-opus-5-6", top_k: 40, temperature: 0.5 };
     const contract = holdRequestForModel(
-      { provider: "1p-provider", id: "claude-opus-5-5", api: "anthropic-messages" },
+      { provider: "1p-provider", id: "claude-opus-5-6", api: "anthropic-messages" },
       body,
     );
     expect(contract?.adaptiveThinking).toEqual({});
-    expect(contract?.effort).toEqual(curatedEffortSpec("anthropic", "claude-opus-5-5"));
+    expect(contract?.effort).toEqual(curatedEffortSpec("anthropic", "claude-opus-5-6"));
     expect(body.temperature).toBeUndefined();
     expect(body.top_k).toBeUndefined();
   });
 
   it("carries catalogue effort levels onto cliproxy-discovered Claude rows and respects thinking: dropped", () => {
-    setDiscoveredModelMetadata("cliproxy", "claude-opus-5-5", {
-      canonicalRef: "anthropic/claude-opus-5-5",
+    setDiscoveredModelMetadata("cliproxy", "claude-opus-5-6", {
+      canonicalRef: "anthropic/claude-opus-5-6",
       mappingStatus: "catalogue-match",
       contextWindowKnown: true,
       maxTokensKnown: true,
       costUnknown: true,
     });
 
-    expect(listThinkingLevels("cliproxy", "claude-opus-5-5")).toEqual(
-      curatedEffortSpec("anthropic", "claude-opus-5-5")?.levels,
+    expect(listThinkingLevels("cliproxy", "claude-opus-5-6")).toEqual(
+      curatedEffortSpec("anthropic", "claude-opus-5-6")?.levels,
     );
-    expect(resolveThinkingDefaultForModel({ provider: "cliproxy", model: "claude-opus-5-5" })).toBe("high");
-    expect(reconcileThinkLevel({ level: "off", provider: "cliproxy", model: "claude-opus-5-5" }).level).toBe("low");
-    expect(reconcileThinkLevel({ level: "xhigh", provider: "cliproxy", model: "claude-opus-5-5" }).level).toBe("xhigh");
-    expect(describeModelLevels([], "cliproxy/claude-opus-5-5")).toMatchObject({
-      levels: curatedEffortSpec("anthropic", "claude-opus-5-5")?.levels,
-      catalogueDefault: "high",
+    expect(resolveThinkingDefaultForModel({ provider: "cliproxy", model: "claude-opus-5-6" })).toBe("medium");
+    expect(reconcileThinkLevel({ level: "off", provider: "cliproxy", model: "claude-opus-5-6" }).level).toBe("low");
+    expect(reconcileThinkLevel({ level: "xhigh", provider: "cliproxy", model: "claude-opus-5-6" }).level).toBe("xhigh");
+    expect(describeModelLevels([], "cliproxy/claude-opus-5-6")).toMatchObject({
+      levels: curatedEffortSpec("anthropic", "claude-opus-5-6")?.levels,
+      catalogueDefault: "medium",
       native: "adaptive",
       adaptive: true,
     });
@@ -421,7 +421,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
       sessionAffinity: "unverified",
       notices: [],
     });
-    expect(listThinkingLevels("cliproxy", "claude-opus-5-5")).toEqual([
+    expect(listThinkingLevels("cliproxy", "claude-opus-5-6")).toEqual([
       "off",
       "minimal",
       "low",
@@ -429,13 +429,13 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
       "high",
       "adaptive",
     ]);
-    expect(resolveThinkingDefaultForModel({ provider: "cliproxy", model: "claude-opus-5-5" })).toBe("off");
+    expect(resolveThinkingDefaultForModel({ provider: "cliproxy", model: "claude-opus-5-6" })).toBe("off");
   });
 
   it("cuts the canonical ladder at a router id's effort ceiling, in the picker and in the request", () => {
-    // Antigravity's own `claude-opus-5-5-high` takes low to high; the canonical row goes to max.
-    setDiscoveredModelMetadata("cliproxy", "claude-opus-5-5-high", {
-      canonicalRef: "anthropic/claude-opus-5-5",
+    // Antigravity's own `claude-opus-5-6-high` takes low to high; the canonical row goes to max.
+    setDiscoveredModelMetadata("cliproxy", "claude-opus-5-6-high", {
+      canonicalRef: "anthropic/claude-opus-5-6",
       mappingStatus: "catalogue-match",
       contextWindowKnown: true,
       maxTokensKnown: true,
@@ -444,59 +444,59 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
       upstream: { kind: "antigravity", label: "Antigravity" },
     });
 
-    const levels = listThinkingLevels("cliproxy", "claude-opus-5-5-high");
+    const levels = listThinkingLevels("cliproxy", "claude-opus-5-6-high");
     expect(levels).toContain("high");
     expect(levels).not.toContain("xhigh");
     expect(levels).not.toContain("max");
     expect(levels).not.toContain("adaptive");
-    expect(supportsXHighThinking("cliproxy", "claude-opus-5-5-high")).toBe(false);
-    expect(reconcileThinkLevel({ level: "max", provider: "cliproxy", model: "claude-opus-5-5-high" }).level).toBe(
+    expect(supportsXHighThinking("cliproxy", "claude-opus-5-6-high")).toBe(false);
+    expect(reconcileThinkLevel({ level: "max", provider: "cliproxy", model: "claude-opus-5-6-high" }).level).toBe(
       "high",
     );
-    expect(describeModelLevels([], "cliproxy/claude-opus-5-5-high")).toMatchObject({ levels });
+    expect(describeModelLevels([], "cliproxy/claude-opus-5-6-high")).toMatchObject({ levels });
 
     // The request on the router's OpenAI wire keeps a level the id takes and lowers one it does not.
-    const atHigh: Record<string, unknown> = { model: "claude-opus-5-5-high", reasoning_effort: "high" };
-    holdRequestForModel({ provider: "cliproxy", id: "claude-opus-5-5-high", api: "openai-completions" }, atHigh);
+    const atHigh: Record<string, unknown> = { model: "claude-opus-5-6-high", reasoning_effort: "high" };
+    holdRequestForModel({ provider: "cliproxy", id: "claude-opus-5-6-high", api: "openai-completions" }, atHigh);
     expect(atHigh.reasoning_effort).toBe("high");
-    expect(atHigh.model).toBe("claude-opus-5-5-high");
-    const atMax: Record<string, unknown> = { model: "claude-opus-5-5-high", reasoning_effort: "max" };
-    holdRequestForModel({ provider: "cliproxy", id: "claude-opus-5-5-high", api: "openai-completions" }, atMax);
+    expect(atHigh.model).toBe("claude-opus-5-6-high");
+    const atMax: Record<string, unknown> = { model: "claude-opus-5-6-high", reasoning_effort: "max" };
+    holdRequestForModel({ provider: "cliproxy", id: "claude-opus-5-6-high", api: "openai-completions" }, atMax);
     expect(atMax.reasoning_effort).toBe("high");
 
     // The same model's bare id, with no ceiling, keeps the whole ladder.
-    setDiscoveredModelMetadata("cliproxy", "claude-opus-5-5", {
-      canonicalRef: "anthropic/claude-opus-5-5",
+    setDiscoveredModelMetadata("cliproxy", "claude-opus-5-6", {
+      canonicalRef: "anthropic/claude-opus-5-6",
       mappingStatus: "extension-map",
       contextWindowKnown: true,
       maxTokensKnown: true,
       costUnknown: true,
     });
-    expect(listThinkingLevels("cliproxy", "claude-opus-5-5")).toEqual(
-      curatedEffortSpec("anthropic", "claude-opus-5-5")?.levels,
+    expect(listThinkingLevels("cliproxy", "claude-opus-5-6")).toEqual(
+      curatedEffortSpec("anthropic", "claude-opus-5-6")?.levels,
     );
   });
 
   it("holds a router id that pins its level (`model(high)`) to that one level, in the picker and in the request", () => {
-    // CLIProxyAPI runs `claude-opus-5-5(high)` at high whatever the request asks (`thinking/suffix.go`).
-    setDiscoveredModelMetadata("cliproxy", "claude-opus-5-5(high)", {
-      canonicalRef: "anthropic/claude-opus-5-5",
+    // CLIProxyAPI runs `claude-opus-5-6(high)` at high whatever the request asks (`thinking/suffix.go`).
+    setDiscoveredModelMetadata("cliproxy", "claude-opus-5-6(high)", {
+      canonicalRef: "anthropic/claude-opus-5-6",
       mappingStatus: "catalogue-match",
       contextWindowKnown: true,
       maxTokensKnown: true,
       costUnknown: true,
       pinnedEffort: "high",
     });
-    expect(listThinkingLevels("cliproxy", "claude-opus-5-5(high)")).toEqual(["high"]);
-    expect(resolveThinkingDefaultForModel({ provider: "cliproxy", model: "claude-opus-5-5(high)" })).toBe("high");
-    expect(reconcileThinkLevel({ level: "max", provider: "cliproxy", model: "claude-opus-5-5(high)" }).level).toBe(
+    expect(listThinkingLevels("cliproxy", "claude-opus-5-6(high)")).toEqual(["high"]);
+    expect(resolveThinkingDefaultForModel({ provider: "cliproxy", model: "claude-opus-5-6(high)" })).toBe("high");
+    expect(reconcileThinkLevel({ level: "max", provider: "cliproxy", model: "claude-opus-5-6(high)" }).level).toBe(
       "high",
     );
     // The request names the router's own id, unchanged, at the pinned level.
-    const asked: Record<string, unknown> = { model: "claude-opus-5-5(high)", reasoning_effort: "low" };
-    holdRequestForModel({ provider: "cliproxy", id: "claude-opus-5-5(high)", api: "openai-completions" }, asked);
+    const asked: Record<string, unknown> = { model: "claude-opus-5-6(high)", reasoning_effort: "low" };
+    holdRequestForModel({ provider: "cliproxy", id: "claude-opus-5-6(high)", api: "openai-completions" }, asked);
     expect(asked.reasoning_effort).toBe("high");
-    expect(asked.model).toBe("claude-opus-5-5(high)");
+    expect(asked.model).toBe("claude-opus-5-6(high)");
 
     // A pinned id the catalogue doesn't know still offers its one level, not the generic surface.
     setDiscoveredModelMetadata("cliproxy", "house-model(medium)", {
@@ -531,7 +531,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
             api: "openai-completions",
             models: [
               {
-                id: "claude-opus-5-5",
+                id: "claude-opus-5-6",
                 name: "Claude over OpenAI wire",
                 api: "openai-completions",
                 reasoning: true,
@@ -558,7 +558,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     };
     syncConfiguredModelMetadata(nonAnthropicCfg);
 
-    expect(listThinkingLevels("openai-proxy", "claude-opus-5-5", nonAnthropicCfg)).toEqual([
+    expect(listThinkingLevels("openai-proxy", "claude-opus-5-6", nonAnthropicCfg)).toEqual([
       "off",
       "minimal",
       "low",
@@ -570,7 +570,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
       resolveEffectiveEffortTarget({ provider: "openai-proxy", modelId: "bogus-ref-model", cfg: nonAnthropicCfg }),
     ).toBeUndefined();
     // Unconfigured custom provider without sync or cfg stays untouched.
-    expect(listThinkingLevels("unconfigured-proxy", "claude-opus-5-5")).toEqual([
+    expect(listThinkingLevels("unconfigured-proxy", "claude-opus-5-6")).toEqual([
       "off",
       "minimal",
       "low",
@@ -693,8 +693,8 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
 
   it("honors thinking:dropped and nativeAnthropicWire:dropped across delegated, configured, and request-contract paths", () => {
     // 1. Delegated router row with thinking:dropped suppresses effort target AND request contract.
-    setDiscoveredModelMetadata("cliproxy", "claude-opus-5-5", {
-      canonicalRef: "anthropic/claude-opus-5-5",
+    setDiscoveredModelMetadata("cliproxy", "claude-opus-5-6", {
+      canonicalRef: "anthropic/claude-opus-5-6",
     });
     const droppedThinkingCaps = {
       checkedAt: Date.now(),
@@ -708,20 +708,20 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     expect(
       resolveEffectiveEffortTarget({
         provider: "cliproxy",
-        modelId: "claude-opus-5-5",
+        modelId: "claude-opus-5-6",
         routerCapabilities: droppedThinkingCaps,
       }),
     ).toBeUndefined();
 
     setCachedRouterCapabilities("cliproxy", droppedThinkingCaps);
     const bodyDroppedThinking: Record<string, unknown> = {
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       temperature: 0.5,
       top_k: 40,
     };
     expect(
       holdRequestForModel(
-        { provider: "cliproxy", id: "claude-opus-5-5", api: "anthropic-messages" },
+        { provider: "cliproxy", id: "claude-opus-5-6", api: "anthropic-messages" },
         bodyDroppedThinking,
       ),
     ).toBeUndefined();
@@ -760,29 +760,29 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     const cfg = makeOnePProviderConfig();
     syncConfiguredModelMetadata(cfg);
 
-    const openAiWireBody: Record<string, unknown> = { model: "claude-opus-5-5", temperature: 0.5 };
+    const openAiWireBody: Record<string, unknown> = { model: "claude-opus-5-6", temperature: 0.5 };
     expect(
       holdRequestForModel(
-        { provider: "1p-provider", id: "claude-opus-5-5", api: "openai-completions" },
+        { provider: "1p-provider", id: "claude-opus-5-6", api: "openai-completions" },
         openAiWireBody,
       ),
     ).toBeUndefined();
     expect(
       resolveEffectiveEffortTarget({
         provider: "1p-provider",
-        modelId: "claude-opus-5-5",
+        modelId: "claude-opus-5-6",
         api: "openai-completions",
         cfg,
       }),
     ).toBeUndefined();
 
     setCachedRouterCapabilities("1p-provider", droppedThinkingCaps);
-    expect(resolveEffectiveEffortTarget({ provider: "1p-provider", modelId: "claude-opus-5-5", cfg })).toBeUndefined();
+    expect(resolveEffectiveEffortTarget({ provider: "1p-provider", modelId: "claude-opus-5-6", cfg })).toBeUndefined();
     expect(
-      resolveEffectiveAnthropicThinkingTarget({ provider: "1p-provider", modelId: "claude-opus-5-5", cfg }),
+      resolveEffectiveAnthropicThinkingTarget({ provider: "1p-provider", modelId: "claude-opus-5-6", cfg }),
     ).toBeUndefined();
     expect(
-      holdRequestForModel({ provider: "1p-provider", id: "claude-opus-5-5", api: "anthropic-messages" }, {}),
+      holdRequestForModel({ provider: "1p-provider", id: "claude-opus-5-6", api: "anthropic-messages" }, {}),
     ).toBeUndefined();
 
     setCachedRouterCapabilities("1p-provider", {
@@ -794,34 +794,34 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
       sessionAffinity: "unverified",
       notices: [],
     });
-    expect(resolveEffectiveEffortTarget({ provider: "1p-provider", modelId: "claude-opus-5-5", cfg })).toMatchObject({
+    expect(resolveEffectiveEffortTarget({ provider: "1p-provider", modelId: "claude-opus-5-6", cfg })).toMatchObject({
       provider: "anthropic",
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       delegated: true,
     });
     expect(
-      resolveEffectiveAnthropicThinkingTarget({ provider: "1p-provider", modelId: "claude-opus-5-5", cfg }),
+      resolveEffectiveAnthropicThinkingTarget({ provider: "1p-provider", modelId: "claude-opus-5-6", cfg }),
     ).toBeUndefined();
     expect(
-      holdRequestForModel({ provider: "1p-provider", id: "claude-opus-5-5", api: "anthropic-messages" }, {}),
+      holdRequestForModel({ provider: "1p-provider", id: "claude-opus-5-6", api: "anthropic-messages" }, {}),
     ).toBeUndefined();
   });
 
   it("lets explicit cfg override stale configuredMetadataByKey and clears it on resetModelCatalogCache", () => {
     const cfgWithRef = makeOnePProviderConfig({ withExplicitCanonicalRef: true });
     syncConfiguredModelMetadata(cfgWithRef);
-    expect(getConfiguredModelMetadata("1p-provider", "claude-opus-5-5")?.canonicalRef).toBe(
-      "anthropic/claude-opus-5-5",
+    expect(getConfiguredModelMetadata("1p-provider", "claude-opus-5-6")?.canonicalRef).toBe(
+      "anthropic/claude-opus-5-6",
     );
 
     const emptyCfg: PlayerOneConfig = {};
     expect(
-      resolveEffectiveEffortTarget({ provider: "1p-provider", modelId: "claude-opus-5-5", cfg: emptyCfg }),
+      resolveEffectiveEffortTarget({ provider: "1p-provider", modelId: "claude-opus-5-6", cfg: emptyCfg }),
     ).toBeUndefined();
-    expect(resolveAttemptThinking({ cfg: emptyCfg, provider: "1p-provider", model: "claude-opus-5-5" }).level).toBe(
+    expect(resolveAttemptThinking({ cfg: emptyCfg, provider: "1p-provider", model: "claude-opus-5-6" }).level).toBe(
       "off",
     );
-    expect(listThinkingLevels("1p-provider", "claude-opus-5-5", emptyCfg)).toEqual([
+    expect(listThinkingLevels("1p-provider", "claude-opus-5-6", emptyCfg)).toEqual([
       "off",
       "minimal",
       "low",
@@ -833,7 +833,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
       resolveCompactorReasoningLevel(
         {
           provider: "1p-provider",
-          id: "claude-opus-5-5",
+          id: "claude-opus-5-6",
           api: "anthropic-messages",
           reasoning: true,
         } as Model<Api>,
@@ -843,8 +843,8 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
 
     // Hot-reload cache reset clears configuredMetadataByKey so callers without cfg see no stale rows.
     resetModelCatalogCache();
-    expect(getConfiguredModelMetadata("1p-provider", "claude-opus-5-5")).toBeUndefined();
-    expect(listThinkingLevels("1p-provider", "claude-opus-5-5")).toEqual([
+    expect(getConfiguredModelMetadata("1p-provider", "claude-opus-5-6")).toBeUndefined();
+    expect(listThinkingLevels("1p-provider", "claude-opus-5-6")).toEqual([
       "off",
       "minimal",
       "low",
@@ -899,7 +899,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     });
     const preparedOpus = prepareModelForSimpleCompletion({
       model: baseModel,
-      cfg: makeAliasCfg("anthropic/claude-opus-5-5"),
+      cfg: makeAliasCfg("anthropic/claude-opus-5-6"),
       thinking: "off",
     });
     const preparedRemoved = prepareModelForSimpleCompletion({
@@ -943,13 +943,13 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     const cfg = makeOnePProviderConfig();
     expect(
       resolveCompactorReasoningLevel(
-        { provider: "1p-provider", id: "claude-opus-5-5", api: "anthropic-messages", reasoning: true } as Model<Api>,
+        { provider: "1p-provider", id: "claude-opus-5-6", api: "anthropic-messages", reasoning: true } as Model<Api>,
         cfg,
       ),
     ).toBe("low");
     expect(
       resolveCompactorReasoningLevel(
-        { provider: "1p-provider", id: "claude-opus-5-5", api: "openai-completions", reasoning: true } as Model<Api>,
+        { provider: "1p-provider", id: "claude-opus-5-6", api: "openai-completions", reasoning: true } as Model<Api>,
         cfg,
       ),
     ).toBe("minimal");
@@ -965,7 +965,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
             ({
               getAll: () => [
                 {
-                  id: "claude-opus-5-5",
+                  id: "claude-opus-5-6",
                   name: "Unconfigured Anthropic Wire",
                   provider: "models-json-only",
                   api: "anthropic-messages",
@@ -977,20 +977,20 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     );
 
     const catalog = await loadModelCatalog({ config: {}, useCache: false });
-    const row = catalog.find((entry) => entry.provider === "models-json-only" && entry.id === "claude-opus-5-5");
+    const row = catalog.find((entry) => entry.provider === "models-json-only" && entry.id === "claude-opus-5-6");
     expect(row?.effort).toEqual(
-      effortSpecForModel({ provider: "models-json-only", id: "claude-opus-5-5", reasoning: true }),
+      effortSpecForModel({ provider: "models-json-only", id: "claude-opus-5-6", reasoning: true }),
     );
-    expect(row?.effort).not.toEqual(curatedEffortSpec("anthropic", "claude-opus-5-5"));
+    expect(row?.effort).not.toEqual(curatedEffortSpec("anthropic", "claude-opus-5-6"));
     expect(
       resolveThinkingDefaultForModel({
         provider: "models-json-only",
-        model: "claude-opus-5-5",
+        model: "claude-opus-5-6",
         catalog,
         cfg: {},
       }),
     ).toBe("low");
-    expect(resolveAttemptThinking({ cfg: {}, provider: "models-json-only", model: "claude-opus-5-5" }).level).toBe(
+    expect(resolveAttemptThinking({ cfg: {}, provider: "models-json-only", model: "claude-opus-5-6" }).level).toBe(
       "off",
     );
   });

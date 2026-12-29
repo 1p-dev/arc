@@ -36,7 +36,42 @@ export type InboxEntryOption = {
   fromCard?: InboxOptionFromCard;
 };
 
-export type InboxConversationState = "answering" | "replied" | "no_reply_yet";
+export type InboxConversationState = "answering" | "replied" | "no_reply_yet" | "not_delivered";
+
+export type InboxHeldReplyKind = "reply" | "answer";
+export type InboxHeldReplyState = "waiting" | "held";
+
+/** An Inbox reply or answer kept in the queue while retrying an outage/cooldown or held after giving up. */
+export type InboxHeldReply = {
+  /** Queue delivery id (`session_input_queue.delivery_id`). */
+  deliveryId: string;
+  /** Stable message key (`userMessageId` for replies) passed to retry/discard. */
+  idempotencyKey: string;
+  /** Target agent session key where the row is held or waiting. */
+  sessionKey: string;
+  /** Whether the row is an in-entry reply or a settled answer. */
+  kind: InboxHeldReplyKind;
+  /** `"waiting"` while retrying an outage or account cooldown; `"held"` once given up. */
+  state: InboxHeldReplyState;
+  /** Operator's words (reply text or answer text); omitted for file-only replies. */
+  words?: string;
+  /** Attached file names carried by the reply (empty for words-only replies and answers). */
+  fileNames: string[];
+  /** Why delivery failed (always present when `state === "held"`; last attempt's error when `state === "waiting"`). */
+  deliveryIssue?: string;
+  /** Present when the attached file itself is at fault (`state === "held"`; puts Edit first so words are kept). */
+  attachmentAtFault?: true;
+  /** ISO 8601 timestamp of the next scheduled try (`state === "waiting"`). */
+  nextAttemptAt?: string;
+  /** True when waiting out a model outage with no known reset (`state === "waiting"`). */
+  outage?: true;
+  /** Account display name when waiting on a known account reset (`state === "waiting"`). */
+  account?: string;
+  /** When the reply or answer was first sent (ISO 8601). */
+  createdAt: string;
+  /** When the row last changed state (ISO 8601). */
+  updatedAt: string;
+};
 
 /** Pointer stored on an entry linking one reply turn to its transcript turn. */
 export type InboxThreadPointer = {
@@ -139,6 +174,8 @@ export type OperatorInboxThreadResult = {
   body: InboxEntryChatBody | null;
   messages: InboxThreadMessage[];
   conversationState?: InboxConversationState;
+  /** Replies or answers kept in the queue while retrying an outage/cooldown or held after giving up (oldest first). */
+  heldReplies?: InboxHeldReply[];
   replyTarget?: InboxThreadReplyTarget;
   /** Decorated inbox row (same shape as `operator.inboxList` / `inboxListAll`), for deep links (`?entry=<id>`). */
   request?: Record<string, unknown>;

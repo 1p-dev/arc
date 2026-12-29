@@ -12,6 +12,7 @@
 import type {
   FreshCheckFinding,
   FreshCheckResult,
+  FullRestoreLeftOut,
   HeldItem,
   ImportPhase,
   ImportSource,
@@ -23,14 +24,19 @@ import type {
   PullState,
   PullStatusResponse,
   ReplacedBuiltIns,
+  RestoreItemNameGroup,
+  RestoreUnrestoredGroup,
 } from "@/gateway/backupApi";
 import {
   FRESH_FINDING_GROUP_WORDS,
   FRESH_STORE_WORDS,
   PREVIEW_BLOCKER_WORDS,
+  PREVIEW_ITEM_PROBLEM_WORDS,
   REPLACED_BUILT_IN_WORDS,
   UNRESTORABLE_BACKUP_WORDS,
   describeMoveRefusal,
+  quoteBackupName,
+  wordsFor,
   type FreshFindingGroup,
 } from "@/gateway/backupWords";
 
@@ -313,7 +319,7 @@ function blockerPhase(blocker: PreviewBlocker["code"], intent: RestoreIntent): R
     case "too_new":
       return "tooNew";
     case "too_old":
-      return "tooOld";
+      return intent === "chosen" ? "merge" : "tooOld";
     case "wont_fit":
       return "wontFit";
     case "not_fresh":
@@ -361,10 +367,16 @@ function serverPhase(state: RestoreState, server: ImportStatusResponse): Restore
   if (RESTORING_PHASES.has(server.phase) || server.status === "applying") {
     return state.connectionLost ? "restarting" : "restoring";
   }
-  // A backup that asks for writes a restore never makes cannot be restored
-  // whole; Import chosen items, which leaves the instance part out, still can.
+  // Instance-only blockers stop a full restore, not Import chosen items
+  // (which leaves the instance part out).
   const blockers = (server.preview?.blockers ?? []).filter(
-    (blocker) => !(blocker.code === "integrity" && instanceOnly(blocker) && state.intent === "chosen"),
+    (blocker) =>
+      !(
+        state.intent === "chosen" &&
+        (blocker.code === "too_old" ||
+          blocker.code === "not_fresh" ||
+          (blocker.code === "integrity" && instanceOnly(blocker)))
+      ),
   );
   const first = BLOCKER_PRIORITY.find((code) => blockers.some((b) => b.code === code));
   if (first === "integrity" && blockers.filter((b) => b.code === "integrity").every(instanceOnly)) {
@@ -443,7 +455,7 @@ export function derivePhase(state: RestoreState): RestorePhase {
     const blockers = server.preview?.blockers ?? [];
     if (blockers.some((b) => b.code === "not_fresh") && state.intent === "restore") return "instanceInUse";
     if (blockers.some((b) => b.code === "too_new")) return "tooNew";
-    if (blockers.some((b) => b.code === "too_old")) return "tooOld";
+    if (blockers.some((b) => b.code === "too_old") && state.intent === "restore") return "tooOld";
     if (blockers.some((b) => b.code === "wont_fit")) return "wontFit";
   }
 
@@ -555,7 +567,7 @@ function acceptFiles(
 export function restoreReducer(state: RestoreState, action: RestoreAction): RestoreState {
   switch (action.type) {
     case "intent":
-      return withPhase({ ...state, intent: action.intent });
+      return action.intent === state.intent ? state : withPhase({ ...state, intent: action.intent });
     case "drag":
       return withPhase({ ...state, dragging: action.over });
     case "files/reading":
@@ -641,9 +653,16 @@ export function restoreReducer(state: RestoreState, action: RestoreAction): Rest
         unlock = { status: "needed", error: null };
       }
       const encryptedPull = state.source === "pull" && state.pull?.encrypted && state.unlock.status === "none";
+      const keepGoLiveTicked = state.goLive.status === "done" && status.importId === state.importId;
+      const nextServer = keepGoLiveTicked
+        ? {
+            ...status,
+            checklist: status.checklist.map((item) => (item.kind === "goLive" ? { ...item, done: true } : item)),
+          }
+        : status;
       return withPhase({
         ...state,
-        server: status,
+        server: nextServer,
         source: status.source ?? state.source,
         importId: status.importId,
         connectionLost: status.phase === "done" ? false : state.connectionLost,
@@ -718,11 +737,19 @@ export function restoreReducer(state: RestoreState, action: RestoreAction): Rest
       return withPhase({ ...state, intent: "chosen" });
     case "golive/start":
       return { ...state, goLive: { status: "working", enabled: [], failed: [], restarting: false } };
-    case "golive/done":
+    case "golive/done": {
+      const server = state.server
+        ? {
+            ...state.server,
+            checklist: state.server.checklist.map((item) => (item.kind === "goLive" ? { ...item, done: true } : item)),
+          }
+        : state.server;
       return withPhase({
         ...state,
+        server,
         goLive: { status: "done", enabled: action.enabled, failed: action.failed, restarting: action.restarting },
       });
+    }
     case "golive/failed":
       return { ...state, goLive: { status: "idle", enabled: [], failed: [], restarting: false }, error: null };
     case "failed":
@@ -843,6 +870,110 @@ export function countedEntities(type: string, count: number): string {
 export function joinWords(words: string[]): string {
   if (words.length <= 1) return words.join("");
   return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
+const MAX_LEFT_OUT_SHOWN = 5;
+
+function cappedNames(names: readonly string[], total: number): string {
+  if (total > MAX_LEFT_OUT_SHOWN) {
+    const shown = names.slice(0, MAX_LEFT_OUT_SHOWN);
+    const more = total - shown.length;
+    return `${shown.join(", ")} and ${more.toLocaleString()} more`;
+  }
+  return joinWords([...names]);
+}
+
+const OWN_ITEM_LABELS: ReadonlySet<string> = new Set([
+  "Engram",
+  "its workspace",
+  "Engram's workspace",
+  "an agent",
+  "a workspace",
+  "a Memory Space",
+  "a contact list",
+  "a job",
+  "a flow",
+  "a flow provider",
+  "a scheduled task",
+  "a shared skill",
+  "a project skill",
+  "a skill note",
+  "a chat",
+  "an untitled chat",
+  "an item",
+]);
+
+function formatBackupItemLabel(name: string): string {
+  return OWN_ITEM_LABELS.has(name) ? name : quoteBackupName(name);
+}
+
+function formatNameGroupLine(
+  group: RestoreItemNameGroup | undefined,
+  singularLead: string,
+  pluralLead: string,
+  singularTail = "",
+  pluralTail = singularTail,
+): string | null {
+  if (!group) return null;
+  const total = Math.max(group.total, group.names.length);
+  if (total === 0 || group.names.length === 0) return null;
+  const lead = total === 1 ? singularLead : pluralLead;
+  const tail = total === 1 ? singularTail : pluralTail;
+  const names = group.names.map(formatBackupItemLabel);
+  return `${lead} ${cappedNames(names, total)}.${tail}`;
+}
+
+function formatOtherGroupLine(group: RestoreUnrestoredGroup): string | null {
+  const total = Math.max(group.total, group.items.length);
+  if (total === 0 || group.items.length === 0) return null;
+  const labels = group.items.map((item) => {
+    const label = formatBackupItemLabel(item.name);
+    const reason = item.problem ? wordsFor(PREVIEW_ITEM_PROBLEM_WORDS, item.problem) : null;
+    return reason ? `${label} (${reason})` : label;
+  });
+  return `Not restored: ${cappedNames(labels, total)}.`;
+}
+
+/**
+ * The lines below the count on a finished full restore, naming every item that
+ * did not come in, grouped by why in fixed order: Engram, other items kept as
+ * they are here, colliding chats still in the backup, missing-dependency skips,
+ * and anything else (with the preview's reason when there is one). Empty when
+ * every item in the backup was restored.
+ */
+export function formatNotRestoredLines(notRestored: FullRestoreLeftOut | undefined): string[] {
+  if (!notRestored) return [];
+  const lines: string[] = [];
+  const engram = formatNameGroupLine(
+    notRestored.engram,
+    "Left as it is here:",
+    "Left as they are here:",
+    " Every Arc keeps its own.",
+  );
+  if (engram) lines.push(engram);
+  const alreadyHere = formatNameGroupLine(
+    notRestored.alreadyHere,
+    "Kept as it is here, not replaced by the backup's:",
+    "Kept as they are here, not replaced by the backup's:",
+  );
+  if (alreadyHere) lines.push(alreadyHere);
+  const collidingChats = formatNameGroupLine(
+    notRestored.collidingChats,
+    "Not restored, because this Arc already has a chat in its place:",
+    "Not restored, because this Arc already has chats in their place:",
+    " It is still in the backup.",
+    " They are still in the backup.",
+  );
+  if (collidingChats) lines.push(collidingChats);
+  const missingDep = formatNameGroupLine(
+    notRestored.missingDep,
+    "Not restored, because something it needs is missing:",
+    "Not restored, because something they need is missing:",
+  );
+  if (missingDep) lines.push(missingDep);
+  const other = formatOtherGroupLine(notRestored.other);
+  if (other) lines.push(other);
+  return lines;
 }
 
 /**

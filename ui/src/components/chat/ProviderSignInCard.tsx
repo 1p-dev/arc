@@ -11,7 +11,7 @@ import { noticeClassName } from "@/components/ui/notice";
  * expired, failed) replace it, and a done one names the GitHub account it was for.
  */
 
-const CHAT_LEFT_OFF = "Chat was left off for this account, because switching it on ends your Player One free trial.";
+const CHAT_LEFT_OFF = "Chat was left off for this account, because switching it on ends your free Player One AI.";
 
 type Data = Record<string, unknown> | undefined;
 

@@ -14,7 +14,7 @@ export default defineSingleProviderPluginEntry({
       {
         methodId: "api-key",
         label: "Synthetic API key",
-        hint: "Open-weight models, billed per token or by Subscription Pack",
+        hint: "Open-weight models, billed per token or by subscription",
         optionKey: "syntheticApiKey",
         flagName: "--synthetic-api-key",
         envVar: "SYNTHETIC_API_KEY",

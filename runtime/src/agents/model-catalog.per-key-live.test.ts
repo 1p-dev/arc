@@ -388,4 +388,39 @@ describe("per-key router live list replaces fallback curated catalogue rows", ()
     expect(allowedCatalog.some((entry) => entry.provider === P1 && entry.id === "grok-4.7")).toBe(false);
     expect(allowedCatalog.some((entry) => entry.provider === P1 && entry.id === "claude-opus-4-6")).toBe(true);
   });
+
+  it("keeps Anthropic group, grades, capabilities and price on live-listed Opus 5.5", async () => {
+    writeAuthProfiles({
+      [`${P1}:default`]: { type: "api_key", provider: P1, key: "test-key-a" }, // secret-scan-ok: test fixture
+    });
+
+    await recordAccountModelList(P1, `${P1}:default`, {
+      models: [rawModel("claude-opus-5-5")],
+      rawModels: [{ id: "claude-opus-5-5", ownedBy: "anthropic" }],
+      fetchedAt: Date.now(),
+    });
+
+    setDiscoveredModelMetadata(P1, "claude-opus-5-5", {
+      canonicalRef: "anthropic/claude-opus-5-5",
+      mappingStatus: "catalogue-match",
+      costMode: "canonical",
+      costUnknown: false,
+    });
+
+    mockRegistryModels([
+      { id: "claude-opus-5-5", name: "Claude Opus 5.5", provider: P1, api: "anthropic-messages", reasoning: true },
+    ]);
+
+    const catalog = await loadModelCatalog({ config: {} as PlayerOneConfig, useCache: false });
+    const opus = catalog.find((entry) => entry.provider === P1 && entry.id === "claude-opus-5-5");
+    expect(opus?.canonicalRef).toBe("anthropic/claude-opus-5-5");
+    expect(opus?.maker).toBeUndefined();
+    expect(opus?.grades?.global?.overall).toBeGreaterThan(0);
+    expect(opus?.grades?.provider?.power).toBeGreaterThan(0);
+    expect(opus?.capabilities).toMatchObject({ agentic: "native", coding: "native", reasoning: "native" });
+    expect(opus?.cost).toEqual({ input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8 });
+    expect(opus?.costUnknown).toBeUndefined();
+    expect(opus?.contextWindow).toBe(1_000_000);
+    expect(opus?.maxTokens).toBe(128_000);
+  });
 });

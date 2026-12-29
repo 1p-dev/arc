@@ -18,6 +18,7 @@
  * every folder of a workspace can hold a file an agent wrote.
  */
 
+import type { Stats } from "node:fs";
 import type { TreeFolder } from "../../workspaces/pinned-tree-folders.js";
 import { type Candidate, chooseCheckout } from "./checkout-choice.js";
 import { nameText, openSubfolderOrSkip, readPlain, withSubfolder } from "./folders.js";
@@ -119,6 +120,8 @@ export type FindOptions = {
   budget?: SearchBudget;
   /** Where the checkout was found lately (`FoundCheckout.segments`): tried before any search. */
   hint?: readonly string[];
+  /** Called for every GitHub checkout seen during a search, so sibling repos reuse the same scan. */
+  onOrigin?: (origin: OwnerRepo, segments: readonly string[]) => void;
 };
 
 /** The folder at `segments` under `root`, held (`root` itself for none), or null when a step cannot be opened. */
@@ -161,6 +164,9 @@ export async function findCheckout<R extends WantedRepo>(
 
   const consider = async (folder: TreeFolder, segments: readonly string[], viaHint = false): Promise<boolean> => {
     const facts = await readCheckoutFacts(folder, budget, wants);
+    if (facts && !viaHint) {
+      options.onOrigin?.(facts.origin, segments);
+    }
     const match = facts ? matchOf(facts.origin) : undefined;
     if (!facts || !match || found.length >= CHECKOUT_CANDIDATES_MAX) {
       return false;
@@ -184,13 +190,11 @@ export async function findCheckout<R extends WantedRepo>(
     }
   }
 
-  const search = async (folder: TreeFolder, segments: readonly string[]): Promise<boolean> => {
+  const search = async (folder: TreeFolder, segments: readonly string[]): Promise<void> => {
     budget.folders -= 1;
-    if (await consider(folder, segments)) {
-      return true;
-    }
-    if (segments.length >= CHECKOUT_SEARCH_DEPTH) {
-      return false;
+    const matched = await consider(folder, segments);
+    if ((matched && !options.onOrigin) || segments.length >= CHECKOUT_SEARCH_DEPTH) {
+      return;
     }
     const { names, capped } = await namesIn(folder, (name) => !name.startsWith(".") && !SKIPPED_FOLDERS.has(name));
     if (capped) {
@@ -199,23 +203,21 @@ export async function findCheckout<R extends WantedRepo>(
     for (const name of names) {
       if (budget.folders <= 0 || budget.bytes <= 0) {
         budget.exhausted = true;
-        return false;
+        return;
       }
       const sub = await openSubfolderOrSkip(folder, name);
       if (!sub) {
         continue;
       }
-      let kept = false;
       try {
-        kept = await search(sub, [...segments, name]);
+        await search(sub, [...segments, name]);
       } finally {
         // A folder kept as a candidate stays held for the caller; every other folder on the way is closed.
-        if (!kept) {
+        if (!found.some((candidate) => candidate.folder === sub)) {
           await sub.close();
         }
       }
     }
-    return false;
   };
   let best: FoundCheckout<R> | null = null;
   try {
@@ -232,7 +234,14 @@ export async function findCheckout<R extends WantedRepo>(
   return best;
 }
 
-export type RecordFile = { kind: RecordKind; division: string; name: string; file: string; text: string };
+export type RecordFile = {
+  kind: RecordKind;
+  division: string;
+  name: string;
+  file: string;
+  text: string;
+  stats?: Stats;
+};
 
 /**
  * Hands each record file of the checkout `repo` to `onFile` as it is read
@@ -253,6 +262,7 @@ export type RecordFile = { kind: RecordKind; division: string; name: string; fil
 export async function readRecordFiles(
   repo: TreeFolder,
   onFile: (file: RecordFile) => void,
+  reuse?: (file: string, seen: Stats) => boolean,
 ): Promise<{ files: number; truncated: boolean; unsettled: boolean }> {
   let files = 0;
   let bytes = 0;
@@ -274,16 +284,20 @@ export async function readRecordFiles(
         full = true;
         return;
       }
-      const read = await readPlain(records, name, RECORD_FILE_MAX_BYTES);
+      const filePath = `${path}/${name}`;
+      const read = await readPlain(records, name, RECORD_FILE_MAX_BYTES, reuse ? (s) => reuse(filePath, s) : undefined);
       if (read.kind === "left-out") {
         truncated = true;
         unsettled ||= read.why === "changed";
       } else if (read.kind === "none") {
         unsettled ||= read.gone;
+      } else if (read.kind === "reused") {
+        files += 1;
+        bytes += read.size;
       } else {
         files += 1;
         bytes += read.bytes.length;
-        onFile({ kind, division, name, file: `${path}/${name}`, text: read.bytes.toString("utf8") });
+        onFile({ kind, division, name, file: filePath, text: read.bytes.toString("utf8"), stats: read.stats });
       }
     }
   };

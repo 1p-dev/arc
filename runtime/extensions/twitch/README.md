@@ -1,6 +1,6 @@
 # @1p-dev/twitch
 
-Twitch channel plugin for Player One.
+Twitch channel for Arc.
 
 ## Install (local checkout)
 

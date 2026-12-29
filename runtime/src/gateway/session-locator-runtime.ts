@@ -1,3 +1,5 @@
+import { scheduleChatPictureSweep } from "../sidebar/chat-picture-files.js";
+import { startLastReplyFill, stopLastReplyFill } from "../sidebar/last-reply-fill.js";
 import {
   startOperatorParticipationBackfill,
   stopOperatorParticipationBackfill,
@@ -35,6 +37,8 @@ export function startSessionLocatorRuntime(
   runtimeGlobal()[SURFACE_PRIORITY_BRIDGE] = prioritizeSurfaceSession;
   startSessionLocatorCatchupWorker();
   startOperatorParticipationBackfill();
+  startLastReplyFill();
+  scheduleChatPictureSweep();
 }
 
 /** Stop catch-up and remove only the bridge installed by this module instance. */
@@ -45,4 +49,5 @@ export function stopSessionLocatorRuntime(): void {
   }
   stopSessionLocatorCatchupWorker();
   stopOperatorParticipationBackfill();
+  stopLastReplyFill();
 }

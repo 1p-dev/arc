@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { sessionIndexSetLineage } from "../../chat-catalog/session-index.js";
 import { importChats } from "../../chat-catalog/store.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
+import { patchUiPrefs } from "../../ui-prefs/store.js";
 import { listGatewayMethods } from "../server-methods-list.js";
 import { sidebarHandlers } from "./sidebar.js";
 
@@ -221,5 +223,48 @@ describe("sidebar gateway handlers", () => {
         ],
       },
     });
+  });
+});
+
+describe("the number of agents on the list's rows", () => {
+  it("is sent on the page and on a folder's page, and is null for a chat with one agent", async () => {
+    const at = new Date().toISOString();
+    const add = (sessionKey: string) =>
+      importChats([
+        {
+          sessionKey,
+          sessionId: `${sessionKey}-id`,
+          agentId: sessionKey.split(":")[1],
+          messageCount: 2,
+          lastTextAt: at,
+          createdAt: at,
+          updatedAt: at,
+        },
+      ]);
+    const [alone, lead, filed] = ["alone", "lead", "filed"].map((name) => `agent:main:aa:${name}`);
+    [alone, lead, filed].forEach(add);
+    for (const leadKey of [lead, filed]) {
+      const helper = `agent:coder:subagent:${leadKey.split(":").at(-1)}`;
+      add(helper);
+      sessionIndexSetLineage(helper, { leadKey, rootKey: leadKey, depth: 1 });
+    }
+    patchUiPrefs({
+      [`chatFolders:${DEFAULT_PROJECT_ID}`]: { folders: [{ id: "work", name: "Work" }], assign: { [filed]: "work" } },
+    });
+    const { payload } = await call({
+      projectId: DEFAULT_PROJECT_ID,
+      folder: null,
+      kinds: ["chat"],
+      prefetchFolders: [{ projectId: DEFAULT_PROJECT_ID, folderId: "work" }],
+    });
+    const page = payload as { sessions: object[]; folderPages: Array<{ sessions: object[] }> };
+    expect(page.sessions).toHaveLength(2);
+    expect(page.sessions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ sessionKey: alone, agentCount: null }),
+        expect.objectContaining({ sessionKey: lead, agentCount: 2 }),
+      ]),
+    );
+    expect(page.folderPages[0].sessions).toEqual([expect.objectContaining({ sessionKey: filed, agentCount: 2 })]);
   });
 });

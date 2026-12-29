@@ -1,39 +1,55 @@
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { ensureAuthProfileStore, resolveAuthProfileDisplayLabel, resolveAuthProfileOrder } from "./auth-profiles.js";
+import { isOverrideInActivePool } from "./auth-profiles/named-account-off.js";
 import { normalizeProviderId } from "./model-selection.js";
 
-export function resolveModelAuthLabel(params: {
+type ModelAuthParams = {
   provider?: string;
   cfg?: PlayerOneConfig;
   sessionEntry?: SessionEntry;
   agentDir?: string;
-  /** Leaves the account's name out and keeps the sign-in type, which the cost line is read from. */
-  hideAccount?: boolean;
-}): string | undefined {
-  const resolvedProvider = params.provider?.trim();
-  if (!resolvedProvider) {
+  /** The account pool the chat pays from (`resolvePoolOfSessionRow`): only its accounts are named. Unset: not known. */
+  poolId?: string;
+};
+
+/** The account a chat's card names for a provider: the chat's own while its pool holds it, else the pool's first. */
+export function resolveModelAuthProfileId(params: ModelAuthParams): string | undefined {
+  const provider = params.provider?.trim();
+  if (!provider) {
     return undefined;
   }
-
-  const providerKey = normalizeProviderId(resolvedProvider);
-  const store = ensureAuthProfileStore(params.agentDir, {
-    allowKeychainPrompt: false,
-  });
-  const profileOverride = params.sessionEntry?.authProfileOverride?.trim();
+  const providerKey = normalizeProviderId(provider);
+  const store = ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false });
+  const stored = params.sessionEntry?.authProfileOverride?.trim();
+  const own = stored && (!params.poolId || isOverrideInActivePool(stored, params.poolId)) ? stored : undefined;
   const order = resolveAuthProfileOrder({
     cfg: params.cfg,
     store,
     provider: providerKey,
-    preferredProfile: profileOverride,
+    preferredProfile: own,
+    ...(params.poolId ? { poolId: params.poolId } : {}),
   });
-  const candidates = [profileOverride, ...order].filter(Boolean) as string[];
+  return [own, ...order].find((id) => {
+    const profile = id ? store.profiles[id] : undefined;
+    return profile !== undefined && normalizeProviderId(profile.provider) === providerKey;
+  });
+}
 
-  for (const profileId of candidates) {
-    const profile = store.profiles[profileId];
-    if (!profile || normalizeProviderId(profile.provider) !== providerKey) {
-      continue;
-    }
+export function resolveModelAuthLabel(
+  params: ModelAuthParams & {
+    /** Leaves the account's name out and keeps the sign-in type, which the cost line is read from. */
+    hideAccount?: boolean;
+  },
+): string | undefined {
+  if (!params.provider?.trim()) {
+    return undefined;
+  }
+
+  const profileId = resolveModelAuthProfileId(params);
+  const store = ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false });
+  const profile = profileId ? store.profiles[profileId] : undefined;
+  if (profileId && profile) {
     const label = params.hideAccount
       ? undefined
       : resolveAuthProfileDisplayLabel({

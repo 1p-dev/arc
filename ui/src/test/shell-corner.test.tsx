@@ -3,11 +3,13 @@
 import { readFileSync } from "node:fs";
 import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { Radio, Sun } from "lucide-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
+import { SidebarCollapseProvider, useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { setPanelsOpen } from "@/lib/panels-open-store";
+import { setPanelsToggle } from "@/lib/panels-toggle-store";
 
 /**
  * The floating status corner (private-repo/1p/plans/ui-shell/, rulings 9 to 11, B16 to
@@ -53,6 +55,7 @@ vi.mock("@/components/OperatorInbox", () => ({
     <button
       type="button"
       data-testid="item-bell"
+      data-shell-bell=""
       // Pressed, it tells the corner its sheet is open, as the real bell's sheet does.
       onClick={() => status?.onSheetOpenChange?.(true)}
       data-alarms={status?.alarms}
@@ -129,7 +132,9 @@ import {
   subscribeCornerWidgets,
   type CornerWidget,
 } from "@/components/shell/corner-items";
+import { CORNER_RETURN_PX, fullCornerNeedPx } from "@/components/shell/corner-room";
 import { ActiveJobsCount, CORNER_PILL_CLASS, CORNER_SEGMENT_CLASS } from "@/components/shell/corner-segments";
+import { COUNT_CIRCLE_FILL } from "@/lib/count-circle-tone";
 import {
   SHELL_CORNER_PREFS_KEY,
   SHELL_CORNER_STORAGE_KEY,
@@ -902,14 +907,15 @@ describe("ShellCorner", () => {
     expect(jobs.getAttribute("title")).toBe("Active jobs");
     const count = jobs.querySelector<HTMLElement>("[data-active-jobs-count]")!;
     expect(count).not.toBeNull();
-    // The badge's look: a 16px primary pill with 10px semibold digits, on
+    // The badge's look: a 16px soft count pill with 10px semibold digits, on
     // the line of the segment's 12px text, round rather than squircle.
-    for (const cls of ["relative", "h-4", "min-w-4", "px-1", "text-[10px]", "font-semibold", "leading-4", "bg-primary", "text-primary-foreground", "rounded-full", "[corner-shape:round]", "shrink-0"]) {
+    for (const cls of ["relative", "h-4", "min-w-4", "px-1", "text-[10px]", "font-semibold", "leading-4", ...COUNT_CIRCLE_FILL.split(" "), "rounded-full", "[corner-shape:round]", "shrink-0"]) {
       expect(count.className, cls).toContain(cls);
     }
+    expect(count.className).not.toMatch(/\bbg-primary\b|\btext-primary-foreground\b/);
     // Opaque under the digits (ruling 4), and the same at every width: only
     // the suffix leaves sight under 900px.
-    expect(count.className).not.toMatch(/bg-primary\/|opacity-|max-\[900px\]/);
+    expect(count.className).not.toMatch(/bg-primary\/|opacity-|max-\[900px\]|transparent|\/\d/);
     // The exact count, no 9+ cap: inline, the pill grows with its digits.
     expect(count.textContent).toBe("12");
     // The compositor-only ring in the primary tone, hidden from the tree.
@@ -1181,10 +1187,11 @@ describe("ShellCorner", () => {
       }
       const tick = item.querySelector<HTMLElement>("[data-shell-corner-tick]")!;
       expect(tick).not.toBeNull();
-      // Unticked, its border is the Hairline (the mock's .tick).
-      for (const cls of ["h-4", "w-4", "rounded-[5px]", "border-[1.5px]", "border-input", "group-data-[state=checked]:bg-primary", "group-data-[state=checked]:border-primary"]) {
+      // Unticked, its edge is the switch's off colour, 3:1 on the menu (control-contrast.test.tsx), not the Hairline.
+      for (const cls of ["h-4", "w-4", "rounded-[5px]", "border-[1.5px]", "border-[hsl(var(--switch-off))]", "group-data-[state=checked]:bg-primary", "group-data-[state=checked]:border-primary"]) {
         expect(tick.className, cls).toContain(cls);
       }
+      expect(tick.className).not.toContain("border-input");
       expect(tick.className).not.toContain("border-border");
       expect(tick.querySelector("svg")?.getAttribute("class")).toContain("group-data-[state=checked]:visible");
       // The widget's own icon, muted, then the label.
@@ -1312,6 +1319,206 @@ describe("ShellCorner", () => {
   });
 });
 
+describe("the room in the page column", () => {
+  /** jsdom lays nothing out: the column is as wide as this says, and `resize` tells whoever observes it. */
+  let columnPx = 0;
+  let observers: Array<{ callback: () => void; targets: Element[] }> = [];
+  const resize = (px: number) => {
+    columnPx = px;
+    act(() => observers.filter(({ targets }) => targets.some((el) => el.hasAttribute("data-shell-page-column"))).forEach(({ callback }) => callback()));
+  };
+  const picked = DEFAULTS.map((key) => findCornerWidget(key)!);
+  const NEED = fullCornerNeedPx(picked, { suffixes: true, liveCall: false });
+  const mode = () => root()!.dataset.shellCornerMode;
+
+  beforeEach(() => {
+    observers = [];
+    vi.stubGlobal("ResizeObserver", class {
+      entry: { callback: () => void; targets: Element[] };
+      constructor(callback: () => void) {
+        this.entry = { callback, targets: [] };
+        observers.push(this.entry);
+      }
+      observe(el: Element) { this.entry.targets.push(el); }
+      unobserve() {}
+      disconnect() { observers = observers.filter((entry) => entry !== this.entry); }
+    });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-shell-page-column") ? columnPx : 0;
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    setPanelsOpen(false);
+    setPanelsToggle(null);
+  });
+
+  it("leaves the bell alone, with search, where the full corner has no room, from the first render, and the layout as it was", async () => {
+    columnPx = NEED - 1;
+    const gateway = new MockGatewayClient();
+    renderCorner(gateway, { path: "/chat/main", onSearch: vi.fn() });
+    expect(mode()).toBe("bell");
+    await settle(gateway);
+    expect(mode()).toBe("bell");
+    expect(pill()).toBeNull();
+    expect(chevron()).toBeNull();
+    expect(renderedOrder()).toEqual(["item-bell"]);
+    expect(screen.getByRole("button", { name: "Search" })).toBeInTheDocument();
+    expect(gateway.request.mock.calls.filter(([method]) => method === "ui.prefs.set")).toHaveLength(0);
+  });
+
+  it("is full with just the room, gives way a pixel under it, and comes back only with some to spare", async () => {
+    columnPx = NEED;
+    const gateway = new MockGatewayClient();
+    renderCorner(gateway, { path: "/chat/main" });
+    await settle(gateway);
+    expect(mode()).toBe("full");
+    resize(NEED - 1);
+    expect(mode()).toBe("bell");
+    resize(NEED + CORNER_RETURN_PX - 1);
+    expect(mode()).toBe("bell");
+    resize(NEED + CORNER_RETURN_PX);
+    expect(mode()).toBe("full");
+  });
+
+  it("keeps its own menu while a widget ticked there asks for more room than there is, and gives way when the menu closes", async () => {
+    columnPx = NEED;
+    const gateway = new MockGatewayClient();
+    renderCorner(gateway, { path: "/chat/main" });
+    await settle(gateway);
+    const tokens = () => within(screen.getByRole("menu")).getAllByRole("menuitemcheckbox").find((row) => row.dataset.shellCornerMenuItem === "tokens")!;
+    openMenu();
+    fireEvent.click(tokens());
+    await waitFor(() => expect(tokens()).toHaveAttribute("aria-checked", "true"));
+    expect(mode()).toBe("full");
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await waitFor(() => expect(mode()).toBe("bell"));
+    expect(screen.queryByRole("menu")).toBeNull();
+    // The chevron went with the menu, so the keyboard goes on from the bell.
+    await waitFor(() => expect(screen.getByTestId("item-bell")).toHaveFocus());
+  });
+
+  it("is not kept full by a menu that was open when tabs took the corner's room", async () => {
+    columnPx = NEED;
+    const gateway = new MockGatewayClient();
+    renderCorner(gateway, { path: "/chat/main" });
+    await settle(gateway);
+    openMenu();
+    act(() => setPanelsOpen(true));
+    expect(mode()).toBe("bell");
+    resize(NEED - 1);
+    act(() => setPanelsOpen(false));
+    expect(mode()).toBe("bell");
+  });
+
+  it("draws in bell form with the tabs toggle from the first render when previewExpected is true, before tabs mount", async () => {
+    columnPx = NEED + 200;
+    const gateway = new MockGatewayClient();
+    let setPreview!: (active: boolean) => void;
+    function PreviewDriver() {
+      setPreview = useSidebarCollapse().setPreviewActive;
+      return null;
+    }
+    const Wrapper = wrapperFor(gateway, "/chat/agent/main/aa/reloaded");
+    render(
+      <Wrapper>
+        <SidebarCollapseProvider previewExpected>
+          <PreviewDriver />
+          <div data-shell-page-column>
+            <ShellCorner activeJobs={3} scheduledTasks={2} onSearch={vi.fn()} />
+          </div>
+        </SidebarCollapseProvider>
+      </Wrapper>,
+    );
+    // Before the chat mounts (panelsOpen is still false and panelsToggle is still null):
+    // the corner is already in bell form with the hide toggle in place, disabled for clicks and screen readers.
+    expect(mode()).toBe("bell");
+    expect(pill()).toBeNull();
+    expect(chevron()).toBeNull();
+    const pendingToggle = screen.getByRole("button", { name: "Hide the tabs" });
+    expect(pendingToggle).toHaveAttribute("data-panels-toggle", "hide");
+    expect(pendingToggle).toHaveAttribute("aria-expanded", "true");
+    expect(pendingToggle).toBeDisabled();
+    expect(pendingToggle).not.toHaveAttribute("title");
+
+    await settle(gateway);
+    const onToggle = vi.fn();
+    act(() => {
+      setPanelsOpen(true);
+      setPanelsToggle({ mode: "hide", count: 3, attention: null, onToggle });
+    });
+    expect(mode()).toBe("bell");
+    const liveToggle = screen.getByRole("button", { name: "Hide the tabs" });
+    expect(liveToggle).toBeEnabled();
+    expect(liveToggle).toHaveAttribute("title", expect.stringContaining("Hide the tabs"));
+    fireEvent.click(liveToggle);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+
+    // Closing tabs restores the full corner and removes the toggle.
+    act(() => {
+      setPreview(false);
+      setPanelsOpen(false);
+      setPanelsToggle(null);
+    });
+    expect(mode()).toBe("full");
+    expect(document.querySelector("[data-panels-toggle]")).toBeNull();
+  });
+
+  it("restores the full corner and drops the tabs button when leaving a loading chat for Dashboard before it mounts", async () => {
+    columnPx = NEED + 200;
+    const gateway = new MockGatewayClient();
+    function RouteShell() {
+      const location = useLocation();
+      const navigate = useNavigate();
+      return (
+        <SidebarCollapseProvider previewExpected={location.pathname.startsWith("/chat/")}>
+          <button type="button" onClick={() => navigate("/dashboard")}>
+            to dashboard
+          </button>
+          <div data-shell-page-column>
+            <ShellCorner activeJobs={3} scheduledTasks={2} onSearch={vi.fn()} />
+          </div>
+        </SidebarCollapseProvider>
+      );
+    }
+    const Wrapper = wrapperFor(gateway, "/chat/agent/main/aa/reloaded");
+    render(
+      <Wrapper>
+        <RouteShell />
+      </Wrapper>,
+    );
+    await settle(gateway);
+    expect(mode()).toBe("bell");
+    expect(screen.getByRole("button", { name: "Hide the tabs" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "to dashboard" }));
+    expect(mode()).toBe("full");
+    expect(pill()).not.toBeNull();
+    expect(chevron()).not.toBeNull();
+    expect(document.querySelector("[data-panels-toggle]")).toBeNull();
+  });
+
+  it("goes by what is chosen and not by what shows, so figures that arrive and jobs that start change nothing", async () => {
+    columnPx = NEED - 1;
+    stubs.resources.data = null;
+    const gateway = new MockGatewayClient();
+    renderCorner(gateway, { path: "/chat/main", activeJobs: 0 });
+    await settle(gateway);
+    expect(mode()).toBe("bell");
+  });
+
+  it("needs more for more widgets, for their suffixes, and for a call's badge beside the chat's buttons", () => {
+    const need = (keys: string[], suffixes = false, liveCall = false) => fullCornerNeedPx(keys.map((key) => findCornerWidget(key)!), { suffixes, liveCall });
+    expect(need(["providers"])).toBeGreaterThan(need([]));
+    expect(need(["notes"])).toBe(need([]) + 40);
+    expect(need(DEFAULTS, true)).toBeGreaterThan(need(DEFAULTS));
+    expect(need(DEFAULTS, false, true)).toBeGreaterThan(need(DEFAULTS));
+    registerForTest(weather);
+    expect(need(["weather"])).toBeGreaterThan(need([]));
+  });
+});
+
 describe("the corner's search (B75)", () => {
   it("leads the row on a desktop as a round control, left of the pill, and opens search", async () => {
     const gateway = new MockGatewayClient();
@@ -1347,8 +1554,8 @@ describe("the corner's search (B75)", () => {
     expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
   });
 
-  it("is given no search by the layout on the new-chat page, where the pill is centred (B6)", () => {
+  it("is given no search by the layout on the new-chat page while the pill has its room there (B6)", () => {
     const layout = readFileSync("src/components/Layout.tsx", "utf8");
-    expect(layout).toContain("{...(shellSearch.showPill ? {} : { onSearch: shellSearch.openSearch })}");
+    expect(layout).toContain("{...(shellSearch.showPill && shellSearch.pillFits ? {} : { onSearch: shellSearch.openSearch })}");
   });
 });

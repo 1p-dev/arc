@@ -186,7 +186,7 @@ export const channelPairingHandlers: GatewayRequestHandlers = {
         const updated = appendOwnerAllowFromEntry(currentCfg, channel, approved.id);
         ownerEntry = updated.entry;
         if (updated.added) {
-          await writeConfigFile(updated.nextConfig);
+          await writeConfigFile(updated.nextConfig, { writerLabel: "gateway/channel-pairing.approve-owner" });
           ownerAdded = true;
         }
       }

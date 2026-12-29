@@ -46,7 +46,11 @@ import { VERSION } from "../version.js";
 import { listChatCommands, listChatCommandsForConfig, type ChatCommandDefinition } from "./commands-registry.js";
 import type { CommandCategory } from "./commands-registry.types.js";
 import { resolveActiveFallbackState } from "./fallback-state.js";
-import { formatProviderModelRef, resolveSelectedAndActiveModel } from "./model-runtime.js";
+import {
+  formatProviderModelRef,
+  resolveSelectedAndActiveModel,
+  stripTrailingProfileFromModelRef,
+} from "./model-runtime.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel, VerboseLevel } from "./thinking.js";
 
 /** What the status card shows as the model when nothing is pinned or routed. */
@@ -87,6 +91,7 @@ type StatusArgs = {
   resolvedElevated?: ElevatedLevel;
   modelAuth?: string;
   activeModelAuth?: string;
+  hideAccount?: boolean;
   usageLine?: string;
   timeLine?: string;
   queue?: QueueStatus;
@@ -97,6 +102,32 @@ type StatusArgs = {
 };
 
 type NormalizedAuthMode = "api-key" | "oauth" | "token" | "aws-sdk" | "mixed" | "unknown";
+
+function sanitizeHiddenFallbackReason(raw?: string): string {
+  const normalized = (raw ?? "")
+    .replace(/\s*\(\+\d+\s+more attempts?\)\s*$/iu, "")
+    .replace(/[.!?]+$/u, "")
+    .replace(/\s+/gu, " ")
+    .trim()
+    .toLowerCase();
+  switch (normalized) {
+    case "rate limit":
+    case "rate_limit":
+    case "rate limited":
+    case "rate-limited":
+      return "rate limit";
+    case "overloaded":
+      return "overloaded";
+    case "timeout":
+    case "timed out":
+      return "timeout";
+    case "temporarily unavailable":
+      return "temporarily unavailable";
+    case "selected model unavailable":
+    default:
+      return "selected model unavailable";
+  }
+}
 
 function normalizeAuthMode(value?: string): NormalizedAuthMode | undefined {
   const normalized = value?.trim().toLowerCase();
@@ -424,7 +455,7 @@ export function buildStatusMessage(args: StatusArgs): string {
   // are display only; this card dispatches nothing.
   const hasSelectedModel = Boolean(entry?.modelOverride?.trim() || resolved);
   const selectedProvider = entry?.providerOverride ?? resolved?.provider ?? "";
-  const selectedModel = entry?.modelOverride ?? resolved?.model ?? "";
+  const selectedModel = stripTrailingProfileFromModelRef(entry?.modelOverride ?? resolved?.model ?? "");
   const modelRefs = resolveSelectedAndActiveModel({
     selectedProvider,
     selectedModel,
@@ -439,7 +470,7 @@ export function buildStatusMessage(args: StatusArgs): string {
   let activeModel = modelRefs.active.model;
   let contextLookupProvider: string | undefined = activeProvider;
   let contextLookupModel = activeModel;
-  const runtimeModelRaw = typeof entry?.model === "string" ? entry.model.trim() : "";
+  const runtimeModelRaw = typeof entry?.model === "string" ? stripTrailingProfileFromModelRef(entry.model) : "";
   const runtimeProviderRaw = typeof entry?.modelProvider === "string" ? entry.modelProvider.trim() : "";
 
   if (runtimeModelRaw && !runtimeProviderRaw && runtimeModelRaw.includes("/")) {
@@ -447,7 +478,8 @@ export function buildStatusMessage(args: StatusArgs): string {
     const embeddedProvider = runtimeModelRaw.slice(0, slashIndex).trim().toLowerCase();
     const fallbackMatchesRuntimeModel =
       initialFallbackState.active &&
-      runtimeModelRaw.toLowerCase() === (entry?.fallbackNoticeActiveModel ?? "").trim().toLowerCase();
+      runtimeModelRaw.toLowerCase() ===
+        stripTrailingProfileFromModelRef(entry?.fallbackNoticeActiveModel ?? "").toLowerCase();
     const runtimeMatchesSelectedModel =
       runtimeModelRaw.toLowerCase() === (modelRefs.selected.label || "unknown").toLowerCase();
     // Legacy fallback sessions can persist provider-qualified runtime ids
@@ -489,10 +521,11 @@ export function buildStatusMessage(args: StatusArgs): string {
         totalTokens = candidate;
       }
       if (!entry?.model && logUsage.model) {
-        const slashIndex = logUsage.model.indexOf("/");
+        const transcriptModel = stripTrailingProfileFromModelRef(logUsage.model);
+        const slashIndex = transcriptModel.indexOf("/");
         if (slashIndex > 0) {
-          const provider = logUsage.model.slice(0, slashIndex).trim();
-          const model = logUsage.model.slice(slashIndex + 1).trim();
+          const provider = transcriptModel.slice(0, slashIndex).trim();
+          const model = transcriptModel.slice(slashIndex + 1).trim();
           if (provider && model) {
             activeProvider = provider;
             activeModel = model;
@@ -500,15 +533,15 @@ export function buildStatusMessage(args: StatusArgs): string {
             // like "<vendor>/<model>" that may come from a different upstream
             // provider (for example OpenRouter).
             contextLookupProvider = undefined;
-            contextLookupModel = logUsage.model;
+            contextLookupModel = transcriptModel;
           }
-        } else {
-          activeModel = logUsage.model;
+        } else if (transcriptModel) {
+          activeModel = transcriptModel;
           // Bare transcript model IDs should keep provider-aware lookup when the
           // active provider is already known so shared model names still resolve
           // to the correct provider-specific window.
           contextLookupProvider = activeProvider;
-          contextLookupModel = logUsage.model;
+          contextLookupModel = transcriptModel;
         }
       }
       if (!inputTokens || inputTokens === 0) {
@@ -726,10 +759,11 @@ export function buildStatusMessage(args: StatusArgs): string {
   const modelNote = channelModelNote ? ` · ${channelModelNote}` : "";
   const modelLine = `🧠 Model: ${selectedModelLabel}${selectedAuthLabel}${modelNote}`;
   const showFallbackAuth = activeAuthLabelValue && activeAuthLabelValue !== selectedAuthLabelValue;
+  const fallbackReason = args.hideAccount
+    ? sanitizeHiddenFallbackReason(fallbackState.reason)
+    : (fallbackState.reason ?? "selected model unavailable");
   const fallbackLine = fallbackState.active
-    ? `↪️ Fallback: ${activeModelLabel}${
-        showFallbackAuth ? ` · 🔑 ${activeAuthLabelValue}` : ""
-      } (${fallbackState.reason ?? "selected model unavailable"})`
+    ? `↪️ Fallback: ${activeModelLabel}${showFallbackAuth ? ` · 🔑 ${activeAuthLabelValue}` : ""} (${fallbackReason})`
     : null;
   const commit = resolveCommitHash({ moduleUrl: import.meta.url });
   const versionLine = `${PRODUCT_EMOJI} ${formatProductVersionLine(VERSION, commit)}`;

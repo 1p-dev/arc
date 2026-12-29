@@ -25,7 +25,13 @@ function keptSentence(projects: readonly ImportExistingProject[], one: string, m
  * result says it rather than leaving it to be found out. No page changes a
  * default workspace, so for that it names the main agent.
  */
-export function ExistingProjectsLine({ projects }: { projects: readonly ImportExistingProject[] }) {
+export function ExistingProjectsLine({
+  projects,
+  preAccount = false,
+}: {
+  projects: readonly ImportExistingProject[];
+  preAccount?: boolean;
+}) {
   const { setSelectedProjectId } = useProject();
   const mainName = useAgentList().find((agent) => agent.id === MAIN_AGENT_ID)?.name?.trim();
   const mainAgent = mainName && mainName !== MAIN_AGENT_ID ? mainName : "your main agent";
@@ -50,7 +56,7 @@ export function ExistingProjectsLine({ projects }: { projects: readonly ImportEx
   return (
     <p className="break-words text-sm text-muted-foreground" data-testid="import-existing-projects">
       {sentences.join(" ")} To change the pools, open {only ? "the" : "a"} project's{" "}
-      {only ? (
+      {only && !preAccount ? (
         <Link
           to={PROJECT_ADVANCED_ROUTE}
           className="text-primary hover:underline"

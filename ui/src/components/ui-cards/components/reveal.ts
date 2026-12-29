@@ -23,7 +23,9 @@ import { keepInPlace } from "@/lib/keep-in-place";
 import { writeOwnHeight } from "@/lib/self-moving-height";
 import { tween, useReduce } from "./motion";
 
-export function useHeightReveal(open: boolean, visualDuration: number, hold: boolean | "both ways" = false) {
+export type HeightRevealHold = boolean | "both ways" | "in-range";
+
+export function useHeightReveal(open: boolean, visualDuration: number, hold: HeightRevealHold = false) {
   const reduce = useReduce();
   const [collapsed, setCollapsed] = useState(!open);
   const box = useRef<HTMLDivElement>(null);
@@ -52,7 +54,7 @@ export function useHeightReveal(open: boolean, visualDuration: number, hold: boo
       }
       const before = el.getBoundingClientRect().top;
       writeOwnHeight(el, height, true);
-      keepInPlace(el, before);
+      keepInPlace(el, before, holding.current === "in-range" ? { extendBottom: false } : undefined);
     };
     if (open) setCollapsed(false);
     if (reduce) {

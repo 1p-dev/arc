@@ -5,6 +5,7 @@ import EmptyState from "@/components/EmptyState";
 import { patchConfig } from "@/gateway/configPatch";
 import { useGateway } from "@/gateway/hooks";
 import { bucketFor, isSetupStateMessage, type Bucket, type ChannelAccount } from "@/lib/channel-status";
+import { timeAgo } from "@/lib/relativeTime";
 import {
   primaryAddressField,
   useNotificationChannelDeclarations,
@@ -158,17 +159,8 @@ const BUCKET_META: Record<
 
 function relTime(ts: number | null | undefined): string | null {
   if (!ts) return null;
-  const diff = Date.now() - ts;
-  if (diff < 0) return "just now";
-  const sec = Math.floor(diff / 1000);
-  if (sec < 45) return "just now";
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m ago`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  const day = Math.floor(hr / 24);
-  if (day < 30) return `${day}d ago`;
-  return new Date(ts).toLocaleDateString();
+  const elapsed = Date.now() - ts;
+  return elapsed < 30 * 24 * 60 * 60_000 ? timeAgo(elapsed) : new Date(ts).toLocaleDateString();
 }
 
 // ---------------------------------------------------------------------------

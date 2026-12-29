@@ -2,7 +2,7 @@
   "name": "@1p-dev/slack",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One Slack channel plugin",
+  "description": "Slack channel for Arc",
   "type": "module",
   "dependencies": {
     "@slack/bolt": "^4.7.3",

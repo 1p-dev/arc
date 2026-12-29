@@ -10,11 +10,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { PEEK_CLOSE_MS, PEEK_OPEN_MS } from "@/hooks/useSidebarPeek";
+import { HOVER_MENU_ROW, hoverMenuFocus } from "@/lib/hover-menu-focus";
 
 /** A page in a section's quick menu: the menus' 32px rows (B58), the current page in semibold. */
-const QUICK_ITEM = "h-8 gap-2.5 rounded-[9px] px-2 py-0 text-sm";
+const QUICK_ITEM = `h-8 gap-2.5 rounded-[9px] px-2 py-0 text-sm ${HOVER_MENU_ROW}`;
 /** The section's own row at the head of its quick menu: its name, a link to its hub page. */
-const QUICK_HEAD = "h-8 gap-2 rounded-[9px] px-2 py-0 text-sm font-semibold";
+const QUICK_HEAD = `h-8 gap-2 rounded-[9px] px-2 py-0 text-sm font-semibold ${HOVER_MENU_ROW}`;
 
 /** How the quick menu was opened: the pointer resting on the icon leaves focus where it was. */
 type OpenedBy = "pointer" | "keyboard";
@@ -85,15 +86,7 @@ export function AdminRailSection({ section, activeRoute, className, iconStroke }
     }
   }, [clearTimer, hub, navigate]);
 
-  // Radix's menu content takes `onOpenAutoFocus` and honours it, but the
-  // dropdown's props do not name it, as it always focuses its menu: a menu the
-  // pointer opened keeps focus where it was. Pinned by admin-rail.test.tsx
-  // ("leaves focus where it was"), so a Radix upgrade that drops it fails there.
-  const leaveFocusOnPointerOpen: object = {
-    onOpenAutoFocus: (event: Event) => {
-      if (openedBy.current === "pointer") event.preventDefault();
-    },
-  };
+  const focus = hoverMenuFocus({ movesFocus: () => openedBy.current !== "pointer" });
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
@@ -126,12 +119,9 @@ export function AdminRailSection({ section, activeRoute, className, iconStroke }
         data-admin-rail-menu={section.key}
         onPointerEnter={clearTimer}
         onPointerLeave={leave}
-        {...leaveFocusOnPointerOpen}
-        onCloseAutoFocus={(event) => {
-          if (openedBy.current === "pointer") event.preventDefault();
-        }}
+        {...focus.contentProps}
       >
-        <DropdownMenuItem asChild className={QUICK_HEAD}>
+        <DropdownMenuItem asChild className={QUICK_HEAD} {...focus.itemProps}>
           <Link to={hub} aria-current={hub === activeRoute ? "page" : undefined} data-admin-rail-hub>
             <span className="min-w-0 flex-1 truncate">{section.label}</span>
             <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
@@ -141,7 +131,12 @@ export function AdminRailSection({ section, activeRoute, className, iconStroke }
         {pages.map((page) => {
           const here = page.to !== undefined && page.to === activeRoute;
           return (
-            <DropdownMenuItem key={page.key} asChild className={`${QUICK_ITEM} ${here ? "font-semibold" : ""}`}>
+            <DropdownMenuItem
+              key={page.key}
+              asChild
+              className={`${QUICK_ITEM} ${here ? "font-semibold" : ""}`}
+              {...focus.itemProps}
+            >
               <Link to={page.to ?? hub} aria-current={here ? "page" : undefined}>
                 <page.icon className="h-4 w-4 shrink-0" strokeWidth={here ? 2.25 : 1.75} aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate">{page.label}</span>

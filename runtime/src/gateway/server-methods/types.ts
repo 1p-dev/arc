@@ -62,6 +62,17 @@ export type GatewayClient = {
      * (`cardPressAccepted`): the door takes this one card's press again, under the key it was queued with.
      */
     queuedCardPress?: { uiId: string; pressKey: string };
+    /**
+     * In-process only. Set exclusively by durable `session-input` queue
+     * dispatches (`runGatewaySubagentFromSessionInput`) so a retry of a failed
+     * attempt clears its prior failed dedupe snapshot when no run is active.
+     */
+    sessionInputDispatch?: true;
+    /**
+     * In-process only. The durable queue's withdrawal signal for a handed-out non-composer turn: aborting it before the
+     * turn starts takes the turn out of the session lane (`CommandLaneWithdrawnError`) so the operator's messages run first.
+     */
+    withdrawSignal?: AbortSignal;
     allowInternalSystemEntry?: boolean;
     allowEphemeralSessionDelete?: boolean;
     /** Trusted ACP bridge may initialize a missing ACP session before metadata is attached. */

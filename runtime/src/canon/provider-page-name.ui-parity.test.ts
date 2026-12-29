@@ -16,5 +16,11 @@ it("names every provider as the pages do, and one neither knows by its id", asyn
     providerDisplayName: (provider: string) => string;
   };
   expect(PROVIDER_PAGE_NAMES).toEqual(ui.PROVIDER_NAMES);
+  expect(providerPageName("opencode-go")).toBe("OpenCode Go");
+  expect(ui.providerDisplayName("opencode-go")).toBe("OpenCode Go");
+  expect(providerPageName("synthetic")).toBe("Synthetic");
+  expect(ui.providerDisplayName("synthetic")).toBe("Synthetic");
+  expect(providerPageName("minimax-portal")).toBe("MiniMax Token Plan");
+  expect(providerPageName("qianfan-token-plan")).toBe("Qianfan Token Plan");
   expect(providerPageName("workshop")).toBe(ui.providerDisplayName("workshop"));
 });

@@ -97,7 +97,7 @@ describe("a run with its own model leaves what the chat has saved", () => {
       { provider: "openai", id: "gpt-6-sol", name: "GPT-6 Sol", contextWindow: 128_000 },
       {
         provider: "anthropic",
-        id: "claude-opus-5-5",
+        id: "claude-opus-5-6",
         name: "Claude Opus 5.5",
         contextWindow: 200_000,
         reasoning: true,
@@ -155,7 +155,7 @@ describe("a run with its own model leaves what the chat has saved", () => {
         agents: {
           defaults: {
             workspace: path.join(home, "player-one"),
-            ...(seed.onlyListedModels ? { models: { "openai/gpt-6-sol": {}, "anthropic/claude-opus-5-5": {} } } : {}),
+            ...(seed.onlyListedModels ? { models: { "openai/gpt-6-sol": {}, "anthropic/claude-opus-5-6": {} } } : {}),
           },
         },
         session: { store: storePath, mainKey: "main" },
@@ -191,7 +191,7 @@ describe("a run with its own model leaves what the chat has saved", () => {
           strategy: { kind: "inherit" },
         });
       }
-      writeRoutingTable({ default: { models: ["openai/gpt-6-sol", "anthropic/claude-opus-5-5"] } });
+      writeRoutingTable({ default: { models: ["openai/gpt-6-sol", "anthropic/claude-opus-5-6"] } });
       flushRouterCaches();
 
       await use({
@@ -215,7 +215,7 @@ describe("a run with its own model leaves what the chat has saved", () => {
   const pickedAccountOff: Seed = {
     entry: {
       providerOverride: "anthropic",
-      modelOverride: "claude-opus-5-5",
+      modelOverride: "claude-opus-5-6",
       authProfileOverride: "anthropic:one",
       authProfileOverrideSource: "user",
     },
@@ -287,8 +287,8 @@ describe("a run with its own model leaves what the chat has saved", () => {
   it("keeps the chat's effort level when its own model has no such level", async () => {
     const entry: Partial<SessionEntry> = { thinkingLevel: "off" };
     await withChat({ entry }, async ({ run, saved }) => {
-      await run({ model: "anthropic/claude-opus-5-5", allowModelOverride: true });
-      expect(lastRun()).toMatchObject({ provider: "anthropic", model: "claude-opus-5-5" });
+      await run({ model: "anthropic/claude-opus-5-6", allowModelOverride: true });
+      expect(lastRun()).toMatchObject({ provider: "anthropic", model: "claude-opus-5-6" });
       expect(await saved()).toMatchObject({ thinkingLevel: "off" });
     });
   });
@@ -315,7 +315,7 @@ describe("a run with its own model leaves what the chat has saved", () => {
     await withChat({ entry: { fastMode: true, fastModeCostShown: true } }, async ({ run }) => {
       await run();
       expect(lastRun()).toMatchObject({ provider: "openai", model: "gpt-6-sol", chatFastMode: true });
-      await run({ model: "anthropic/claude-opus-5-5", allowModelOverride: true });
+      await run({ model: "anthropic/claude-opus-5-6", allowModelOverride: true });
       expect(lastRun()?.chatFastMode).toBeUndefined();
       expect(lastRun()?.fastMode).toBeUndefined();
     });

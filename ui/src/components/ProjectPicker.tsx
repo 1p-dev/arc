@@ -4,6 +4,7 @@ import { ChevronDown, Globe, Search, type LucideIcon } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
 import { projectTreeIndentClass } from "@/components/projects/project-tree-indent";
+import { DRAWER_ROW } from "@/components/sidebar/drawer-rows";
 import { useProject } from "@/contexts/ProjectContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useRecentProjects } from "@/hooks/useRecentProjects";
@@ -36,20 +37,25 @@ export interface ProjectPickerPanelProps {
   excludeIds?: string[];
   specialOption?: ProjectPickerSpecialOption;
   /**
-   * `popover` (the default) is the 18rem body of a popup; `page` is the same
-   * list as a card on a page, its width the page's measure and its height the
-   * rows', so the page owns the scrolling (the New chat project chooser).
+   * `popover` (the default) is the 18rem body of a popup; `sheet` fills a phone
+   * bottom sheet without a nested rounded box; `page` is the same list as a
+   * card on a page, its width the page's measure and its height the rows', so
+   * the page owns the scrolling (the New chat project chooser).
    */
-  layout?: "popover" | "page";
+  layout?: "popover" | "page" | "sheet";
   /** A row pinned under the list, over a hairline, such as New project. */
   footer?: ReactNode;
+  /** A row's height on a phone: a finger's 44px, or the drawer's where the chat list opens it (drawer-rows.ts). */
+  phoneRows?: ProjectPickerPhoneRows;
 }
+
+export type ProjectPickerPhoneRows = "finger" | "drawer";
 
 /**
  * A list row in the filter menu's size (private-repo/1p/plans/ui-shell/ B51, the demo's
  * `.menu-item`): 32px at 13px with 9px corners, inset in the list's 6px
- * padding, a 10px gap after the 20px avatar. On a phone it stays 44px for the
- * thumb.
+ * padding, a 10px gap after the 20px avatar. On a phone it is 44px for the
+ * thumb, unless `phoneRows` asks for the drawer's height.
  */
 const ROW =
   "relative flex min-h-11 w-full items-center gap-2.5 rounded-[9px] px-2 py-1 text-left text-sm tracking-normal transition-colors md:min-h-8";
@@ -69,6 +75,7 @@ export function ProjectPickerPanel({
   specialOption,
   layout = "popover",
   footer,
+  phoneRows = "finger",
 }: ProjectPickerPanelProps) {
   const { pinnedProjectIds } = useProject();
   const recentProjectUsage = useRecentProjects();
@@ -91,6 +98,8 @@ export function ProjectPickerPanel({
   );
   const SpecialIcon = specialOption?.icon ?? Globe;
   const page = layout === "page";
+  const sheet = layout === "sheet";
+  const row = cn(ROW, phoneRows === "drawer" && DRAWER_ROW);
 
   useEffect(() => {
     if (isMobile) return;
@@ -106,13 +115,16 @@ export function ProjectPickerPanel({
   return (
     <div
       className={cn(
-        "overflow-hidden",
-        page ? "w-full rounded-xl bg-card shadow-surface" : "w-72 max-w-[calc(100vw-1rem)] rounded-[14px] bg-popover",
+        page
+          ? "w-full overflow-hidden rounded-xl bg-card shadow-surface"
+          : sheet
+            ? "flex min-h-0 flex-1 flex-col bg-popover"
+            : "w-72 max-w-[calc(100vw-1rem)] overflow-hidden rounded-[14px] bg-popover",
       )}
     >
       <div
         className={cn(
-          "relative z-10 transition-shadow",
+          "relative z-10 shrink-0 transition-shadow",
           page ? "border-b border-border bg-card" : "bg-popover",
           scrolled && "shadow-[0_5px_8px_-4px_rgba(0,0,0,0.18)]",
         )}
@@ -138,7 +150,13 @@ export function ProjectPickerPanel({
         />
       </div>
       <div
-        className={page ? undefined : "max-h-72 overflow-y-auto"}
+        className={
+          page
+            ? undefined
+            : sheet
+              ? "min-h-0 flex-1 overflow-y-auto overscroll-contain"
+              : "max-h-[min(18rem,calc(var(--radix-popover-content-available-height,100dvh)-3.5rem))] overflow-y-auto overscroll-contain"
+        }
         onScroll={page ? undefined : (event) => setScrolled(event.currentTarget.scrollTop > 0)}
       >
         <div className="p-1.5">
@@ -147,7 +165,7 @@ export function ProjectPickerPanel({
               type="button"
               onClick={() => choose(specialOption.value)}
               className={cn(
-                ROW,
+                row,
                 value === specialOption.value ? "bg-primary" : "hover:bg-accent",
               )}
             >
@@ -199,24 +217,26 @@ export function ProjectPickerPanel({
                 aria-describedby={description ? `${descriptionId}-${project.id}` : undefined}
                 aria-current={isSelected ? "true" : undefined}
                 className={cn(
-                  ROW,
+                  row,
                   projectTreeIndentClass(depth, "picker"),
                   excluded
-                    ? "cursor-default opacity-50"
+                    ? "cursor-default text-muted-foreground"
                     : isSelected ? "bg-primary text-primary-foreground" : "hover:bg-accent",
                 )}
               >
                 {/* On the chosen row a glyph takes the row's foreground, as
                     the sidebar's current row does: the brand tone is the
-                    primary, the row's own fill. */}
-                <ProjectAvatar project={withAvatar(project)} size="md" tone={isSelected ? "inherit" : "brand"} />
+                    primary, the row's own fill. An excluded row's glyph is
+                    greyed with its name, by colour: opacity would cost the
+                    text its sharpness on Windows. */}
+                <ProjectAvatar project={withAvatar(project)} size="md" tone={isSelected || excluded ? "inherit" : "brand"} />
                 {/* The name alone: a description under some rows and not
                     others gave the list two row heights (operator,
                     2026-09-13: "remove the descriptions from the project
                     list.. it's causing layout madness"). It stays as the
                     row's tooltip. */}
                 <div
-                  className={cn("min-w-0 flex-1 truncate", isSelected ? "text-primary-foreground" : "text-foreground")}
+                  className={cn("min-w-0 flex-1 truncate", isSelected ? "text-primary-foreground" : excluded ? "text-muted-foreground" : "text-foreground")}
                   title={project.description || undefined}
                 >
                   {project.name}
@@ -264,6 +284,7 @@ export function ProjectPicker({
   specialOption,
   id,
   ariaLabel,
+  phoneRows,
 }: {
   projects: ProjectPickerItem[];
   value?: string;
@@ -281,6 +302,7 @@ export function ProjectPicker({
   id?: string;
   /** The default trigger's accessible name, when the chosen name alone would not say what it is for. */
   ariaLabel?: string;
+  phoneRows?: ProjectPickerPhoneRows;
 }) {
   const [open, setOpen] = useState(false);
   const selected = projects.find((project) => project.id === value);
@@ -322,6 +344,7 @@ export function ProjectPicker({
           onRequestClose={() => setOpen(false)}
           excludeIds={excludeIds}
           specialOption={specialOption}
+          phoneRows={phoneRows}
         />
       </PopoverContent>
     </Popover>

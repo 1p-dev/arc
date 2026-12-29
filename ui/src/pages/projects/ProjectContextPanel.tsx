@@ -1045,12 +1045,13 @@ function ProjectConnectionPanel({
             onValueChange={(value) =>
               setLinkPolicy(value as ContextConnectionLinkPolicy)
             }
-            className="gap-3"
+            className="gap-1"
           >
+            {/* Only the chosen row has an edge; the other keeps a clear one, so nothing moves when the choice does. */}
             <Label
               htmlFor="project-memory-policy-knowledge"
               className={cn(
-                "flex min-h-20 cursor-pointer items-start gap-3 rounded-lg border p-4",
+                "flex min-h-20 cursor-pointer items-start gap-3 rounded-lg border border-transparent p-4",
                 linkPolicy === "use" && "border-primary bg-primary/5",
               )}
             >
@@ -1073,7 +1074,7 @@ function ProjectConnectionPanel({
             <Label
               htmlFor="project-memory-policy-knowledge-write"
               className={cn(
-                "flex min-h-20 cursor-pointer items-start gap-3 rounded-lg border p-4",
+                "flex min-h-20 cursor-pointer items-start gap-3 rounded-lg border border-transparent p-4",
                 linkPolicy === "manage" &&
                   "border-primary bg-primary/5",
               )}

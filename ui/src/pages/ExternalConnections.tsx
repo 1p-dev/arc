@@ -315,7 +315,7 @@ export default function ExternalConnections() {
                 if (form) setChannelDialog({ form, label, enablePatch });
               }}
               renderChannelExtras={(channel) => (
-                <PairingRequests channel={channel} onApproved={() => setApprovals((count) => count + 1)} />
+                <PairingRequests channel={channel} flush onApproved={() => setApprovals((count) => count + 1)} />
               )}
               renderChannelDetails={(channel, accounts) =>
                 accounts.length === 0 ? (

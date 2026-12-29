@@ -22,6 +22,7 @@ export {
   type GenuineProviderRateLimitInput,
   type NoteProviderRateLimitInput,
   resetCooldownCoordinatorForTests,
+  restAccountIfFullAsync,
 } from "./on-failure.js";
 export { recentRateLimits, recordRateLimit, resetRateLimitLogForTests } from "./rate-limit-log.js";
 export { isCooldownWorthyRateLimit, isCooldownWorthyRateLimitClassification } from "./failure-signal.js";

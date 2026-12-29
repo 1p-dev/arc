@@ -92,6 +92,30 @@ describe("useHorizontalSwipeGesture", () => {
     expect(onLeft).toHaveBeenCalledOnce();
   });
 
+  it("leaves a touch in a dialog opened from inside to the dialog, though React passes it up", () => {
+    const onSwipe = vi.fn();
+    const onClick = vi.fn();
+    function MenuWithDialog() {
+      const gesture = useHorizontalSwipeGesture("left", onSwipe);
+      return (
+        <div data-testid="menu" {...gesture}>
+          <button type="button">A row</button>
+          {createPortal(<div role="dialog"><button type="button" onClick={onClick}>The picture</button></div>, document.body)}
+        </div>
+      );
+    }
+    render(<MenuWithDialog />);
+    const picture = screen.getByRole("button", { name: "The picture" });
+    swipe(picture, { start: [200, 100], move: [100, 101] });
+    expect(onSwipe).not.toHaveBeenCalled();
+    expect(Element.prototype.setPointerCapture).not.toHaveBeenCalled();
+    fireEvent.click(picture);
+    expect(onClick).toHaveBeenCalledOnce();
+    // The menu's own rows still swipe it shut.
+    swipe(screen.getByRole("button", { name: "A row" }), { start: [200, 100], move: [100, 101] });
+    expect(onSwipe).toHaveBeenCalledOnce();
+  });
+
   it("rejects short, wrong-direction and vertical-dominant movement", () => {
     const onSwipe = vi.fn();
     render(<GestureTarget direction="right" onSwipe={onSwipe} />);

@@ -20,6 +20,10 @@ export interface AnchorHandoff {
   waiting(): boolean;
   /** Forgets a waiting place: the pane moved on to another file. */
   drop(): void;
+  /** The next editor opens by itself (a draft brought back), so it leaves the focus where the person has it. */
+  openQuietly(): void;
+  /** Whether the editor being drawn takes the focus; asked once by each. */
+  takeFocus(): boolean;
   /** An editor on screen says how its place is read; the returned function withdraws it. */
   register(source: AnchorSource): () => void;
 }
@@ -36,6 +40,7 @@ export function useAnchorHandoffState(readingPlace: () => ReadingAnchor | null):
   readingRef.current = readingPlace;
   const waitingRef = useRef<ReadingAnchor | null>(null);
   const sourceRef = useRef<AnchorSource | null>(null);
+  const quietRef = useRef(false);
   return useMemo<AnchorHandoff>(
     () => ({
       hold(anchor) {
@@ -51,6 +56,15 @@ export function useAnchorHandoffState(readingPlace: () => ReadingAnchor | null):
       waiting: () => waitingRef.current !== null,
       drop() {
         waitingRef.current = null;
+        quietRef.current = false;
+      },
+      openQuietly() {
+        quietRef.current = true;
+      },
+      takeFocus() {
+        const quiet = quietRef.current;
+        quietRef.current = false;
+        return !quiet;
       },
       register(source) {
         sourceRef.current = source;

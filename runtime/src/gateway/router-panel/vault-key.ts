@@ -44,13 +44,13 @@ function validateRouterManagementKeyMaterial(
   secret: string,
 ): { ok: true } | { ok: false; code: "empty" | "placeholder"; message: string } {
   if (!secret) {
-    return { ok: false, code: "empty", message: "Router management key is empty: relink it on Accounts" };
+    return { ok: false, code: "empty", message: "Router management key is empty: relink it on Accounts & Pools" };
   }
   if (isPlaceholderRouterManagementKey(secret)) {
     return {
       ok: false,
       code: "placeholder",
-      message: "Router management key looks like an unresolved placeholder: relink it on Accounts",
+      message: "Router management key looks like an unresolved placeholder: relink it on Accounts & Pools",
     };
   }
   return { ok: true };

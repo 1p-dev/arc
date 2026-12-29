@@ -248,8 +248,8 @@ export async function servedFromHarnessList(params: {
       new ProtocolRequestError(
         503,
         pool.caller
-          ? `The ${targetProvider} account this harness's list chose was refused by the provider. Connect it again on Admin, Accounts.`
-          : `The ${targetProvider} account in this API key's bound pool was refused by the provider. Connect it again on Admin, Accounts.`,
+          ? `The ${targetProvider} account this harness's list chose was refused by the provider. Connect it again on Admin, Accounts & Pools.`
+          : `The ${targetProvider} account in this API key's bound pool was refused by the provider. Connect it again on Admin, Accounts & Pools.`,
       ),
       pool,
     );

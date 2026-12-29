@@ -5,6 +5,8 @@ import { isPlayerOneCompactionSafeSeamPause } from "../compaction-scheduler.js";
 import { classifyFailoverReason, isLikelyContextOverflowError } from "../pi-embedded-helpers/errors.js";
 import {
   loadPlayedSound,
+  MAX_SOUND_BYTES,
+  MAX_SOUND_SECONDS,
   playedSoundOf,
   resolveSoundReach,
   SOUND_NOT_ATTACHED_LINE,
@@ -19,8 +21,10 @@ import { streamWithPayloadPatch } from "./stream-payload-utils.js";
  * Attaches the sound the read tool opened (`played-sound.ts`) to a request, as the request leaves.
  *
  * A request with no such read, or to a model that can't hear, goes through untouched. The rest is about a chat
- * never getting stuck on a sound: a request carries at most five minutes, newest first, and one that fails with
- * sound attached goes again without it. Whenever a sound is left out, its line tells the agent so.
+ * never getting stuck on a sound and keeping its prompt cache: a request carries at most five minutes and 32 MB,
+ * newest first; once past that limit, older reads leave together down to about half and are remembered so later
+ * reads keep the prefix unchanged, and a request that fails with sound attached goes again without it. Whenever a
+ * sound is left out, its line tells the agent so.
  */
 
 const ATTACHED_LINE = "[The sound follows.]";
@@ -31,35 +35,45 @@ const FILE_CHANGED_LINE =
 const FAILED_LINE =
   "[Not attached: the request failed with this sound in it. You are not hearing this file, and must not say that you did.]";
 
-type SoundRead = { toolCallId: string; text: string; sound: PlayedSound };
-type PlannedRead = { text: string; line: string; audioUrl?: string };
-type SoundPlan = { byCallId: Map<string, PlannedRead[]>; attached: string[] };
+/** When a chat passes the sound limit, older reads leave together down to half so later reads keep the cache. */
+const TRIM_SOUND_SECONDS = MAX_SOUND_SECONDS / 2;
+const TRIM_SOUND_BYTES = MAX_SOUND_BYTES / 2;
 
-type SessionSoundFailures = {
-  /** Reads whose sound is left out for good. Reading the file again is a new read. */
+type SoundRead = { toolCallId: string; text: string; sound: PlayedSound; latest: boolean };
+type PlannedRead = { text: string; line: string; audioUrl?: string };
+type SoundPlan = { byCallId: Map<string, PlannedRead[]>; attached: string[]; evicted: string[] };
+
+type SessionSoundState = {
+  /** Reads whose sound is left out for good after a failed request. Reading the file again is a new read. */
   dropped: Set<string>;
+  /** Reads dropped when the chat reached the sound limit, remembered so they stay out and keep the prefix steady. */
+  evicted: Set<string>;
   /** Reads in the last request, when it failed in a way that may not be the sound's fault. Cleared by an answer. */
   suspected: Set<string>;
 };
 
 const MAX_TRACKED_SESSIONS = 500;
-const failuresBySession = new Map<string, SessionSoundFailures>();
+const stateBySession = new Map<string, SessionSoundState>();
 
-function sessionFailures(sessionId: string): SessionSoundFailures {
-  const failures = failuresBySession.get(sessionId) ?? { dropped: new Set(), suspected: new Set() };
-  failuresBySession.delete(sessionId);
-  failuresBySession.set(sessionId, failures);
-  if (failuresBySession.size > MAX_TRACKED_SESSIONS) {
-    const oldest = failuresBySession.keys().next().value;
+function sessionSoundState(sessionId: string): SessionSoundState {
+  const state = stateBySession.get(sessionId) ?? { dropped: new Set(), evicted: new Set(), suspected: new Set() };
+  stateBySession.delete(sessionId);
+  stateBySession.set(sessionId, state);
+  if (stateBySession.size > MAX_TRACKED_SESSIONS) {
+    const oldest = stateBySession.keys().next().value;
     if (oldest !== undefined) {
-      failuresBySession.delete(oldest);
+      stateBySession.delete(oldest);
     }
   }
-  return failures;
+  return state;
 }
 
 export function resetPlayedSoundFailuresForTest(): void {
-  failuresBySession.clear();
+  stateBySession.clear();
+}
+
+function soundFitsTrimTarget(carried: { seconds: number; bytes: number }, sound: PlayedSound): boolean {
+  return carried.seconds + sound.seconds <= TRIM_SOUND_SECONDS && carried.bytes + sound.bytes <= TRIM_SOUND_BYTES;
 }
 
 /** The call id as pi-ai writes it on the wire, for either side of the match. */
@@ -77,7 +91,18 @@ function wireCallId(toolCallId: string): string {
 function soundReads(messages: Parameters<StreamFn>[1]["messages"]): SoundRead[] {
   const reads: SoundRead[] = [];
   const carriedReads = new Set<string>();
-  for (const message of messages) {
+  let lastAssistantIndex = -1;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index]?.role === "assistant") {
+      lastAssistantIndex = index;
+      break;
+    }
+  }
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index];
+    if (!message) {
+      continue;
+    }
     if (message.role === "assistant") {
       for (const block of message.content) {
         if (block.type === "toolCall" && readCarriedToolCall(block.name, block.arguments)?.name === "read") {
@@ -93,34 +118,63 @@ function soundReads(messages: Parameters<StreamFn>[1]["messages"]): SoundRead[] 
     ) {
       continue;
     }
+    const latest = index > lastAssistantIndex;
     for (const block of message.content) {
       const played = playedSoundOf(block);
       if (played) {
-        reads.push({ toolCallId: message.toolCallId, ...played });
+        reads.push({ toolCallId: message.toolCallId, latest, ...played });
       }
     }
   }
   return reads.toReversed();
 }
 
+function exceedsSoundLimit(reads: SoundRead[], state: Pick<SessionSoundState, "dropped" | "evicted">): boolean {
+  const total = { seconds: 0, bytes: 0 };
+  for (const { toolCallId, sound } of reads) {
+    if (state.dropped.has(toolCallId) || state.evicted.has(toolCallId)) {
+      continue;
+    }
+    if (!soundFits(total, sound)) {
+      return true;
+    }
+    total.seconds += sound.seconds;
+    total.bytes += sound.bytes;
+  }
+  return false;
+}
+
 /** `silent` attaches nothing: a request going again after a refusal carries no older sound in the freed room either. */
-async function planSound(reads: SoundRead[], dropped: ReadonlySet<string>, silent = false): Promise<SoundPlan> {
-  const plan: SoundPlan = { byCallId: new Map(), attached: [] };
+async function planSound(
+  reads: SoundRead[],
+  state: Pick<SessionSoundState, "dropped" | "evicted">,
+  silent = false,
+): Promise<SoundPlan> {
+  const plan: SoundPlan = { byCallId: new Map(), attached: [], evicted: [] };
+  const overLimit = !silent && exceedsSoundLimit(reads, state);
   const carried = { seconds: 0, bytes: 0 };
   let full = silent;
-  for (const { toolCallId, text, sound } of reads) {
+  for (const { toolCallId, text, sound, latest } of reads) {
     const planned: PlannedRead = { text, line: FAILED_LINE };
-    if (!dropped.has(toolCallId)) {
-      full ||= !soundFits(carried, sound);
-      const buffer = full ? undefined : await loadPlayedSound(sound);
-      if (buffer) {
-        carried.seconds += sound.seconds;
-        carried.bytes += sound.bytes;
-        plan.attached.push(toolCallId);
-        planned.line = ATTACHED_LINE;
-        planned.audioUrl = `data:${sound.mimeType};base64,${buffer.toString("base64")}`;
+    if (!state.dropped.has(toolCallId)) {
+      if (silent || state.evicted.has(toolCallId)) {
+        planned.line = OVER_LIMIT_LINE;
       } else {
-        planned.line = full ? OVER_LIMIT_LINE : FILE_CHANGED_LINE;
+        const allowFull = !overLimit || latest || (carried.seconds === 0 && carried.bytes === 0);
+        full ||= !(allowFull ? soundFits(carried, sound) : soundFitsTrimTarget(carried, sound));
+        const buffer = full ? undefined : await loadPlayedSound(sound);
+        if (buffer) {
+          carried.seconds += sound.seconds;
+          carried.bytes += sound.bytes;
+          plan.attached.push(toolCallId);
+          planned.line = ATTACHED_LINE;
+          planned.audioUrl = `data:${sound.mimeType};base64,${buffer.toString("base64")}`;
+        } else if (full) {
+          planned.line = OVER_LIMIT_LINE;
+          plan.evicted.push(toolCallId);
+        } else {
+          planned.line = FILE_CHANGED_LINE;
+        }
       }
     }
     const callId = wireCallId(toolCallId);
@@ -207,7 +261,7 @@ export function wrapStreamFnPlayedSound(
 
     // The OpenAI WebSocket transport keeps earlier input on the server, where a sound could not be taken back out.
     const callOptions = model.api === "openai-responses" ? { ...options, transport: "sse" as const } : options;
-    const failures = sessionFailures(opts.sessionId);
+    const state = sessionSoundState(opts.sessionId);
     const output = createAssistantMessageEventStream();
 
     /** Runs the request. True when it failed before any answer and should go again without its sound. */
@@ -224,13 +278,13 @@ export function wrapStreamFnPlayedSound(
         if (verdict === "unrelated") {
           return false;
         }
-        const again = plan.attached.some((id) => failures.suspected.has(id));
+        const again = plan.attached.some((id) => state.suspected.has(id));
         if ((verdict === "unclear" || answering) && !again) {
-          plan.attached.forEach((id) => failures.suspected.add(id));
+          plan.attached.forEach((id) => state.suspected.add(id));
           return false;
         }
-        plan.attached.forEach((id) => failures.dropped.add(id));
-        failures.suspected.clear();
+        plan.attached.forEach((id) => state.dropped.add(id));
+        state.suspected.clear();
         opts.onDropped?.({ model: model.id, sounds: plan.attached.length });
         return !aborted && !answering;
       };
@@ -240,9 +294,10 @@ export function wrapStreamFnPlayedSound(
         }
       };
       try {
-        const upstream = await streamWithPayloadPatch(baseFn, model, context, callOptions, (payload) =>
-          applySoundPlan(payload, plan),
-        );
+        const upstream = await streamWithPayloadPatch(baseFn, model, context, callOptions, (payload) => {
+          applySoundPlan(payload, plan);
+          plan.evicted.forEach((id) => state.evicted.add(id));
+        });
         for await (const event of upstream) {
           if (event.type === "error") {
             if (failed(event.error.errorMessage ?? "", event.reason === "aborted")) {
@@ -254,7 +309,7 @@ export function wrapStreamFnPlayedSound(
           } else {
             answering = true;
             if (event.type === "done" && carriesSound) {
-              failures.suspected.clear();
+              state.suspected.clear();
             }
           }
           release();
@@ -284,8 +339,8 @@ export function wrapStreamFnPlayedSound(
     };
 
     void (async () => {
-      if (await run(await planSound(reads, failures.dropped))) {
-        await run(await planSound(reads, failures.dropped, true));
+      if (await run(await planSound(reads, state))) {
+        await run(await planSound(reads, state, true));
       }
     })();
     return output;

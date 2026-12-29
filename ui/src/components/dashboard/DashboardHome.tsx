@@ -4,7 +4,8 @@ import { MemorySleepFaults } from "./MemorySleepFaults";
 import { EngramCoordinatorAlert } from "./EngramCoordinatorAlert";
 import { DeadProviderAlert } from "./DeadProviderAlert";
 import { RunList } from "./RunList";
-import { useAutomationsFeed } from "@/hooks/useAutomationsFeed";
+import { useSharedDashboardData } from "./board/DashboardDataProvider";
+import { useAutomationsFeed, type AutomationsFeed, type AutomationsFeedScope } from "@/hooks/useAutomationsFeed";
 import { useProject } from "@/contexts/ProjectContext";
 
 /**
@@ -25,14 +26,13 @@ import { useProject } from "@/contexts/ProjectContext";
  * (`run-rows.ts`). Width is the full viewport width with side padding. Any
  * fixed cap left a dead band on the right on wide monitors.
  */
-export function DashboardHome() {
-  const { enabled: projectsEnabled, ready, allProjects, scopeProjectId } = useProject();
-  const scope = {
-    ready,
-    projectId: scopeProjectId,
-    allProjects: projectsEnabled && allProjects,
-  };
-  const automations = useAutomationsFeed("active", scope);
+function DashboardHomeBody({
+  automations,
+  scope,
+}: {
+  automations: AutomationsFeed;
+  scope: AutomationsFeedScope;
+}) {
   // Scheduled runs are not on the event stream, so the history refreshes when
   // the set of live automations changes (a run finishing leaves the set).
   const liveKey = useMemo(
@@ -42,7 +42,7 @@ export function DashboardHome() {
 
   return (
     <div className="w-full [container-type:inline-size] [container-name:dashboard-home]">
-      <div className="w-full space-y-8 px-4 pb-8 [@container_dashboard-home_(min-width:36rem)]:px-[var(--page-gutter)]">
+      <div className="w-full space-y-6 px-4 pb-8 [@container_dashboard-home_(min-width:36rem)]:px-[var(--page-gutter)]">
         <DashboardStatusRow feed={automations}>
           <DeadProviderAlert />
           <EngramCoordinatorAlert />
@@ -52,6 +52,25 @@ export function DashboardHome() {
       </div>
     </div>
   );
+}
+
+function DashboardHomeStandalone() {
+  const { enabled: projectsEnabled, ready, allProjects, scopeProjectId } = useProject();
+  const scope = {
+    ready,
+    projectId: scopeProjectId,
+    allProjects: projectsEnabled && allProjects,
+  };
+  const automations = useAutomationsFeed("active", scope);
+  return <DashboardHomeBody automations={automations} scope={scope} />;
+}
+
+export function DashboardHome() {
+  const shared = useSharedDashboardData();
+  if (shared) {
+    return <DashboardHomeBody automations={shared.automations} scope={shared.scope} />;
+  }
+  return <DashboardHomeStandalone />;
 }
 
 export default DashboardHome;

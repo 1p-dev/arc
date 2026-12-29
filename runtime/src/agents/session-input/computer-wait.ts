@@ -30,7 +30,7 @@ export const COMPUTER_WAIT_TELL_AFTER_MS = 60_000;
 export const COMPUTER_WAIT_MAX_TEXT = "24 hours";
 
 /** Sessions whose first queued input waits for their computer now. */
-const waitingSessions = resolveGlobalSingleton<Set<string>>(
+export const waitingSessions = resolveGlobalSingleton<Set<string>>(
   Symbol.for("player-one.sessionInput.waitingForComputer"),
   () => new Set(),
 );

@@ -181,7 +181,7 @@ export function UserPromptResponseCard({ response }: { response: ParsedUserPromp
     <div className="flex w-full justify-end">
       <Card className="w-full max-w-md overflow-hidden" role="group" aria-label={title}>
         <CardHeader className="flex-row items-center gap-2 space-y-0 px-3 py-2.5">
-          <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]">
+          <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--tone-success-fg))]">
             <Icon className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />
           </span>
           <CardTitle className="text-sm">{title}</CardTitle>

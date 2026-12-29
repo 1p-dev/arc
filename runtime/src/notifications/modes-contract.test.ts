@@ -12,6 +12,7 @@ import {
   normalizeModeChannelRef,
   parseModeChannelRef,
   resolveModeChannelRefs,
+  STOCK_AWAY_ROUTING,
   STOCK_SLEEP_ROUTING,
   validateModeRoutingTable,
   type ModeResolvableCardRow,
@@ -270,13 +271,14 @@ describe("evaluateModeWarnings", () => {
 });
 
 describe("starting set and real operator.json day-one parity", () => {
-  it("builds the five starting modes matching A5 and contract section 4.3", () => {
+  it("builds the six starting modes matching A5 and contract section 4.3", () => {
     const freshSeed = buildStartingModesSeed({});
     expect(freshSeed.map((m) => [m.id, m.name])).toEqual([
       ["current", "Current"],
       ["work", "Work"],
       ["home", "Home"],
       ["travelling", "Travelling"],
+      ["away", "Away"],
       ["sleep", "Sleep"],
     ]);
 
@@ -305,11 +307,17 @@ describe("starting set and real operator.json day-one parity", () => {
       low: { channels: [], strategy: "all-at-once" },
     });
     expect(freshSeed[4]?.routing).toEqual({
+      urgent: { channels: ["push", "telegram", "in-app"], strategy: "all-at-once" },
+      normal: { channels: ["push", "in-app"], strategy: "all-at-once" },
+      low: { channels: ["in-app"], strategy: "all-at-once" },
+    });
+    expect(freshSeed[4]?.routing).toEqual(STOCK_AWAY_ROUTING);
+    expect(freshSeed[5]?.routing).toEqual({
       urgent: { channels: ["push", "telegram"], strategy: "all-at-once", ring: false },
       normal: { channels: [], strategy: "all-at-once" },
       low: { channels: [], strategy: "all-at-once" },
     });
-    expect(freshSeed[4]?.routing).toEqual(STOCK_SLEEP_ROUTING);
+    expect(freshSeed[5]?.routing).toEqual(STOCK_SLEEP_ROUTING);
   });
 
   it("validates optional ring boolean on level rules and matches only untouched pre-ring stock Sleep", () => {

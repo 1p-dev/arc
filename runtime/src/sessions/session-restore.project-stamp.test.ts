@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   replace: vi.fn(async () => {}),
   setTitle: vi.fn(async () => {}),
   deleteIfSessionId: vi.fn(async () => {}),
+  refreshLastReply: vi.fn(async () => {}),
   emitUpdated: vi.fn(),
 }));
 
@@ -43,6 +44,10 @@ vi.mock("../config/sessions/session-store.js", () => ({
 
 vi.mock("../infra/domain-events/publishers.js", () => ({
   emitSessionIndexUpdated: mocks.emitUpdated,
+}));
+
+vi.mock("../sidebar/last-reply-store.js", () => ({
+  refreshLastReply: mocks.refreshLastReply,
 }));
 
 const { restoreChatSession } = await import("./session-restore.js");
@@ -108,6 +113,12 @@ describe("restoreChatSession's Project stamp", () => {
     expect(mocks.setProjectIdsAsync.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.importChats.mock.invocationCallOrder[0],
     );
+    expect(mocks.importChats.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.refreshLastReply.mock.invocationCallOrder[0],
+    );
+    expect(mocks.refreshLastReply.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.emitUpdated.mock.invocationCallOrder[0],
+    );
   });
 
   it("surfaces a refused write instead of restoring a chat with no membership", async () => {
@@ -117,6 +128,7 @@ describe("restoreChatSession's Project stamp", () => {
     // The control that the rejection actually stopped the restore rather than
     // being logged past: the catalogue row was never written.
     expect(mocks.importChats).not.toHaveBeenCalled();
+    expect(mocks.refreshLastReply).not.toHaveBeenCalled();
     expect(mocks.emitUpdated).not.toHaveBeenCalled();
   });
 });

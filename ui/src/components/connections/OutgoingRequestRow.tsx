@@ -95,7 +95,7 @@ export function OutgoingRequestRow({
             the code when it arrives rather than mounting silently with it. */}
         <div role="status" aria-live="polite" className="!mt-0 min-w-0">
           {shown ? (
-            <div className="mt-3 rounded-lg bg-muted p-3 sm:p-4">
+            <div className="mt-3 border-t border-[hsl(var(--divider))] pt-3">
               <p className="mb-1.5 text-xs font-medium text-foreground">Your code for this request</p>
               <PairingCodeHandover code={shown.code} />
               <p className="mt-1.5 text-xs text-muted-foreground" title={formatLocalInstant(shown.expiresAtMs)}>

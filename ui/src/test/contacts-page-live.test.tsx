@@ -203,6 +203,19 @@ describe("Contacts page, live", () => {
   });
 });
 
+describe("Contacts page, an open card on a phone", () => {
+  it("gives the primary switch the card's whole width, in a box that grows with its label", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByText("Betsy"));
+    const editor = await screen.findByRole("dialog");
+    const box = within(editor).getByLabelText("Primary external for this list").parentElement as HTMLElement;
+    // jsdom has no layout, so this pins the classes: a fixed height let a label of three lines run over both edges.
+    expect(box).toHaveClass("min-h-10", "py-1.5");
+    expect(box).not.toHaveClass("h-10");
+    expect(box.parentElement?.parentElement).toHaveClass("grid-cols-1", "sm:grid-cols-2");
+  });
+});
+
 describe("Contacts page, the Trusted switch", () => {
   it("asks for a chat on Save when none is chosen, before anything is saved, and then saves the choice", async () => {
     Element.prototype.scrollIntoView ??= () => {};

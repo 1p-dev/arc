@@ -146,6 +146,7 @@ describe("contacts.modes.* gateway RPCs and contacts.modes.changed event (N-06)"
       "work",
       "home",
       "travelling",
+      "away",
       "sleep",
     ]);
 

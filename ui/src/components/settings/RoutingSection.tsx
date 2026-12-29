@@ -18,6 +18,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
+import { QuietScroller } from "@/components/QuietScroller";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
@@ -506,9 +507,10 @@ function RuleEditModal(props: {
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-2xl max-h-[85vh] overflow-y-auto bg-card border border-border rounded-xl shadow-xl animate-in fade-in zoom-in-95 duration-150">
+      <div className="relative flex w-full max-w-2xl flex-col max-h-[85vh] overflow-hidden bg-card border border-border rounded-xl shadow-xl animate-in fade-in zoom-in-95 duration-150">
+      <QuietScroller frameClassName="flex-auto" className="overflow-y-auto bg-card">
         <div className="sticky top-0 z-10 flex items-center gap-2 px-5 py-3.5 border-b border-border bg-card/95 backdrop-blur">
-          <span className="inline-flex w-7 h-7 rounded-full bg-brand-icon/12 items-center justify-center">
+          <span className="inline-flex w-7 h-7 rounded-full bg-brand-icon/[0.12] items-center justify-center">
             <Route className="w-4 h-4 text-brand-icon" strokeWidth={2.25} />
           </span>
           <span className="text-[15px] font-bold text-foreground flex-1">{title}</span>
@@ -732,6 +734,7 @@ function RuleEditModal(props: {
             Done
           </button>
         </div>
+      </QuietScroller>
       </div>
     </div>,
     document.body,
@@ -1338,7 +1341,7 @@ export function SimulateBox(props: {
           {(result.dropped?.length ?? 0) > 0 && (
             <div className="flex flex-wrap items-baseline gap-2">
               <span className="text-xs text-muted-foreground w-20 shrink-0">Ignored</span>
-              <span className="min-w-0 break-words text-sm font-mono text-amber-600 dark:text-amber-400">
+              <span className="min-w-0 break-words text-sm font-mono text-[hsl(var(--tone-warning-fg))]">
                 {(result.dropped ?? [])
                   .map(
                     (d) =>

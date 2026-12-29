@@ -125,9 +125,11 @@ export function VoiceRecordingOptions({
 
       <DialogContent
         data-testid="voice-options-dialog"
+        scrolls
+        bodyClassName="gap-0 p-4"
         className={cn(
           // Short viewports (a phone with the keyboard up) must scroll the body rather than clip it.
-          "max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-md gap-0 overflow-y-auto overscroll-contain p-4 sm:rounded-2xl",
+          "max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-md sm:rounded-2xl",
           twoColumn && "md:max-w-2xl",
         )}
       >

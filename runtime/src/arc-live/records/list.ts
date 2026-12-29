@@ -11,8 +11,9 @@
  * - A checkout inside a protected gateway path, or holding one, is refused
  *   (`infra/agent-protected-path.ts`).
  * - The stored secrets are masked as a tool result is (`vault/exact-scrub.ts`),
- *   since a record can quote one: in each file's raw text before it is parsed,
- *   and again in every string answered.
+ *   since a record can quote one: in each file's raw text and parsed fields
+ *   before caching (keyed by the stored secrets), and in constructed fields
+ *   (`url`, `section`) on the way out.
  * - The parsed list is kept per checkout, HEAD sha and set of stored secrets,
  *   so a call does not reparse thousands of files, and calls that overlap
  *   share one search and one parse (`workspace.ts`, `cache.ts`).
@@ -26,9 +27,8 @@
  */
 
 import path from "node:path";
-import { MASKED_VALUE } from "../../browser/secret-fields.js";
 import type { RepositoryFacts } from "../../memory-providers/repository-facts.js";
-import { orderScrubValues, scrubOrderedValues } from "../../vault/exact-scrub.js";
+import { orderScrubValues } from "../../vault/exact-scrub.js";
 import { type ArcRecordRepo, type ArcServes, readArcMap } from "./arc-repos.js";
 import { __testing as cacheTesting, makeRoomForRepos } from "./cache.js";
 import { isOpenDecision } from "./open-decisions.js";
@@ -38,7 +38,7 @@ import type { ParsedRecord, RecordKind } from "./parse.js";
 import { recordHolds } from "./search.js";
 import type { RecordsSources } from "./sources.js";
 import { TASK_SECTIONS, taskSectionOf, type TaskSection } from "./task-sections.js";
-import { readWorkspace } from "./workspace.js";
+import { readWorkspace, scrubText } from "./workspace.js";
 
 /** Which records repo an item came from, and the name a page shows for it (`arc-repos.ts`). */
 export type RecordSource = { repo: string; name: string };
@@ -142,26 +142,6 @@ export function recordUrl(repo: RepositoryFacts, file: string): string {
   return `https://github.com/${repo.owner}/${repo.repo}/blob/${encodeURIComponent(repo.branch ?? "HEAD")}/${encoded}`;
 }
 
-/** `patterns` are the stored secrets in the order `orderScrubValues` gives, made once for the call. */
-function maskItem(item: RecordItem, patterns: readonly string[]): RecordItem {
-  if (patterns.length === 0) {
-    return item;
-  }
-  const masked: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(item)) {
-    masked[key] = maskValue(value, patterns);
-  }
-  return masked as RecordItem;
-}
-
-/** A string masked, a list of strings masked string by string (the ids a record replaces); any other value as it is. */
-function maskValue(value: unknown, patterns: readonly string[]): unknown {
-  if (typeof value === "string") {
-    return scrubOrderedValues(value, patterns, MASKED_VALUE).text;
-  }
-  return Array.isArray(value) ? value.map((entry) => maskValue(entry, patterns)) : value;
-}
-
 /**
  * The records of one read checkout that the query asks for, and the counts a page shows beside them: by division
  * before the narrower filters, and for tasks by section before `sections`.
@@ -221,10 +201,13 @@ function itemOf(
   repo: RepositoryFacts,
   source: RecordSource,
   patterns: readonly string[],
+  minLen: number,
 ): RecordItem {
-  const stamp =
-    record.kind === "decision" ? { open: isOpenDecision(record.status) } : { section: taskSectionOf(record.status) };
-  return maskItem({ ...record, url: recordUrl(repo, record.file), source, ...stamp }, patterns);
+  // Record fields are already masked for these secrets in `parseCheckout`; only newly constructed fields need masking.
+  const url = scrubText(recordUrl(repo, record.file), patterns, minLen);
+  return record.kind === "decision"
+    ? { ...record, url, source, open: isOpenDecision(record.status) }
+    : { ...record, url, source, section: scrubText(taskSectionOf(record.status), patterns, minLen) as TaskSection };
 }
 
 const repoKey = (repo: { owner: string; repo: string }) => `${repo.owner}/${repo.repo}`;
@@ -268,6 +251,7 @@ async function listFrom(
   }
   const values = (await sources.secrets()).map((secret) => secret.value);
   const patterns = orderScrubValues(values);
+  const minLen = patterns.length > 0 ? patterns[patterns.length - 1].length : Infinity;
   let incomplete = false;
   for (const workspace of workspaces) {
     const located = await readWorkspace(workspace, repos, sources, values);
@@ -291,8 +275,10 @@ async function listFrom(
     if (query.repo !== undefined && query.repo.toLowerCase() !== source.repo.toLowerCase()) {
       return { ok: true, items: [], total: 0, totals: {}, truncated: false };
     }
-    // Masked again on the way out: the url and file are built after parsing.
-    const items = matching.slice(query.offset, end).map((record) => itemOf(record, located.repo, source, patterns));
+    // Record fields are already masked for these secrets; itemOf masks constructed fields (url, section).
+    const items = matching
+      .slice(query.offset, end)
+      .map((record) => itemOf(record, located.repo, source, patterns, minLen));
     return {
       ok: true,
       items,
@@ -305,6 +291,9 @@ async function listFrom(
   }
   return incomplete ? SEARCH_INCOMPLETE : NO_REPO;
 }
+
+/** Bounds concurrent named-repo reads so a multi-repo list does not saturate the gateway's 8-thread libuv pool. */
+const NAMED_REPOS_CONCURRENCY = 3;
 
 /**
  * Every repo the arc names, merged newest first (the page groups them in tabs by `source`). Each is found in the
@@ -320,6 +309,7 @@ async function listNamedRepos(
 ): Promise<RecordsAnswer> {
   const values = (await sources.secrets()).map((secret) => secret.value);
   const patterns = orderScrubValues(values);
+  const minLen = patterns.length > 0 ? patterns[patterns.length - 1].length : Infinity;
   // One kept parse per repo named, so reading them in turn does not push each other out of the cache.
   makeRoomForRepos(listed.length);
   const known = sources.repositoriesOf(query.projectId);
@@ -328,7 +318,7 @@ async function listNamedRepos(
   const missing: MissingRepo[] = [];
   const allCounts: RecordCounts = { divisions: {} };
   let truncated = false;
-  for (const named of listed) {
+  const readNamed = async (named: ArcRecordRepo) => {
     // The branch the project's memory knows for it, for the page's links; else the checkout's default.
     const facts: RepositoryFacts = known.find(
       (repo) => repoKey(repo).toLowerCase() === repoKey(named).toLowerCase(),
@@ -336,7 +326,6 @@ async function listNamedRepos(
     const source = { repo: repoKey(named), name: named.name };
     let incomplete = false;
     let refused = false;
-    let read: Extract<Awaited<ReturnType<typeof readWorkspace>>, { parsed: unknown }> | null = null;
     for (const workspace of workspaces) {
       const located = await readWorkspace(workspace, [facts], sources, values);
       if (!located) {
@@ -350,9 +339,22 @@ async function listNamedRepos(
         incomplete = true;
         continue;
       }
-      read = located;
-      break;
+      return { named, source, read: located, refused, incomplete };
     }
+    return { named, source, read: null, refused, incomplete };
+  };
+  const loaded: Array<Awaited<ReturnType<typeof readNamed>>> = [];
+  let nextIndex = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(NAMED_REPOS_CONCURRENCY, listed.length) }, async () => {
+      while (nextIndex < listed.length) {
+        const index = nextIndex;
+        nextIndex += 1;
+        loaded[index] = await readNamed(listed[index]);
+      }
+    }),
+  );
+  for (const { named, source, read, refused, incomplete } of loaded) {
     if (!read) {
       missing.push({ ...source, code: refused ? "protected_path" : incomplete ? "search_incomplete" : "not_found" });
       continue;
@@ -376,7 +378,7 @@ async function listNamedRepos(
   const end = query.offset + query.limit;
   const items = ordered
     .slice(query.offset, end)
-    .map(({ record, repo, source }) => itemOf(record, repo, source, patterns));
+    .map(({ record, repo, source }) => itemOf(record, repo, source, patterns, minLen));
   return {
     ok: true,
     items,

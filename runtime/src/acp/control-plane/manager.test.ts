@@ -2875,4 +2875,124 @@ describe("AcpSessionManager", () => {
     expect(runtimeState.ensureSession).not.toHaveBeenCalled();
     expect(runtimeState.runTurn).not.toHaveBeenCalled();
   });
+
+  it("withdraws a queued turn waiting on the session actor before it starts without calling onTurnStart or cutting the running turn", async () => {
+    const runtimeState = createRuntime();
+    let releaseFirst!: () => void;
+    let firstEntered!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      firstEntered = resolve;
+    });
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    runtimeState.runTurn.mockImplementation(async function* (input: { requestId: string }) {
+      if (input.requestId === "r-first") {
+        firstEntered();
+        await firstGate;
+      }
+      yield { type: "text_delta", text: `done:${input.requestId}` };
+      yield { type: "done", stopReason: "end_turn" };
+    });
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
+      id: "acpx",
+      runtime: runtimeState.runtime,
+    });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:codex:acp:session-1",
+      storeSessionKey: "agent:codex:acp:session-1",
+      acp: readySessionMeta(),
+    });
+
+    const manager = new AcpSessionManager();
+    const firstTurn = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "first turn",
+      mode: "prompt",
+      requestId: "r-first",
+    });
+    await firstStarted;
+
+    const withdraw = new AbortController();
+    const secondOnStart = vi.fn();
+    const secondOnSettled = vi.fn();
+    const secondTurn = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "waiting notice",
+      mode: "steer",
+      requestId: "r-second",
+      withdrawSignal: withdraw.signal,
+      onTurnStart: secondOnStart,
+      onTurnSettled: secondOnSettled,
+    });
+
+    await sleep(25);
+    expect(secondOnStart).not.toHaveBeenCalled();
+    expect(runtimeState.cancel).not.toHaveBeenCalled();
+
+    withdraw.abort(new Error("operator takes precedence"));
+    await expect(secondTurn).rejects.toMatchObject({
+      name: "CommandLaneWithdrawnError",
+      commandLaneCancelled: true,
+    });
+    expect(secondOnStart).not.toHaveBeenCalled();
+    expect(secondOnSettled).not.toHaveBeenCalled();
+
+    releaseFirst();
+    await firstTurn;
+    await sleep(25);
+    expect(secondOnStart).not.toHaveBeenCalled();
+    expect(secondOnSettled).not.toHaveBeenCalled();
+    expect(runtimeState.runTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not withdraw an ACP turn once it has taken the session actor and called onTurnStart", async () => {
+    const runtimeState = createRuntime();
+    let releaseFirst!: () => void;
+    let firstEntered!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      firstEntered = resolve;
+    });
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    runtimeState.runTurn.mockImplementation(async function* () {
+      firstEntered();
+      await firstGate;
+      yield { type: "text_delta", text: "ok" };
+      yield { type: "done", stopReason: "end_turn" };
+    });
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
+      id: "acpx",
+      runtime: runtimeState.runtime,
+    });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:codex:acp:session-1",
+      storeSessionKey: "agent:codex:acp:session-1",
+      acp: readySessionMeta(),
+    });
+
+    const withdraw = new AbortController();
+    const onTurnStart = vi.fn();
+    const manager = new AcpSessionManager();
+    const turn = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "already running",
+      mode: "prompt",
+      requestId: "r-started",
+      withdrawSignal: withdraw.signal,
+      onTurnStart,
+    });
+
+    await firstStarted;
+    expect(onTurnStart).toHaveBeenCalledTimes(1);
+
+    withdraw.abort(new Error("operator takes precedence"));
+    releaseFirst();
+    await expect(turn).resolves.toBeUndefined();
+    expect(runtimeState.cancel).not.toHaveBeenCalled();
+  });
 });

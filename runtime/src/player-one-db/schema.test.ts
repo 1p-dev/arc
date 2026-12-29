@@ -1290,6 +1290,7 @@ describe("1p.db schema", () => {
       "idx_session_index_agent_recency",
       "idx_session_index_agent_session_id",
       "idx_session_index_agent_updated_recency",
+      "idx_session_index_avatar_image",
       "idx_session_index_global_recency",
       "idx_session_index_helpers_recency",
       "idx_session_index_kind_recency",

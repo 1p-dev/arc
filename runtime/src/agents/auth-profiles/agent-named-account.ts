@@ -32,7 +32,7 @@ export function agentNamedAccountRefusal(
   }
   try {
     return accountNeedsPersonsPick(readStore(), account)
-      ? `Account "${account}" is used only when a person picks it, and an agent naming it is not that. Name the model without the account, or ask the operator to pick the account or switch Chat on for it in its Used for panel (Admin, Accounts).`
+      ? `Account "${account}" is used only when a person picks it, and an agent naming it is not that. Name the model without the account, or ask the operator to pick the account or switch Chat on for it in its Used for panel (Admin, Accounts & Pools).`
       : undefined;
   } catch {
     return `Account "${account}" cannot be checked now, so an agent may not name it. Try again in a moment.`;

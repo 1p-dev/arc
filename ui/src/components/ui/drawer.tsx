@@ -77,6 +77,9 @@ const DrawerContent = React.forwardRef<
         data-sheet-height={height}
         className={cn(
           "pointer-events-auto fixed inset-x-0 bottom-0 z-10 flex flex-col rounded-t-[10px] border bg-background",
+          // The same colour once more, square, from below the round corners: on the rounded fill alone the sheet's text
+          // goes grey on Windows.
+          "isolate before:absolute before:inset-x-0 before:bottom-0 before:top-[10px] before:-z-10 before:bg-inherit before:content-['']",
           drawerHeights[height],
           className,
         )}

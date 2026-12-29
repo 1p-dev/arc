@@ -28,6 +28,7 @@ export type {
   SubscribeEmbeddedPiSessionParams,
   ToolResultFormat,
 } from "./pi-embedded-subscribe.types.js";
+import { noteAgentRunWorkStarted } from "../infra/agent-run-work.js";
 import { noteTurnActed } from "./no-answer/turn-acted.js";
 
 export function subscribeEmbeddedPiSession(params: SubscribeEmbeddedPiSessionParams) {
@@ -180,6 +181,7 @@ export function subscribeEmbeddedPiSession(params: SubscribeEmbeddedPiSessionPar
     }
     assistantTexts.push(text);
     noteTurnActed(params.runId);
+    noteAgentRunWorkStarted(params.runId, "answer");
     rememberAssistantText(text);
   };
 
@@ -499,6 +501,7 @@ export function subscribeEmbeddedPiSession(params: SubscribeEmbeddedPiSessionPar
     state.lastBlockReplyText = chunk;
     assistantTexts.push(chunk);
     noteTurnActed(params.runId);
+    noteAgentRunWorkStarted(params.runId, "answer");
     rememberAssistantText(chunk);
     if (!params.onBlockReply) {
       return;

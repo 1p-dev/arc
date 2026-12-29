@@ -123,6 +123,15 @@ describe("reconcileAccountPoolMembership: temporarily absent accounts keep their
     expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a"]);
   });
 
+  it("a switched-off keyless provider in no pool joins Default, where its row offers the switch", () => {
+    writeAuthProfiles({ "anthropic:a": { type: "api_key", provider: "anthropic", key: "test-a" } }); // secret-scan-ok -- inert test fixture
+    seedPools([]);
+    upsertProvider({ id: "t-local", type: "openai_compat", enabled: false, discovery: false }, "connect");
+    reconcileAccountPoolMembership({ stateDir });
+
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a", "t-local:config"]);
+  });
+
   it("excludes type: machine sign-ins from candidates, strips pre-existing rows once, and never adds new ones", () => {
     const apiKey = { type: "api_key", provider: "anthropic", key: "test-a" }; // secret-scan-ok -- inert test fixture
     const existingMachine = {

@@ -432,7 +432,9 @@ describe("opening a chat with a harness agent", () => {
       expect(opened.message).toContain(
         "the routing entry for anthropic/claude-opus-5-5 names an account that can't be used for it now: it is signed out",
       );
-      expect(opened.message).toContain("Make that account usable on Admin, Accounts and in the chat's account pool");
+      expect(opened.message).toContain(
+        "Make that account usable on Admin, Accounts & Pools and in the chat's account pool",
+      );
       expect(opened.message).not.toContain("@anthropic:kept");
     }
 

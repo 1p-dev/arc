@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { QueuedMessagesPanel } from "@/components/assistant-ui/thread/queued-messages";
@@ -18,8 +18,11 @@ const mocks = vi.hoisted(() => ({
   isQueuePaused: false,
   queuePauseReason: null as QueuePauseReason | null,
   isQueueReconnecting: false,
+  inboxEntry: false,
   resumeQueue: vi.fn(),
   clearQueuedMessages: vi.fn(),
+  startEditingQueued: vi.fn(),
+  setText: vi.fn(),
   poolsLoading: false,
 }));
 
@@ -37,8 +40,9 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
     isQueueReconnecting: mocks.isQueueReconnecting,
     pauseQueue: vi.fn(),
     resumeQueue: mocks.resumeQueue,
+    inboxEntry: mocks.inboxEntry,
     editingQueuedId: null,
-    startEditingQueued: vi.fn(),
+    startEditingQueued: mocks.startEditingQueued,
   }),
   useChatIsCompacting: () => false,
 }));
@@ -46,7 +50,7 @@ vi.mock("@/contexts/ChatModelContext", () => ({
   useChatModel: () => ({ revertQueuedModel: vi.fn() }),
 }));
 vi.mock("@assistant-ui/store", () => ({
-  useAui: () => ({ composer: () => ({ getState: () => ({ text: "" }), setText: vi.fn() }) }),
+  useAui: () => ({ composer: () => ({ getState: () => ({ text: "" }), setText: mocks.setText }) }),
   useAuiState: (select: (state: { thread: { isRunning: boolean } }) => unknown) =>
     select({ thread: { isRunning: false } }),
 }));
@@ -71,8 +75,11 @@ describe("the queue panel's hold label", () => {
     mocks.isQueuePaused = false;
     mocks.queuePauseReason = null;
     mocks.isQueueReconnecting = false;
+    mocks.inboxEntry = false;
     mocks.resumeQueue.mockClear();
     mocks.clearQueuedMessages.mockClear();
+    mocks.startEditingQueued.mockClear();
+    mocks.setText.mockClear();
     vi.mocked(toast).mockClear();
   });
 
@@ -102,6 +109,7 @@ describe("the queue panel's hold label", () => {
 
     fireEvent.click(runNow);
     expect(mocks.resumeQueue).toHaveBeenCalledTimes(1);
+    expect(mocks.resumeQueue).toHaveBeenCalledWith();
 
     fireEvent.click(discard);
     expect(mocks.clearQueuedMessages).toHaveBeenCalledTimes(1);
@@ -132,6 +140,7 @@ describe("the queue panel's hold label", () => {
 
     fireEvent.click(tryAgain);
     expect(mocks.resumeQueue).toHaveBeenCalledTimes(1);
+    expect(mocks.resumeQueue).toHaveBeenCalledWith();
     fireEvent.click(discard);
     expect(mocks.clearQueuedMessages).toHaveBeenCalledTimes(1);
   });
@@ -206,6 +215,31 @@ describe("the queue panel's hold label", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(mocks.resumeQueue).toHaveBeenCalledTimes(1);
+    expect(mocks.resumeQueue).toHaveBeenCalledWith("failed-row");
+  });
+
+  it("passes only the clicked row's id from Try again when multiple failed messages are held alone", () => {
+    mocks.queuedMessages = [
+      message("failed-1", "first failed", {
+        state: "failed",
+        editable: true,
+        cancellable: true,
+        deliveryIssue: "Rate limit reached",
+      }),
+      message("failed-2", "second failed", {
+        state: "failed",
+        editable: true,
+        cancellable: true,
+        deliveryIssue: "Rate limit reached",
+      }),
+    ];
+    render(<QueuedMessagesPanel />);
+
+    const buttons = screen.getAllByRole("button", { name: "Try again" });
+    expect(buttons).toHaveLength(2);
+    fireEvent.click(buttons[1]!);
+    expect(mocks.resumeQueue).toHaveBeenCalledTimes(1);
+    expect(mocks.resumeQueue).toHaveBeenCalledWith("failed-2");
   });
 
   it("enables Discard as primary on an attachment failure, uses colons with no em dashes, and lets Try again retry", () => {
@@ -249,6 +283,7 @@ describe("the queue panel's hold label", () => {
     expect(mocks.clearQueuedMessages).toHaveBeenCalledTimes(1);
     fireEvent.click(tryAgain);
     expect(mocks.resumeQueue).toHaveBeenCalledTimes(1);
+    expect(mocks.resumeQueue).toHaveBeenCalledWith();
   });
 
   it("shows the reason alone, with Try again first, when a message with a file is held for another reason", () => {
@@ -270,6 +305,112 @@ describe("the queue panel's hold label", () => {
     expect(screen.queryByTitle("Discard to send again with a different file")).toBeNull();
     const names = screen.getAllByRole("button").map((button) => button.textContent);
     expect(names.indexOf("Try again")).toBeLessThan(names.indexOf("Discard"));
+  });
+
+  it("keeps ordinary chat attachment-at-fault buttons and wording unchanged even when editable is true", () => {
+    mocks.isQueuePaused = true;
+    mocks.queuePauseReason = "error";
+    mocks.inboxEntry = false;
+    mocks.queuedMessages = [
+      {
+        kind: "message",
+        id: "chat-editable-file-fault",
+        state: "failed",
+        editable: true,
+        cancellable: true,
+        editText: "Look at this file",
+        deliveryIssue: "Workspace attachment could not be resolved",
+        attachmentAtFault: true,
+        preview: {
+          role: "user",
+          content: [
+            { type: "text", text: "Look at this file" },
+            { type: "file", fileName: "notes.pdf" },
+          ],
+        },
+      },
+    ];
+    render(<QueuedMessagesPanel />);
+
+    const header = document.querySelector("[data-error-held-queue-header='true']") as HTMLElement;
+    expect(within(header).getByRole("button", { name: "Discard" }).className).toContain("bg-primary");
+    expect(within(header).getByRole("button", { name: "Try again" })).toBeEnabled();
+    expect(within(header).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Couldn’t send this attachment: the attached file is no longer available. Discard it to send again with another file.",
+    );
+  });
+
+  it("makes Edit the primary action and shows the file name on an Inbox entry when a held message has a file at fault", () => {
+    mocks.isQueuePaused = true;
+    mocks.queuePauseReason = "error";
+    mocks.inboxEntry = true;
+    mocks.queuedMessages = [
+      {
+        kind: "message",
+        id: "held-file-fault",
+        state: "failed",
+        editable: true,
+        cancellable: true,
+        editText: "Please check the updated hotel breakdown in this file.",
+        deliveryIssue: "Workspace attachment could not be resolved",
+        attachmentAtFault: true,
+        preview: {
+          role: "user",
+          content: [
+            { type: "text", text: "Please check the updated hotel breakdown in this file." },
+            { type: "file", fileName: "q3-offsite-budget.pdf" },
+          ],
+        },
+      },
+    ];
+    render(<QueuedMessagesPanel />);
+
+    expect(screen.getByText("q3-offsite-budget.pdf")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The attached file is no longer available. Edit your reply to send it again, with or without another file.",
+    );
+    const header = document.querySelector("[data-error-held-queue-header='true']") as HTMLElement;
+    const edit = within(header).getByRole("button", { name: "Edit" });
+    const discard = within(header).getByRole("button", { name: "Discard" });
+    expect(edit).toBeEnabled();
+    expect(discard).toBeEnabled();
+    expect(within(header).queryByRole("button", { name: "Try again" })).toBeNull();
+
+    fireEvent.click(edit);
+    expect(mocks.startEditingQueued).toHaveBeenCalledWith("held-file-fault");
+    expect(mocks.setText).toHaveBeenCalledWith("Please check the updated hotel breakdown in this file.");
+  });
+
+  it("hides the Pause button on an Inbox entry", () => {
+    mocks.inboxEntry = true;
+    render(<QueuedMessagesPanel />);
+    expect(screen.queryByTitle("Pause queue")).toBeNull();
+  });
+
+  it("rewrites context overflow into plain language and keeps ordinary chat Try again primary while demoting Inbox", () => {
+    mocks.isQueuePaused = true;
+    mocks.queuePauseReason = "error";
+    mocks.inboxEntry = false;
+    mocks.queuedMessages = [
+      message("overflow-row", "send me later", {
+        state: "failed",
+        editable: true,
+        cancellable: true,
+        deliveryIssue: "Context overflow: prompt too large for the model.",
+      }),
+    ];
+    const { unmount } = render(<QueuedMessagesPanel />);
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This chat has grown too long for its model. Compact it or pick a larger model.",
+    );
+    expect(screen.getByRole("button", { name: "Try again" }).className).toContain("bg-primary");
+    unmount();
+
+    mocks.inboxEntry = true;
+    render(<QueuedMessagesPanel />);
+    expect(screen.getByRole("button", { name: "Try again" }).className).not.toContain("bg-primary");
   });
 });
 

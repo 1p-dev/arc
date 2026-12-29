@@ -1,7 +1,7 @@
 {
   "name": "@1p-dev/zalo",
   "version": "2026.3.22",
-  "description": "Player One Zalo channel plugin",
+  "description": "Zalo channel for Arc",
   "type": "module",
   "dependencies": {
     "undici": "7.24.5",

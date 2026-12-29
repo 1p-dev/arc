@@ -63,7 +63,7 @@ type CooldownTimerState = {
   bySession: Map<string, ActiveCooldownTimer>;
 };
 
-function timerState(): CooldownTimerState {
+export function timerState(): CooldownTimerState {
   return resolveGlobalSingleton(
     Symbol.for("player-one.session-cooldown-wake-timers.v1"),
     (): CooldownTimerState => ({

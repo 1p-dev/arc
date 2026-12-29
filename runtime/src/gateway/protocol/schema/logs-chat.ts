@@ -239,6 +239,7 @@ export const ChatQueuePauseParamsSchema = Type.Object(
 export const ChatQueueResumeParamsSchema = Type.Object(
   {
     sessionKey: NonEmptyString,
+    idempotencyKey: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );

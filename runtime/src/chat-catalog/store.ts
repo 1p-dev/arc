@@ -8,6 +8,7 @@ import {
 } from "../player-one-db/database.js";
 import { DEFAULT_PROJECT_ID, ENGRAM_AGENT_ID } from "../projects/types.js";
 import { chatKindSqlCase } from "../sessions/session-kind.js";
+import { scheduleChatPictureSweep } from "../sidebar/chat-picture-files.js";
 import { CHAT_TRASH_TYPE } from "../trash/types.js";
 import {
   CHAT_CONTEXT_PROJECTION_SOURCES,
@@ -1150,6 +1151,7 @@ export function deleteChats(sessionKeyValues: readonly string[]): number {
     db.exec("ROLLBACK");
     throw error;
   }
+  scheduleChatPictureSweep();
   return removed;
 }
 

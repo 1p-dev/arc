@@ -90,4 +90,41 @@ describe("AudioGapDetector", () => {
     expect(detector.push(0.003, 1_151, true)).toBe(false);
     expect(detector.push(0.003, 1_621, true)).toBe(true);
   });
+
+  it("reports pending auto-send after 650 ms of silence and clears on new speech, disable, pause, or emit", () => {
+    const detector = new AudioGapDetector({
+      minimumSpeechMs: 160,
+      silenceMs: 2_000,
+      minimumRecordingMs: 1_000,
+    });
+
+    // Confirmed speech from t=0..200
+    expect(detector.push(0.08, 0, true)).toBe(false);
+    expect(detector.push(0.08, 200, true)).toBe(false);
+    expect(detector.isPendingAutoSend(200, true)).toBe(false);
+
+    // Silence < 650 ms: not yet pending
+    expect(detector.push(0.003, 840, true)).toBe(false);
+    expect(detector.isPendingAutoSend(840, true)).toBe(false);
+
+    // Silence >= 650 ms: pending while enabled, false while disabled
+    expect(detector.push(0.003, 850, true)).toBe(false);
+    expect(detector.isPendingAutoSend(850, true)).toBe(true);
+    expect(detector.isPendingAutoSend(850, false)).toBe(false);
+
+    // Speaking again clears pending
+    expect(detector.push(0.08, 900, true)).toBe(false);
+    expect(detector.isPendingAutoSend(900, true)).toBe(false);
+
+    // Silence >= 650 ms again -> pending; pausing clears pending
+    expect(detector.push(0.003, 1_550, true)).toBe(false);
+    expect(detector.isPendingAutoSend(1_550, true)).toBe(true);
+    detector.pause(1_560);
+    expect(detector.isPendingAutoSend(1_560, true)).toBe(false);
+    detector.resume(2_000);
+
+    // Reaching full silence emits and clears pending
+    expect(detector.push(0.003, 3_400, true)).toBe(true);
+    expect(detector.isPendingAutoSend(3_400, true)).toBe(false);
+  });
 });

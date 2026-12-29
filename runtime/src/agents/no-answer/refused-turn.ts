@@ -9,6 +9,7 @@ import type { TurnUseContext } from "../../sessions/turn-use-context.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import {
   presentTerminalModelFailure,
+  sanitizeAttemptsForSandboxedDetails,
   type TerminalModelFailurePresentation,
   withNoAnswer,
 } from "../model-fallback-failure.js";
@@ -38,10 +39,12 @@ export function describeRefusedTurn(params: {
   sandboxed: boolean;
   runId: string;
   ownMessage: boolean;
+  now?: number;
 }): RefusedTurn | undefined {
   const { cfg, store, poolId, provider, model, error, reason, profileId, requiresImageInput, requiresTools } = params;
+  const now = params.now ?? Date.now();
   const stats = profileId ? store.usageStats?.[profileId] : undefined;
-  const limited = (stats?.usageCooldownUntil ?? 0) > Date.now();
+  const limited = (stats?.usageCooldownUntil ?? 0) > now;
   const attempts: FallbackAttempt[] = [
     {
       provider,
@@ -65,19 +68,23 @@ export function describeRefusedTurn(params: {
     sandboxed: params.sandboxed,
     mayHaveActed: turnMayHaveActed(params.runId, true),
     ownMessage: params.ownMessage,
+    now,
   });
   if (!noAnswer?.words) {
     return undefined;
   }
   const base = presentTerminalModelFailure({
-    attempts,
+    attempts: params.sandboxed ? sanitizeAttemptsForSandboxedDetails(attempts) : attempts,
     requestedRef: `${provider}/${model}`,
     fallbackConfigured: false,
+    now,
   });
-  if (!params.ownMessage) {
-    // The entry's words reach the agent too. The accounts stand in the card's data, which only the web app draws.
-    return { card: { ...base, noAnswer: noAnswer.card } };
-  }
   const card = withNoAnswer(base, noAnswer);
+  if (!params.ownMessage) {
+    // The entry's words reach the agent too. For trial busy/unknown, `noAnswer.words` names no account or Accounts
+    // link, so keeping the card's title/message avoids leaking the internal trial route; ordinary accounts keep `base`.
+    const isTrialCard = noAnswer.card.cause?.reason === "trial_busy" || noAnswer.card.cause?.reason === "trial_unknown";
+    return { card: isTrialCard ? card : { ...base, noAnswer: noAnswer.card } };
+  }
   return { card, text: `⚠️ ${card.title}. ${card.message}` };
 }

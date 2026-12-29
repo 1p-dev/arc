@@ -46,6 +46,9 @@ import { clearAgentRunContext, registerAgentRunContext, resetAgentRunContextForT
 import { createTelegramTestPlugin } from "../infra/outbound/targets.test-helpers.js";
 import { getActivePluginRegistry, setActivePluginRegistry } from "../plugins/runtime.js";
 import { createTestRegistry } from "../test-utils/channel-plugins.js";
+import { ACCOUNT_HIDDEN_LINE, accountNoteFor, shouldHideAccount } from "./account-visibility.js";
+import { stripTrailingProfileFromModelRef } from "./model-runtime.js";
+import { formatModelsAvailableHeader } from "./reply/commands-models.js";
 import { buildStatusReply } from "./reply/commands-status.js";
 
 const HIDDEN_LINE = "🔑 Account: shown in the web chat";
@@ -115,13 +118,15 @@ afterEach(() => {
 describe("/status: who sees the account", () => {
   async function status(params: {
     owner: boolean;
+    cfg?: PlayerOneConfig;
     channel?: string;
     isGroup?: boolean;
     sessionKey?: string;
     entry?: SessionEntry;
+    model?: string;
   }): Promise<string> {
     const reply = await buildStatusReply({
-      cfg: CFG,
+      cfg: params.cfg ?? CFG,
       command: {
         isAuthorizedSender: true,
         senderIsOwner: params.owner,
@@ -130,7 +135,7 @@ describe("/status: who sees the account", () => {
       sessionEntry: params.entry ?? chatEntry(),
       sessionKey: params.sessionKey ?? DIRECT_CHAT,
       provider: "anthropic",
-      model: "claude-sonnet-4-6",
+      model: params.model ?? "claude-sonnet-4-6",
       contextTokens: 200_000,
       resolvedVerboseLevel: "off",
       resolvedReasoningLevel: "off",
@@ -208,6 +213,135 @@ describe("/status: who sees the account", () => {
   it("adds no line when the chat's model has no account", async () => {
     mocks.ensureAuthProfileStore.mockReturnValue({ version: 1, profiles: {} });
     expect(await status({ owner: false })).not.toContain(HIDDEN_LINE);
+  });
+
+  it("hides the account and its usage in a sandboxed chat even for the owner", async () => {
+    const sandboxCfg = {
+      ...CFG,
+      agents: {
+        defaults: { sandbox: { mode: "all" } },
+        list: [{ id: "main", default: true }],
+      },
+    } as unknown as PlayerOneConfig;
+    const text = await status({ owner: true, cfg: sandboxCfg, channel: "webchat" });
+    expect(text).toContain("🧠 Model: anthropic/claude-sonnet-4-6 · 🔑 oauth\n");
+    expect(text).toContain(HIDDEN_LINE);
+    expect(text).not.toContain("work@example.com");
+    expect(text).not.toContain("anthropic:work");
+    expect(text).not.toContain("Usage:");
+    expect(mocks.loadProviderUsageSummary).not.toHaveBeenCalled();
+
+    expect(shouldHideAccount({ forOwner: true, sandboxed: true, sessionKey: DIRECT_CHAT })).toBe(true);
+    expect(accountNoteFor({ forOwner: true, sandboxed: true, sessionKey: DIRECT_CHAT })).toBe(ACCOUNT_HIDDEN_LINE);
+
+    const modelsHeader = formatModelsAvailableHeader({
+      provider: "anthropic",
+      total: 3,
+      cfg: sandboxCfg,
+      sessionEntry: chatEntry(),
+      accountChat: { forOwner: true, sessionKey: DIRECT_CHAT },
+    });
+    expect(modelsHeader).toContain(ACCOUNT_HIDDEN_LINE);
+    expect(modelsHeader).not.toContain("work@example.com");
+    expect(modelsHeader).not.toContain("anthropic:work");
+  });
+
+  it("omits trailing account selectors on model overrides, runtime models, and fallback notices", async () => {
+    const sandboxCfg = {
+      ...CFG,
+      agents: {
+        defaults: { sandbox: { mode: "all" } },
+        list: [{ id: "main", default: true }],
+      },
+    } as unknown as PlayerOneConfig;
+    const pinnedEntry = chatEntry({
+      modelOverride: "claude-sonnet-4-6@anthropic:work",
+      modelProvider: "openai",
+      model: "gpt-5.4@openai:backup",
+      fallbackNoticeSelectedModel: "anthropic/claude-sonnet-4-6@anthropic:work",
+      fallbackNoticeActiveModel: "openai/gpt-5.4@openai:backup",
+      fallbackNoticeReason: "rate limit",
+    });
+
+    for (const text of [
+      await status({ owner: false, entry: pinnedEntry, model: "claude-sonnet-4-6@anthropic:work" }),
+      await status({ owner: true, isGroup: true, entry: pinnedEntry, model: "claude-sonnet-4-6@anthropic:work" }),
+      await status({ owner: true, cfg: sandboxCfg, channel: "webchat", entry: pinnedEntry }),
+    ]) {
+      expect(text).toContain("🧠 Model: anthropic/claude-sonnet-4-6 · 🔑 oauth\n");
+      expect(text).toContain("↪️ Fallback: openai/gpt-5.4 · 🔑 token (rate limit)");
+      expect(text).not.toContain("@anthropic:work");
+      expect(text).not.toContain("@openai:backup");
+      expect(text).not.toContain("work@example.com");
+      expect(text).not.toContain("backup@example.com");
+    }
+
+    // Owner in a direct non-sandboxed chat keeps their account label and usage.
+    const ownerDirect = await status({ owner: true, channel: "webchat", entry: pinnedEntry });
+    expect(ownerDirect).toContain(
+      "🧠 Model: anthropic/claude-sonnet-4-6 · 🔑 oauth (anthropic:work (work@example.com))",
+    );
+    expect(ownerDirect).toContain("📊 Usage: 5h 80% left");
+
+    // Version suffixes and scoped model ids stay intact while profile suffixes (including emails and slashes) are stripped.
+    expect(stripTrailingProfileFromModelRef("custom/vertex-ai_claude-haiku-4-5@20251001")).toBe(
+      "custom/vertex-ai_claude-haiku-4-5@20251001",
+    );
+    expect(stripTrailingProfileFromModelRef("custom/vertex-ai_claude-haiku-4-5@20251001@work")).toBe(
+      "custom/vertex-ai_claude-haiku-4-5@20251001",
+    );
+    expect(stripTrailingProfileFromModelRef("openai/@cf/openai/gpt-oss-20b")).toBe("openai/@cf/openai/gpt-oss-20b");
+    expect(stripTrailingProfileFromModelRef("@cf/openai/gpt-oss-20b@openai:acct/team")).toBe("@cf/openai/gpt-oss-20b");
+    expect(stripTrailingProfileFromModelRef("anthropic/claude-sonnet-4-6@anthropic:work@example.com")).toBe(
+      "anthropic/claude-sonnet-4-6",
+    );
+    expect(stripTrailingProfileFromModelRef("anthropic/claude-sonnet-4-6@anthropic:team/alice@example.com")).toBe(
+      "anthropic/claude-sonnet-4-6",
+    );
+    expect(stripTrailingProfileFromModelRef("openai/@cf/openai/gpt-oss-20b@openai:team/alice@example.com")).toBe(
+      "openai/@cf/openai/gpt-oss-20b",
+    );
+    expect(
+      stripTrailingProfileFromModelRef("custom/vertex-ai_claude-haiku-4-5@20251001@anthropic:team/alice@example.com"),
+    ).toBe("custom/vertex-ai_claude-haiku-4-5@20251001");
+    expect(stripTrailingProfileFromModelRef("anthropic/claude-sonnet-4-6@anthropic:work[high]")).toBe(
+      "anthropic/claude-sonnet-4-6[high]",
+    );
+    expect(stripTrailingProfileFromModelRef("anthropic/claude-sonnet-4-6@anthropic:team/alice@example.com[high]")).toBe(
+      "anthropic/claude-sonnet-4-6[high]",
+    );
+    expect(stripTrailingProfileFromModelRef("anthropic/claude-sonnet-4-6@anthropic:acme[prod]")).toBe(
+      "anthropic/claude-sonnet-4-6",
+    );
+    expect(stripTrailingProfileFromModelRef("anthropic/claude-sonnet-4-6@anthropic:acme[]")).toBe(
+      "anthropic/claude-sonnet-4-6",
+    );
+    expect(stripTrailingProfileFromModelRef("anthropic/claude-opus-4[1m]@anthropic:acme[prod]")).toBe(
+      "anthropic/claude-opus-4[1m]",
+    );
+    expect(stripTrailingProfileFromModelRef("anthropic/claude-opus-4[1m]@anthropic:work[low,harness=claude]")).toBe(
+      "anthropic/claude-opus-4[1m][low,harness=claude]",
+    );
+
+    const slashAtEntry = chatEntry({
+      modelOverride: "claude-sonnet-4-6@anthropic:team/alice@example.com",
+      modelProvider: "openai",
+      model: "gpt-5.4@openai:team/bob@example.com",
+      fallbackNoticeSelectedModel: "anthropic/claude-sonnet-4-6@anthropic:team/alice@example.com",
+      fallbackNoticeActiveModel: "openai/gpt-5.4@openai:team/bob@example.com",
+      fallbackNoticeReason: "rate limit",
+    });
+    const slashAtHidden = await status({
+      owner: false,
+      entry: slashAtEntry,
+      model: "claude-sonnet-4-6@anthropic:team/alice@example.com",
+    });
+    expect(slashAtHidden).toContain("🧠 Model: anthropic/claude-sonnet-4-6 · 🔑 oauth\n");
+    expect(slashAtHidden).toContain("↪️ Fallback: openai/gpt-5.4 · 🔑 token (rate limit)");
+    expect(slashAtHidden).not.toContain("team/alice");
+    expect(slashAtHidden).not.toContain("team/bob");
+    expect(slashAtHidden).not.toContain("@anthropic:");
+    expect(slashAtHidden).not.toContain("@openai:");
   });
 });
 
@@ -391,5 +525,28 @@ describe("oc_session_status: who sees the account", () => {
   it("reads who sent a command that calls the tool with no run", async () => {
     expectHidden(await card({ agentSessionKey: DIRECT_CHAT, senderIsOwner: false }));
     expect(await card({ agentSessionKey: DIRECT_CHAT, senderIsOwner: true })).toContain("work@example.com");
+  });
+
+  it("omits trailing account selectors on pinned models in a sandboxed status card", async () => {
+    const pinnedStore = path.join(tmpDir, "sessions-pinned.json");
+    fs.writeFileSync(
+      pinnedStore,
+      JSON.stringify({
+        [DIRECT_CHAT]: chatEntry({
+          sessionId: "sid-pinned",
+          modelOverride: "claude-sonnet-4-6@anthropic:work",
+          modelProvider: "anthropic",
+          model: "claude-sonnet-4-6@anthropic:work",
+        }),
+      }),
+    );
+    const result = await createSessionStatusTool({
+      agentSessionKey: DIRECT_CHAT,
+      sandboxed: true,
+      config: { ...CFG, session: { store: pinnedStore } } as unknown as PlayerOneConfig,
+    }).execute("call-pinned", {});
+    const text = (result.content[0] as { text: string }).text;
+    expectHidden(text);
+    expect(text).not.toContain("@anthropic:work");
   });
 });

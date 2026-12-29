@@ -61,6 +61,7 @@ let directory: string;
 let workspaceDir: string;
 let previousStateDir: string | undefined;
 let previousFastTests: string | undefined;
+let previousBundledSkillsDir: string | undefined;
 
 // The watcher is a per-workspace fs.watch; these cases assert on reads, not on
 // invalidation, so leaving watchers behind would only leak handles.
@@ -118,7 +119,12 @@ beforeEach(() => {
   writeSkill(join(workspaceDir, "skills"), "workspace-skill", "WORKSPACE SKILL");
   previousStateDir = process.env.PLAYER_ONE_STATE_DIR;
   previousFastTests = process.env.PLAYER_ONE_TEST_FAST;
+  previousBundledSkillsDir = process.env.PLAYER_ONE_BUNDLED_SKILLS_DIR;
   process.env.PLAYER_ONE_STATE_DIR = directory;
+  // Isolate from the repository's bundled skills so the default 30,000-char
+  // prompt budget does not switch to compact format (omitting descriptions)
+  // depending on checkout path length or host-eligible bundled skills.
+  process.env.PLAYER_ONE_BUNDLED_SKILLS_DIR = join(directory, "no-bundled-skills");
   // `ensureSkillSnapshot` returns the stored snapshot untouched under the fast
   // flag, which is exactly the code this suite exists to drive.
   delete process.env.PLAYER_ONE_TEST_FAST;
@@ -136,6 +142,8 @@ afterEach(() => {
   else process.env.PLAYER_ONE_STATE_DIR = previousStateDir;
   if (previousFastTests === undefined) delete process.env.PLAYER_ONE_TEST_FAST;
   else process.env.PLAYER_ONE_TEST_FAST = previousFastTests;
+  if (previousBundledSkillsDir === undefined) delete process.env.PLAYER_ONE_BUNDLED_SKILLS_DIR;
+  else process.env.PLAYER_ONE_BUNDLED_SKILLS_DIR = previousBundledSkillsDir;
   rmSync(directory, { recursive: true, force: true });
 });
 

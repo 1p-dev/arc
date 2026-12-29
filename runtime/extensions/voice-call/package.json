@@ -1,7 +1,7 @@
 {
   "name": "@1p-dev/voice-call",
   "version": "2026.3.22",
-  "description": "Player One voice-call plugin",
+  "description": "Voice-call plugin for Arc",
   "type": "module",
   "dependencies": {
     "@sinclair/typebox": "0.34.48",

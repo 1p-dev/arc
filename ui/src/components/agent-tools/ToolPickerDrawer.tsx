@@ -213,7 +213,7 @@ export function ToolPickerDrawer(props: Props) {
                               "ml-auto text-[10px] uppercase tracking-wide",
                               tool.source === "plugin"
                                 ? "border-[hsl(var(--status-running)/0.4)] text-[hsl(var(--status-running))]"
-                                : "border-[hsl(var(--status-warn)/0.4)] text-[hsl(var(--status-warn))]",
+                                : "border-[hsl(var(--status-warn)/0.4)] text-[hsl(var(--tone-warning-fg))]",
                             )}
                           >
                             {tool.source}

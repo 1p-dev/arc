@@ -116,7 +116,7 @@ describe("a sidebar row's keyboard focus", () => {
 
   it("follows a chat row's corner, and circles the row's dots, which had no ring", () => {
     render(<ChatRowsHarness rows={[chatSession("agent:main:chat:alpha", "Alpha chat")]} />);
-    const open = screen.getByRole("button", { name: "Alpha chat" });
+    const open = screen.getByTitle("Alpha chat");
     expect(open.closest("[data-sidebar-navigation-row]")).not.toBeNull();
     expect(classes(open)).toContain("rounded-[8px]");
     const dots = screen.getByRole("button", { name: "Alpha chat chat actions" });

@@ -212,7 +212,7 @@ describe("resolvePromptCacheLifetime", () => {
   describe("custom anthropic-messages endpoints serving curated Anthropic models (interim)", () => {
     it("reports the proven default five-minute lifetime, not an unproven one-hour TTL", () => {
       expect(uncurated("1p-provider", "claude-sonnet-5-5", "anthropic-messages")).toBe(5 * MINUTE);
-      expect(uncurated("custom-router", "claude-opus-5-5", "anthropic-messages")).toBe(5 * MINUTE);
+      expect(uncurated("custom-router", "claude-opus-5-6", "anthropic-messages")).toBe(5 * MINUTE);
     });
 
     it("honors explicit cacheRetention / cacheControlTtl overrides (none -> unknown; short/5m/long/1h -> 5m)", () => {

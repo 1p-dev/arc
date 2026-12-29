@@ -73,7 +73,7 @@ const ROLE_TAGS: Record<string, { label: string; className: string; info: string
   },
   judgement: {
     label: "Decision",
-    className: "bg-emerald-600/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600/20",
+    className: "bg-emerald-600/10 text-[hsl(var(--tone-success-fg))] hover:bg-emerald-600/20",
     info: "A decision model. It answers narrow typed questions about a piece of text with probabilities, for the decide tool and for flows; it writes no text, does not chat and cannot drive agent loops.",
   },
 };
@@ -154,7 +154,7 @@ export function ModelCapabilityBadges({
     <>
       {recommended && (
         <BadgeWithInfo
-          className="bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] hover:bg-[hsl(var(--status-done)/0.2)]"
+          className="bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--tone-success-fg))] hover:bg-[hsl(var(--status-done)/0.2)]"
           icon={<Star className="w-3 h-3" strokeWidth={2} />}
           label="Recommended"
           info={RECOMMENDED_INFO}
@@ -164,7 +164,7 @@ export function ModelCapabilityBadges({
       <AccountKindLabel kind={accountKind} />
       {agentic === "native" && (
         <BadgeWithInfo
-          className="bg-emerald-600/12 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600/20"
+          className="bg-emerald-600/[0.12] text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600/20"
           icon={<Bot className="w-3 h-3" strokeWidth={2} />}
           label="Agentic"
           info={AGENTIC_INFO}
@@ -173,7 +173,7 @@ export function ModelCapabilityBadges({
       )}
       {(agentic === "limited" || agentic === "unsupported") && (
         <BadgeWithInfo
-          className="bg-red-600/12 text-red-700 dark:text-red-400 hover:bg-red-600/20"
+          className="bg-red-600/[0.12] text-[hsl(var(--tone-danger-fg))] hover:bg-red-600/20"
           icon={<TriangleAlert className="w-3 h-3" strokeWidth={2} />}
           label="Not Agentic"
           info={NOT_AGENTIC_INFO}
@@ -238,7 +238,7 @@ export function ModelCapabilityPills({
   if (agentic === "native")
     out.push(pill("agentic", "Agentic", "bg-emerald-600/15 text-emerald-700 dark:text-emerald-400", AGENTIC_INFO));
   if (agentic === "limited" || agentic === "unsupported")
-    out.push(pill("not-agentic", "Not Agentic", "bg-red-600/12 text-red-700 dark:text-red-400", NOT_AGENTIC_INFO));
+    out.push(pill("not-agentic", "Not Agentic", "bg-red-600/[0.12] text-[hsl(var(--tone-danger-fg))]", NOT_AGENTIC_INFO));
   for (const [role, tag] of Object.entries(ROLE_TAGS)) {
     if (capabilities?.[role] !== "native") continue;
     // Coding tag is for narrow specialists; agentic generalists graded for the

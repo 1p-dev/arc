@@ -10,6 +10,7 @@ import {
   resolveCompactorReasoningLevel,
   runPlayerOneCompactorCall,
 } from "./compactor-call.js";
+import { rememberInternalServedAccount } from "./providers/served-model-capture.js";
 import { setSystemUsageSink, type SystemUsageReport } from "./usage-sink.js";
 
 const model = {
@@ -403,5 +404,75 @@ describe("the compactor call's usage", () => {
     expect(reports).toHaveLength(2);
     expect(reports[0]).toMatchObject({ purpose: "compaction", sessionKey: "agent:main:aa:chat", inputTokens: 4_000 });
     expect(reports[1]).not.toHaveProperty("sessionKey");
+  });
+
+  it("carries the served account and router trace from the message or response headers", async () => {
+    const reports: SystemUsageReport[] = [];
+    setSystemUsageSink((report) => reports.push(report));
+    const trace = { authIndex: "8640a1b2c3d4e5f6", requestId: "019c2a7e-4b1d-7f3a-9e2c-5d8b6a4f1e0c" };
+    try {
+      await runPlayerOneCompactorCall({
+        model: { ...model, provider: "anthropic" } as typeof model,
+        request: buildPlayerOneCompactorRequest({
+          systemInstruction: "summarise",
+          userEnvelope: "content",
+          estimatedFixedInputTokens: 100,
+          estimatedSourceInputTokens: 1_000,
+        }),
+        signal: new AbortController().signal,
+        contextWindowTokens: 32_000,
+        sessionKey: "agent:main:aa:chat",
+        authProfileId: "anthropic:via:cliproxy:a5",
+        complete: async () => {
+          const msg = {
+            ...response("summary"),
+            provider: "anthropic",
+            routerTrace: trace,
+          } as AssistantMessage;
+          rememberInternalServedAccount(msg, "anthropic:via:cliproxy:a5");
+          return msg;
+        },
+      });
+      await runPlayerOneCompactorCall({
+        model: { ...model, provider: "cliproxy" } as typeof model,
+        request: buildPlayerOneCompactorRequest({
+          systemInstruction: "summarise",
+          userEnvelope: "content",
+          estimatedFixedInputTokens: 100,
+          estimatedSourceInputTokens: 1_000,
+        }),
+        signal: new AbortController().signal,
+        contextWindowTokens: 32_000,
+        authProfileId: "cliproxy:default",
+        complete: async (sentModel, _context, options) => {
+          await options?.onResponse?.(
+            {
+              status: 200,
+              headers: { "x-cpa-trace-id": `20261226183000-${trace.authIndex}-${trace.requestId}` },
+            },
+            sentModel,
+          );
+          return { ...response("summary"), provider: "cliproxy" };
+        },
+      });
+    } finally {
+      setSystemUsageSink(null);
+    }
+
+    expect(reports).toMatchObject([
+      {
+        purpose: "compaction",
+        sessionKey: "agent:main:aa:chat",
+        accountProfileId: "anthropic:via:cliproxy:a5",
+        routerTrace: trace,
+        routerProvider: "cliproxy",
+      },
+      {
+        purpose: "compaction",
+        accountProfileId: "cliproxy:default",
+        routerTrace: trace,
+        routerProvider: "cliproxy",
+      },
+    ]);
   });
 });

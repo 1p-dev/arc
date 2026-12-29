@@ -217,6 +217,29 @@ describe("the owner's voice call through Arc's own voice connection marks its ru
   });
 });
 
+describe("the owner speaking on a live standard voice call is person activity", () => {
+  it("notes the owner's voice turn, and not an app's request on the same chat without the connection's mark", async () => {
+    const { listenToPersonActivity } = await import("../test-helpers/person-activity.js");
+    let heard = 0;
+    const release = listenToPersonActivity(() => {
+      heard++;
+    });
+    startOperatorCall(VOICE_CHAT);
+    const tunnel = beginVoiceTunnelRequest();
+    try {
+      answerNextRun();
+      await (await postChat({ headers: voiceHeaders(VOICE_CHAT, tunnel.mark) })).text();
+      expect(heard).toBe(1);
+      answerNextRun();
+      await (await postChat({ headers: voiceHeaders(VOICE_CHAT) })).text();
+      expect(heard).toBe(1);
+    } finally {
+      tunnel.end();
+      release();
+    }
+  });
+});
+
 describe("requests that do not mark their run", () => {
   it("an app on the gateway's token naming the chat with the operator's live call, with no mark", async () => {
     startOperatorCall(VOICE_CHAT);

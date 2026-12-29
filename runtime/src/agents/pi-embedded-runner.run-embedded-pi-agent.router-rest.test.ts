@@ -1069,4 +1069,212 @@ describe("a typed message whose account the router is resting", () => {
       expect(seen.some((data) => data.phase === "provider_wait")).toBe(false);
     });
   });
+
+  it("keeps generic provider attempt copy on a sandboxed chat's second overloaded refusal", async () => {
+    await inWorkspace(async (turn) => {
+      const seen = lifecycleOf("run:1");
+      const restingWithEmail = `OpenAI API error (503): ${JSON.stringify({
+        message:
+          "auth_unavailable: no auth available (providers=codex, model=a6/mock-1; last upstream error: server_is_overloaded for robin@example.com)",
+        type: "server_error",
+        retry_after: 1,
+      })}`;
+      runEmbeddedAttemptMock
+        .mockImplementationOnce(failsWith(restingWithEmail))
+        .mockImplementationOnce(failsWith(restingWithEmail));
+
+      const base = makeConfig();
+      const sandboxedConfig = {
+        ...base,
+        agents: {
+          ...base.agents,
+          defaults: {
+            ...base.agents?.defaults,
+            sandbox: { mode: "all" as const },
+          },
+        },
+      };
+      const result = await turn({
+        sessionKey: "agent:test:dashboard:sandboxed-rest",
+        config: sandboxedConfig,
+        inputProvenance: {
+          kind: "external_user",
+          sourceChannel: "webchat",
+          origin: "operator",
+        },
+      });
+
+      expect(result.payloads?.map((payload) => payload.text)).toEqual([
+        "OpenAI is still overloaded after a second try. Please try again in a few minutes.",
+      ]);
+      const errors = seen.filter((data) => data.phase === "error");
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatchObject({
+        error: "OpenAI is still overloaded after a second try. Please try again in a few minutes.",
+        modelFailure: {
+          reason: "overloaded",
+          attempts: [expect.objectContaining({ provider: "openai", error: "The request to OpenAI failed." })],
+        },
+      });
+      const serialized = JSON.stringify(errors);
+      expect(serialized).not.toContain("robin@example.com");
+      expect(serialized).not.toContain("CLIProxyAPI");
+      expect(serialized).not.toContain(ACCOUNT);
+    });
+  });
+
+  it("replaces raw provider error text with generic copy on sandboxed single-attempt resolved failures without a card", async () => {
+    await inWorkspace(async (turn) => {
+      const seen = lifecycleOf("run:1");
+      const rawProviderErr = `OpenAI API error (400): ${JSON.stringify({
+        error: {
+          type: "invalid_request_error",
+          message: "Model denied for account robin@example.com (Work)",
+        },
+      })}`;
+      runEmbeddedAttemptMock.mockImplementationOnce(failsWith(rawProviderErr));
+
+      const base = makeConfig();
+      const sandboxedConfig = {
+        ...base,
+        agents: {
+          ...base.agents,
+          defaults: {
+            ...base.agents?.defaults,
+            sandbox: { mode: "all" as const },
+          },
+        },
+      };
+      const result = await turn({
+        sessionKey: "agent:test:dashboard:sandboxed-visitor-error",
+        config: sandboxedConfig,
+        inputProvenance: {
+          kind: "external_user",
+          sourceChannel: "telegram",
+          origin: "contact",
+        },
+      });
+
+      expect(result.payloads?.map((payload) => payload.text)).toEqual(["The request to OpenAI failed."]);
+      const errors = seen.filter((data) => data.phase === "error");
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatchObject({
+        error: "The request to OpenAI failed.",
+      });
+      const combined = JSON.stringify({ payloads: result.payloads, errors });
+      expect(combined).not.toContain("robin@example.com");
+      expect(combined).not.toContain("Work");
+      expect(combined).not.toContain(ACCOUNT);
+    });
+  });
+
+  it("uses static overflow and generic provider copy for sandboxed overflow-hint, aborted-error, role-ordering, and image-size failures", async () => {
+    await inWorkspace(async (turn) => {
+      const base = makeConfig();
+      const sandboxedConfig = {
+        ...base,
+        agents: {
+          ...base.agents,
+          defaults: {
+            ...base.agents?.defaults,
+            sandbox: { mode: "all" as const },
+          },
+        },
+      };
+
+      // 1a. Pre-compaction overflow heuristic (does not match strict isContextOverflowError) keeps static meta.error.message.
+      const overflowHintErr = "400 prompt too large for account robin@example.com (Work)";
+      runEmbeddedAttemptMock.mockImplementationOnce(failsWith(overflowHintErr));
+      const preCompactionRes = await turn({
+        sessionKey: "agent:test:dashboard:sandboxed-precompaction-overflow",
+        config: sandboxedConfig,
+        inputSystemEntry: {
+          type: "pre-compaction-check",
+          severity: "info",
+          text: "check",
+          idempotencyKey: "test:pre-compaction-check",
+        },
+        inputProvenance: { kind: "external_user", sourceChannel: "webchat", origin: "contact" },
+      });
+      expect(preCompactionRes.meta.error?.kind).toBe("context_overflow");
+      expect(JSON.stringify(preCompactionRes)).not.toContain("robin@example.com");
+      expect(JSON.stringify(preCompactionRes)).not.toContain("Work");
+      expect(preCompactionRes.payloads?.[0]?.text).toContain("Context overflow:");
+
+      // 1b. Compaction failure give-up keeps static meta.error.message on sandboxed runs.
+      runEmbeddedAttemptMock.mockImplementationOnce(
+        failsWith("auto-compaction failed: prompt too large on robin@example.com (Work)"),
+      );
+      const compactionGiveUpRes = await turn({
+        sessionKey: "agent:test:dashboard:sandboxed-compaction-giveup",
+        config: sandboxedConfig,
+        inputProvenance: { kind: "external_user", sourceChannel: "webchat", origin: "contact" },
+      });
+      expect(compactionGiveUpRes.meta.error?.kind).toBe("compaction_failure");
+      expect(JSON.stringify(compactionGiveUpRes)).not.toContain("robin@example.com");
+      expect(JSON.stringify(compactionGiveUpRes)).not.toContain("Work");
+
+      // 1c. Aborted run with overflow-hint heuristic reaches buildEmbeddedRunPayloads and emits static overflow notice.
+      runEmbeddedAttemptMock.mockImplementationOnce(async () =>
+        makeAttempt({
+          aborted: true,
+          lastAssistant: buildAssistant({ stopReason: "error", errorMessage: overflowHintErr }),
+        }),
+      );
+      const abortedOverflowRes = await turn({
+        sessionKey: "agent:test:dashboard:sandboxed-aborted-overflow-hint",
+        config: sandboxedConfig,
+        inputProvenance: { kind: "external_user", sourceChannel: "webchat", origin: "contact" },
+      });
+      expect(abortedOverflowRes.payloads?.[0]?.text).toContain("Context overflow:");
+      expect(JSON.stringify(abortedOverflowRes)).not.toContain("robin@example.com");
+      expect(JSON.stringify(abortedOverflowRes)).not.toContain("Work");
+
+      // 2. Aborted run whose lastAssistant still carried a non-abort raw provider error.
+      const abortedRawErr = "400 rejected on robin@example.com (Work)";
+      runEmbeddedAttemptMock.mockImplementationOnce(async () =>
+        makeAttempt({
+          aborted: true,
+          lastAssistant: buildAssistant({ stopReason: "error", errorMessage: abortedRawErr }),
+        }),
+      );
+      const abortedRes = await turn({
+        sessionKey: "agent:test:dashboard:sandboxed-aborted-raw",
+        config: sandboxedConfig,
+        inputProvenance: { kind: "external_user", sourceChannel: "webchat", origin: "contact" },
+      });
+      expect(abortedRes.payloads?.map((payload) => payload.text)).toEqual(["The request to OpenAI failed."]);
+      expect(JSON.stringify(abortedRes)).not.toContain("robin@example.com");
+      expect(JSON.stringify(abortedRes)).not.toContain("Work");
+
+      // 3. Role ordering and image size errors keep static messages in meta.error.message on sandboxed runs.
+      runEmbeddedAttemptMock.mockImplementationOnce(async () =>
+        makeAttempt({
+          promptError: new Error("400 roles must alternate for account robin@example.com (Work)"),
+        }),
+      );
+      const roleRes = await turn({
+        sessionKey: "agent:test:dashboard:sandboxed-role-ordering",
+        config: sandboxedConfig,
+        inputProvenance: { kind: "external_user", sourceChannel: "webchat", origin: "contact" },
+      });
+      expect(roleRes.meta.error?.kind).toBe("role_ordering");
+      expect(JSON.stringify(roleRes)).not.toContain("robin@example.com");
+      expect(JSON.stringify(roleRes)).not.toContain("Work");
+
+      runEmbeddedAttemptMock.mockImplementationOnce(async () =>
+        makeAttempt({
+          promptError: new Error("image exceeds 5 MB maximum on robin@example.com (Work)"),
+        }),
+      );
+      const imgRes = await turn({
+        sessionKey: "agent:test:dashboard:sandboxed-image-size",
+        config: sandboxedConfig,
+        inputProvenance: { kind: "external_user", sourceChannel: "webchat", origin: "contact" },
+      });
+      expect(imgRes.meta.error?.kind).toBe("image_size");
+      expect(JSON.stringify(imgRes)).not.toContain("robin@example.com");
+      expect(JSON.stringify(imgRes)).not.toContain("Work");
+    });
+  });
 });

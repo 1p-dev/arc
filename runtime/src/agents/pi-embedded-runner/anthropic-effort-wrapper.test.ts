@@ -64,13 +64,13 @@ const legacyBudgetPayload = () => ({
 });
 
 describe("anthropic effort wrapper", () => {
-  it("rewrites the legacy budget shape to adaptive + effort on Opus 5.5", () => {
+  it("rewrites the legacy budget shape to adaptive + effort on Opus 5.6", () => {
     const payload = patchPayload({
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       thinkingLevel: "high",
       payload: legacyBudgetPayload(),
     });
-    expect(payload.thinking).toEqual(adaptiveThinking("claude-opus-5-5"));
+    expect(payload.thinking).toEqual(adaptiveThinking("claude-opus-5-6"));
     expect(payload.output_config).toEqual({ effort: "high" });
     expect(payload.temperature).toBeUndefined();
   });
@@ -99,7 +99,7 @@ describe("anthropic effort wrapper", () => {
 
   it("sends the native max tier", () => {
     const payload = patchPayload({
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       thinkingLevel: "max",
       payload: legacyBudgetPayload(),
     });
@@ -108,11 +108,11 @@ describe("anthropic effort wrapper", () => {
 
   it("adaptive omits the effort override entirely", () => {
     const payload = patchPayload({
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       thinkingLevel: "adaptive",
       payload: legacyBudgetPayload(),
     });
-    expect(payload.thinking).toEqual(adaptiveThinking("claude-opus-5-5"));
+    expect(payload.thinking).toEqual(adaptiveThinking("claude-opus-5-6"));
     expect(payload.output_config).toBeUndefined();
   });
 
@@ -126,17 +126,17 @@ describe("anthropic effort wrapper", () => {
     expect(payload.output_config).toEqual({ effort: "low" });
   });
 
-  // Opus 5.5 400s on {type:"disabled"} while Opus 5 accepts it. Its id also
+  // Opus 5.6 400s on {type:"disabled"} while Opus 5 accepts it. Its id also
   // starts with "claude-opus-5-", so a lookup that fell through to the Opus 5
-  // row by prefix would send exactly the request 5.5 rejects.
-  it("never sends thinking-disabled to always-on Opus 5.5", () => {
+  // row by prefix would send exactly the request 5.6 rejects.
+  it("never sends thinking-disabled to always-on Opus 5.6", () => {
     for (const thinkingLevel of ["off", "minimal"]) {
       const payload = patchPayload({
-        modelId: "claude-opus-5-5",
+        modelId: "claude-opus-5-6",
         thinkingLevel,
         payload: legacyBudgetPayload(),
       });
-      expect(payload.thinking, thinkingLevel).toEqual(adaptiveThinking("claude-opus-5-5"));
+      expect(payload.thinking, thinkingLevel).toEqual(adaptiveThinking("claude-opus-5-6"));
       expect(payload.output_config, thinkingLevel).toEqual({ effort: "low" });
     }
   });
@@ -157,7 +157,7 @@ describe("anthropic effort wrapper", () => {
 
   it("resolves dated snapshot ids to their catalogue row", () => {
     const payload = patchPayload({
-      modelId: "claude-opus-5-5-20260922",
+      modelId: "claude-opus-5-6-20261221",
       thinkingLevel: "xhigh",
       payload: legacyBudgetPayload(),
     });

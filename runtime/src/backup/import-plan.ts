@@ -30,6 +30,7 @@ import { isSoftOrphanAgentDep } from "./orphan-agent.js";
 import { splitFlowId } from "./pack.js";
 import { buildImportPlan, proposeProjectMappings, type ImportPlan } from "./planner.js";
 import { getImport } from "./registry.js";
+import { isOnboardingWelcomeKey } from "./welcome-chat.js";
 import { assertWholeBackupChoices } from "./whole-backup-import.js";
 export type { ImportPlan } from "./planner.js";
 
@@ -318,8 +319,14 @@ export function buildPlanForApply(
     // mappings must never redirect or overwrite that Workspace.
     ...automaticDefaultWorkspaceMap,
   };
+  const builtInWorkspaceKeys = new Set(
+    Object.keys(bootDefaultTargets).filter((key) => !resolution.entityIdMap?.[key]?.trim()),
+  );
   // Only a fresh instance takes a full restore, and there the backup's items win.
-  const found = extractDir && !wholeInstance ? itemsHere(master.entities, extractDir, decidedMap) : NOTHING_HERE;
+  const found =
+    extractDir && !wholeInstance
+      ? itemsHere(master.entities, extractDir, decidedMap, builtInWorkspaceKeys)
+      : NOTHING_HERE;
   const requestedMap: Record<string, string> = { ...found.targets, ...decidedMap };
   for (const entity of master.entities) {
     const key = `${entity.type}:${entity.id}`;
@@ -412,6 +419,14 @@ export function buildPlanForApply(
         return [key, { operation: "keep" as const, targetId, linkToProjects: false }];
       }
       if (existingEntityIdByKey[key] && !found.emptied.has(key)) {
+        // On a full restore, a backup chat that would land on this Arc's live
+        // onboarding welcome chat is kept whatever collision rule the page
+        // sends (`defaultCollision: "overwrite"`): `apply-chats.ts` refuses to
+        // overwrite a live chat, and the finished summary names it under
+        // `collidingChats`.
+        if (wholeInstance && entity.type === "chat" && isOnboardingWelcomeKey(targetId)) {
+          return [key, { operation: "keep" as const, targetId, linkToProjects: false }];
+        }
         // A whole-instance restore brings the backup's version of every
         // built-in item the target booted with, whatever the collision rule
         // says (ruled 2026-10-01): the review lists them first

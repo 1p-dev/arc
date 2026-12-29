@@ -32,6 +32,7 @@ import {
 } from "./import-origin.js";
 import { quoteIdentifier } from "./instance-databases.js";
 import { flowArchiveSegment } from "./pack.js";
+import { heldItemName } from "./restore-hold.js";
 import { assertNoSymlinkBelow } from "./restore-roots.js";
 import { quotedRowColumns } from "./row-columns.js";
 import { getScheduledTaskAdapter, type PortableScheduledTask } from "./scheduled-task-adapter.js";
@@ -514,7 +515,8 @@ export const scheduledTaskApplier: EntityApplier = {
     // switched off until the operator turns them on.
     if (job.enabled !== false) {
       if (ctx.hold) {
-        ctx.hold.add({ kind: "scheduledTask", id: targetId });
+        const name = heldItemName(job.name, targetId);
+        ctx.hold.add({ kind: "scheduledTask", id: targetId, ...(name ? { name } : {}) });
       }
       job.enabled = false;
     }

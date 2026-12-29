@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   acpCardSubtitle,
   acpHarnessAgentLike,
@@ -8,6 +8,7 @@ import {
   isAcpSessionEnded,
 } from "@/lib/acp-harness";
 import { getAgentAvatarFallback, getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { rememberHarnessAgents } from "@/lib/harness-agents";
 import type { SessionGroupMemberRow } from "@/monitors/hooks";
 
 const CLAUDE_KEY = "agent:claude:acp:403fecbc-91a3-468c-bc2e-5ca30ac3ac0a";
@@ -54,9 +55,19 @@ describe("acp harness identity mapping", () => {
     expect(acpHarnessAvatarUrl("opencode")).toBeUndefined();
   });
 
+  afterEach(() => {
+    rememberHarnessAgents([]);
+  });
+
   it("builds an agent-like identity for avatar/name surfaces", () => {
     expect(acpHarnessAgentLike(CLAUDE_KEY)).toEqual({ id: "claude", name: "Claude Code" });
     expect(acpHarnessAgentLike("agent:main:aa:chat-1")).toBeUndefined();
+  });
+
+  it("leaves an ordinary roster agent's ACP chat to its own agent identity", () => {
+    rememberHarnessAgents([{ id: "scout" }]);
+    expect(acpHarnessAgentLike("agent:scout:acp:403fecbc-91a3-468c-bc2e-5ca30ac3ac0a")).toBeUndefined();
+    expect(acpHarnessAgentLike(CLAUDE_KEY)).toEqual({ id: "claude", name: "Claude Code" });
   });
 });
 

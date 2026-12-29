@@ -156,7 +156,11 @@ export async function disarmPhoneControlState(
         },
       },
     };
-    await (deps?.writeCfg ?? writeConfigFile)(nextCfg);
+    if (deps?.writeCfg) {
+      await deps.writeCfg(nextCfg);
+    } else {
+      await writeConfigFile(nextCfg, { writerLabel: "infra/phone-control.disarm" });
+    }
   }
   await fs.unlink(statePath).catch(() => undefined);
   return {

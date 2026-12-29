@@ -608,3 +608,262 @@ export function getPrimaryOperatorLastAt(sessionKey: string, db: DatabaseSync = 
   const primaryOwnerId = resolvePrimaryOwnerOperatorId(db);
   return getOperatorLastAt(primaryOwnerId, cleanKey, db);
 }
+
+function knownHumanOperatorIds(db: DatabaseSync): Set<string> {
+  const ids = new Set<string>();
+  const primaryOwnerId = resolvePrimaryOwnerOperatorId(db);
+  if (primaryOwnerId !== OWNER_FALLBACK_OPERATOR_ID) {
+    ids.add(primaryOwnerId);
+  }
+  const auth = peekProcessPlayerOneAuthService();
+  if (auth) {
+    for (const user of auth.listUsers()) {
+      if (user.role !== "software" && user.id.trim().length > 0) {
+        ids.add(user.id.trim());
+      }
+    }
+  }
+  return ids;
+}
+
+function normalizeParticipationIso(raw: unknown): string | null {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const ms = Date.parse(trimmed);
+  if (!Number.isFinite(ms) || ms <= 0) {
+    return null;
+  }
+  return new Date(ms).toISOString();
+}
+
+type NormalizedParticipationDumpRow = {
+  operator_id: string;
+  session_key: string;
+  last_at: string;
+  project_id: string;
+  agent_id: string;
+};
+
+type AnalyzedParticipationDump = {
+  valid: NormalizedParticipationDumpRow[];
+  distinctSourceIds: Set<string>;
+  primaryOwnerId: string;
+  knownHumans: Set<string>;
+  isMultiPerson: boolean;
+};
+
+function analyzeParticipationDumpRows(
+  rows: readonly Record<string, unknown>[],
+  db: DatabaseSync,
+): AnalyzedParticipationDump {
+  const valid: NormalizedParticipationDumpRow[] = [];
+  const distinctSourceIds = new Set<string>();
+  let hasOwnerFallback = false;
+  for (const row of rows) {
+    const operatorId = typeof row.operator_id === "string" ? row.operator_id.trim() : "";
+    const sessionKey = typeof row.session_key === "string" ? row.session_key.trim() : "";
+    const lastAt = normalizeParticipationIso(row.last_at);
+    const agentId = typeof row.agent_id === "string" ? row.agent_id.trim() : "";
+    const projectId =
+      typeof row.project_id === "string" && row.project_id.trim().length > 0
+        ? row.project_id.trim()
+        : DEFAULT_PROJECT_ID;
+    if (!operatorId || !sessionKey || !lastAt || !agentId) {
+      continue;
+    }
+    valid.push({
+      operator_id: operatorId,
+      session_key: sessionKey,
+      last_at: lastAt,
+      project_id: projectId,
+      agent_id: agentId,
+    });
+    if (operatorId === OWNER_FALLBACK_OPERATOR_ID) {
+      hasOwnerFallback = true;
+    } else {
+      distinctSourceIds.add(operatorId);
+    }
+  }
+
+  const primaryOwnerId = resolvePrimaryOwnerOperatorId(db);
+  const knownHumans = knownHumanOperatorIds(db);
+  const soleNamedId = distinctSourceIds.size === 1 ? [...distinctSourceIds][0] : null;
+  const isMultiPerson =
+    distinctSourceIds.size >= 2 ||
+    (hasOwnerFallback && soleNamedId !== null && knownHumans.has(soleNamedId) && soleNamedId !== primaryOwnerId);
+
+  return { valid, distinctSourceIds, primaryOwnerId, knownHumans, isMultiPerson };
+}
+
+/**
+ * Inspect a full-backup `session_operator_last` dump to tell whether the
+ * backup carries multiple people and which session keys already have valid
+ * entries in the dump.
+ */
+export function inspectOperatorParticipationDump(
+  rows: readonly Record<string, unknown>[],
+  db: DatabaseSync = getPlayerOneDb(),
+): { isMultiPerson: boolean; coveredSessionKeys: Set<string> } {
+  const { valid, isMultiPerson } = analyzeParticipationDumpRows(rows, db);
+  return {
+    isMultiPerson,
+    coveredSessionKeys: new Set(valid.map((row) => row.session_key)),
+  };
+}
+
+/**
+ * Record operator participation derived from a restored or imported chat's
+ * transcript, normalizing timestamps to canonical UTC ISO strings, keeping
+ * known multi-user ids separate, and never moving `last_at` backwards.
+ */
+export async function recordRestoredOperatorParticipation(params: {
+  sessionKey: string;
+  agentId: string;
+  turns: ReadonlyArray<{ lastAt: string; operatorId?: string }>;
+  actor?: string;
+  isFullRestore?: boolean;
+  db?: DatabaseSync;
+}): Promise<number> {
+  if (params.turns.length === 0) {
+    return 0;
+  }
+  const sessionKey = requiredText(params.sessionKey, "operator_participation_session_key_required");
+  const agentId = requiredText(params.agentId, "operator_participation_agent_id_required");
+
+  const write = (): number => {
+    const db = params.db ?? getPlayerOneDb();
+    const primaryOwnerId = resolvePrimaryOwnerOperatorId(db);
+    const knownHumans = knownHumanOperatorIds(db);
+    const actor = params.actor?.trim() ?? "";
+    const defaultTargetId = !params.isFullRestore && actor && knownHumans.has(actor) ? actor : primaryOwnerId;
+
+    const latestByOperator = new Map<string, string>();
+    for (const turn of params.turns) {
+      const lastAt = normalizeParticipationIso(turn.lastAt);
+      if (!lastAt) {
+        continue;
+      }
+      const explicitOp = turn.operatorId?.trim() ?? "";
+      let targetOperatorId: string | null;
+      if (explicitOp) {
+        if (knownHumans.has(explicitOp)) {
+          targetOperatorId = explicitOp;
+        } else if (params.isFullRestore && knownHumans.size > 1) {
+          // Full restore onto a multi-user Arc: an unknown foreign voice starter stays under nobody.
+          targetOperatorId = null;
+        } else {
+          targetOperatorId = defaultTargetId;
+        }
+      } else {
+        targetOperatorId = defaultTargetId;
+      }
+      if (!targetOperatorId) {
+        continue;
+      }
+      const prev = latestByOperator.get(targetOperatorId);
+      if (!prev || lastAt > prev) {
+        latestByOperator.set(targetOperatorId, lastAt);
+      }
+    }
+
+    if (latestByOperator.size === 0) {
+      return 0;
+    }
+
+    const readExisting = db.prepare(
+      "SELECT last_at FROM session_operator_last WHERE operator_id = ? AND session_key = ?",
+    );
+    const upsert = db.prepare(
+      `INSERT INTO session_operator_last (operator_id, session_key, last_at, project_id, agent_id)
+       VALUES (
+         ?,
+         ?,
+         ?,
+         COALESCE(
+           (SELECT projectId FROM session_index WHERE sessionKey = ?),
+           ?
+         ),
+         ?
+       )
+       ON CONFLICT(operator_id, session_key) DO UPDATE SET
+         last_at = excluded.last_at,
+         project_id = COALESCE(
+           (SELECT projectId FROM session_index WHERE sessionKey = excluded.session_key),
+           session_operator_last.project_id
+         ),
+         agent_id = excluded.agent_id`,
+    );
+    let written = 0;
+    for (const [operatorId, incomingIso] of latestByOperator) {
+      const existing = readExisting.get(operatorId, sessionKey) as { last_at?: unknown } | undefined;
+      const existingIso = existing ? normalizeParticipationIso(existing.last_at) : null;
+      const effectiveIso = existingIso && existingIso > incomingIso ? existingIso : incomingIso;
+      written += Number(
+        upsert.run(operatorId, sessionKey, effectiveIso, sessionKey, DEFAULT_PROJECT_ID, agentId).changes,
+      );
+    }
+    return written;
+  };
+
+  return params.db ? write() : await runPlayerOneDbWrite(write);
+}
+
+/**
+ * Prepare `session_operator_last` rows from a full-backup dump for this Arc.
+ *
+ * `devices/auth-users.json` stays target-owned, so a single-person backup
+ * restored onto a new Arc carries the source Arc's user id. When the dump
+ * names at most one real source person (and does not mix `__owner__` with a
+ * known non-primary human on this Arc), remap an unknown sole source id to
+ * this Arc's primary owner; `__owner__` rows map only to this Arc's primary
+ * owner (or stay `__owner__`), never to another user. All timestamps are
+ * normalized to canonical UTC ISO before comparison and storage, merging
+ * duplicate `(operator_id, session_key)` pairs by keeping the newer `last_at`.
+ */
+export function remapRestoredOperatorParticipationRows(
+  rows: readonly Record<string, unknown>[],
+  db: DatabaseSync = getPlayerOneDb(),
+): Array<Record<string, unknown>> {
+  const { valid, distinctSourceIds, primaryOwnerId, knownHumans, isMultiPerson } = analyzeParticipationDumpRows(
+    rows,
+    db,
+  );
+  const auth = peekProcessPlayerOneAuthService();
+  let remapSoleUnknownTo: string | null = null;
+  if (!isMultiPerson && distinctSourceIds.size === 1) {
+    const soleSourceId = [...distinctSourceIds][0];
+    if (soleSourceId && !knownHumans.has(soleSourceId)) {
+      if (primaryOwnerId !== OWNER_FALLBACK_OPERATOR_ID) {
+        remapSoleUnknownTo = primaryOwnerId;
+      } else if (auth && knownHumans.size === 0) {
+        // Live gateway before any human user has registered: store under __owner__
+        // so the first seed user adopts these rows automatically on sign-in.
+        remapSoleUnknownTo = OWNER_FALLBACK_OPERATOR_ID;
+      }
+    }
+  }
+
+  const merged = new Map<string, NormalizedParticipationDumpRow>();
+  for (const row of valid) {
+    let targetOperatorId: string;
+    if (row.operator_id === OWNER_FALLBACK_OPERATOR_ID) {
+      targetOperatorId =
+        distinctSourceIds.size <= 1 || distinctSourceIds.has(primaryOwnerId)
+          ? primaryOwnerId
+          : OWNER_FALLBACK_OPERATOR_ID;
+    } else {
+      targetOperatorId = remapSoleUnknownTo ?? row.operator_id;
+    }
+    const key = `${targetOperatorId}\u0000${row.session_key}`;
+    const prev = merged.get(key);
+    if (!prev || row.last_at > prev.last_at) {
+      merged.set(key, { ...row, operator_id: targetOperatorId });
+    }
+  }
+  return [...merged.values()];
+}

@@ -14,6 +14,7 @@ import { CreateProjectDialog } from "@/components/projects/CreateProjectDialog";
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
 import { ProjectPathLine } from "@/components/projects/ProjectPathLine";
 import { projectTreeIndentClass } from "@/components/projects/project-tree-indent";
+import { MAIN_CONTENT_ID } from "@/components/shell/SkipToContent";
 import {
   Command,
   CommandEmpty,
@@ -23,6 +24,7 @@ import {
 } from "@/components/ui/command";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { Drawer, DrawerContent, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
+import { usePresentation } from "@/contexts/PresentationContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
@@ -36,7 +38,12 @@ import {
   separatesPinnedGroup,
 } from "@/lib/project-tree";
 import { ALL_PROJECTS_SCOPE_SENTINEL } from "@/lib/project-scope";
-import { writeSidebarProjectScope } from "@/lib/sidebar-project-scope";
+import { isNewChatPath } from "@/lib/chat-routes";
+import {
+  resolveSidebarAllProjects,
+  useSidebarProjectScope,
+  writeSidebarProjectScope,
+} from "@/lib/sidebar-project-scope";
 import {
   PROJECT_DASHBOARD_ROUTE,
   PROJECT_ROUTE,
@@ -105,6 +112,14 @@ const FOOTER_ROW =
  */
 const TITLE_SHELL = "min-w-0 flex-1 gap-[7px] rounded-[9px] py-1 pl-1 pr-2";
 
+/** Moves focus to the new-chat composer textarea when it is mounted and focusable. */
+function focusNewChatComposer(doc: Document): void {
+  const scope = doc.getElementById(MAIN_CONTENT_ID) ?? doc;
+  const field = scope.querySelector<HTMLTextAreaElement>(".composer-root textarea:not([disabled])");
+  if (!field || field.closest("[inert], [hidden], [aria-hidden='true']")) return;
+  field.focus();
+}
+
 /**
  * Where an arrow key takes the highlight in a searched list: the next row in
  * `step`'s direction that is a stop, from the highlighted row (from before
@@ -162,6 +177,7 @@ export function ProjectSelector({
   const navigate = useNavigate();
   const location = useLocation();
   const inDrawer = useIsMobile();
+  const desktopWindow = Boolean(usePresentation().desktop);
   const {
     enabled,
     projects,
@@ -176,6 +192,12 @@ export function ProjectSelector({
     setSelectedProjectId,
     setAllProjects,
   } = useProject();
+  const sidebarProjectScope = useSidebarProjectScope();
+  const sidebarAllProjects = resolveSidebarAllProjects({
+    projectsEnabled: enabled,
+    contextAllProjects: allProjects,
+    sidebarScopeMode: sidebarProjectScope,
+  });
   const [open, setOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [contentReady, setContentReady] = useState(false);
@@ -207,7 +229,7 @@ export function ProjectSelector({
     () => filterProjectTreeRows(treeRows, query),
     [query, treeRows],
   );
-  const currentProjectId = allProjects ? null : lastProjectId;
+  const currentProjectId = sidebarAllProjects ? null : lastProjectId;
   const visibleProjects = filteredProjects.slice(0, visibleCount);
   const canLoadMore = visibleCount < filteredProjects.length;
   const showSearch = projects.length > PROJECT_SEARCH_THRESHOLD;
@@ -280,17 +302,17 @@ export function ProjectSelector({
     return <>{wrapRow(null)}</>;
   }
 
-  const triggerName = allProjects ? "All projects" : selectedProject!.name;
+  const triggerName = sidebarAllProjects ? "All projects" : selectedProject!.name;
   const headerAvatarUsesIconBox =
-    allProjects ||
+    sidebarAllProjects ||
     (selectedProject!.avatar?.kind !== "image" &&
       selectedProject!.avatar?.kind !== "initials");
   // The row's muted line: where the project sits ("Northwind Holding › Europe") when
   // it has a parent, otherwise its description, when it has one. All projects
   // has none. The path is also the trigger's description, as a tree row's is.
-  const panelPath = allProjects ? "" : projectBreadcrumb(projects, selectedProject!.id);
+  const panelPath = sidebarAllProjects ? "" : projectBreadcrumb(projects, selectedProject!.id);
   const panelDescription =
-    allProjects || panelPath ? null : selectedProject!.description?.trim() || null;
+    sidebarAllProjects || panelPath ? null : selectedProject!.description?.trim() || null;
   const panelPathDescriptionId = `${descriptionId}-trigger`;
 
   const togglePinned = (projectId: string) => {
@@ -483,6 +505,9 @@ export function ProjectSelector({
                           shouldOpenProjectDashboardAfterSwitch(location.pathname)
                         ) {
                           navigate(PROJECT_DASHBOARD_ROUTE);
+                        } else if (inline && isNewChatPath(location.pathname)) {
+                          // Closing the inline picker unmounts the focused element; keep focus in the new-chat message box.
+                          focusNewChatComposer(rowRef.current?.ownerDocument ?? document);
                         }
                       }}
                       title={project.name.length > 40 ? project.name : undefined}
@@ -668,12 +693,12 @@ export function ProjectSelector({
         className={cn(
           "flex h-[26px] w-[26px] shrink-0 items-center justify-center overflow-hidden rounded-full [corner-shape:round]",
           headerAvatarUsesIconBox &&
-            (allProjects
+            (sidebarAllProjects
               ? ALL_PROJECTS_HEADER_CLASS
               : PROJECT_HEADER_DARK_CLASS),
         )}
       >
-        {allProjects ? (
+        {sidebarAllProjects ? (
           <Globe2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         ) : (
           <ProjectAvatar
@@ -695,7 +720,7 @@ export function ProjectSelector({
       className="group flex min-w-0 flex-1 cursor-pointer items-center gap-[9px] rounded-[8px] text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       title={triggerName.length > 40 ? triggerName : undefined}
       aria-label={
-        allProjects
+        sidebarAllProjects
           ? "Choose project. Current scope: All projects"
           : `Choose project. Current project: ${triggerName}`
       }
@@ -709,7 +734,7 @@ export function ProjectSelector({
         <span
           className={cn(
             "block truncate text-sm font-medium",
-            allProjects ? "text-destructive" : "text-sidebar-foreground",
+            sidebarAllProjects ? "text-destructive" : "text-sidebar-foreground",
           )}
         >
           {triggerName}
@@ -748,6 +773,7 @@ export function ProjectSelector({
       ref={rowRef}
       data-testid="project-selector-shell"
       data-project-selector-variant="panel"
+      data-sidekick-no-drag={desktopWindow && inline ? "" : undefined}
       className={cn(
         "flex items-center transition-colors hover:bg-sidebar-accent",
         TITLE_SHELL,
@@ -820,7 +846,8 @@ export function ProjectSelector({
           data-project-picker-sheet
           aria-describedby={undefined}
           onOpenAutoFocus={() => setContentReady(true)}
-          className="overflow-hidden bg-popover"
+          // Not clipped: a clip at the sheet's round corners turns its text grey on Windows, and nothing reaches them.
+          className="bg-popover"
         >
           <DrawerTitle className="sr-only">Choose a project</DrawerTitle>
           <div className="flex min-h-0 flex-1 flex-col pt-2">{projectPicker}</div>

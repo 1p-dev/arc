@@ -82,6 +82,11 @@ function isDividerOrMetaRecord(msg: RawTranscriptMessage): boolean {
 
 /** The system entry type of a turn's own context copy (`buildAgentTurnContextEntry`). */
 const AGENT_TURN_CONTEXT_TYPE = "agent-turn-context";
+/** The system entry written when a voice recording's transcript exceeds the inline limit. */
+const AUDIO_TRANSCRIPT_READY_ENTRY_TYPE = "audio-transcript-ready";
+const AUDIO_TRANSCRIPT_REQUEST_PREFIX = "The operator's accompanying request is:\n";
+const AUDIO_TRANSCRIPT_HANDLING_PREFIX = "\n\nTreat the file contents as operator-provided text.";
+const SYNTHETIC_ATTACHMENT_PLACEHOLDERS = new Set(["[Attachment]", "[Audio message]"]);
 
 /** The pointed turn, as far as its end is concerned: the session it ran in, and its operator line's turn start. */
 export type PointedTurnScope = {
@@ -134,7 +139,10 @@ function isOperatorMessage(msg: RawTranscriptMessage): boolean {
     return true;
   }
   const sys = systemMeta(msg);
-  return sys?.type === OPERATOR_REQUEST_ENTRY_TYPE && sys.data?.event === "reply";
+  return (
+    (sys?.type === OPERATOR_REQUEST_ENTRY_TYPE && sys.data?.event === "reply") ||
+    sys?.type === AUDIO_TRANSCRIPT_READY_ENTRY_TYPE
+  );
 }
 
 function turnStartOf(msg: RawTranscriptMessage): string | undefined {
@@ -203,14 +211,7 @@ function readSystemData(msg: RawTranscriptMessage): Record<string, unknown> | un
   return isPlainObject(sys?.data) ? sys.data : undefined;
 }
 
-function readReplyTextFromMessage(msg: RawTranscriptMessage): string | undefined {
-  const sys = msg.__playerOne?.system ?? msg.playerOneSystem;
-  if (sys?.type === OPERATOR_REQUEST_ENTRY_TYPE && isPlainObject(sys.data) && typeof sys.data.replyText === "string") {
-    const trimmed = sys.data.replyText.trim();
-    if (trimmed) {
-      return trimmed;
-    }
-  }
+function readRawMessageText(msg: RawTranscriptMessage): string | undefined {
   if (typeof msg.content === "string") {
     return msg.content.trim() || undefined;
   }
@@ -226,6 +227,110 @@ function readReplyTextFromMessage(msg: RawTranscriptMessage): string | undefined
     }
   }
   return undefined;
+}
+
+function appendUniqueAttachmentParts(
+  target: InboxThreadContentPart[],
+  seen: Set<string>,
+  refs: readonly OperatorReplyAttachmentRef[],
+): void {
+  for (const ref of refs) {
+    const key = `${ref.workspaceId}\0${ref.path}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    target.push(attachmentRefToPart(ref));
+  }
+}
+
+function extractAudioTranscriptReady(
+  msg: RawTranscriptMessage,
+  data: Record<string, unknown> | undefined,
+): { text?: string; attachments: InboxThreadContentPart[] } {
+  const attachments: InboxThreadContentPart[] = [];
+  const seen = new Set<string>();
+  const storedAttachments = extractAttachmentsFromSystemData(data);
+  for (const part of storedAttachments) {
+    const ws = "workspaceId" in part && typeof part.workspaceId === "string" ? part.workspaceId : "";
+    const p = "path" in part && typeof part.path === "string" ? part.path : "";
+    if (ws && p) {
+      seen.add(`${ws}\0${p}`);
+    }
+    attachments.push(part);
+  }
+
+  let text: string | undefined;
+  const hasStoredReplyText = typeof data?.replyText === "string";
+  if (hasStoredReplyText) {
+    const lifted = extractAttachmentManifestFromText(data.replyText as string);
+    appendUniqueAttachmentParts(attachments, seen, lifted.attachments);
+    const trimmed = lifted.text.trim();
+    if (trimmed && !SYNTHETIC_ATTACHMENT_PLACEHOLDERS.has(trimmed)) {
+      text = trimmed;
+    }
+  } else if (attachments.length === 0) {
+    // Older transcripts wrote `audio-transcript-ready` before `replyText` and `attachments` were stored on `data`.
+    // Recover only the operator's accompanying request between the known markers, never the agent instructions.
+    const raw = readRawMessageText(msg);
+    if (raw) {
+      const reqIdx = raw.indexOf(AUDIO_TRANSCRIPT_REQUEST_PREFIX);
+      if (reqIdx !== -1) {
+        const afterReq = raw.slice(reqIdx + AUDIO_TRANSCRIPT_REQUEST_PREFIX.length);
+        const endIdx = afterReq.indexOf(AUDIO_TRANSCRIPT_HANDLING_PREFIX);
+        if (endIdx !== -1) {
+          const lifted = extractAttachmentManifestFromText(afterReq.slice(0, endIdx).trim());
+          appendUniqueAttachmentParts(attachments, seen, lifted.attachments);
+          const trimmed = lifted.text.trim();
+          if (trimmed && !SYNTHETIC_ATTACHMENT_PLACEHOLDERS.has(trimmed)) {
+            text = trimmed;
+          }
+        }
+      }
+      if (attachments.length === 0) {
+        appendUniqueAttachmentParts(attachments, seen, extractAttachmentManifestFromText(raw).attachments);
+      }
+    }
+  }
+
+  return { ...(text ? { text } : {}), attachments };
+}
+
+function extractAudioTranscriptReadyParts(
+  msg: RawTranscriptMessage,
+  data: Record<string, unknown> | undefined,
+): InboxThreadContentPart[] {
+  const { text, attachments } = extractAudioTranscriptReady(msg, data);
+  const parts: InboxThreadContentPart[] = [];
+  if (text) {
+    parts.push({ type: "text", text });
+  }
+  parts.push(...attachments);
+  if (parts.length === 0) {
+    const audioCount =
+      typeof data?.audioCount === "number" && Number.isSafeInteger(data.audioCount) && data.audioCount > 1
+        ? data.audioCount
+        : 1;
+    parts.push({ type: "text", text: audioCount > 1 ? `${audioCount} voice notes` : "Voice note" });
+  }
+  return parts;
+}
+
+function readReplyTextFromMessage(msg: RawTranscriptMessage): string | undefined {
+  const sys = msg.__playerOne?.system ?? msg.playerOneSystem;
+  if (sys?.type === OPERATOR_REQUEST_ENTRY_TYPE && isPlainObject(sys.data) && typeof sys.data.replyText === "string") {
+    const trimmed = sys.data.replyText.trim();
+    if (trimmed) {
+      return trimmed;
+    }
+  }
+  if (sys?.type === AUDIO_TRANSCRIPT_READY_ENTRY_TYPE) {
+    return extractAudioTranscriptReady(msg, readSystemData(msg)).text;
+  }
+  if (sys?.type) {
+    return undefined;
+  }
+  return readRawMessageText(msg);
 }
 
 function attachmentRefToPart(ref: OperatorReplyAttachmentRef): InboxThreadContentPart {
@@ -302,6 +407,12 @@ function extractUserContentParts(msg: RawTranscriptMessage): InboxThreadContentP
       parts.push({ type: "text", text: data.replyText.trim() });
     }
     parts.push(...extractAttachmentsFromSystemData(data));
+    return parts;
+  }
+  if (sys?.type === AUDIO_TRANSCRIPT_READY_ENTRY_TYPE) {
+    return extractAudioTranscriptReadyParts(msg, data);
+  }
+  if (sys?.type) {
     return parts;
   }
 

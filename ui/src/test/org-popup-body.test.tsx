@@ -3,6 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import OrgPopupBody from "@/components/org-popup/OrgPopupBody";
+import { InboxSourcesContext, type InboxSourcesValue } from "@/components/inbox-unified/inbox-sources-context";
+import { inboxBadgeOf } from "@/components/inbox-unified/inbox-badge";
+import { COUNT_CIRCLE_FILL } from "@/lib/count-circle-tone";
 import type { OrgJournalEntry, OrgSession } from "@/components/org-popup/org-types";
 import { GatewayContext } from "@/gateway/store";
 import { ADA, DIVISIONS, ENTRIES, HAWK, LUMI, MAI, MIN, NOW, SESSIONS, WREN, journalEntry, session } from "./org-popup-fixtures";
@@ -187,5 +190,36 @@ describe("the organisation pop-up (What's happening)", () => {
     expect(body.className).toContain("overflow-y-auto");
     expect(body.className).toContain("min-h-0");
     expect(body.className).toContain("flex-1");
+  });
+
+  it("colours the waiting-on-you pill red only while something is unread, and soft regular once all are read", async () => {
+    const w = createWorld({ sessions: SESSIONS, entries: ENTRIES });
+    const unreadSources = { needsYouCount: 3, badge: inboxBadgeOf([{ unread: true }, { unread: false }, { unread: false }]) } as InboxSourcesValue;
+    const { rerender } = render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={w.gw as unknown as React.ContextType<typeof GatewayContext>}>
+          <InboxSourcesContext.Provider value={unreadSources}>
+            <OrgPopupBody sessionKey={LUMI} onClose={vi.fn()} />
+          </InboxSourcesContext.Provider>
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+    const pill = await screen.findByTestId("org-popup-waiting-badge");
+    expect(pill).toHaveTextContent("3");
+    expect(pill).toHaveClass("bg-destructive", "text-destructive-foreground");
+
+    const allReadSources = { needsYouCount: 3, badge: inboxBadgeOf([{ unread: false }, { unread: false }, { unread: false }]) } as InboxSourcesValue;
+    rerender(
+      <MemoryRouter>
+        <GatewayContext.Provider value={w.gw as unknown as React.ContextType<typeof GatewayContext>}>
+          <InboxSourcesContext.Provider value={allReadSources}>
+            <OrgPopupBody sessionKey={LUMI} onClose={vi.fn()} />
+          </InboxSourcesContext.Provider>
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+    expect(pill).toHaveTextContent("3");
+    expect(pill).toHaveClass(...COUNT_CIRCLE_FILL.split(" "));
+    expect(pill).not.toHaveClass("bg-destructive");
   });
 });

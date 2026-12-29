@@ -2,7 +2,7 @@
   "name": "@1p-dev/line",
   "version": "2026.3.22",
   "private": true,
-  "description": "Player One LINE channel plugin",
+  "description": "LINE channel for Arc",
   "type": "module",
   "devDependencies": {
     "player-one": "workspace:*"

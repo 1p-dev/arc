@@ -10,6 +10,7 @@ import {
   setSessionProjectIds as setStoredSessionProjectIds,
 } from "../projects/store.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
+import { stripAttachmentManifest, titleTextFromMessage } from "../sessions/chat-attachment-manifest-codec.js";
 import { isAcpSessionKey, normalizeSessionKey, parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import {
   CHAT_KINDS,
@@ -459,43 +460,7 @@ function takeLines(text: string, n: number): string {
     .join("\n");
 }
 
-/** Title shown for a message that is nothing but its attachments. */
-const ATTACHMENT_ONLY_TITLE = "Attached file";
-const ATTACHMENT_MANIFEST_RE = /<chat-attachments>[\s\S]*?<\/chat-attachments>/g;
-/** An opener with no closing tag, which is what truncation leaves behind. */
-const ATTACHMENT_MANIFEST_OPENER_RE = /<chat-attachments>[\s\S]*$/;
-
-/**
- * Remove every attachment manifest from message text, whole or truncated.
- *
- * Shared by the title and the preview so the two cannot drift apart again:
- * they did, and the result was a sidebar row reading "Attached file" under a
- * title of raw JSON.
- */
-function stripAttachmentManifest(text: string): string {
-  return text.replace(ATTACHMENT_MANIFEST_RE, " ").replace(ATTACHMENT_MANIFEST_OPENER_RE, " ");
-}
-
-/**
- * Strip the `<chat-attachments>` manifest before a title is derived from
- * message text.
- *
- * The manifest is transport, not something anybody wants to read in a sidebar.
- * Left in, it became the title itself, and because the title is truncated the
- * closing tag was cut off too, so the reader's own strip could no longer match
- * it: a chat listed as `<chat-attachments>[{"workspaceId":"8b3...`.
- *
- * Sending an image with no words is now the ordinary case, since attachments
- * travel as references, so an attachment-only message needs a name of its own
- * rather than an empty one.
- */
-export function titleTextFromMessage(text: string): string {
-  const stripped = stripAttachmentManifest(text).trim();
-  if (stripped) {
-    return stripped;
-  }
-  return text.includes("<chat-attachments>") ? ATTACHMENT_ONLY_TITLE : "";
-}
+export { stripAttachmentManifest, titleTextFromMessage };
 
 function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
   const unreadAgentCount = Math.max(0, Number(row.unreadAgentCount ?? 0));

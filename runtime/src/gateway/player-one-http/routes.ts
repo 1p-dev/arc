@@ -61,6 +61,7 @@ import { SHARE_MEMBER_ROUTE_PREFIX, shareMemberHttpHandler } from "../../sharing
 import { installSharing } from "../../sharing/install.js";
 import { readonlyHttpHandler } from "../../sharing/readonly/route.js";
 import { READONLY_ROUTE_PREFIX } from "../../sharing/readonly/types.js";
+import { handleChatPictureRequest } from "../../sidebar/chat-picture-route.js";
 import { handleWebPictureRequest } from "../../web-pictures/route.js";
 import { setContentHostHandler } from "../content-origin.js";
 import { createHostAppsOperatorBridge } from "../host-apps-operator.js";
@@ -86,7 +87,8 @@ import { authorizesOperatorWrite, jobsHttpHandler } from "./handler.js";
  *     inline base64 data URL that `agents.list` used to embed (G1 fork
  *     patch in player-one/src/gateway/session-utils.ts). The UI lazy-loads
  *     each avatar on demand via a normal <img> fetch.
- *     Project images and cached project icons share this hosted-asset route.
+ *     Project images, cached project icons and the images of chats' own
+ *     pictures share this hosted-asset route.
  *
  * The avatar handler does its own path-traversal guard (the resolved
  * avatar path must stay inside the workspace directory) so a crafted
@@ -398,6 +400,11 @@ export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: {
       // (`web-pictures/store.ts`), so a card can draw it from this origin.
       // Two segments, so before the agent-id shape.
       if (await handleWebPictureRequest(req, res)) {
+        return;
+      }
+      // The image of a chat's own picture (`sidebar/chat-picture-route.ts`). Two
+      // segments, so before the agent-id shape.
+      if (await handleChatPictureRequest(req, res)) {
         return;
       }
       // The generated face for an agent nobody has a picture of

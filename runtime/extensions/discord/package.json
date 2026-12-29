@@ -1,7 +1,7 @@
 {
   "name": "@1p-dev/discord",
   "version": "2026.3.22",
-  "description": "Player One Discord channel plugin",
+  "description": "Discord channel for Arc",
   "type": "module",
   "dependencies": {
     "@buape/carbon": "0.0.0-beta-20260317045421",

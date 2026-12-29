@@ -13,6 +13,12 @@ export type SegmentedFilterOption<Value extends string> = {
   count?: number;
   /** Shown but not choosable; the caller says why on screen. */
   disabled?: boolean;
+  /** Tooltip text, useful when the label may truncate. */
+  title?: string;
+  /** Truncate a long label with an ellipsis instead of widening the segment. */
+  truncate?: boolean;
+  /** Extra classes for this segment alone. */
+  className?: string;
 };
 
 /**
@@ -27,6 +33,7 @@ export function SegmentedFilter<Value extends string>({
   label,
   describedBy,
   disabled,
+  className,
   itemClassName,
   onCard = false,
   fill = false,
@@ -39,6 +46,8 @@ export function SegmentedFilter<Value extends string>({
   describedBy?: string;
   /** The choice is shown and cannot be changed (a read-only chat). */
   disabled?: boolean;
+  /** Extra classes on the track itself. */
+  className?: string;
   /** Added to every segment alike, such as `SEGMENTED_ITEM_FIGURE_CLASS` for a choice of short figures. */
   itemClassName?: string;
   /** The control stands on a card, not the page: in dark its chip lifts (`segmented-track.ts`). */
@@ -56,22 +65,25 @@ export function SegmentedFilter<Value extends string>({
       }}
       aria-label={label}
       aria-describedby={describedBy}
-      className={cn(SEGMENTED_TRACK_CLASS, fill && "flex w-full")}
+      className={cn(SEGMENTED_TRACK_CLASS, fill && "flex w-full", className)}
     >
       {options.map((option) => (
         <ToggleGroupItem
           key={option.value}
           value={option.value}
           disabled={option.disabled}
+          title={option.title}
           className={cn(
             SEGMENTED_ITEM_CLASS,
             onCard && SEGMENTED_ITEM_ON_CARD_CLASS,
             fill && "min-w-0 flex-1",
+            option.truncate && "min-w-0 overflow-hidden",
             option.disabled && "opacity-50",
             itemClassName,
+            option.className,
           )}
         >
-          {option.label}
+          {option.truncate ? <span className="min-w-0 truncate">{option.label}</span> : option.label}
           {option.count !== undefined ? (
             // The margin is the gap on screen (a flex row drops a lone space); the space is for the
             // segment's name, which reads "Assigned 37" and not "Assigned37".

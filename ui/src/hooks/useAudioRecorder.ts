@@ -87,6 +87,8 @@ export interface AudioRecorderState {
   playbackUrl?: string;
   /** Durable recording identity, when enabled. */
   jobId?: string;
+  /** True during the visible "Sending…" pause warning before a voice note auto-sends. */
+  autoSendCountdownActive?: boolean;
 }
 
 export interface ChunkMeta {
@@ -132,6 +134,8 @@ export interface AudioRecorderControls {
   stop: () => Promise<AudioRecordingResult | null>;
   /** Pause capture without discarding buffered audio. */
   pause: () => Promise<void>;
+  /** Cancel an active auto-send countdown and pause without losing capture. */
+  cancelAutoSendCountdown?: () => Promise<void>;
   /** Resume a paused capture. */
   resume: () => void;
   /** Cancel recording and discard audio. */
@@ -222,6 +226,7 @@ export function useAudioRecorder(
   const [durabilityError, setDurabilityError] = useState<string>();
   const [playbackUrl, setPlaybackUrl] = useState<string>();
   const [durableJobId, setDurableJobId] = useState<string>();
+  const [autoSendCountdownActive, setAutoSendCountdownActive] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -286,6 +291,8 @@ export function useAudioRecorder(
   const gapEnabledRef = useRef<(() => boolean) | null>(null);
   const gapCallbackRef = useRef<(() => void) | null>(null);
   const gapSilenceMsRef = useRef<(() => number) | null>(null);
+  const autoSendCountdownRef = useRef(false);
+  const autoSendCancelledRef = useRef(false);
   const speechGatePendingRef = useRef(false);
   const speechCaptureStartingRef = useRef(false);
   const speechCaptureStarterRef = useRef<(() => void) | null>(null);
@@ -539,14 +546,15 @@ export function useAudioRecorder(
     const gapDetector = gapDetectorRef.current;
     if (vadThreshold !== null || gapDetector) {
       if (vadThreshold !== null && rms >= vadThreshold) chunkVoicedFramesRef.current++;
-      if (gapDetector?.push(
-        rms,
-        Date.now(),
-        gapEnabledRef.current?.() ?? false,
-        gapSilenceMsRef.current?.(),
-      )) {
-        gapCallbackRef.current?.();
+      const now = Date.now();
+      const gapEnabled = (gapEnabledRef.current?.() ?? false) && !autoSendCancelledRef.current;
+      const gapFired = gapDetector?.push(rms, now, gapEnabled, gapSilenceMsRef.current?.()) ?? false;
+      const pending = !gapFired && captureStartedRef.current && !capturePausedRef.current && (gapDetector?.isPendingAutoSend(now, gapEnabled) ?? false);
+      if (autoSendCountdownRef.current !== pending) {
+        autoSendCountdownRef.current = pending;
+        setAutoSendCountdownActive(pending);
       }
+      if (gapFired) gapCallbackRef.current?.();
       if (
         speechGatePendingRef.current &&
         gapDetector?.getSpeechStartedAt() !== undefined
@@ -798,6 +806,9 @@ export function useAudioRecorder(
     gapEnabledRef.current = options?.gapDetection?.isEnabled ?? null;
     gapCallbackRef.current = options?.gapDetection?.onGap ?? null;
     gapSilenceMsRef.current = options?.gapDetection?.getSilenceMs ?? null;
+    autoSendCancelledRef.current = false;
+    autoSendCountdownRef.current = false;
+    setAutoSendCountdownActive(false);
     setStreaming(useStreaming);
 
     durableJobIdRef.current = null;
@@ -1047,6 +1058,9 @@ export function useAudioRecorder(
     gapEnabledRef.current = null;
     gapCallbackRef.current = null;
     gapSilenceMsRef.current = null;
+    autoSendCancelledRef.current = false;
+    autoSendCountdownRef.current = false;
+    setAutoSendCountdownActive(false);
     speechGatePendingRef.current = false;
     speechCaptureStartingRef.current = false;
     speechCaptureStarterRef.current = null;
@@ -1085,6 +1099,8 @@ export function useAudioRecorder(
       cycleTimerRef.current = undefined;
     }
     gapDetectorRef.current?.pause(now);
+    autoSendCountdownRef.current = false;
+    setAutoSendCountdownActive(false);
     setElapsed(Math.floor(capturedDurationRef.current / 1000));
     setPhase("paused");
     if (!jobId || !durablePause) return;
@@ -1124,6 +1140,13 @@ export function useAudioRecorder(
     startVisualTracking();
   }, [scheduleNextCycle, startVisualTracking]);
 
+  const cancelAutoSendCountdown = useCallback(async () => {
+    autoSendCancelledRef.current = true;
+    autoSendCountdownRef.current = false;
+    setAutoSendCountdownActive(false);
+    await pause();
+  }, [pause]);
+
   const stop = useCallback(async (): Promise<AudioRecordingResult | null> => {
     if (recoveredResultRef.current) return recoveredResultRef.current;
     const recorder = mediaRecorderRef.current;
@@ -1155,6 +1178,8 @@ export function useAudioRecorder(
     }
 
     stopVisualTracking();
+    autoSendCountdownRef.current = false;
+    setAutoSendCountdownActive(false);
     const captureDelayMs = captureDelayMsRef.current;
     if (captureDelayMs > 0 && recorder.state === "recording") {
       const source = sourceNodeRef.current;
@@ -1396,11 +1421,13 @@ export function useAudioRecorder(
     ...(durabilityError ? { durabilityError } : {}),
     ...(playbackUrl ? { playbackUrl } : {}),
     ...(durableJobId ? { jobId: durableJobId } : {}),
+    autoSendCountdownActive,
   };
   const controls: AudioRecorderControls = {
     start,
     stop,
     pause,
+    cancelAutoSendCountdown,
     resume,
     cancel,
     restore,

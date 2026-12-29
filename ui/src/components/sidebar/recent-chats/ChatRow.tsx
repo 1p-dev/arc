@@ -7,11 +7,14 @@ import { isEngramSession } from "@/lib/agent-detail-policy";
 import { preserveSidebarComposerFocusFrame } from "@/lib/sidebar-navigation";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
-import { ChatRowPin, HarnessBadge, HiddenHelpersBadge, SidebarChatSelectButton, UnreadCountPill, UnreadCountText } from "./row-parts";
+import { ChatRowBody } from "./ChatRowBody";
+import { chatRowContent } from "./chat-picture";
+import { HarnessBadge, HiddenHelpersBadge, SidebarChatSelectButton } from "./row-parts";
 import type { LeadHelperToggle } from "./lead-helper-collapse";
 import { SIDEBAR_ROW_DOTS_FOCUS } from "./list-classes";
 import { type SessionMenuAction, displayTitle, sessionRowActions } from "./session-rows";
 import { startsSelectionByClick } from "./useChatSelectionGestures";
+
 /**
  * One chat in the sidebar list.
  *
@@ -19,13 +22,13 @@ import { startsSelectionByClick } from "./useChatSelectionGestures";
  * groups -- so its inputs arrive as one context object rather than twenty props
  * repeated at each call site. The list builds that object once per render.
  *
- * Its look is the demo's (private-repo/1p/plans/ui-shell/ B37, B38): a 30px row of 13px text
- * with 9px corners, no glyph before the title, the pin muted at the right of a
- * pinned chat, and an unread chat told by its title's weight and by its count
- * in a small pill at the left of the title (B47, where it sat before the
- * restyle). A read chat has nothing before its title.
+ * It is a 56px row with 9px corners: the chat's picture and two lines
+ * (`ChatRowBody`). An unread chat is told by its title's weight and by its count
+ * at the right of line two. In Sidekick's panel it is one line of 32px (`oneLine`).
  */
 export interface ChatRowContext {
+  /** One line a chat, as Sidekick's panel lists them: there every row would name the same agent. */
+  oneLine?: boolean;
   /** Lower-cased key of the chat currently open, or null. */
   activeKey: string | null;
   /** Lower-cased key of the open chat's root lead when that root's row is in
@@ -36,6 +39,10 @@ export interface ChatRowContext {
   activeKeyLookup: Set<string>;
   /** Lower-cased keys of chats with a live telephone call (lib/telephony-call-store). */
   liveCallKeys: ReadonlySet<string>;
+  /** Lower-cased keys of the chats that wait for the person (`useChatsNeedingYou`). */
+  needsYouKeys?: ReadonlySet<string>;
+  /** An agent's own name; undefined for one that no longer exists. */
+  agentNameOf?: (agentId: string | undefined) => string | undefined;
   effectivePinnedKeys: Set<string>;
   selectedKeys: Set<string>;
   /** Keys with a request in flight, shown as a spinner in place of the menu. */
@@ -146,6 +153,9 @@ export function selectionDisabledReason(protectedSession: boolean, isRunning: bo
   return null;
 }
 
+const CHOSEN = "bg-sidebar-primary text-sidebar-primary-foreground [--entry-tile:var(--sidebar-background)]";
+const HOVERED = "hover:bg-sidebar-accent hover:[--entry-tile:var(--sidebar-background)]";
+
 /**
  * The row root's classes, shared by the recent, folder and pinned rows. The
  * selected chat wears the demo's Active tone (`--sidebar-primary`, the mock's
@@ -153,6 +163,9 @@ export function selectionDisabledReason(protectedSession: boolean, isRunning: bo
  * mode takes the Active tone too, and a row that cannot be selected greys its
  * text. All of it opaque paint (ruling 4: no translucent fill under text, no
  * dimming by opacity).
+ *
+ * On a fill an icon's tile takes the list's own tone (`--entry-tile`, EntryPicture): the tile's usual one is the fill's
+ * in the dark theme, and nearly so in the light one.
  */
 export function chatRowClassName({
   selectionMode,
@@ -161,6 +174,7 @@ export function chatRowClassName({
   isActive,
   isParent,
   isDragged,
+  oneLine,
 }: {
   selectionMode: boolean;
   selectionDisabled: boolean;
@@ -168,37 +182,39 @@ export function chatRowClassName({
   isActive: boolean;
   isParent: boolean;
   isDragged: boolean;
+  oneLine?: boolean;
 }): string {
   const state = selectionMode
     ? selectionDisabled
       ? "text-muted-foreground"
       : isSelected
-        ? "bg-sidebar-primary text-sidebar-primary-foreground"
-        : "hover:bg-sidebar-accent"
+        ? CHOSEN
+        : HOVERED
     : isActive
-      ? "bg-sidebar-primary text-sidebar-primary-foreground"
+      ? CHOSEN
       : isParent
-        ? "bg-sidebar-accent"
-        : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent";
-  return `group relative flex h-8 items-stretch rounded-[9px] py-px bg-clip-content ${state}${isDragged ? " select-none opacity-70" : ""}`;
+        ? "bg-sidebar-accent [--entry-tile:var(--sidebar-background)]"
+        : `${HOVERED} has-[[data-state=open]]:bg-sidebar-accent has-[[data-state=open]]:[--entry-tile:var(--sidebar-background)] data-[state=open]:bg-sidebar-accent data-[state=open]:[--entry-tile:var(--sidebar-background)]`;
+  return `group relative flex ${oneLine ? "h-8" : "h-14"} items-stretch rounded-[9px] py-px bg-clip-content ${state}${isDragged ? " select-none opacity-70" : ""}`;
 }
 
 /**
- * The classes of the row's own button (the title and its markers). 13px, the
- * title's weight carrying the state: medium on the open chat (the mock's
- * `.row[aria-current]`), semibold on an unread one (B38), whose count pill
- * leads the title (B47).
+ * The classes of the row's own button, which `ChatRowBody` fills. The title's
+ * weight carries the state: medium on the open chat (the mock's
+ * `.row[aria-current]`), semibold on an unread one (B38).
  */
 export function chatRowButtonClassName({
   selectionMode,
   selectionDisabled,
   isActive,
   isUnread,
+  oneLine,
 }: {
   selectionMode: boolean;
   selectionDisabled: boolean;
   isActive: boolean;
   isUnread: boolean;
+  oneLine?: boolean;
 }): string {
   const tone = selectionMode
     ? `select-none ${selectionDisabled ? "cursor-not-allowed text-muted-foreground" : "cursor-default text-sidebar-foreground"}`
@@ -209,7 +225,12 @@ export function chatRowButtonClassName({
   const weight = isUnread ? "font-semibold" : !selectionMode && isActive ? "font-medium" : "font-normal";
   // The corner is the row's fill's, so the keyboard ring, drawn inside the
   // row (index.css, [data-sidebar-navigation-row]), follows it.
-  return `flex min-w-0 flex-1 items-center gap-1.5 rounded-[8px] text-left text-sm ${selectionMode ? "pl-2.5" : "pl-[9px]"} pr-[9px] ${weight} ${tone}`;
+  return `flex min-w-0 flex-1 items-center ${oneLine ? "gap-1.5" : "gap-2.5"} rounded-[8px] text-left text-sm ${selectionMode ? "pl-2.5" : "pl-[9px]"} pr-[9px] ${weight} ${tone}`;
+}
+
+/** The box of a row being renamed, as tall as the row it stands for. */
+export function chatRowRenameClassName(oneLine?: boolean): string {
+  return oneLine ? "px-[9px] py-0.5" : "flex h-14 items-center px-[9px]";
 }
 
 /**
@@ -270,7 +291,7 @@ export function renderChatRow(
       : null;
     if (rename.editingKey === s.key) {
       return (
-        <div key={s.key} className="px-[9px] py-0.5" style={padLeft ? { paddingLeft: padLeft } : undefined}>
+        <div key={s.key} className={chatRowRenameClassName(ctx.oneLine)} style={padLeft ? { paddingLeft: padLeft } : undefined}>
           <input
             ref={rename.inputRef}
             value={rename.value}
@@ -293,7 +314,7 @@ export function renderChatRow(
             ...(projectOrganisation ? [folderActionFor(s)] : []),
             projectActionFor(s, isRunning),
           ],
-          { includePin: projectOrganisation },
+          { includePin: projectOrganisation, includePicture: !ctx.oneLine },
         );
     const menuItems = chatRowMenuItems({
       actions,
@@ -341,6 +362,7 @@ export function renderChatRow(
           isActive,
           isParent,
           isDragged: draggedChatKeys.includes(s.key),
+          oneLine: ctx.oneLine,
         })}
         style={padLeft ? { paddingLeft: padLeft } : undefined}
       >
@@ -386,20 +408,28 @@ export function renderChatRow(
             event.preventDefault();
             openSession(s.key, event.currentTarget);
           } : undefined}
-          className={chatRowButtonClassName({ selectionMode, selectionDisabled, isActive, isUnread })}
+          className={chatRowButtonClassName({ selectionMode, selectionDisabled, isActive, isUnread, oneLine: ctx.oneLine })}
           title={selectionMode && isRunning ? `${title} — running` : title}
           aria-current={!selectionMode && isActive ? "page" : undefined}
           aria-expanded={foldHelpers ? foldHelpers.expanded : undefined}
           aria-pressed={selectionMode ? isSelected : undefined}
         >
-          <UnreadCountPill count={isUnread ? unreadCount : 0} />
-          <span className="min-w-0 flex-1 truncate">{title}</span>
-          {harnessId ? <HarnessBadge name={acpHarnessDisplayName(harnessId)} active={isActive} /> : null}
-          {s.room === "team" && <Users data-sidebar-chat-team-room role="img" aria-label="Team room" className={`w-3 h-3 shrink-0 ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
-          {hasLiveCall && <LiveCallBadge className={isActive ? "text-sidebar-primary-foreground" : undefined} />}
-          {foldHelpers && !foldHelpers.expanded ? <HiddenHelpersBadge count={foldHelpers.hiddenCount} /> : null}
-          <UnreadCountText count={isUnread ? unreadCount : 0} />
-          {isPinned && projectOrganisation ? <ChatRowPin /> : null}
+          <ChatRowBody
+            sessionKey={s.key}
+            title={title}
+            agentName={ctx.agentNameOf?.(s.agentId)}
+            {...chatRowContent(s)}
+            unreadCount={isUnread ? unreadCount : 0}
+            needsYou={ctx.needsYouKeys?.has(s.key.toLowerCase())}
+            pinned={isPinned && projectOrganisation}
+            oneLine={ctx.oneLine}
+            marks={<>
+              {harnessId ? <HarnessBadge name={acpHarnessDisplayName(harnessId)} active={isActive} /> : null}
+              {s.room === "team" && <Users data-sidebar-chat-team-room role="img" aria-label="Team room" className={`w-3 h-3 shrink-0 ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
+              {hasLiveCall && <LiveCallBadge className={isActive ? "text-sidebar-primary-foreground" : undefined} />}
+              {foldHelpers && !foldHelpers.expanded ? <HiddenHelpersBadge count={foldHelpers.hiddenCount} /> : null}
+            </>}
+          />
         </button>
         {busy ? (
           <span className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">

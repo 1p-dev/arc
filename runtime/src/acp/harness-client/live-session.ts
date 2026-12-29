@@ -154,7 +154,7 @@ export type LiveSessionDeps = {
 export type TurnSink = {
   update(update: unknown): void;
   lost(reason: string): void;
-  steerPrompt?: (text: string) => Promise<AcpSteerOutcome>;
+  steerPrompt?: (text: string, withdrawn?: () => boolean) => Promise<AcpSteerOutcome>;
 };
 
 type Opened = {
@@ -614,11 +614,11 @@ export class HarnessLiveSession {
   }
 
   /** Steers `text` into the running turn by sending a second `session/prompt` (`turn.ts`), when the harness uses that mode. */
-  async steerTurn(text: string): Promise<AcpSteerOutcome> {
+  async steerTurn(text: string, withdrawn?: () => boolean): Promise<AcpSteerOutcome> {
     if (!this.sink?.steerPrompt) {
       return "no-turn";
     }
-    return await this.sink.steerPrompt(text);
+    return await this.sink.steerPrompt(text, withdrawn);
   }
 
   async request<T>(method: string, params: Record<string, unknown>): Promise<T> {

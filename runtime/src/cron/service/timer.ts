@@ -6,7 +6,7 @@ import type { FailoverReason } from "../../canon/reason-policy.js";
 import type { CronConfig, CronRetryOn } from "../../config/types.cron.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { runPeriodicTask } from "../../infra/periodic-tasks.js";
-import { queueEnqueued, queueFinished, queueStarted } from "../../infra/queue-metrics.js";
+import { queueDropped, queueEnqueued, queueFinished, queueStarted } from "../../infra/queue-metrics.js";
 import type { SentryRunResult } from "../../infra/sentry-wake.js";
 import { resolveSystemEventOriginClass } from "../../infra/system-event-origin.js";
 import { withTimeout } from "../../infra/timeout.js";
@@ -19,7 +19,7 @@ import { effectiveCronJobOrigin } from "../creator-owner.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
 import { type CronOwnerIncident, type CronOwnerNoticeDecision, stepCronOwnerIncident } from "../owner-notice.js";
 import { isWallClockSchedule } from "../schedule.js";
-import { scheduledJobsOfRun } from "../scheduled-lineage.js";
+import { scheduledJobsOfRun, timerCallbackLineageOfRun } from "../scheduled-lineage.js";
 import { FIRST_SWEEP_DELAY_MS, SWEEP_CADENCE_MS, sweepCronRunSessions } from "../session-reaper.js";
 import {
   type CronDeliveryStatus,
@@ -34,6 +34,7 @@ import {
 } from "../types.js";
 import {
   abortedRunOutcome,
+  interruptedRunMessage,
   isCancelledRunReason,
   isInterruptedRunReason,
   registerActiveRun,
@@ -43,7 +44,6 @@ import { postRunToChat } from "./chat-post.js";
 import {
   computeJobPreviousRunAtMs,
   computeJobNextRunAtMs,
-  nextWakeAtMs,
   recomputeNextRunsForMaintenance,
   recordScheduleComputeError,
   resolveJobPayloadTextForMain,
@@ -51,7 +51,7 @@ import {
 import { locked } from "./locked.js";
 import { unlinkScheduledTaskFromProjects } from "./project-membership.js";
 import { isSettingsRefusal, nextTryAfterSettingsRefusal, settingsRefusalCount } from "./settings-retry.js";
-import type { CronEvent, CronServiceState } from "./state.js";
+import { hasLiveRunForJob, type ActiveTimerRun, type CronEvent, type CronServiceState } from "./state.js";
 import { ensureLoaded, persist } from "./store.js";
 import { resolveCronJobTimeoutMs, timeoutErrorMessage } from "./timeout-policy.js";
 
@@ -131,6 +131,9 @@ export async function executeJobCoreWithTimeout(state: CronServiceState, job: Cr
 }
 
 async function runJobCoreWithTimeout(state: CronServiceState, job: CronJob): Promise<CronRunCoreResult> {
+  if (state.stopped) {
+    return { status: "skipped", error: interruptedRunMessage("scheduler stopped"), interrupted: true };
+  }
   const jobTimeoutMs = resolveCronJobTimeoutMs(job);
   // Every run gets a controller, not just the ones with a timeout: the
   // registry is what lets `remove`/`update` reach an execution already in
@@ -202,6 +205,61 @@ function resolveRunConcurrency(state: CronServiceState): number {
   }
   return Math.max(1, Math.floor(raw));
 }
+
+function activeTimerRuns(state: CronServiceState): Map<symbol, ActiveTimerRun> {
+  if (!state.activeTimerRuns) {
+    state.activeTimerRuns = new Map();
+  }
+  return state.activeTimerRuns;
+}
+
+/**
+ * Timer callbacks (`sessionInput`) only enqueue a message onto their chat's
+ * input queue (that chat's own lane and the global turn budget govern the turn),
+ * so they never occupy or wait behind `cron.maxConcurrentRuns` slots held by
+ * long-running scheduled tasks.
+ */
+function consumesConcurrencySlot(job: CronJob): boolean {
+  return job.payload.kind !== "sessionInput";
+}
+
+function countActiveConcurrencySlots(state: CronServiceState): number {
+  const runs = state.activeTimerRuns;
+  if (!runs || runs.size === 0) {
+    return 0;
+  }
+  let count = 0;
+  for (const run of runs.values()) {
+    if (run.usesConcurrencySlot) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function availableConcurrencySlots(state: CronServiceState): number {
+  return Math.max(0, resolveRunConcurrency(state) - countActiveConcurrencySlots(state));
+}
+
+type ClaimedTickJob = {
+  id: string;
+  job: CronJob;
+  usesConcurrencySlot: boolean;
+  runToken: symbol;
+};
+
+type GovernorDeferredEntry = {
+  jobId: string;
+  reason: string;
+  resumeAtMs: number;
+};
+
+type TickPlan = {
+  toRun: ClaimedTickJob[];
+  governorDeferred: GovernorDeferredEntry[];
+  /** Slot-consuming jobs already due in this tick that could not claim a slot yet. */
+  waitingSlotJobIds: string[];
+};
 
 /**
  * Exponential backoff delays (in ms) indexed by consecutive error count.
@@ -875,6 +933,44 @@ function runCronTimerPass(state: CronServiceState): void {
   );
 }
 
+function nextRunnableWakeAtMs(state: CronServiceState): {
+  nextAt: number | undefined;
+  watchdogOnly: boolean;
+} {
+  const jobs = state.store?.jobs ?? [];
+  const hasFreeSlot = availableConcurrencySlots(state) > 0;
+  let earliestRunnable: number | undefined;
+  let hasAnyScheduled = false;
+
+  for (const job of jobs) {
+    if (!job.enabled) {
+      continue;
+    }
+    const next = job.state.nextRunAtMs;
+    if (typeof next !== "number" || !Number.isFinite(next)) {
+      continue;
+    }
+    hasAnyScheduled = true;
+    if (typeof job.state.runningAtMs === "number" || hasLiveRunForJob(state, job.id)) {
+      continue;
+    }
+    if (job.schedule.kind === "at" && typeof job.state.actedAtMs === "number") {
+      continue;
+    }
+    if (consumesConcurrencySlot(job) && !hasFreeSlot) {
+      continue;
+    }
+    if (earliestRunnable === undefined || next < earliestRunnable) {
+      earliestRunnable = next;
+    }
+  }
+
+  if (earliestRunnable !== undefined) {
+    return { nextAt: earliestRunnable, watchdogOnly: false };
+  }
+  return { nextAt: undefined, watchdogOnly: hasAnyScheduled };
+}
+
 export function armTimer(state: CronServiceState) {
   if (state.timer) {
     clearTimeout(state.timer);
@@ -887,8 +983,16 @@ export function armTimer(state: CronServiceState) {
     state.deps.log.debug({}, "cron: armTimer skipped - scheduler disabled");
     return;
   }
-  const nextAt = nextWakeAtMs(state);
-  if (!nextAt) {
+  const { nextAt, watchdogOnly } = nextRunnableWakeAtMs(state);
+  if (nextAt === undefined) {
+    if (watchdogOnly) {
+      // Every enabled job is either already running or waiting on a full
+      // concurrency slot. Keep a 60 s watchdog armed so stuck runningAtMs
+      // markers still get cleared and the scheduler stays alive, without
+      // hot-looping every 2 s against a running job's past-due nextRunAtMs.
+      armRunningRecheckTimer(state);
+      return;
+    }
     const jobCount = state.store?.jobs.length ?? 0;
     const enabledCount = state.store?.jobs.filter((j) => j.enabled).length ?? 0;
     const withNextRun =
@@ -901,13 +1005,7 @@ export function armTimer(state: CronServiceState) {
   const now = state.deps.nowMs();
   const delay = Math.max(nextAt - now, 0);
   // Floor: when the next wake time is in the past (delay === 0), enforce a
-  // minimum delay to prevent a tight setTimeout(0) loop.  This can happen
-  // when a job has a stuck runningAtMs marker and a past-due nextRunAtMs:
-  // findDueJobs skips the job (blocked by runningAtMs), while
-  // recomputeNextRunsForMaintenance intentionally does not advance the
-  // past-due nextRunAtMs (per #13992).  The finally block in onTimer then
-  // re-invokes armTimer with delay === 0, creating an infinite hot-loop
-  // that saturates the event loop and fills the log file to its size cap.
+  // minimum delay to prevent a tight setTimeout(0) loop.
   const flooredDelay = delay === 0 ? MIN_REFIRE_GAP_MS : delay;
   // Wake at least once a minute to avoid schedule drift and recover quickly
   // when the process was paused or wall-clock time jumps.
@@ -1038,221 +1136,359 @@ export function stopSessionReaper(state: CronServiceState) {
   }
 }
 
+function emitGovernorDeferred(state: CronServiceState, deferredList: GovernorDeferredEntry[]): void {
+  for (const deferred of deferredList) {
+    emit(state, {
+      jobId: deferred.jobId,
+      action: "deferred",
+      deferredUntilMs: deferred.resumeAtMs,
+      deferredReason: deferred.reason,
+    });
+  }
+}
+
+async function claimDueJobs(state: CronServiceState, opts?: { onlyJobIds?: ReadonlySet<string> }): Promise<TickPlan> {
+  return await locked(state, async () => {
+    if (state.stopped) {
+      return { toRun: [], governorDeferred: [], waitingSlotJobIds: [] };
+    }
+    await ensureLoaded(state, { forceReload: true, skipRecompute: true });
+    if (state.stopped) {
+      return { toRun: [], governorDeferred: [], waitingSlotJobIds: [] };
+    }
+    const dueCheckNow = state.deps.nowMs();
+    let due = collectRunnableJobs(state, dueCheckNow);
+    if (opts?.onlyJobIds) {
+      due = due.filter((job) => opts.onlyJobIds?.has(job.id));
+    }
+
+    // Load-governor deferral (#138 Phase 3): under memory pressure, push
+    // non-exempt due jobs forward (staggered) instead of executing them.
+    // Deferral deliberately advances nextRunAtMs without execution — the
+    // governorDeferred* marker distinguishes it from the silently-skipped
+    // bug class (#13992) — and it must always land in the future, or
+    // armTimer's MIN_REFIRE_GAP_MS floor turns the tick into a 2s hot loop
+    // exactly while the box is under pressure.
+    const governorDeferred: GovernorDeferredEntry[] = [];
+    if (due.length > 0 && state.deps.planGovernorDeferral) {
+      try {
+        const plan = state.deps.planGovernorDeferral({ jobs: due, nowMs: dueCheckNow });
+        if (plan && plan.run.length + plan.defer.length === due.length) {
+          for (const item of plan.defer) {
+            const resumeAtMs = Math.max(item.resumeAtMs, dueCheckNow + 1_000);
+            item.job.state.nextRunAtMs = resumeAtMs;
+            item.job.state.governorDeferredAtMs = dueCheckNow;
+            item.job.state.governorDeferredReason = item.reason;
+            item.job.state.governorDeferredCount = (item.job.state.governorDeferredCount ?? 0) + 1;
+            governorDeferred.push({ jobId: item.job.id, reason: item.reason, resumeAtMs });
+          }
+          due = plan.run;
+        }
+      } catch (err) {
+        // Fail open: a governor bug means "run everything", never "run nothing".
+        state.deps.log.warn({ err: String(err) }, "cron: governor deferral plan failed; running all due jobs");
+      }
+    }
+
+    let freeSlots = availableConcurrencySlots(state);
+    const claimed: Array<{ id: string; job: CronJob; usesConcurrencySlot: boolean }> = [];
+    const waitingSlotJobIds: string[] = [];
+
+    for (const job of due) {
+      const usesSlot = consumesConcurrencySlot(job);
+      if (usesSlot) {
+        if (freeSlots <= 0) {
+          waitingSlotJobIds.push(job.id);
+          continue;
+        }
+        freeSlots -= 1;
+      }
+      claimed.push({
+        id: job.id,
+        job,
+        usesConcurrencySlot: usesSlot,
+      });
+    }
+
+    if (claimed.length === 0) {
+      // Use maintenance-only recompute to avoid advancing past-due nextRunAtMs
+      // values without execution. This prevents jobs from being silently skipped
+      // when the timer wakes up but findDueJobs returns empty (see #13992).
+      const changed = recomputeNextRunsForMaintenance(state, {
+        recomputeExpired: true,
+        nowMs: dueCheckNow,
+      });
+      if (changed || governorDeferred.length > 0) {
+        await persist(state);
+      }
+      if (state.stopped) {
+        return { toRun: [], governorDeferred: [], waitingSlotJobIds: [] };
+      }
+      return { toRun: [], governorDeferred, waitingSlotJobIds };
+    }
+
+    const now = state.deps.nowMs();
+    for (const item of claimed) {
+      item.job.state.runningAtMs = now;
+      item.job.state.lastError = undefined;
+    }
+    await persist(state);
+    if (state.stopped) {
+      // stop() landed while persisting runningAtMs. Clear the markers before
+      // releasing the lock so the next scheduler start sees these jobs still
+      // due, and return nothing to start.
+      for (const item of claimed) {
+        item.job.state.runningAtMs = undefined;
+      }
+      await persist(state);
+      return { toRun: [], governorDeferred: [], waitingSlotJobIds: [] };
+    }
+    // Reserve per-run tracking entries only once runningAtMs is durably
+    // persisted and the scheduler is still active, so a persist failure or
+    // stop() cannot leak a slot or leave a ghost live-run entry.
+    const runs = activeTimerRuns(state);
+    const toRun: ClaimedTickJob[] = [];
+    for (const item of claimed) {
+      const runToken = Symbol("cron-timer-run");
+      runs.set(runToken, {
+        jobId: item.id,
+        usesConcurrencySlot: item.usesConcurrencySlot,
+      });
+      toRun.push({
+        id: item.id,
+        job: structuredClone(item.job),
+        usesConcurrencySlot: item.usesConcurrencySlot,
+        runToken,
+      });
+    }
+
+    return {
+      toRun,
+      governorDeferred,
+      waitingSlotJobIds,
+    };
+  });
+}
+
+async function releaseUnstartedClaimedJobs(state: CronServiceState, items: ClaimedTickJob[]): Promise<void> {
+  if (items.length === 0) {
+    return;
+  }
+  const runs = activeTimerRuns(state);
+  try {
+    await locked(state, async () => {
+      await ensureLoaded(state, { forceReload: true, skipRecompute: true });
+      if (!state.store) {
+        return;
+      }
+      let changed = false;
+      for (const item of items) {
+        const job = state.store.jobs.find((entry) => entry.id === item.id);
+        if (job && typeof job.state.runningAtMs === "number") {
+          job.state.runningAtMs = undefined;
+          changed = true;
+        }
+      }
+      if (changed) {
+        recomputeNextRunsForMaintenance(state);
+        await persist(state);
+      }
+    });
+  } finally {
+    for (const item of items) {
+      runs.delete(item.runToken);
+    }
+    armTimer(state);
+  }
+}
+
+async function runClaimedDueJob(state: CronServiceState, item: ClaimedTickJob): Promise<TimedCronRunOutcome> {
+  const { id, job } = item;
+  const startedAt = state.deps.nowMs();
+  // Counters only (infra/queue-metrics.ts): lateness is the job's due time
+  // to this start, which includes its wait behind the jobs ahead of it.
+  const dueAtMs = job.state.nextRunAtMs;
+  queueStarted(CRON_QUEUE_SERIES, typeof dueAtMs === "number" ? startedAt - dueAtMs : 0);
+  job.state.runningAtMs = startedAt;
+  emit(state, { jobId: job.id, action: "started", runAtMs: startedAt });
+  const jobTimeoutMs = resolveCronJobTimeoutMs(job);
+
+  try {
+    const result = await executeJobCoreWithTimeout(state, job);
+    queueFinished(CRON_QUEUE_SERIES, state.deps.nowMs() - startedAt);
+    return { jobId: id, ...result, startedAt, endedAt: state.deps.nowMs() };
+  } catch (err) {
+    queueFinished(CRON_QUEUE_SERIES, state.deps.nowMs() - startedAt);
+    const errorText = String(err);
+    state.deps.log.warn(
+      { jobId: id, jobName: job.name, timeoutMs: jobTimeoutMs ?? null },
+      `cron: job failed: ${errorText}`,
+    );
+    return {
+      jobId: id,
+      status: "error",
+      error: errorText,
+      startedAt,
+      endedAt: state.deps.nowMs(),
+    };
+  }
+}
+
+async function persistCompletedDueJob(state: CronServiceState, result: TimedCronRunOutcome): Promise<void> {
+  await locked(state, async () => {
+    await ensureLoaded(state, { forceReload: true, skipRecompute: true });
+    if (result.interrupted) {
+      // Clear runningAtMs for a job interrupted by stop(), keeping
+      // enabled/nextRunAtMs/lastStatus intact so the next scheduler start
+      // re-runs it.
+      const job = state.store?.jobs.find((entry) => entry.id === result.jobId);
+      if (job) {
+        job.state.runningAtMs = undefined;
+      }
+    } else {
+      applyOutcomeToStoredJob(state, result);
+    }
+
+    // Use maintenance-only recompute to avoid advancing past-due
+    // nextRunAtMs values that became due between findDueJobs and this
+    // locked block. The full recomputeNextRuns would silently skip
+    // those jobs (advancing nextRunAtMs without execution), causing
+    // daily cron schedules to jump 48 h instead of 24 h (#17852).
+    recomputeNextRunsForMaintenance(state);
+    await persist(state);
+  });
+}
+
+function hasDueSlotJobWaiting(state: CronServiceState): boolean {
+  if (state.stopped || !state.deps.cronEnabled || availableConcurrencySlots(state) <= 0) {
+    return false;
+  }
+  const now = state.deps.nowMs();
+  return collectRunnableJobs(state, now).some((job) => consumesConcurrencySlot(job));
+}
+
 export async function onTimer(state: CronServiceState) {
   if (state.stopped) {
     return;
   }
   if (state.running) {
-    // Re-arm the timer so the scheduler keeps ticking even when a job is
-    // still executing.  Without this, a long-running job (e.g. an agentTurn
-    // exceeding MAX_TIMER_DELAY_MS) causes the clamped 60 s timer to fire
-    // while `running` is true.  The early return then leaves no timer set,
-    // silently killing the scheduler until the next runtime restart.
-    //
-    // We use MAX_TIMER_DELAY_MS as a fixed re-check interval to avoid a
-    // zero-delay hot-loop when past-due jobs are waiting for the current
-    // execution to finish.
+    // Re-arm the timer so the scheduler keeps ticking if a previous tick scan
+    // is still loading or persisting the store.
     armRunningRecheckTimer(state);
     return;
   }
   state.running = true;
-  // Keep a watchdog timer armed while a tick is executing. If execution hangs
-  // (for example in a provider call), the scheduler still wakes to re-check.
+  // Keep a watchdog timer armed while scanning and persisting this tick.
   armRunningRecheckTimer(state);
+
+  let tickPlan: TickPlan;
   try {
-    const tickPlan = await locked(state, async () => {
-      if (state.stopped) {
-        return { toRun: [], governorDeferred: [] };
-      }
-      await ensureLoaded(state, { forceReload: true, skipRecompute: true });
-      if (state.stopped) {
-        return { toRun: [], governorDeferred: [] };
-      }
-      const dueCheckNow = state.deps.nowMs();
-      let due = collectRunnableJobs(state, dueCheckNow);
-
-      // Load-governor deferral (#138 Phase 3): under memory pressure, push
-      // non-exempt due jobs forward (staggered) instead of executing them.
-      // Deferral deliberately advances nextRunAtMs without execution — the
-      // governorDeferred* marker distinguishes it from the silently-skipped
-      // bug class (#13992) — and it must always land in the future, or
-      // armTimer's MIN_REFIRE_GAP_MS floor turns the tick into a 2s hot loop
-      // exactly while the box is under pressure.
-      const governorDeferred: Array<{ jobId: string; reason: string; resumeAtMs: number }> = [];
-      if (due.length > 0 && state.deps.planGovernorDeferral) {
-        try {
-          const plan = state.deps.planGovernorDeferral({ jobs: due, nowMs: dueCheckNow });
-          if (plan && plan.run.length + plan.defer.length === due.length) {
-            for (const item of plan.defer) {
-              const resumeAtMs = Math.max(item.resumeAtMs, dueCheckNow + 1_000);
-              item.job.state.nextRunAtMs = resumeAtMs;
-              item.job.state.governorDeferredAtMs = dueCheckNow;
-              item.job.state.governorDeferredReason = item.reason;
-              item.job.state.governorDeferredCount = (item.job.state.governorDeferredCount ?? 0) + 1;
-              governorDeferred.push({ jobId: item.job.id, reason: item.reason, resumeAtMs });
-            }
-            due = plan.run;
-          }
-        } catch (err) {
-          // Fail open: a governor bug means "run everything", never "run nothing".
-          state.deps.log.warn({ err: String(err) }, "cron: governor deferral plan failed; running all due jobs");
-        }
-      }
-
-      if (due.length === 0) {
-        // Use maintenance-only recompute to avoid advancing past-due nextRunAtMs
-        // values without execution. This prevents jobs from being silently skipped
-        // when the timer wakes up but findDueJobs returns empty (see #13992).
-        const changed = recomputeNextRunsForMaintenance(state, {
-          recomputeExpired: true,
-          nowMs: dueCheckNow,
-        });
-        if (changed || governorDeferred.length > 0) {
-          await persist(state);
-        }
-        return { toRun: [], governorDeferred };
-      }
-
-      const now = state.deps.nowMs();
-      for (const job of due) {
-        job.state.runningAtMs = now;
-        job.state.lastError = undefined;
-      }
-      await persist(state);
-
-      return {
-        toRun: due.map((j) => ({
-          id: j.id,
-          job: j,
-        })),
-        governorDeferred,
-      };
-    });
-
-    for (const deferred of tickPlan.governorDeferred) {
-      emit(state, {
-        jobId: deferred.jobId,
-        action: "deferred",
-        deferredUntilMs: deferred.resumeAtMs,
-        deferredReason: deferred.reason,
-      });
-    }
-    const dueJobs = tickPlan.toRun;
-    queueEnqueued(CRON_QUEUE_SERIES, dueJobs.length);
-
-    const runDueJob = async (params: { id: string; job: CronJob }): Promise<TimedCronRunOutcome> => {
-      const { id, job } = params;
-      const startedAt = state.deps.nowMs();
-      // Counters only (infra/queue-metrics.ts): lateness is the job's due time
-      // to this start, which includes its wait behind the jobs ahead of it.
-      const dueAtMs = job.state.nextRunAtMs;
-      queueStarted(CRON_QUEUE_SERIES, typeof dueAtMs === "number" ? startedAt - dueAtMs : 0);
-      job.state.runningAtMs = startedAt;
-      emit(state, { jobId: job.id, action: "started", runAtMs: startedAt });
-      const jobTimeoutMs = resolveCronJobTimeoutMs(job);
-
-      try {
-        const result = await executeJobCoreWithTimeout(state, job);
-        queueFinished(CRON_QUEUE_SERIES, state.deps.nowMs() - startedAt);
-        return { jobId: id, ...result, startedAt, endedAt: state.deps.nowMs() };
-      } catch (err) {
-        queueFinished(CRON_QUEUE_SERIES, state.deps.nowMs() - startedAt);
-        const errorText = String(err);
-        state.deps.log.warn(
-          { jobId: id, jobName: job.name, timeoutMs: jobTimeoutMs ?? null },
-          `cron: job failed: ${errorText}`,
-        );
-        return {
-          jobId: id,
-          status: "error",
-          error: errorText,
-          startedAt,
-          endedAt: state.deps.nowMs(),
-        };
-      }
-    };
-
-    const concurrency = Math.min(resolveRunConcurrency(state), Math.max(1, dueJobs.length));
-    const results: (TimedCronRunOutcome | undefined)[] = Array.from({ length: dueJobs.length });
-    let cursor = 0;
-    const workers = Array.from({ length: concurrency }, async () => {
-      for (;;) {
-        if (state.stopped) {
-          return;
-        }
-        const index = cursor++;
-        if (index >= dueJobs.length) {
-          return;
-        }
-        const due = dueJobs[index];
-        if (!due) {
-          return;
-        }
-        results[index] = await runDueJob(due);
-      }
-    });
-    await Promise.all(workers);
-
-    const completedResults: TimedCronRunOutcome[] = results.filter(
-      (entry): entry is TimedCronRunOutcome => entry !== undefined,
-    );
-
-    if (dueJobs.length > 0) {
-      await locked(state, async () => {
-        await ensureLoaded(state, { forceReload: true, skipRecompute: true });
-        const appliedIds = new Set<string>();
-        for (const result of completedResults) {
-          if (result.interrupted) {
-            continue;
-          }
-          applyOutcomeToStoredJob(state, result);
-          appliedIds.add(result.jobId);
-        }
-
-        // Clear runningAtMs for jobs interrupted by stop() or never started
-        // after stop() landed, keeping enabled/nextRunAtMs/lastStatus intact so
-        // the next scheduler start re-runs them.
-        if (appliedIds.size < dueJobs.length && state.store) {
-          for (const due of dueJobs) {
-            if (appliedIds.has(due.id)) {
-              continue;
-            }
-            const job = state.store.jobs.find((entry) => entry.id === due.id);
-            if (job) {
-              job.state.runningAtMs = undefined;
-            }
-          }
-        }
-
-        // Use maintenance-only recompute to avoid advancing past-due
-        // nextRunAtMs values that became due between findDueJobs and this
-        // locked block.  The full recomputeNextRuns would silently skip
-        // those jobs (advancing nextRunAtMs without execution), causing
-        // daily cron schedules to jump 48 h instead of 24 h (#17852).
-        recomputeNextRunsForMaintenance(state);
-        await persist(state);
-      });
-    }
+    tickPlan = await claimDueJobs(state);
   } finally {
-    // The session reaper used to be piggybacked here, in the `finally`, "so it
-    // runs even when a long-running job keeps state.running true". It does not:
-    // the early return at the top of this function is BEFORE the try, so a stuck
-    // tick skips the sweep exactly as it skips the run, and an instance with no
-    // armed job never enters this function at all. The reaper keeps its own
-    // cadence now (startSessionReaper, armed by ops.start).
+    // Release the scan guard before awaiting job execution so later timers and
+    // scheduled tasks due while a long job runs start on time. The session
+    // reaper keeps its own cadence now (startSessionReaper, armed by ops.start).
     state.running = false;
     armTimer(state);
   }
+
+  if (state.stopped) {
+    await releaseUnstartedClaimedJobs(state, tickPlan.toRun);
+    return;
+  }
+  emitGovernorDeferred(state, tickPlan.governorDeferred);
+  if (state.stopped) {
+    await releaseUnstartedClaimedJobs(state, tickPlan.toRun);
+    return;
+  }
+  if (tickPlan.toRun.length === 0) {
+    return;
+  }
+
+  // Slot-consuming jobs already due in this tick wait for a slot freed by this
+  // tick's runners so a direct `await onTimer(state)` drains the due batch
+  // without holding `state.running` across job execution.
+  const tickWaitingSlotIds = new Set(tickPlan.waitingSlotJobIds);
+
+  const runAndFinalize = async (initialItem: ClaimedTickJob): Promise<void> => {
+    let current: ClaimedTickJob | undefined = initialItem;
+    while (current) {
+      const item = current;
+      current = undefined;
+      try {
+        if (state.stopped) {
+          queueDropped(CRON_QUEUE_SERIES, 1);
+          await persistCompletedDueJob(state, {
+            jobId: item.id,
+            status: "skipped",
+            interrupted: true,
+            startedAt: state.deps.nowMs(),
+            endedAt: state.deps.nowMs(),
+          });
+          return;
+        }
+        const outcome = await runClaimedDueJob(state, item);
+        await persistCompletedDueJob(state, outcome);
+      } finally {
+        activeTimerRuns(state).delete(item.runToken);
+        armTimer(state);
+      }
+
+      if (state.stopped || !item.usesConcurrencySlot) {
+        return;
+      }
+
+      if (tickWaitingSlotIds.size > 0) {
+        const nextPlan = await claimDueJobs(state, { onlyJobIds: tickWaitingSlotIds });
+        if (state.stopped) {
+          await releaseUnstartedClaimedJobs(state, nextPlan.toRun);
+          return;
+        }
+        emitGovernorDeferred(state, nextPlan.governorDeferred);
+        if (state.stopped) {
+          await releaseUnstartedClaimedJobs(state, nextPlan.toRun);
+          return;
+        }
+        const stillWaiting = new Set(nextPlan.waitingSlotJobIds);
+        for (const id of tickWaitingSlotIds) {
+          if (!stillWaiting.has(id)) {
+            tickWaitingSlotIds.delete(id);
+          }
+        }
+        const [first, ...rest] = nextPlan.toRun;
+        if (first) {
+          queueEnqueued(CRON_QUEUE_SERIES, nextPlan.toRun.length);
+          armTimer(state);
+          if (rest.length > 0) {
+            await Promise.all([runAndFinalize(first), ...rest.map((extra) => runAndFinalize(extra))]);
+            return;
+          }
+          current = first;
+          continue;
+        }
+      }
+
+      // If another slot-consuming job became due while all slots were full,
+      // wake the scheduler right away instead of waiting for the 60 s watchdog.
+      if (hasDueSlotJobWaiting(state)) {
+        runCronTimerPass(state);
+      }
+    }
+  };
+
+  queueEnqueued(CRON_QUEUE_SERIES, tickPlan.toRun.length);
+  await Promise.all(tickPlan.toRun.map((item) => runAndFinalize(item)));
 }
 
 function isRunnableJob(params: {
+  state: CronServiceState;
   job: CronJob;
   nowMs: number;
   skipJobIds?: ReadonlySet<string>;
   skipAtIfAlreadyRan?: boolean;
   allowCronMissedRunByLastRun?: boolean;
 }): boolean {
-  const { job, nowMs } = params;
+  const { state, job, nowMs } = params;
   if (!job.state) {
     job.state = {};
   }
@@ -1262,7 +1498,7 @@ function isRunnableJob(params: {
   if (params.skipJobIds?.has(job.id)) {
     return false;
   }
-  if (typeof job.state.runningAtMs === "number") {
+  if (typeof job.state.runningAtMs === "number" || hasLiveRunForJob(state, job.id)) {
     return false;
   }
   if (job.schedule.kind === "at" && typeof job.state.actedAtMs === "number") {
@@ -1354,6 +1590,7 @@ function collectRunnableJobs(
   }
   return state.store.jobs.filter((job) =>
     isRunnableJob({
+      state,
       job,
       nowMs,
       skipJobIds: opts?.skipJobIds,
@@ -1628,7 +1865,7 @@ export async function executeJobCore(
       return { status: "skipped", error: "session callback has no target chat" };
     }
     const occurrence = (job.state.completedRuns ?? 0) + 1;
-    const lineage = scheduledJobsOfRun(job);
+    const callbackLineage = timerCallbackLineageOfRun(job);
     // When it was due: a one-shot's own time, since a load-governor deferral (#138) or a retry moves
     // nextRunAtMs. The chat is told how late it is when it arrives (`agents/session-input/timer-callback-lateness.ts`).
     const atMs = job.schedule.kind === "at" ? Date.parse(job.schedule.at) : Number.NaN;
@@ -1662,11 +1899,12 @@ export async function executeJobCore(
         // its maker's standing, and the job may be gone by then (`agents/harness-permissions/scheduled.ts`). Kept
         // beside the stamps below for a build that reads only this one (a rollback candidate).
         ...(job.makerSessionKey ? { makerSessionKey: job.makerSessionKey } : {}),
-        // And the jobs the turn that set it descends from, which the callback's turn carries too.
-        ...(job.parentJobs?.length ? { parentJobs: [...job.parentJobs] } : {}),
+        // And the jobs the turn that set it descends from, omitted only when a clean homogeneous timer chain
+        // collapsed into this timer (`cron/scheduled-lineage.ts`).
+        ...(callbackLineage.parentJobs?.length ? { parentJobs: callbackLineage.parentJobs } : {}),
         // And each one's maker, the timer's own taken here from the job while it is still known: a one-shot timer
         // is deleted once it fires, so the turn its callback starts carries who made it (`cron/scheduled-lineage.ts`).
-        scheduledJobMakers: lineage.scheduledJobMakers,
+        scheduledJobMakers: callbackLineage.scheduledJobMakers,
         uiMessage: job.payload.uiMessage,
         setBy,
         occurrence,

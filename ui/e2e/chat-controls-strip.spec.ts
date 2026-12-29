@@ -3,9 +3,9 @@
  * back to the top left bar, and leave this new control just for share and settings.. when share is on the share
  * button should be red (like alerts)"; private-repo/1p/tasks/chat-controls-strip-beside-the-input.md).
  *
- * - The top-left bar: information and the actions ⋮ as 26px circles on one floating pill, 10px down, 16px in while the
- *   sidebar is pinned and right of the sidebar icon while it is hidden; their panel and menu drop down from them. The
- *   "Live call" badge leads the pill during a call.
+ * - The top-left bar: information and the actions ⋮ as 26px circles on one floating pill, 10px down and 16px in, the
+ *   chat list hidden or not; their panel and menu drop down from them. The "Live call" badge leads the pill during a
+ *   call.
  * - The strip: Share above the Chat settings gear, two 32px buttons in one column just outside the input's right edge,
  *   vertically centred on the input (Frank, 2026-11-13: "place in middle"), at rest and as the input grows. While the chat shares, Share is the alerts' red.
  * - Under 875px of thread (a 1024px window with the sidebar pinned) there is no strip: "Share…" and "Chat settings…"
@@ -21,10 +21,13 @@
  *   PLAYWRIGHT_BASE_URL=http://127.0.0.1:3475 PLAYWRIGHT_NO_WEB_SERVER=1 npx playwright test --project=chromium chat-controls-strip.spec.ts
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { RAIL_STRIP_PX } from "../src/components/app-rail/app-rail-measures";
 
 const GALLERY = "/dev-cards/gallery-shell.html";
 /** chat-controls-placement.ts: CHAT_STRIP_MIN_THREAD_PX. */
 const STRIP_MIN_THREAD_PX = 875;
+/** The app rail at the window's left edge. */
+const RAIL_PX = RAIL_STRIP_PX.desktop;
 const BUTTON_PX = 32;
 const BAR_BUTTON_PX = 26;
 const STRIP_ORDER = ["Share", "Chat settings"];
@@ -89,7 +92,7 @@ for (const state of ["pinned", "hidden"] as const) {
       const left = await columnLeft(page);
       expect(b.y, "10px down").toBeCloseTo(10, 0);
       expect(b.height, "the floating row's 32px").toBeCloseTo(BUTTON_PX, 0);
-      expect(b.x - left, "16px in while pinned, 50px right of the sidebar icon while hidden").toBeCloseTo(state === "pinned" ? 16 : 50, 0);
+      expect(b.x - left, "16px in, the chat list hidden or not").toBeCloseTo(16, 0);
       for (const name of ["Chat information", "Chat actions"]) {
         const button = await boxOf(bar(page).getByRole("button", { name }));
         expect(button.width, `${name}: 26px`).toBeCloseTo(BAR_BUTTON_PX, 0);
@@ -261,7 +264,7 @@ test("the Live call badge leads the top-left pill during a call, and is not in t
   await expect(strip(page).locator("[data-live-call-badge]")).toHaveCount(0);
 });
 
-test.describe("a 1024px window with the sidebar pinned (752px of thread)", () => {
+test.describe("a 1024px window with the sidebar pinned (688px of thread)", () => {
   test("no strip: Share… and Chat settings… lead the ⋮'s menu, and each closes back onto the ⋮", async ({ page }) => {
     await openChat(page, { width: 1024, height: 768 });
     await expect(bar(page)).toHaveAttribute("data-chat-controls", "menu");
@@ -311,10 +314,10 @@ test.describe("a 1024px window with the sidebar pinned (752px of thread)", () =>
 
 test("the line is at 875px of thread: the strip from it, Share and the gear in the ⋮ under it", async ({ page }) => {
   for (const width of [STRIP_MIN_THREAD_PX, STRIP_MIN_THREAD_PX - 1]) {
-    await openChat(page, { width, height: 800, state: "hidden" });
+    await openChat(page, { width: width + RAIL_PX, height: 800, state: "hidden" });
     const area = await boxOf(page.locator("[data-thread-composer-area]"));
-    // With the sidebar hidden the thread spans the window, so the window's width is the thread's.
-    expect(area.width, "the thread spans the window").toBeCloseTo(width, 0);
+    // With the list hidden the thread takes all of the window but the app rail's strip.
+    expect(area.width, "the thread spans the window beside the rail").toBeCloseTo(width, 0);
     const expected = area.width >= STRIP_MIN_THREAD_PX ? "strip" : "menu";
     await expect(bar(page), `${area.width}px of thread`).toHaveAttribute("data-chat-controls", expected);
     if (expected === "strip") {

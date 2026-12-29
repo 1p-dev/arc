@@ -40,7 +40,14 @@ import {
 import { clearAutoContinuationPending, peekAutoContinuationPending } from "./auto-continuation.js";
 import { scheduleAutoTitle } from "./auto-title/titler.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
-import { markOwnerFailureChatErrorPayload, redactBroadcastEventForNonOwner } from "./owner-failure-visibility.js";
+import {
+  isCardOnlyBroadcastEvent,
+  isMarkedOwnerFailureAgentErrorPayload,
+  isMarkedOwnerFailureRunId,
+  markOwnerFailureAgentErrorPayload,
+  markOwnerFailureChatErrorPayload,
+  redactBroadcastEventForNonOwner,
+} from "./owner-failure-visibility.js";
 import { classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
 import { appendSystemEntry, appendSystemEntryInSessionLane, type AppendSystemEntryParams } from "./system-entry.js";
 import { normalizeMalformedToolCallLifecycleData, type MalformedToolCallLifecycleData } from "./tool-call-recovery.js";
@@ -1032,7 +1039,13 @@ export function createAgentEventHandler({
       return;
     }
     const errorMessage = error ? formatForLog(error) : undefined;
-    const hasModelFailure = Boolean(terminalData?.modelFailure && typeof terminalData.modelFailure === "object");
+    const hasOwnerOnlyError =
+      Boolean(terminalData?.modelFailure && typeof terminalData.modelFailure === "object") ||
+      isMarkedOwnerFailureAgentErrorPayload(terminalData) ||
+      isMarkedOwnerFailureRunId(sourceRunId) ||
+      isMarkedOwnerFailureRunId(clientRunId) ||
+      getAgentRunContext(sourceRunId)?.inputSystemEntry?.type === "gateway-restart" ||
+      getAgentRunContext(clientRunId)?.inputSystemEntry?.type === "gateway-restart";
     const payload = {
       runId: clientRunId,
       sessionKey,
@@ -1040,14 +1053,14 @@ export function createAgentEventHandler({
       state: "error" as const,
       errorMessage,
     };
-    if (hasModelFailure) {
+    if (hasOwnerOnlyError) {
       markOwnerFailureChatErrorPayload(payload);
     }
     broadcast("chat", payload);
     nodeSendToSession(
       sessionKey,
       "chat",
-      hasModelFailure ? { ...payload, errorMessage: CONTACT_FAILURE_TEXT } : payload,
+      hasOwnerOnlyError ? { ...payload, errorMessage: CONTACT_FAILURE_TEXT } : payload,
     );
     // Persist the run failure as a durable, in-line system entry (errors stop
     // vanishing on reload; the model can see them next turn). This is the real
@@ -1156,6 +1169,19 @@ export function createAgentEventHandler({
     const runWasAborted = isAborted || evt.data?.aborted === true;
     // Include sessionKey so Control UI can filter tool streams per session.
     const agentPayload = sessionKey ? { ...eventForClients, sessionKey } : eventForClients;
+    const isRestartResumeError =
+      evt.stream === "lifecycle" &&
+      evt.data?.phase === "error" &&
+      (runContext?.inputSystemEntry?.type === "gateway-restart" ||
+        isMarkedOwnerFailureAgentErrorPayload(evt.data) ||
+        isMarkedOwnerFailureRunId(evt.runId) ||
+        isMarkedOwnerFailureRunId(clientRunId));
+    if (isRestartResumeError) {
+      markOwnerFailureAgentErrorPayload(agentPayload);
+      if (evt.data) {
+        markOwnerFailureAgentErrorPayload(evt.data);
+      }
+    }
     const last = agentRunSeq.get(evt.runId) ?? 0;
     const isToolEvent = evt.stream === "tool";
     const isTextStreamEvent = isAgentTextStream(evt.stream);
@@ -1510,8 +1536,12 @@ export function createAgentEventHandler({
       // Text streams are delivered by the coalescer above, which feeds this
       // same node send from the merged frame.
       if (!isTextStreamEvent && (!isToolEvent || toolVerbose !== "off")) {
-        const nodePayload = isToolEvent ? toolPayload : redactBroadcastEventForNonOwner("agent", agentPayload).payload;
-        nodeSendToSession(sessionKey, "agent", nodePayload);
+        if (isToolEvent || !isCardOnlyBroadcastEvent("agent", agentPayload)) {
+          const nodePayload = isToolEvent
+            ? toolPayload
+            : redactBroadcastEventForNonOwner("agent", agentPayload).payload;
+          nodeSendToSession(sessionKey, "agent", nodePayload);
+        }
       }
       // Before the terminal chain, because both of its cleanup branches delete
       // the delta bookkeeping this reads, and a shutdown-aborted run takes the

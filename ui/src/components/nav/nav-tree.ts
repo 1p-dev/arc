@@ -124,10 +124,13 @@ export interface NavGates {
   promptCapture: boolean;
 }
 
+/** The Inbox entry's own icon, shared with the mark on chats that wait for the person. */
+export const INBOX_ICON = InboxIcon;
+
 export const MAIN_NAV: NavNode[] = [
   { key: "new-chat", to: "/", label: "New chat", icon: MessageSquare, hideInDrawer: true, gate: "concreteProject" },
   // The Inbox page; its badge is the corner's tray icon's (inbox-badge.ts).
-  { key: "inbox", to: "/inbox", label: "Inbox", icon: InboxIcon, badge: "inboxNeedsYou" },
+  { key: "inbox", to: "/inbox", label: "Inbox", icon: INBOX_ICON, badge: "inboxNeedsYou" },
   // Dashboard is a link and a section: the row opens /dashboard, and its
   // chevron zone holds the pages for work that runs by itself and the agents
   // running now (private-repo/1p/plans/ui-shell/ B65, which folded Automations in here).

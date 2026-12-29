@@ -109,6 +109,7 @@ import { HarnessPoolChip } from "@/components/pools/HarnessPoolChip";
 import { type AgentHarness, rememberHarnessAgents } from "@/lib/harness-agents";
 import type { HarnessChatModels } from "@/lib/harness-chat-models";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
+import { markModelCatalogChanged } from "@/gateway/modelCatalogRevision";
 
 const SPEC: ModelEffortSpec = {
   levels: ["low", "medium", "high"],
@@ -2322,5 +2323,537 @@ describe("Run on Arc, where the agent's first model is set to a coding app", () 
       await act(async () => latest.chat.notifyRunState(false));
       expect(latest.chat.effectiveModel).toBe(SOL_REF);
     });
+  });
+});
+
+describe("Run on menu keeps its order while reloading", () => {
+  type EligibleReply = { ok: boolean; payload?: unknown; error?: unknown };
+  interface HeldRequest {
+    entry: string | undefined;
+    resolve: (reply: EligibleReply) => void;
+  }
+
+  const rowOrder = (dialog: HTMLElement) =>
+    Array.from(dialog.querySelectorAll<HTMLElement>("[data-run-on-option]")).map((el) => el.dataset.runOnOption);
+
+  const disabledMap = (dialog: HTMLElement) =>
+    Object.fromEntries(
+      Array.from(dialog.querySelectorAll<HTMLButtonElement>("[data-run-on-option]")).map((el) => [
+        el.dataset.runOnOption!,
+        el.disabled,
+      ]),
+    );
+
+  const openRunOnMenu = async (dialog: HTMLElement) => {
+    const toggle = await waitFor(() => {
+      const btn = dialog.querySelector<HTMLButtonElement>("[data-run-on-toggle]");
+      expect(btn).not.toBeNull();
+      return btn!;
+    });
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+  };
+
+  const makePayload = (harnesses: Array<{ harness: string; eligible: boolean; code?: string; reason?: string }>) => ({
+    ok: true,
+    payload: {
+      pool: { id: "default", name: "Default Pool" },
+      harnesses,
+    },
+  });
+
+  const ARC_MODEL_REFUSED = {
+    harness: "arc",
+    eligible: false,
+    code: "harness_model_wire_unsupported",
+    reason: "Arc cannot run this model.",
+  };
+  const CLAUDE_MODEL_REFUSED = {
+    harness: "claude",
+    eligible: false,
+    code: "harness_model_wire_unsupported",
+    reason: "Claude Code cannot run this model.",
+  };
+
+  it.each(["with-model-first", "without-model-first"] as const)(
+    "keeps row order and disables harness rows throughout a catalogue reload (%s)",
+    async (arrivalOrder) => {
+      let holdNext = false;
+      const held: HeldRequest[] = [];
+      const withModelReply = () =>
+        makePayload([
+          ARC_MODEL_REFUSED,
+          { harness: "antigravity", eligible: true },
+          CLAUDE_MODEL_REFUSED,
+          { harness: "codex", eligible: true },
+        ]);
+      const withoutModelReply = () =>
+        makePayload([
+          { harness: "arc", eligible: true },
+          { harness: "antigravity", eligible: true },
+          { harness: "claude", eligible: true },
+          { harness: "codex", eligible: true },
+        ]);
+
+      setGatewayResponder(async (params) => {
+        const entry = typeof params?.entry === "string" ? params.entry : undefined;
+        if (holdNext) {
+          return await new Promise<EligibleReply>((resolve) => {
+            held.push({ entry, resolve });
+          });
+        }
+        return entry ? withModelReply() : withoutModelReply();
+      });
+
+      renderNewChatPicker("assistant");
+      const dialog = await openPicker();
+      await openRunOnMenu(dialog);
+
+      await waitFor(() => {
+        expect(rowOrder(dialog)).toEqual(["auto", "arc", "antigravity", "claude", "codex"]);
+        expect(disabledMap(dialog)).toEqual({
+          auto: false,
+          arc: false,
+          antigravity: false,
+          claude: false,
+          codex: false,
+        });
+      });
+
+      // Hold both answers and move the model catalogue revision while the menu stays open.
+      holdNext = true;
+      await act(async () => {
+        markModelCatalogChanged();
+      });
+
+      await waitFor(() => {
+        expect(held.some((r) => r.entry !== undefined)).toBe(true);
+        expect(held.some((r) => r.entry === undefined)).toBe(true);
+      });
+
+      // While both are in flight: same order, every harness row disabled.
+      expect(rowOrder(dialog)).toEqual(["auto", "arc", "antigravity", "claude", "codex"]);
+      expect(disabledMap(dialog)).toEqual({
+        auto: false,
+        arc: true,
+        antigravity: true,
+        claude: true,
+        codex: true,
+      });
+
+      const withModelReq = held.find((r) => r.entry !== undefined)!;
+      const withoutModelReq = held.find((r) => r.entry === undefined)!;
+
+      // Resolve the first of the two answers.
+      await act(async () => {
+        if (arrivalOrder === "with-model-first") {
+          withModelReq.resolve(withModelReply());
+        } else {
+          withoutModelReq.resolve(withoutModelReply());
+        }
+      });
+
+      // Still waiting for the other answer: order MUST NOT change and harness rows MUST remain disabled.
+      expect(rowOrder(dialog)).toEqual(["auto", "arc", "antigravity", "claude", "codex"]);
+      expect(disabledMap(dialog)).toEqual({
+        auto: false,
+        arc: true,
+        antigravity: true,
+        claude: true,
+        codex: true,
+      });
+
+      // Resolve the second answer -> order stays the same and rows become pressable again.
+      await act(async () => {
+        if (arrivalOrder === "with-model-first") {
+          withoutModelReq.resolve(withoutModelReply());
+        } else {
+          withModelReq.resolve(withModelReply());
+        }
+      });
+
+      await waitFor(() => {
+        expect(disabledMap(dialog)).toEqual({
+          auto: false,
+          arc: false,
+          antigravity: false,
+          claude: false,
+          codex: false,
+        });
+      });
+      expect(rowOrder(dialog)).toEqual(["auto", "arc", "antigravity", "claude", "codex"]);
+    },
+  );
+
+  it.each(["with-model-first", "without-model-first"] as const)(
+    "changes rows once after both answers arrive when eligibility really changes, never making a refused row pressable (%s)",
+    async (arrivalOrder) => {
+      const ARC_POOL_REFUSED = {
+        harness: "arc",
+        eligible: false,
+        code: "pool_harness_not_allowed",
+        reason: "Arc is not allowed in this pool.",
+      };
+      let holdNext = false;
+      const held: HeldRequest[] = [];
+
+      setGatewayResponder(async (params) => {
+        const entry = typeof params?.entry === "string" ? params.entry : undefined;
+        if (holdNext) {
+          return await new Promise<EligibleReply>((resolve) => {
+            held.push({ entry, resolve });
+          });
+        }
+        return entry
+          ? makePayload([
+              ARC_MODEL_REFUSED,
+              { harness: "antigravity", eligible: true },
+              CLAUDE_MODEL_REFUSED,
+              { harness: "codex", eligible: true },
+            ])
+          : makePayload([
+              { harness: "arc", eligible: true },
+              { harness: "antigravity", eligible: true },
+              { harness: "claude", eligible: true },
+              { harness: "codex", eligible: true },
+            ]);
+      });
+
+      renderNewChatPicker("assistant");
+      const dialog = await openPicker();
+      await openRunOnMenu(dialog);
+
+      await waitFor(() => {
+        expect(rowOrder(dialog)).toEqual(["auto", "arc", "antigravity", "claude", "codex"]);
+        expect(disabledMap(dialog).arc).toBe(false);
+      });
+
+      holdNext = true;
+      await act(async () => {
+        markModelCatalogChanged();
+      });
+
+      await waitFor(() => {
+        expect(held.some((r) => r.entry !== undefined)).toBe(true);
+        expect(held.some((r) => r.entry === undefined)).toBe(true);
+      });
+
+      const withModelReq = held.find((r) => r.entry !== undefined)!;
+      const withoutModelReq = held.find((r) => r.entry === undefined)!;
+
+      // In the new revision, Arc is refused everywhere while Claude remains refused only for the model.
+      const nextWithModel = makePayload([
+        ARC_POOL_REFUSED,
+        { harness: "antigravity", eligible: true },
+        CLAUDE_MODEL_REFUSED,
+        { harness: "codex", eligible: true },
+      ]);
+      const nextWithoutModel = makePayload([
+        ARC_POOL_REFUSED,
+        { harness: "antigravity", eligible: true },
+        { harness: "claude", eligible: true },
+        { harness: "codex", eligible: true },
+      ]);
+
+      await act(async () => {
+        if (arrivalOrder === "with-model-first") {
+          withModelReq.resolve(nextWithModel);
+        } else {
+          withoutModelReq.resolve(nextWithoutModel);
+        }
+      });
+
+      // After only one answer arrives: still in the old order, and every harness row is disabled.
+      expect(rowOrder(dialog)).toEqual(["auto", "arc", "antigravity", "claude", "codex"]);
+      expect(disabledMap(dialog)).toEqual({
+        auto: false,
+        arc: true,
+        antigravity: true,
+        claude: true,
+        codex: true,
+      });
+
+      await act(async () => {
+        if (arrivalOrder === "with-model-first") {
+          withoutModelReq.resolve(nextWithoutModel);
+        } else {
+          withModelReq.resolve(nextWithModel);
+        }
+      });
+
+      // After both arrive: rows update once; Arc moves to dimmed and stays disabled with its reason.
+      await waitFor(() => {
+        expect(rowOrder(dialog)).toEqual(["auto", "antigravity", "claude", "codex", "arc"]);
+      });
+      expect(disabledMap(dialog)).toEqual({
+        auto: false,
+        antigravity: false,
+        claude: false,
+        codex: false,
+        arc: true,
+      });
+      expect(dialog.querySelector("[data-run-on-refusal-note]")?.textContent).toBe(ARC_POOL_REFUSED.reason);
+    },
+  );
+
+  it("keeps row order and disables harness rows while reloading after only the highlighted model changes", async () => {
+    const OPUS: ModelChoice = {
+      ...fixtureModel("api-mini"),
+      provider: "anthropic",
+      id: "claude-opus-5-5",
+      name: "Claude Opus 5.5",
+      connected: true,
+      effort: SPEC,
+    } as ModelChoice;
+    state.models = [SOL, OPUS];
+
+    const held: HeldRequest[] = [];
+    setGatewayResponder(async (params) => {
+      const entry = typeof params?.entry === "string" ? params.entry : undefined;
+      if (entry === "openai/gpt-6-sol") {
+        // Initial model: all harnesses eligible, so NO_MODEL is not yet fetched.
+        return makePayload([
+          { harness: "arc", eligible: true },
+          { harness: "antigravity", eligible: true },
+          { harness: "claude", eligible: true },
+          { harness: "codex", eligible: true },
+        ]);
+      }
+      // Hold both the new model's answer and the follow-up NO_MODEL answer.
+      return await new Promise<EligibleReply>((resolve) => {
+        held.push({ entry, resolve });
+      });
+    });
+
+    renderNewChatPicker("assistant");
+    const dialog = await openPicker();
+    await openRunOnMenu(dialog);
+
+    await waitFor(() => {
+      expect(rowOrder(dialog)).toEqual(["auto", "arc", "antigravity", "claude", "codex"]);
+      expect(disabledMap(dialog).arc).toBe(false);
+    });
+
+    // Switch to Anthropic and highlight Claude Opus 5.5.
+    await act(async () => {
+      fireEvent.click(dialog.querySelector<HTMLButtonElement>('[data-provider="anthropic"]')!);
+    });
+    const opusRow = await waitFor(() =>
+      dialog.querySelector<HTMLElement>('[data-model-row="anthropic/claude-opus-5-5"]')!,
+    );
+    await act(async () => {
+      fireEvent.click(opusRow.querySelector<HTMLButtonElement>("[data-picker-item]")!);
+    });
+
+    await waitFor(() => expect(held.some((r) => r.entry === "anthropic/claude-opus-5-5")).toBe(true));
+
+    // While the model answer is in flight: same order, harness rows disabled.
+    expect(rowOrder(dialog)).toEqual(["auto", "arc", "antigravity", "claude", "codex"]);
+    expect(disabledMap(dialog)).toEqual({
+      auto: false,
+      arc: true,
+      antigravity: true,
+      claude: true,
+      codex: true,
+    });
+
+    // Resolve the model answer with Arc refused -> NO_MODEL is now asked and still in flight.
+    await act(async () => {
+      held
+        .find((r) => r.entry === "anthropic/claude-opus-5-5")!
+        .resolve(
+          makePayload([
+            ARC_MODEL_REFUSED,
+            { harness: "antigravity", eligible: true },
+            { harness: "claude", eligible: true },
+            { harness: "codex", eligible: true },
+          ]),
+        );
+    });
+
+    await waitFor(() => expect(held.some((r) => r.entry === undefined)).toBe(true));
+
+    // While NO_MODEL is still in flight: Arc must NOT drop to the bottom, and harness rows must remain disabled.
+    expect(rowOrder(dialog)).toEqual(["auto", "arc", "antigravity", "claude", "codex"]);
+    expect(disabledMap(dialog)).toEqual({
+      auto: false,
+      arc: true,
+      antigravity: true,
+      claude: true,
+      codex: true,
+    });
+
+    // Resolve NO_MODEL -> Arc stays at the top with its model refusal reason, rows become enabled.
+    await act(async () => {
+      held
+        .find((r) => r.entry === undefined)!
+        .resolve(
+          makePayload([
+            { harness: "arc", eligible: true },
+            { harness: "antigravity", eligible: true },
+            { harness: "claude", eligible: true },
+            { harness: "codex", eligible: true },
+          ]),
+        );
+    });
+
+    await waitFor(() => {
+      expect(disabledMap(dialog)).toEqual({
+        auto: false,
+        arc: false,
+        antigravity: false,
+        claude: false,
+        codex: false,
+      });
+    });
+    expect(rowOrder(dialog)).toEqual(["auto", "arc", "antigravity", "claude", "codex"]);
+    expect(
+      dialog.querySelector('[data-run-on-option="arc"] [data-run-on-model-refusal]')?.textContent,
+    ).toBe(ARC_MODEL_REFUSED.reason);
+  });
+
+  it("starts from the new answers when the Run on menu is opened afresh during a reload", async () => {
+    let holdNext = false;
+    const held: HeldRequest[] = [];
+    const initialReply = makePayload([
+      ARC_MODEL_REFUSED,
+      { harness: "antigravity", eligible: true },
+      { harness: "claude", eligible: true },
+      { harness: "codex", eligible: true },
+    ]);
+    const withoutModelReply = makePayload([
+      { harness: "arc", eligible: true },
+      { harness: "antigravity", eligible: true },
+      { harness: "claude", eligible: true },
+      { harness: "codex", eligible: true },
+    ]);
+
+    setGatewayResponder(async (params) => {
+      const entry = typeof params?.entry === "string" ? params.entry : undefined;
+      if (holdNext) {
+        return await new Promise<EligibleReply>((resolve) => {
+          held.push({ entry, resolve });
+        });
+      }
+      return entry ? initialReply : withoutModelReply;
+    });
+
+    renderNewChatPicker("assistant");
+    const dialog = await openPicker();
+    await openRunOnMenu(dialog);
+    await waitFor(() => expect(rowOrder(dialog)).toEqual(["auto", "arc", "antigravity", "claude", "codex"]));
+
+    // Close the Run on menu, bump the catalogue revision while holding the new answers, then open afresh.
+    await openRunOnMenu(dialog);
+    expect(dialog.querySelector("[data-run-on-list]")).toBeNull();
+
+    holdNext = true;
+    await act(async () => {
+      markModelCatalogChanged();
+    });
+    await openRunOnMenu(dialog);
+
+    // Opened afresh while reloading: shows the loading line instead of stale rows.
+    expect(dialog.querySelector("[data-run-on-loading]")).not.toBeNull();
+    expect(rowOrder(dialog)).toEqual([]);
+
+    await waitFor(() => {
+      expect(held.some((r) => r.entry !== undefined)).toBe(true);
+    });
+
+    // Resolve with new eligibility: menu renders straight from the new answers.
+    const nextHarnesses = [
+      { harness: "arc", eligible: true },
+      { harness: "claude", eligible: true },
+      { harness: "codex", eligible: true },
+    ];
+    await act(async () => {
+      for (const req of held) req.resolve(makePayload(nextHarnesses));
+    });
+
+    await waitFor(() => {
+      expect(rowOrder(dialog)).toEqual(["auto", "arc", "claude", "codex"]);
+    });
+    expect(disabledMap(dialog)).toEqual({ auto: false, arc: false, claude: false, codex: false });
+  });
+
+  it("keeps the closed Run on line's pool chip and label while reloading on a model change", async () => {
+    const OPUS: ModelChoice = {
+      ...fixtureModel("api-mini"),
+      provider: "anthropic",
+      id: "claude-opus-5-5",
+      name: "Claude Opus 5.5",
+      connected: true,
+      effort: SPEC,
+    } as ModelChoice;
+    state.models = [SOL, OPUS];
+
+    const held: HeldRequest[] = [];
+    setGatewayResponder(async (params) => {
+      const entry = typeof params?.entry === "string" ? params.entry : undefined;
+      if (entry === "openai/gpt-6-sol") {
+        return makePayload([
+          { harness: "arc", eligible: true },
+          { harness: "claude", eligible: true },
+          { harness: "codex", eligible: true },
+        ]);
+      }
+      return await new Promise<EligibleReply>((resolve) => {
+        held.push({ entry, resolve });
+      });
+    });
+
+    renderNewChatPicker("assistant");
+    const dialog = await openPicker();
+    const toggle = await waitFor(() => {
+      const btn = dialog.querySelector<HTMLButtonElement>("[data-run-on-toggle]");
+      expect(btn).not.toBeNull();
+      expect(btn!.textContent).toContain("Default Pool");
+      return btn!;
+    });
+
+    // Menu stays closed.
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.textContent).toContain("Auto");
+    expect(toggle.textContent).toContain("Default Pool");
+
+    // Highlight another model while keeping the Run on menu closed.
+    await act(async () => {
+      fireEvent.click(dialog.querySelector<HTMLButtonElement>('[data-provider="anthropic"]')!);
+    });
+    const opusRow = await waitFor(() =>
+      dialog.querySelector<HTMLElement>('[data-model-row="anthropic/claude-opus-5-5"]')!,
+    );
+    await act(async () => {
+      fireEvent.click(opusRow.querySelector<HTMLButtonElement>("[data-picker-item]")!);
+    });
+
+    await waitFor(() => expect(held.some((r) => r.entry === "anthropic/claude-opus-5-5")).toBe(true));
+
+    // While reloading with the menu closed: pool chip and label stay visible alongside "Checking…".
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.textContent).toContain("Auto");
+    expect(toggle.textContent).toContain("Default Pool");
+    expect(toggle.textContent).toContain("Checking…");
+
+    // Resolve reload -> pool chip and label remain, "Checking…" clears.
+    await act(async () => {
+      held
+        .find((r) => r.entry === "anthropic/claude-opus-5-5")!
+        .resolve(
+          makePayload([
+            { harness: "arc", eligible: true },
+            { harness: "claude", eligible: true },
+            { harness: "codex", eligible: true },
+          ]),
+        );
+    });
+
+    await waitFor(() => {
+      expect(toggle.textContent).not.toContain("Checking…");
+    });
+    expect(toggle.textContent).toContain("Auto");
+    expect(toggle.textContent).toContain("Default Pool");
   });
 });

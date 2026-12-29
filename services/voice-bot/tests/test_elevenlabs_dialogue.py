@@ -264,7 +264,7 @@ class IncomingMessageTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(audio_frame, TTSAudioRawFrame)
         self.assertEqual(audio_frame.audio, audio)
         word_times, word_context = words.await_args.args
-        self.assertEqual([word for word, _ in word_times], ["Hi", "there"])
+        self.assertEqual([word_time[0] for word_time in word_times], ["Hi", "there"])
         self.assertEqual(word_context, "ctx-1")
         # is_final ends the reply's audio (Pipecat 1.x: TTSStoppedFrame, then
         # the context's end), the context is gone on the server, and its slot is free.

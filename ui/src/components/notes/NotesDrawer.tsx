@@ -11,6 +11,7 @@ import {
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
+import { QuietScroller } from "@/components/QuietScroller";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import {
   Tooltip,
@@ -221,7 +222,7 @@ function NotesListView({
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto scrollbar-thin">
+      <QuietScroller frameClassName="flex-1" className="overflow-y-auto">
         {notes.length === 0 ? (
           <div className="px-4 py-10 text-center text-xs text-muted-foreground">
             {search.trim() ? "No matching notes" : "No notes yet — tap New note to start"}
@@ -238,7 +239,7 @@ function NotesListView({
             />
           ))
         )}
-      </div>
+      </QuietScroller>
     </>
   );
 }

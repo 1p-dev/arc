@@ -13,7 +13,10 @@ import { relativeWithin } from "../canon/paths.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { writeTextAtomic } from "../infra/json-files.js";
 import { createManagedTempDir } from "../infra/managed-temp.js";
-import { extractAttachmentManifestFromText } from "../sessions/chat-attachment-manifest-codec.js";
+import {
+  extractAttachmentManifestFromText,
+  liftAttachmentManifest,
+} from "../sessions/chat-attachment-manifest-codec.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import { transcriptionChain } from "../voice/resolver/transcription.js";
 import { requireWorkspaceFileAccess } from "../workspaces/access.js";
@@ -665,14 +668,21 @@ export function buildLargeTranscriptReferenceMessage(params: {
   return [params.userMessage.trim(), fileReference, handling].filter(Boolean).join("\n\n");
 }
 
+const SYNTHETIC_ATTACHMENT_PLACEHOLDERS = new Set(["[Attachment]", "[Audio message]"]);
+
 function buildLargeTranscriptSystemEntry(params: {
   userMessage: string;
+  attachments?: readonly WorkspaceAttachmentReference[];
   relativePath: string;
   transcriptBytes: number;
   audioCount: number;
 }): Omit<InputSystemEntry, "idempotencyKey"> {
   const request = params.userMessage.trim();
-  const typed = extractAttachmentManifestFromText(request).text.trim();
+  const lifted = liftAttachmentManifest(request, params.attachments);
+  const typed = lifted.text.trim();
+  const attachments = lifted.attachments;
+  const replyText =
+    typed && !(attachments.length > 0 && SYNTHETIC_ATTACHMENT_PLACEHOLDERS.has(typed)) ? typed : undefined;
   const fileReference =
     `The operator attached ${params.audioCount === 1 ? "an audio recording" : `${params.audioCount} audio recordings`}. ` +
     `The transcript is saved in the agent workspace at \`${params.relativePath}\` ` +
@@ -692,6 +702,8 @@ function buildLargeTranscriptSystemEntry(params: {
       path: params.relativePath,
       bytes: params.transcriptBytes,
       audioCount: params.audioCount,
+      ...(replyText ? { replyText } : {}),
+      ...(attachments.length > 0 ? { attachments } : {}),
     },
   };
 }
@@ -851,6 +863,7 @@ export async function prepareWorkspaceAttachmentInput(params: {
         message = params.message.trim();
         systemEntry = buildLargeTranscriptSystemEntry({
           userMessage: params.message,
+          attachments: params.attachments,
           relativePath: persisted.relativePath,
           transcriptBytes: persisted.bytes,
           audioCount: transcripts.length,

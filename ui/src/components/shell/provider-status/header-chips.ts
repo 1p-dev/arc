@@ -18,12 +18,18 @@ import {
   type ProviderAccountCooldown,
   type ProviderAccountIssue,
 } from "@/gateway/providerUsage";
-import { allAccountsOperatorDisabled, isDisableStanding, providerFamilySwitchedOff } from "@/gateway/providerAccounts";
+import {
+  allAccountsOperatorDisabled,
+  isDisableStanding,
+  providerFamilySwitchedOff,
+  type ProviderProfileRow,
+} from "@/gateway/providerAccounts";
 import type { ModelRouterDeclaration } from "@/monitors/hooks";
 import type { ProviderHeaderChipMode } from "@/lib/providerConnectCards";
 import { formatDurationSpan } from "@/lib/duration";
 import { accountDisplayName } from "@/lib/accountName";
 import { sanitizeTileAccountLabel } from "@/lib/accountPoolDisplay";
+import { isAccountNotUsedInArc } from "@/lib/accountUse";
 import { providerDisplayName } from "@/lib/provider-display";
 import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
 
@@ -347,6 +353,47 @@ function resolveGroupChipMode(
   return legacyChipModeFor(groupKey);
 }
 
+type HeaderAccountDisableState = Pick<
+  ProviderProfileRow,
+  "disabled" | "disabledInRouter" | "routerPaused" | "suspendedByProvider" | "uses" | "via"
+>;
+
+/**
+ * Did the account's upstream router switch it off (CLIProxyAPI `disabled_upstream`)?
+ *
+ * A vendor suspension (`suspendedByProvider`) outranks the router's disabled bit
+ * (`account-status-badge.tsx`): CLIProxyAPI disables a suspended account too, and
+ * that is an involuntary fault the operator still needs to see.
+ *
+ * When a `usage.status` snapshot is paired with the account (or arrives before
+ * `onboard.status`), `status: "disabled"` on a router (`via` / `viaLabel`) snapshot
+ * also identifies a router switch-off — except where the account is vendor-suspended,
+ * marked "Not used in Arc" (which keeps its own tile state), or carrying a lapsed
+ * timed Arc disable that ended by itself.
+ */
+function isRouterAccountSwitchedOff(
+  account: HeaderAccountDisableState | null | undefined,
+  snap: Pick<ProviderUsageSnapshot, "status" | "viaLabel"> | null | undefined = null,
+): boolean {
+  if (account?.suspendedByProvider) return false;
+  if (account?.disabledInRouter === true || account?.routerPaused === true) return true;
+  if (snap?.status !== "disabled") return false;
+  const isRouterAccount = Boolean(account?.via || snap.viaLabel);
+  if (!isRouterAccount) return false;
+  if (isAccountNotUsedInArc(account?.uses)) return false;
+  if (account?.disabled) return false;
+  return true;
+}
+
+function isAccountHiddenFromHeader(
+  account: HeaderAccountDisableState | null | undefined,
+  now: number,
+  snap: Pick<ProviderUsageSnapshot, "status" | "viaLabel"> | null | undefined = null,
+): boolean {
+  if (isDisableStanding(account?.disabled, now)) return true;
+  return isRouterAccountSwitchedOff(account, snap);
+}
+
 /**
  * Build the header status tiles driven by `headerChipMode` (Slice 6C) and live
  * `usage.status` snapshots. No hardcoded provider-ID allowlists:
@@ -388,6 +435,25 @@ export function buildHeaderChips(args: {
   } = args;
   const now = args.now ?? Date.now();
   const profileMap = accounts?.profiles ?? accounts?.byProfile ?? {};
+  const snapByProfile = new Map<string, ProviderUsageSnapshot>();
+  for (const snap of providers) {
+    if (snap.profileId) snapByProfile.set(snap.profileId, snap);
+  }
+
+  const allAccountsHiddenFromHeader = (matchesGroup: (provider: string) => boolean): boolean => {
+    if (allAccountsOperatorDisabled(accounts, matchesGroup, now)) return true;
+    if (!accounts) return false;
+    const source = accounts.profiles ? Object.values(accounts.profiles) : Object.values(accounts.byProfile);
+    const familyEntries = source.filter(
+      (entry) => matchesGroup(entry.provider) && entry.extensionStatus !== "extension_not_installed",
+    );
+    if (familyEntries.length === 0) return false;
+    return familyEntries.every((entry) => {
+      const entryId = "id" in entry ? entry.id : entry.profileId;
+      const snap = entryId ? (snapByProfile.get(entryId) ?? null) : null;
+      return isAccountHiddenFromHeader(entry, now, snap);
+    });
+  };
 
   const tokenUsageFor = (groupKey: string, memberIds: readonly string[]): SessionTokenUsage | null => {
     if (tokenUsageByProvider) {
@@ -402,22 +468,22 @@ export function buildHeaderChips(args: {
   };
 
   // Filter per-key snapshots against the real onboard.status profile list: drop operator-disabled keys,
-  // `extension_not_installed` profiles, and stale snapshots for removed keys.
+  // router-disabled accounts, `extension_not_installed` profiles, and stale snapshots for removed keys.
   const filterVisibleKeySnapshots = (
     snaps: ProviderUsageSnapshot[],
     matchesGroup: (provider: string) => boolean,
   ): ProviderUsageSnapshot[] => {
-    if (!accounts) return snaps;
+    if (!accounts) return snaps.filter((snap) => !isRouterAccountSwitchedOff(null, snap));
     const hasProviderProfiles = Object.values(profileMap).some((entry) => matchesGroup(entry.provider));
     return snaps.filter((snap) => {
       if (isExtensionAbsent(accounts, snap.profileId, snap.provider)) return false;
-      if (!snap.profileId) return true;
+      if (!snap.profileId) return !isRouterAccountSwitchedOff(null, snap);
       const entry = profileMap[snap.profileId];
       if (entry) {
         if (entry.extensionStatus === "extension_not_installed") return false;
-        return !isDisableStanding(entry.disabled, now);
+        return !isAccountHiddenFromHeader(entry, now, snap);
       }
-      return !hasProviderProfiles;
+      return !hasProviderProfiles && !isRouterAccountSwitchedOff(null, snap);
     });
   };
 
@@ -504,7 +570,7 @@ export function buildHeaderChips(args: {
       if (isExtensionAbsent(accounts, undefined, providerId)) continue;
       if (accounts && !accounts.providerIds.some(own)) continue;
       if (providerFamilySwitchedOff(accounts, own)) continue;
-      if (allAccountsOperatorDisabled(accounts, own, now)) continue;
+      if (allAccountsHiddenFromHeader(own)) continue;
       const visible = filterVisibleKeySnapshots(snaps, own);
       if (visible.length === 0) continue;
       emittedProviders.add(providerId);
@@ -521,14 +587,14 @@ export function buildHeaderChips(args: {
       if (isExtensionAbsent(accounts, undefined, providerId)) continue;
       if (!accounts?.providerIds.some(own)) continue;
       if (providerFamilySwitchedOff(accounts, own)) continue;
-      if (allAccountsOperatorDisabled(accounts, own, now)) continue;
+      if (allAccountsHiddenFromHeader(own)) continue;
       cpaProvidersHandled.add(canonicalHeaderGroup(providerId, accounts));
       const family = meta.displayName?.trim() || headerFamilyLabel(providerId, accounts);
       const liveProfiles = Object.entries(profileMap).filter(
-        ([, entry]) =>
+        ([profileId, entry]) =>
           own(entry.provider) &&
           entry.extensionStatus !== "extension_not_installed" &&
-          !isDisableStanding(entry.disabled, now),
+          !isAccountHiddenFromHeader(entry, now, snapByProfile.get(profileId) ?? null),
       );
       if (liveProfiles.length > 1) {
         for (const [profileId] of liveProfiles) {
@@ -595,14 +661,16 @@ export function buildHeaderChips(args: {
     const matchesGroup = (provider: string) =>
       canonicalHeaderGroup(provider, accounts) === groupKey || memberIds.includes(provider.toLowerCase());
     if (providerFamilySwitchedOff(accounts, matchesGroup)) return [];
-    if (allAccountsOperatorDisabled(accounts, matchesGroup, now)) return [];
+    if (allAccountsHiddenFromHeader(matchesGroup)) return [];
 
     if (!accounts) {
+      const visibleGroupSnaps = groupSnaps.filter((snap) => !isRouterAccountSwitchedOff(null, snap));
+      if (visibleGroupSnaps.length === 0) return [];
       // Single-card key snapshot (no profileId, e.g. Kimi Code/Kimi API without accounts loaded yet).
-      if (groupSnaps.every((s) => !s.profileId)) {
-        return makeKeyChips(family, groupSnaps, "usage");
+      if (visibleGroupSnaps.every((s) => !s.profileId)) {
+        return makeKeyChips(family, visibleGroupSnaps, "usage");
       }
-      return groupSnaps.map((snap) => makeAccountChip(family, snap, null, snap.profileId));
+      return visibleGroupSnaps.map((snap) => makeAccountChip(family, snap, null, snap.profileId));
     }
 
     const familyAccounts = Object.entries(accounts.byProfile).filter(
@@ -614,10 +682,14 @@ export function buildHeaderChips(args: {
           Boolean(account.via)),
     );
     const liveAccounts = familyAccounts.filter(
-      ([, account]) => !isDisableStanding(account.disabled, now),
+      ([profileId, account]) => !isAccountHiddenFromHeader(account, now, snapByProfile.get(profileId) ?? null),
     );
     const configured = accounts.providerIds.some(matchesGroup);
-    const visibleSnaps = groupSnaps.filter((snap) => !isExtensionAbsent(accounts, snap.profileId, snap.provider));
+    const visibleSnaps = groupSnaps.filter((snap) => {
+      if (isExtensionAbsent(accounts, snap.profileId, snap.provider)) return false;
+      const entry = snap.profileId ? (profileMap[snap.profileId] ?? accounts.byProfile[snap.profileId]) : null;
+      return !isAccountHiddenFromHeader(entry, now, snap);
+    });
 
     // Profile-backed accounts (OAuth / subscription / via / per-profile usage snapshots).
     if (liveAccounts.length > 0 || familyAccounts.length > 0) {
@@ -641,7 +713,7 @@ export function buildHeaderChips(args: {
             if (profileEntry) {
               if (
                 profileEntry.extensionStatus === "extension_not_installed" ||
-                isDisableStanding(profileEntry.disabled, now)
+                isAccountHiddenFromHeader(profileEntry, now, snap)
               ) {
                 continue;
               }
@@ -701,7 +773,7 @@ export function buildHeaderChips(args: {
     const matchesGroup = (provider: string) =>
       canonicalHeaderGroup(provider, accounts) === groupKey || memberIds.includes(provider.toLowerCase());
     if (providerFamilySwitchedOff(accounts, matchesGroup)) return [];
-    if (allAccountsOperatorDisabled(accounts, matchesGroup, now)) return [];
+    if (allAccountsHiddenFromHeader(matchesGroup)) return [];
 
     // If a token-count provider (e.g. xAI with a Grok sign-in) has a live usage reading (`lastSuccessAt`),
     // upgrade to per-account meter tiles; if all metered accounts are off, fall back to the token tile.
@@ -716,10 +788,10 @@ export function buildHeaderChips(args: {
     const configured = (accounts?.providerIds ?? []).some(matchesGroup);
     if (!configured) return [];
     const liveOwn = Object.entries(accounts?.byProfile ?? {}).filter(
-      ([, account]) =>
+      ([profileId, account]) =>
         matchesGroup(account.provider) &&
         account.extensionStatus !== "extension_not_installed" &&
-        !isDisableStanding(account.disabled, now),
+        !isAccountHiddenFromHeader(account, now, snapByProfile.get(profileId) ?? null),
     );
     const [profileId, account] = liveOwn.length === 1 ? liveOwn[0] : [undefined, null];
     return [
@@ -832,7 +904,7 @@ export function buildHeaderChips(args: {
         return lower === id || (accountProviderId !== undefined && lower === accountProviderId);
       };
       if (providerFamilySwitchedOff(accounts, own)) return false;
-      if (accountEntry && isDisableStanding(accountEntry.disabled, now)) return false;
+      if (isAccountHiddenFromHeader(accountEntry, now, snap)) return false;
       if (!signInMatchesProject(snap.signIn)) return false;
       return true;
     })
@@ -879,6 +951,37 @@ export function headerChipProviderId(chip: HeaderChip): string | undefined {
   if (direct) return direct.toLowerCase();
   const familyKey = typeof chip.family === "string" ? chip.family.trim().toLowerCase() : "";
   return familyKey ? FALLBACK_FAMILY_TO_PROVIDER[familyKey] : undefined;
+}
+
+/**
+ * Legacy mute keys for tiles whose `chip.key` comes from the shown provider
+ * name (`family`): maps the tile's raw provider id (or `<id>:<id>` for a
+ * profile-less account chip) to its current `chip.key`, skipping any key that
+ * is itself an active tile's key. Used to carry over saved alert mutes when a
+ * provider gains a display name.
+ */
+export function legacyHeaderChipMuteKeys(chips: readonly HeaderChip[]): Record<string, string> {
+  const activeKeys = new Set(chips.map((chip) => chip.key));
+  const aliases: Record<string, string> = {};
+  for (const chip of chips) {
+    const providerId = headerChipProviderId(chip);
+    const rawProvider = chip.provider?.provider ?? chip.account?.provider ?? chip.providerId;
+    const candidates = new Set<string>();
+    if (providerId) candidates.add(providerId);
+    if (rawProvider?.trim()) candidates.add(rawProvider.trim());
+    for (const id of candidates) {
+      if (chip.key === chip.family && id !== chip.key && !activeKeys.has(id)) {
+        aliases[id] = chip.key;
+      } else if (
+        chip.key === `${chip.family}:${id}` &&
+        chip.family !== id &&
+        !activeKeys.has(`${id}:${id}`)
+      ) {
+        aliases[`${id}:${id}`] = chip.key;
+      }
+    }
+  }
+  return aliases;
 }
 
 /**

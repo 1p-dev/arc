@@ -10,6 +10,7 @@ import { HARNESS_SETTINGS_SECTIONS, settingsSubTabFromPath, settingsSubTabPath }
 import {
   type AgentHarness,
   harnessOfAgent,
+  isRosterAgent,
   newChatSessionKey,
   readAgentHarness,
   rememberHarnessAgents,
@@ -111,8 +112,12 @@ describe("a harness agent's chats", () => {
   it("run on the harness the roster names, and speak as the agent", () => {
     rememberHarnessAgents([{ id: "robin", harness: CLAUDE_HARNESS }, { id: "scout" }]);
     expect(harnessOfAgent("Robin")).toBe("claude");
+    expect(isRosterAgent("Scout")).toBe(true);
+    expect(isRosterAgent("kimi")).toBe(false);
     expect(acpHarnessIdFromSessionKey("agent:robin:acp:4f1c")).toBe("claude");
     expect(acpHarnessAgentLike("agent:robin:acp:4f1c")).toBeUndefined();
+    // An ordinary agent's :acp: chat speaks as that agent too, never as a raw-id harness badge.
+    expect(acpHarnessAgentLike("agent:scout:acp:4f1c")).toBeUndefined();
     // A chat from before harness agents is keyed by the harness itself, as before.
     expect(acpHarnessIdFromSessionKey("agent:kimi:acp:4f1c")).toBe("kimi");
     expect(acpHarnessAgentLike("agent:kimi:acp:4f1c")).toEqual({ id: "kimi", name: "Kimi Code" });

@@ -381,7 +381,7 @@ export function FoldUsageSummary({
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {metrics.map((metric) => (
-          <div key={metric.label} className="rounded-lg border border-border bg-card px-3 py-2.5">
+          <div key={metric.label}>
             <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
               {metric.label}
             </div>

@@ -22,6 +22,7 @@ const CPA_CLAUDE_LIST = [
   "claude-opus-4-7",
   "claude-opus-4-8",
   "claude-opus-5-5",
+  "claude-opus-5-6",
   "claude-sonnet-4",
   "claude-sonnet-4-5",
   "claude-sonnet-4-6",
@@ -121,7 +122,7 @@ describe("isRetiredCatalogueModel", () => {
     expect(isRetiredCatalogueModel("github-copilot", "gpt-6-astra-20260923")).toBe(false);
     expect(isCataloguedRouterModel("openai-codex", "gpt-6-astra-2026-09-23")).toBe(true);
     expect(isCataloguedRouterModel("github-copilot", "gpt-6-astra-20260923")).toBe(true);
-    expect(isCataloguedRouterModel("anthropic", "claude-opus-5-5-20261101")).toBe(true);
+    expect(isCataloguedRouterModel("anthropic", "claude-opus-5-6-20261221")).toBe(true);
   });
 
   it("keeps current rows, manual-only ones included, and ids the catalogue has never heard of", () => {
@@ -129,8 +130,8 @@ describe("isRetiredCatalogueModel", () => {
     expect(isRetiredCatalogueModel("openai", "gpt-6.3-astra")).toBe(false);
     expect(isRetiredCatalogueModel("openai-codex", "gpt-6.3-astra")).toBe(false);
     expect(isRetiredCatalogueModel("cliproxy", "gpt-6.3-astra")).toBe(false);
-    expect(isRetiredCatalogueModel("anthropic", "claude-opus-5-5")).toBe(false);
-    expect(isRetiredCatalogueModel("google-antigravity", "claude-opus-5-5-high")).toBe(false);
+    expect(isRetiredCatalogueModel("anthropic", "claude-opus-5-6")).toBe(false);
+    expect(isRetiredCatalogueModel("google-antigravity", "claude-opus-5-6-high")).toBe(false);
     expect(isRetiredCatalogueModel("anthropic", "claude-router-only-preview")).toBe(false);
     expect(isRetiredCatalogueModel("cliproxy", "some-new-upstream-model")).toBe(false);
     expect(isRetiredCatalogueModel("", "claude-opus-4-7")).toBe(false);
@@ -161,7 +162,7 @@ describe("router account model rows", () => {
     });
     expect(rows.map((row) => row.definition.id)).toEqual(CPA_CLAUDE_LIST);
     const byId = new Map(rows.map((row) => [row.definition.id, row]));
-    expect(byId.get("claude-opus-5-5")?.canonicalRef).toBe("anthropic/claude-opus-5-5");
+    expect(byId.get("claude-opus-5-6")?.canonicalRef).toBe("anthropic/claude-opus-5-6");
     // Opus 4.6 is superseded since catalogue revision 236: still registered, no longer a manual-only row.
     expect(byId.get("claude-opus-4-6")?.manualOnly).toBeUndefined();
     expect(byId.get("claude-router-only-preview")?.canonicalRef).toBeUndefined();

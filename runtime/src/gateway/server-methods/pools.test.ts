@@ -3,6 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
+import { closeProvidersStore, setProviderEnabled, upsertProvider } from "../../agents/providers/store.js";
+import {
+  registerVirtualAccountAdapter,
+  unregisterVirtualAccountAdapter,
+} from "../../agents/providers/virtual-account-adapter.js";
 import { describePoolPayer } from "../../agents/routing/active-pool.js";
 import { setRouteEventSink } from "../../agents/routing/events.js";
 import { applyPoolAssignRequest } from "../../agents/routing/pool-assign-request.js";
@@ -109,6 +114,7 @@ describe("pools.* RPC handlers", () => {
     prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
     stateDir = mkdtempSync(join(tmpdir(), "p3-1-pools-rpc-"));
     process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    closeProvidersStore();
     closeRoutingStore();
     closePlayerOneDb();
     setPlayerOneDbPathForTests(join(stateDir, "1p.db"));
@@ -117,6 +123,7 @@ describe("pools.* RPC handlers", () => {
   afterEach(() => {
     setRouteEventSink(null);
     setProviderExtensionInstalledResolver(undefined);
+    closeProvidersStore();
     closeRoutingStore();
     closePlayerOneDb();
     setPlayerOneDbPathForTests(null);
@@ -170,6 +177,67 @@ describe("pools.* RPC handlers", () => {
     const remounted = await invoke("pools.list");
     const remountedPools = remounted.payload?.pools as Array<{ readyCount: number }> | undefined;
     expect(remountedPools?.[0]?.readyCount).toBe(1);
+  });
+
+  it("leaves accounts of a switched-off provider or router out of readyCount while keeping accountCount", async () => {
+    const prevProfiles = mockAuthStore.current.profiles;
+    mockAuthStore.current.profiles = {
+      ...prevProfiles,
+      "openai-codex:via:cliproxy:a1": {
+        type: "api_key" as const,
+        provider: "openai-codex",
+        key: "inert-router-key",
+        accountKind: "subscription" as const,
+        display: { status: "active" as const },
+        via: {
+          adapter: "cliproxy",
+          connectionProfileId: "cliproxy:default",
+          prefix: "a1",
+          ref: "ref-a1",
+          label: "CLIProxyAPI",
+        },
+      },
+      "cliproxy:default": {
+        type: "api_key" as const,
+        provider: "cliproxy",
+        key: "inert-conn-key",
+      },
+    } as unknown as typeof prevProfiles;
+    setProviderExtensionInstalledResolver(() => true);
+    registerVirtualAccountAdapter({ id: "cliproxy", label: "CLIProxyAPI" } as never);
+    try {
+      const rowsOf = (res: Awaited<ReturnType<typeof invoke>>) =>
+        (res.payload?.pools ?? []) as Array<{ id: string; accountCount: number; readyCount: number }>;
+
+      const created = await invoke("pools.create", {
+        name: "Codex Pool",
+        accountOrder: ["anthropic:sub", "openai-codex:via:cliproxy:a1"],
+      });
+      expect(created.ok).toBe(true);
+      expect((created.payload?.pool as { readyCount?: number } | undefined)?.readyCount).toBe(2);
+
+      // Switching off anthropic drops only anthropic:sub from readyCount.
+      upsertProvider({ id: "anthropic", type: "anthropic", enabled: false, discovery: false }, "operator");
+      const anthropicOff = await invoke("pools.list");
+      const poolAfterAnthropicOff = rowsOf(anthropicOff).find((p) => p.id === "codex-pool");
+      expect(poolAfterAnthropicOff).toMatchObject({ accountCount: 2, readyCount: 1 });
+
+      // Switching off the router drops the virtual account behind it too.
+      upsertProvider({ id: "cliproxy", type: "cliproxy", enabled: false, discovery: false }, "operator");
+      const routerOff = await invoke("pools.list");
+      const poolAfterRouterOff = rowsOf(routerOff).find((p) => p.id === "codex-pool");
+      expect(poolAfterRouterOff).toMatchObject({ accountCount: 2, readyCount: 0 });
+
+      // Switching both back on restores readyCount to 2.
+      setProviderEnabled("anthropic", true, "operator");
+      setProviderEnabled("cliproxy", true, "operator");
+      const backOn = await invoke("pools.list");
+      const poolBackOn = rowsOf(backOn).find((p) => p.id === "codex-pool");
+      expect(poolBackOn).toMatchObject({ accountCount: 2, readyCount: 2 });
+    } finally {
+      unregisterVirtualAccountAdapter("cliproxy");
+      mockAuthStore.current.profiles = prevProfiles;
+    }
   });
 
   it("auto-generates Pool #2, Pool #3 names when blank/omitted and persists strategy + disabledKinds", async () => {

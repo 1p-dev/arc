@@ -13,16 +13,16 @@
 import { harnessWaitOf } from "../../acp/harness-wait.js";
 import { listAgentHarnesses } from "../../agents/agent-harness/store.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
-import { ensureAuthProfileStore, readStoredAccounts } from "../../agents/auth-profiles.js";
+import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { accountUsableInArc } from "../../agents/auth-profiles/account-use-refusal.js";
+import { accountPlanLabel } from "../../agents/auth-profiles/accounts.js";
+import { billingPhraseOfStoredProfile } from "../../agents/auth-profiles/routability.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
-import {
-  formatVirtualAccountPlanLabel,
-  isVirtualAccountCredential,
-} from "../../agents/auth-profiles/virtual-account-fields.js";
+import { isProfileInCooldown, resolveProfileUnusableUntil } from "../../agents/auth-profiles/usage.js";
+import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { harnessRoutingScope } from "../../agents/harness-scope.js";
 import { listHarnessSidekickComputers } from "../../agents/harnesses/machine-sign-in-usage.js";
+import { readOperatorDisabledProviderIds } from "../../agents/model-selection.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { findHarnessRule } from "../../agents/routing/harness-rule.js";
 import { listRefModels } from "../../agents/routing/list-ref.js";
@@ -30,7 +30,13 @@ import { DEFAULT_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
 import { decodeCursor, encodeCursor } from "../../backup/paging.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
-import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../../canon/availability.js";
+import {
+  hasTerminalOAuthRefreshEvidence,
+  isOperatorDisableActive,
+  isProviderSwitchedOff,
+  isUsageCooldownActive,
+} from "../../canon/availability.js";
+import { type BillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
 import { harnessDefinitionOf, ownSignInProviderOf, type HarnessTransportMode } from "../../canon/harnesses/index.js";
 import {
   GOOGLE_ANTIGRAVITY_PROVIDER,
@@ -48,7 +54,8 @@ import { listMachines } from "../../machines/store.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { harnessAccountsOf } from "../../sessions/session-account.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
-import { listedAccountsFromPool } from "./effective-pool.js";
+import { switchedOffRouterOf } from "../protocol-proxy-provider-off.js";
+import { accountConsentedForHarnessPool, listedAccountsFromPool } from "./effective-pool.js";
 import {
   readHarnessPoolList,
   readHarnessPoolRecord,
@@ -152,9 +159,17 @@ export type HarnessPoolSessionsRequest = {
 export type HarnessReadyAccountPreview = {
   profileId: string;
   provider: string;
+  /** Whether the account's provider is one of this harness's own (`providers` / `servedByProvider`). */
+  served?: boolean;
   label?: string;
   planLabel?: string;
-  state: "ready" | "cooling" | "parked" | "signed-out" | "only-when-picked";
+  phrase?: BillingPhrase;
+  canBill?: boolean;
+  state: "ready" | "cooling" | "parked" | "signed-out" | "needs-ok" | "only-when-picked" | "provider-switched-off";
+  restingUntil?: number;
+  reason?: string;
+  /** The switched-off provider (the account's own, or the router it is reached through) when `state` is `provider-switched-off`. */
+  switchedOffProvider?: string;
   via?: string;
   viaLabel?: string;
   viaRef?: string;
@@ -187,8 +202,10 @@ export type HarnessPoolView = {
   poolName?: string;
   /** Mode 1 (`endpoint-routed`): bound routing profile ID (falls back to built-in profile). */
   routingProfile?: string;
-  /** Mode 1 (`endpoint-routed`): the bound Account Pool's ready accounts, and those used only when picked, as such. */
+  /** Mode 1 (`endpoint-routed`): the bound Account Pool's accounts (ready, resting, kept, switched off). */
   readyAccounts?: HarnessReadyAccountPreview[];
+  /** Mode 1 (`endpoint-routed`): true when the bound pool holds any account of this harness's own providers (cooling included). */
+  poolHasOwnAccounts?: boolean;
   /** Mode 2 (`machine-signed-in`): paired Sidekick machines with sign-in/quota/session freshness. */
   machines?: HarnessMachineSummary[];
   /** Mode 2 (`machine-signed-in`): explicit default Sidekick machine `nodeId` for new sessions. */
@@ -261,6 +278,8 @@ export type HarnessPoolViewDeps = {
   agentMachineOf?: (sessionKey: string) => { name: string; nodeId?: string } | undefined;
   /** The homes of their own that this harness's agents use on their computers (`agent_harness.sign_in_home`). */
   homesInUse?: (harness: string) => MachineSignInTarget[];
+  /** Operator-switched-off provider ids; defaults to `readOperatorDisabledProviderIds()`. */
+  disabledProviders?: () => ReadonlySet<string>;
 };
 
 /** The homes of their own this harness's agents use, by the computer each agent's row names. */
@@ -639,8 +658,11 @@ export async function readHarnessPoolView(
     };
   } else {
     const readyAccounts: HarnessReadyAccountPreview[] = [];
+    let poolHasOwnAccounts = false;
     if (bound && store) {
-      const storedAccounts = readStoredAccounts(store);
+      const switchedOff = readOr("disabled-providers", harness, new Set<string>(), () =>
+        deps.disabledProviders ? deps.disabledProviders() : readOperatorDisabledProviderIds(),
+      );
       const usagePlanByProfile = new Map<string, { plan: string; viaRef: string }>();
       for (const snap of peekProviderUsageSnapshots(deps.now)) {
         if (snap.profileId && snap.plan && snap.viaRef && !snap.stale && !snap.error) {
@@ -653,48 +675,73 @@ export async function readHarnessPoolView(
           continue;
         }
         const provider = normalizeProviderId(cred.provider);
+        const rowServed = servedByProvider(cred.provider);
+        if (rowServed) {
+          poolHasOwnAccounts = true;
+        }
         const label = authProfileDisplayName(cred);
         const isVirtual = isVirtualAccountCredential(cred);
-        const rawStoredAccount = storedAccounts[profileId];
-        const storedViaRef =
-          typeof rawStoredAccount?.details?.viaRef === "string" ? rawStoredAccount.details.viaRef.trim() : undefined;
-        const validStoredAccount = isVirtual
-          ? storedViaRef === cred.via.ref
-            ? rawStoredAccount
-            : undefined
-          : rawStoredAccount;
         const observedUsage = isVirtual ? usagePlanByProfile.get(profileId) : undefined;
         const matchedUsagePlan =
-          isVirtual && cred.accountKind !== "api" && observedUsage && observedUsage.viaRef === cred.via.ref
-            ? observedUsage.plan
-            : undefined;
-        const planLabel = isVirtual
-          ? cred.accountKind === "api"
-            ? undefined
-            : formatVirtualAccountPlanLabel(
-                provider,
-                cred.display?.plan ?? validStoredAccount?.planLabel ?? validStoredAccount?.plan ?? matchedUsagePlan,
-              )
-          : validStoredAccount?.planLabel;
+          isVirtual && observedUsage && observedUsage.viaRef === cred.via.ref ? observedUsage.plan : undefined;
+        const planLabel = accountPlanLabel(store, profileId, matchedUsagePlan);
+        const phrase = billingPhraseOfStoredProfile(store, profileId);
+        const canBill = phraseCanBill(phrase);
+        const stats = store.usageStats?.[profileId];
         const parked = isOperatorDisableActive(store.operatorDisabled?.[profileId], deps.now);
-        const dead = hasTerminalOAuthRefreshEvidence(store.usageStats?.[profileId]?.oauthRefreshFailure);
+        const dead = hasTerminalOAuthRefreshEvidence(stats?.oauthRefreshFailure);
         const cooling = isProfileInCooldown(store, profileId, deps.now);
+        const unusableUntil = stats && cooling ? resolveProfileUnusableUntil(stats) : null;
+        const restingUntil = unusableUntil && unusableUntil > deps.now ? unusableUntil : undefined;
+        const reason =
+          restingUntil && stats?.usageCooldownReason && isUsageCooldownActive(stats, deps.now)
+            ? stats.usageCooldownReason
+            : undefined;
         const notServing = isVirtual && cred.display?.status === "not_serving";
-        const state: HarnessReadyAccountPreview["state"] = parked
+        const offRouter = switchedOffRouterOf(store, profileId, switchedOff);
+        const switchedOffProvider = isProviderSwitchedOff(cred.provider, switchedOff, normalizeProviderIdForAuth)
+          ? provider
+          : offRouter
+            ? normalizeProviderId(offRouter)
+            : undefined;
+        const baseState: "ready" | "cooling" | "parked" | "signed-out" = parked
           ? "parked"
           : dead || notServing
             ? "signed-out"
             : cooling
               ? "cooling"
               : "ready";
-        const kept = (state === "ready" || state === "cooling") && keptForPick(store, profileId);
-        if (state === "ready" || kept) {
+        // Provider switch refuses every request on that provider or router (`protocol-proxy-provider-off.ts`).
+        const providerOff = (baseState === "ready" || baseState === "cooling") && switchedOffProvider !== undefined;
+        const kept =
+          !providerOff && (baseState === "ready" || baseState === "cooling") && keptForPick(store, profileId);
+        const needsOk =
+          !providerOff &&
+          !kept &&
+          (baseState === "ready" || baseState === "cooling") &&
+          !accountConsentedForHarnessPool({ store, profileId, record });
+        if (baseState === "ready" || baseState === "cooling" || providerOff || kept) {
+          const previewState: HarnessReadyAccountPreview["state"] = providerOff
+            ? "provider-switched-off"
+            : kept
+              ? "only-when-picked"
+              : needsOk
+                ? "needs-ok"
+                : baseState === "cooling"
+                  ? "cooling"
+                  : "ready";
           readyAccounts.push({
             profileId,
             provider,
+            served: rowServed,
             ...(label ? { label } : {}),
             ...(planLabel ? { planLabel } : {}),
-            state: kept ? "only-when-picked" : state,
+            phrase,
+            canBill,
+            state: previewState,
+            ...(previewState === "cooling" && restingUntil ? { restingUntil } : {}),
+            ...(previewState === "cooling" && reason ? { reason } : {}),
+            ...(providerOff && switchedOffProvider ? { switchedOffProvider } : {}),
             ...(isVirtual ? { via: cred.via.adapter, viaLabel: cred.via.label, viaRef: cred.via.ref } : {}),
           });
         }
@@ -715,6 +762,7 @@ export async function readHarnessPoolView(
           : { poolId: "default", poolName: "Default Pool" }),
       ...(routingProfile ? { routingProfile } : {}),
       readyAccounts,
+      ...(poolHasOwnAccounts ? { poolHasOwnAccounts: true as const } : {}),
     };
   }
 

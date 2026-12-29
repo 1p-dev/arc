@@ -3,19 +3,20 @@
 // Jobs, Workspaces and agents: the appliers that write database rows and a
 // file tree together.
 
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { settleNewAgentRecord } from "../agents/agent-record/settle.js";
 import { agentProfilePath, readAgentProfile } from "../agents/agent-registry.js";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
-import { isSamePath } from "../canon/paths.js";
+import { removeWorkspaceBootstrapFile } from "../agents/workspace-bootstrap-file.js";
+import { isSamePath, playerOneWorkspaceStatePath } from "../canon/paths.js";
 import { agentFilesMode, hasAgentDeletionTombstone, readAgentEntryFile } from "../config/agent-files.js";
 import { SKIP_WRITE, mutateConfigFile } from "../config/mutate.js";
 import { withoutRetiredAgentEntryKeys } from "../config/retired-memory-search-keys.js";
 import { resolvePathViaExistingAncestorSync } from "../infra/boundary-path.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
-import { normalizeAgentId } from "../routing/session-key.js";
+import { DEFAULT_AGENT_ID, normalizeAgentId } from "../routing/session-key.js";
 import { applyAgentCardFromPack } from "./agent-card-pack.js";
 import { captureAgentFiles } from "./agent-files-undo.js";
 import { agentFolderHere, agentHereCheck, readPlayerOneConfig } from "./agent-here.js";
@@ -39,7 +40,7 @@ import { ownWorkspaceHere } from "./own-workspace.js";
 import { isAgentDefinitionFile } from "./pack-entities.js";
 import { restoreRedacted } from "./redact.js";
 import { heldWorkspacePluginDir, holdWorkspacePlugins } from "./restore-hold.js";
-import { resolveRestoreRoots, resolveUnderRoot } from "./restore-roots.js";
+import { assertNoSymlinkBelow, resolveRestoreRoots, resolveUnderRoot } from "./restore-roots.js";
 import { quotedRowColumns, tableColumnNames } from "./row-columns.js";
 
 // ---------------------------------------------------------------------------
@@ -241,6 +242,61 @@ function folderBehindLinks(ctx: ApplyContext, folder: string): string {
   return ctx.folder ? resolvePathViaExistingAncestorSync(folder) : folder;
 }
 
+/**
+ * Read-only check for whether a workspace's `.1p/workspace-state.json` records
+ * completed first-run setup (`setupCompletedAt`, or legacy
+ * `onboardingCompletedAt`). Never writes or follows symlinks; fails closed.
+ */
+function workspaceStateMarksSetupComplete(workspaceDir: string): boolean {
+  const statePath = playerOneWorkspaceStatePath(workspaceDir);
+  try {
+    assertNoSymlinkBelow(workspaceDir, statePath);
+    if (!lstatSync(statePath).isFile()) {
+      return false;
+    }
+    const parsed = JSON.parse(readFileSync(statePath, "utf-8")) as {
+      setupCompletedAt?: unknown;
+      onboardingCompletedAt?: unknown;
+    };
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return false;
+    }
+    const completedAt =
+      typeof parsed.setupCompletedAt === "string"
+        ? parsed.setupCompletedAt
+        : typeof parsed.onboardingCompletedAt === "string"
+          ? parsed.onboardingCompletedAt
+          : "";
+    return completedAt.trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * On a full restore, a fresh target's `main` folder starts with a seeded
+ * `BOOTSTRAP.md`. `mergeDirWithUndo` keeps target files the archive does not
+ * contain, so `BOOTSTRAP.md` survives unless removed explicitly. Remove it
+ * through the same helper `onboarding_complete` uses, only when the restored
+ * state marks setup complete, and record its undo step on `ctx.fsUndo`.
+ */
+async function removeMainBootstrapIfRestoredSetupComplete(
+  ctx: ApplyContext,
+  workspaceDir: string,
+  stagedFilesDir: string,
+): Promise<void> {
+  if (!ctx.hold) {
+    return;
+  }
+  if (!workspaceStateMarksSetupComplete(stagedFilesDir) || !workspaceStateMarksSetupComplete(workspaceDir)) {
+    return;
+  }
+  const removed = await removeWorkspaceBootstrapFile(workspaceDir);
+  if (removed.undo) {
+    ctx.fsUndo?.push(removed.undo);
+  }
+}
+
 export const workspaceApplier: EntityApplier = {
   type: "workspace",
   exists(id) {
@@ -300,7 +356,11 @@ export const workspaceApplier: EntityApplier = {
       const outside = outsideFolders([...(ctx.leaves ?? []), ...(agentStays ? ["skills"] : [])]);
       const takesFile = (relPath: string) =>
         !(agentStays && isAgentDefinitionFile(relPath)) && (outside?.(relPath) ?? true);
-      mergeDirWithUndo(ctx, folderBehindLinks(ctx, localPath), filesDir, takesFile);
+      const targetDir = folderBehindLinks(ctx, localPath);
+      mergeDirWithUndo(ctx, targetDir, filesDir, takesFile);
+      if (meta.agentId === DEFAULT_AGENT_ID && !agentStays && !ctx.ownerless) {
+        await removeMainBootstrapIfRestoredSetupComplete(ctx, targetDir, filesDir);
+      }
     } else if (localPath) {
       ensureEmptyDirWithUndo(ctx, localPath);
     }
@@ -355,7 +415,7 @@ function workspaceRowHere(id: string): WorkspaceRowHere | undefined {
  * it is where the plan put the backup's Workspace.
  */
 function agentWorkspaceTarget(ctx: ApplyContext, sourceId: string, agentId: string, isHere: boolean): string {
-  if (!ctx.entityIdMap) {
+  if (ctx.unplanned || !ctx.entityIdMap) {
     // The oldest format has no plan: its Workspace item follows under this same id.
     return sourceId;
   }
@@ -588,12 +648,11 @@ export const agentApplier: EntityApplier = {
       (taken.skills?.(relPath) ?? true) && (outside?.(`skills/${relPath}`) ?? true);
     if (workspacePath) {
       if (existsSync(workspaceSrc)) {
-        mergeDirWithUndo(
-          ctx,
-          folderBehindLinks(ctx, workspacePath),
-          workspaceSrc,
-          taken.files || outside ? takesFile : undefined,
-        );
+        const targetDir = folderBehindLinks(ctx, workspacePath);
+        mergeDirWithUndo(ctx, targetDir, workspaceSrc, taken.files || outside ? takesFile : undefined);
+        if (targetId === DEFAULT_AGENT_ID) {
+          await removeMainBootstrapIfRestoredSetupComplete(ctx, targetDir, workspaceSrc);
+        }
       } else {
         ensureEmptyDirWithUndo(ctx, workspacePath);
       }

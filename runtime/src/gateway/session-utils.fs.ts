@@ -13,6 +13,7 @@ import {
 } from "../config/sessions.js";
 import { jsonUtf8Bytes } from "../infra/json-utf8-bytes.js";
 import { redactRunNoticeMessage } from "../run-notice/redact.js";
+import { titleTextFromMessage } from "../sessions/chat-attachment-manifest-codec.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
 import { hasInterSessionUserProvenance, normalizeInputProvenance } from "../sessions/input-provenance.js";
 import { isAssistantMessageHidden } from "../sessions/message-display.js";
@@ -1059,7 +1060,7 @@ export function readSessionTitleFieldsFromTranscript(
 
 function extractTextFromContent(content: TranscriptMessage["content"]): string | null {
   if (typeof content === "string") {
-    const normalized = stripInlineDirectiveTagsForDisplay(content).text.trim();
+    const normalized = titleTextFromMessage(stripInlineDirectiveTagsForDisplay(content).text);
     return normalized || null;
   }
   if (!Array.isArray(content)) {
@@ -1070,7 +1071,7 @@ function extractTextFromContent(content: TranscriptMessage["content"]): string |
       continue;
     }
     if (part.type === "text" || part.type === "output_text" || part.type === "input_text") {
-      const normalized = stripInlineDirectiveTagsForDisplay(part.text).text.trim();
+      const normalized = titleTextFromMessage(stripInlineDirectiveTagsForDisplay(part.text).text);
       if (normalized) {
         return normalized;
       }

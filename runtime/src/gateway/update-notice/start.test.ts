@@ -38,11 +38,14 @@ import {
   migratePlayerOneDb,
   PLAYER_ONE_DB_SCHEMA_VERSION,
   RELEASE_UPDATE_NOTICE_META_KEY,
+  RIBBON_UPDATE_NOTICE_META_KEY,
 } from "../../player-one-db/schema.js";
 import {
   buildUpdateNoticeEntry,
   postUpdateNoticeOnce,
   raiseUpdateNoticeEntry,
+  RIBBON_UPDATE_NOTICE_DEDUPE_KEY,
+  RIBBON_UPDATE_NOTICE_ENTRY,
   startUpdateNotice,
   UPDATE_NOTICE_DEDUPE_KEY,
 } from "./start.js";
@@ -351,5 +354,293 @@ describe("owner Inbox update notice", () => {
     await new Promise((resolve) => setTimeout(resolve, 80));
     expect(raise).not.toHaveBeenCalled();
     expect(readMeta(RELEASE_UPDATE_NOTICE_META_KEY)).toBeUndefined();
+  });
+
+  function seedInstallMissingKeys(keys: readonly string[]): void {
+    const db = getPlayerOneDb();
+    for (const key of keys) {
+      db.prepare("DELETE FROM player_one_meta WHERE key = ?").run(key);
+    }
+    closePlayerOneDb();
+    // Re-open under this build: previousSchemaVersion > 0, so deleted markers stay absent.
+    getPlayerOneDb();
+  }
+
+  const EXPECTED_RIBBON_TEXT = [
+    "Chats, Inbox, Dashboard and Manage are now a bar of icons on the left, with your chats beside it. Your pinned chats and folders are still there.",
+    "",
+    "Pages you had in the menu aren't on the bar yet. Press + to add them, or a project, a chat or an agent.",
+    "",
+    "Prefer one column? Turn on Compact Sidebar under [Admin > User](/admin/user).",
+  ].join("\n");
+
+  it("posts the ribbon notice once on an existing install that already has the release notice mark", async () => {
+    const ownerCardId = seedOperatorWithPhoneAndTelegram();
+    seedInstallMissingKeys([RIBBON_UPDATE_NOTICE_META_KEY]);
+    expect(readMeta(RELEASE_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(readMeta(RIBBON_UPDATE_NOTICE_META_KEY)).toBeUndefined();
+    browserConnected = true;
+
+    expect(await postUpdateNoticeOnce({ version: "4.1.3", raise: raiseUpdateNoticeEntry })).toBe(true);
+    expect(readMeta(RIBBON_UPDATE_NOTICE_META_KEY)).toBeDefined();
+
+    expect(phoneNotified).toEqual([]);
+    expect(telegramSends).toEqual([]);
+    expect(webUiAlerts).toHaveLength(1);
+
+    const mine = queryInboxView({ view: "waiting", recipient: "mine" });
+    expect(mine.requests).toHaveLength(1);
+    const entry = mine.requests[0];
+    expect(entry).toMatchObject({
+      question: "Arc has a new look",
+      expectReply: false,
+      unread: true,
+      status: "pending",
+      inboxKind: "notice",
+      recipientContactId: ownerCardId,
+      source: { kind: "system", id: "arc-update", label: "Arc", installationWide: true },
+    });
+    expect(entry?.context).toBe(EXPECTED_RIBBON_TEXT);
+    expect(entry?.tags).toContain("recipient:operator");
+    expect(entry?.tags).toContain("kind:notice");
+    expect(entry?.tags).toContain("scope:installation");
+    expect(entry?.tags).not.toContain("recipient:other");
+    expect(entry?.tags).not.toContain("channel:push");
+
+    expect(queryInboxView({ view: "waiting", recipient: "mine", projectId: "project-1" }).requests).toHaveLength(1);
+    expect(queryInboxView({ view: "waiting", recipient: "others" }).requests).toHaveLength(0);
+    expect(
+      queryInboxView({ view: "waiting", recipient: "mine", projectId: "pretend-1", includePretend: true }).requests,
+    ).toHaveLength(0);
+
+    // Second start posts nothing, including after restart and after dismissal.
+    closePlayerOneDb();
+    expect(await postUpdateNoticeOnce({ version: "4.1.3", raise: raiseUpdateNoticeEntry })).toBe(false);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(1);
+
+    if (!entry) {
+      throw new Error("expected ribbon notice entry");
+    }
+    markOperatorNoticesRead([entry.id]);
+    await cancelOperatorRequest({
+      requestId: entry.id,
+      reason: "cancelled_by_operator",
+      notifyReplyTarget: false,
+    });
+    closePlayerOneDb();
+    expect(await postUpdateNoticeOnce({ version: "4.1.3", raise: raiseUpdateNoticeEntry })).toBe(false);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(0);
+    expect(queryInboxView({ view: "history", recipient: "mine" }).requests).toHaveLength(1);
+  });
+
+  it("never posts the ribbon notice on a brand-new install, including after a restart", async () => {
+    seedOperatorWithPhoneAndTelegram();
+    getPlayerOneDb();
+    expect(readMeta(RELEASE_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(readMeta(RIBBON_UPDATE_NOTICE_META_KEY)).toBeDefined();
+
+    expect(await postUpdateNoticeOnce({ version: "4.1.3", raise: raiseUpdateNoticeEntry })).toBe(false);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(0);
+
+    closePlayerOneDb();
+    getPlayerOneDb();
+    expect(await postUpdateNoticeOnce({ version: "4.1.3", raise: raiseUpdateNoticeEntry })).toBe(false);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(0);
+  });
+
+  it("posts both notices once each, existing first then ribbon, when an install has neither mark", async () => {
+    seedOperatorWithPhoneAndTelegram();
+    seedInstallMissingKeys([RELEASE_UPDATE_NOTICE_META_KEY, RIBBON_UPDATE_NOTICE_META_KEY]);
+
+    const raisedKeys: string[] = [];
+    const raisedQuestions: string[] = [];
+    const posted = await postUpdateNoticeOnce({
+      version: "4.1.3",
+      raise: async (entry, dedupeKey) => {
+        raisedKeys.push(dedupeKey);
+        raisedQuestions.push(entry.question);
+        await raiseUpdateNoticeEntry(entry, dedupeKey);
+      },
+    });
+    expect(posted).toBe(true);
+    expect(raisedKeys).toEqual([UPDATE_NOTICE_DEDUPE_KEY, RIBBON_UPDATE_NOTICE_DEDUPE_KEY]);
+    expect(raisedQuestions).toEqual(["Arc was updated to 4.1.3: please check two pages", "Arc has a new look"]);
+    expect(readMeta(RELEASE_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(readMeta(RIBBON_UPDATE_NOTICE_META_KEY)).toBeDefined();
+
+    const orderedInDb = getOrchestrationDb()
+      .prepare("SELECT dedupeKey, question FROM operator_requests ORDER BY rowid ASC")
+      .all() as Array<{ dedupeKey: string; question: string }>;
+    expect(orderedInDb).toEqual([
+      { dedupeKey: UPDATE_NOTICE_DEDUPE_KEY, question: "Arc was updated to 4.1.3: please check two pages" },
+      { dedupeKey: RIBBON_UPDATE_NOTICE_DEDUPE_KEY, question: "Arc has a new look" },
+    ]);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(2);
+    expect(phoneNotified).toEqual([]);
+
+    // A second start posts nothing.
+    closePlayerOneDb();
+    expect(await postUpdateNoticeOnce({ version: "4.1.3", raise: raiseUpdateNoticeEntry })).toBe(false);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(2);
+  });
+
+  it("still posts the ribbon notice when the existing notice fails, then retries the existing one on next start", async () => {
+    seedOperatorWithPhoneAndTelegram();
+    seedInstallMissingKeys([RELEASE_UPDATE_NOTICE_META_KEY, RIBBON_UPDATE_NOTICE_META_KEY]);
+
+    const errors: unknown[] = [];
+    let resolveError: (() => void) | undefined;
+    const errorSeen = new Promise<void>((resolve) => {
+      resolveError = resolve;
+    });
+    const stop = startUpdateNotice({
+      delayMs: 0,
+      deps: {
+        version: "4.1.3",
+        raise: async (entry, dedupeKey) => {
+          if (dedupeKey === UPDATE_NOTICE_DEDUPE_KEY) {
+            throw new Error("release notice failed");
+          }
+          await raiseUpdateNoticeEntry(entry, dedupeKey);
+        },
+      },
+      onError: (err) => {
+        errors.push(err);
+        resolveError?.();
+      },
+    });
+    await errorSeen;
+    stop();
+
+    expect(errors).toHaveLength(1);
+    expect(readMeta(RELEASE_UPDATE_NOTICE_META_KEY)).toBeUndefined();
+    expect(readMeta(RIBBON_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    const afterFirst = queryInboxView({ view: "waiting", recipient: "mine" }).requests;
+    expect(afterFirst).toHaveLength(1);
+    expect(afterFirst[0]?.question).toBe("Arc has a new look");
+
+    // Next start posts only the failed existing notice.
+    const retriedKeys: string[] = [];
+    expect(
+      await postUpdateNoticeOnce({
+        version: "4.1.3",
+        raise: async (entry, dedupeKey) => {
+          retriedKeys.push(dedupeKey);
+          await raiseUpdateNoticeEntry(entry, dedupeKey);
+        },
+      }),
+    ).toBe(true);
+    expect(retriedKeys).toEqual([UPDATE_NOTICE_DEDUPE_KEY]);
+    expect(readMeta(RELEASE_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(2);
+  });
+
+  it("still posts the existing notice when the ribbon notice fails, then retries the ribbon one on next start", async () => {
+    seedOperatorWithPhoneAndTelegram();
+    seedInstallMissingKeys([RELEASE_UPDATE_NOTICE_META_KEY, RIBBON_UPDATE_NOTICE_META_KEY]);
+
+    const errors: unknown[] = [];
+    let resolveError: (() => void) | undefined;
+    const errorSeen = new Promise<void>((resolve) => {
+      resolveError = resolve;
+    });
+    const stop = startUpdateNotice({
+      delayMs: 0,
+      deps: {
+        version: "4.1.3",
+        raise: async (entry, dedupeKey) => {
+          if (dedupeKey === RIBBON_UPDATE_NOTICE_DEDUPE_KEY) {
+            throw new Error("ribbon notice failed");
+          }
+          await raiseUpdateNoticeEntry(entry, dedupeKey);
+        },
+      },
+      onError: (err) => {
+        errors.push(err);
+        resolveError?.();
+      },
+    });
+    await errorSeen;
+    stop();
+
+    expect(errors).toHaveLength(1);
+    expect(readMeta(RELEASE_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(readMeta(RIBBON_UPDATE_NOTICE_META_KEY)).toBeUndefined();
+    const afterFirst = queryInboxView({ view: "waiting", recipient: "mine" }).requests;
+    expect(afterFirst).toHaveLength(1);
+    expect(afterFirst[0]?.question).toBe("Arc was updated to 4.1.3: please check two pages");
+
+    // Next start posts only the failed ribbon notice.
+    const retriedKeys: string[] = [];
+    expect(
+      await postUpdateNoticeOnce({
+        version: "4.1.3",
+        raise: async (entry, dedupeKey) => {
+          retriedKeys.push(dedupeKey);
+          await raiseUpdateNoticeEntry(entry, dedupeKey);
+        },
+      }),
+    ).toBe(true);
+    expect(retriedKeys).toEqual([RIBBON_UPDATE_NOTICE_DEDUPE_KEY]);
+    expect(readMeta(RIBBON_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(2);
+  });
+
+  it("deduplicates the ribbon notice on a restart between posting and marking", async () => {
+    seedOperatorWithPhoneAndTelegram();
+    seedInstallMissingKeys([RIBBON_UPDATE_NOTICE_META_KEY]);
+
+    await raiseUpdateNoticeEntry(RIBBON_UPDATE_NOTICE_ENTRY, RIBBON_UPDATE_NOTICE_DEDUPE_KEY);
+    expect(readMeta(RIBBON_UPDATE_NOTICE_META_KEY)).toBeUndefined();
+
+    closePlayerOneDb();
+    expect(await postUpdateNoticeOnce({ version: "4.1.3", raise: raiseUpdateNoticeEntry })).toBe(true);
+    expect(readMeta(RIBBON_UPDATE_NOTICE_META_KEY)).toBeDefined();
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(1);
+    expect(phoneNotified).toEqual([]);
+  });
+
+  it("posts nothing after rolling back to an older version and upgrading again on the same data", async () => {
+    seedOperatorWithPhoneAndTelegram();
+    seedInstallMissingKeys([RIBBON_UPDATE_NOTICE_META_KEY]);
+
+    expect(await postUpdateNoticeOnce({ version: "4.1.3", raise: raiseUpdateNoticeEntry })).toBe(true);
+    expect(readMeta("schema_version")).toBe(String(PLAYER_ONE_DB_SCHEMA_VERSION));
+
+    // Simulate rollback to the older version (same schema_version; older build runs migration and leaves unknown meta keys intact).
+    closePlayerOneDb();
+    migratePlayerOneDb(getPlayerOneDb());
+    expect(readMeta(RIBBON_UPDATE_NOTICE_META_KEY)).toBeDefined();
+
+    // Upgrade back to this version on the same data: posts nothing and keeps the original entry intact.
+    closePlayerOneDb();
+    migratePlayerOneDb(getPlayerOneDb());
+    expect(await postUpdateNoticeOnce({ version: "4.1.3", raise: raiseUpdateNoticeEntry })).toBe(false);
+    expect(queryInboxView({ view: "waiting", recipient: "mine" }).requests).toHaveLength(1);
+
+    const stored = getOrchestrationDb()
+      .prepare(
+        "SELECT question, status, expectsReply, noticeUnread, dedupeKey FROM operator_requests WHERE dedupeKey = ?",
+      )
+      .get(RIBBON_UPDATE_NOTICE_DEDUPE_KEY) as
+      | { question: string; status: string; expectsReply: number; noticeUnread: number; dedupeKey: string }
+      | undefined;
+    expect(stored).toEqual({
+      question: "Arc has a new look",
+      status: "pending",
+      expectsReply: 0,
+      noticeUnread: 1,
+      dedupeKey: RIBBON_UPDATE_NOTICE_DEDUPE_KEY,
+    });
+  });
+
+  it("links only to routes defined in the web UI", () => {
+    const links = Array.from(RIBBON_UPDATE_NOTICE_ENTRY.context.matchAll(/\[[^\]]+\]\(([^)]+)\)/g), (m) => m[1]);
+    expect(links).toEqual(["/admin/user"]);
+
+    const appTsx = fs.readFileSync(path.resolve(import.meta.dirname, "../../../../ui/src/App.tsx"), "utf8");
+    for (const target of links) {
+      expect(appTsx).toContain(`<Route path="${target}"`);
+    }
   });
 });

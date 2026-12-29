@@ -168,6 +168,22 @@ describe("a harness chat whose harness keeps its model for the session", () => {
     expect(readHarnessChatModels({ ...models(), models: [ref(mini)], modelFixed: true })?.modelFixed).toBe(true);
     expect(readHarnessChatModels({ ...models(), modelFixed: "yes" })?.modelFixed).toBeUndefined();
   });
+
+  it("reads optional routing entryAccounts and ignores invalid values", () => {
+    expect(
+      readHarnessChatModels({
+        ...models(),
+        entryAccounts: { [ref(flagship)]: "anthropic:work", [ref(mini)]: "", bad: 7 },
+      })?.entryAccounts,
+    ).toEqual({ [ref(flagship)]: "anthropic:work" });
+    expect(readHarnessChatModels({ ...models(), entryAccounts: "anthropic:work" })?.entryAccounts).toBeUndefined();
+  });
+
+  it("reads routeUnreadable only when explicitly true", () => {
+    expect(readHarnessChatModels({ ...models(), routeUnreadable: true })?.routeUnreadable).toBe(true);
+    expect(readHarnessChatModels({ ...models(), routeUnreadable: false })?.routeUnreadable).toBeUndefined();
+    expect(readHarnessChatModels({ ...models(), routeUnreadable: "yes" })?.routeUnreadable).toBeUndefined();
+  });
 });
 
 describe("a harness chat's effort, as the runtime answers", () => {

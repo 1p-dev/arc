@@ -391,20 +391,13 @@ describe("the top line", () => {
     }
   });
 
-  it("says nothing can add to a bill only when every account answered", async () => {
+  it("shows no bill line when nothing is known to add to a bill", async () => {
     usedFor = { "anthropic:max": USED_FOR["anthropic:max"], "openai-codex:plus": USED_FOR["openai-codex:plus"] };
-    answer([CLAUDE, CHATGPT]);
-    const first = render(<ProvidersSection />);
-    await waitFor(() => expect(document.querySelector('[data-bill-line="none"]')).not.toBeNull());
-    expect(document.querySelector('[data-bill-line="none"]')?.textContent).toContain(
-      "Nothing Arc uses by itself can add to a bill.",
-    );
-    first.unmount();
-
-    // A legacy key the runtime gives no answer for is no evidence that nothing bills.
-    const env = { id: "groq:env", provider: "groq", source: "env", type: "api_key", preview: "gsk_" };
-    await renderPage([CLAUDE, env]);
+    await renderPage([CLAUDE, CHATGPT]);
+    await openAccount("anthropic:max");
+    expect(kindsIn("anthropic:max")).toEqual(["chat", "image-description", "pdf-reading"]);
     expect(document.querySelector("[data-bill-line]")).toBeNull();
+    expect(document.body.textContent).not.toContain("Nothing Arc uses by itself can add to a bill.");
   });
 
   describe("counts every account Arc uses by itself, wherever the page draws it", () => {
@@ -458,10 +451,13 @@ describe("the top line", () => {
     it.each([
       ["on a flat rate", true, "in_your_plan"],
       ["on a pay-per-use key, used only when picked", false, "pay_per_use"],
-    ])("says nothing can add to a bill for a router %s", async (_case, routable, phrase) => {
+    ])("shows no bill line for a router %s", async (_case, routable, phrase) => {
       usedFor = routerUse(routable, phrase);
       show([ROUTER]);
-      await waitFor(() => expect(line()?.dataset.billLine).toBe("none"));
+      await waitFor(() => expect(calls("providers.usedFor").map((params) => params.profileId)).toEqual([ROUTER.id]));
+      fireEvent.click(screen.getByRole("button", { name: "CLIProxyAPI: details" }));
+      await waitFor(() => expect(kindsIn(ROUTER.id)).toEqual(["chat"]));
+      expect(line()).toBeNull();
     });
 
     it("leaves out a use whose models are all switched off, unless a coding harness pays with the account", async () => {
@@ -505,27 +501,6 @@ describe("the top line", () => {
       expect(line()?.textContent).toContain("Chat, on CLIProxyAPI");
     });
 
-    it("doesn't say nothing can add to a bill while a use is on whose plan charges past what it includes", async () => {
-      const plan = { id: "cloud-ollama:default", provider: "cloud-ollama", source: "profile", type: "api_key" };
-      const chat = (on: boolean) => {
-        usedFor = {
-          ...USED_FOR,
-          [plan.id]: { stepOpen: false, rows: [wire("chat", on, "in_your_plan", on ? { chargesPastPlan: true } : {})] },
-        };
-      };
-      chat(false);
-      show([CLAUDE, plan]);
-      await waitFor(() => expect(line()?.dataset.billLine).toBe("none"));
-      cleanup();
-      chat(true);
-      show([CLAUDE, plan]);
-      await waitFor(() => expect(document.querySelector('[data-routing-row="cloud-ollama:default"]')).not.toBeNull());
-      // Its window has the runtime's answer, so the line has it too.
-      await openAccount(plan.id);
-      expect(kindsIn(plan.id)).toEqual(["chat"]);
-      expect(line()).toBeNull();
-    });
-
     it("says nothing about bills while the router has no answer", async () => {
       show([CLAUDE, ROUTER]);
       await waitFor(() =>
@@ -548,7 +523,10 @@ describe("the top line", () => {
         [synced.id]: { stepOpen: false, rows: [wire("chat", true, "in_your_plan")] },
       };
       show([ROUTER, synced], { pools: [pool("default", [ROUTER.id, synced.id])] });
-      await waitFor(() => expect(line()?.dataset.billLine).toBe("none"));
+      await waitFor(() => expect(calls("providers.usedFor").map((params) => params.profileId)).toContain(ROUTER.id));
+      await openAccount(synced.id);
+      expect(kindsIn(synced.id)).toEqual(["chat"]);
+      expect(line()).toBeNull();
     });
 
     it("counts an account of a pool that is not open, and leaves out one in no pool", async () => {
@@ -557,12 +535,16 @@ describe("the top line", () => {
       await waitFor(() => expect(line()?.textContent).toContain("2 uses can add to a bill"));
       expect(document.querySelector('[data-routing-row="openai:default"]')).toBeNull();
       cleanup();
+      state.request.mockClear();
 
       show([CLAUDE, KEY], {
         pools: [pool("default", ["anthropic:max"]), pool("work", [])],
         unpooledProfileIds: ["openai:default"],
       });
-      await waitFor(() => expect(line()?.dataset.billLine).toBe("none"));
+      await waitFor(() => expect(calls("providers.usedFor").map((params) => params.profileId)).toContain("openai:default"));
+      await openAccount("anthropic:max");
+      expect(kindsIn("anthropic:max")).toEqual(["chat", "image-description", "pdf-reading"]);
+      expect(line()).toBeNull();
     });
 
     it("counts what a coding harness pays with from its own list: a key off for Chat, in a pool or in none", async () => {
@@ -587,25 +569,6 @@ describe("the top line", () => {
       expect(line()?.textContent).toContain("Chat, on OpenAI");
     });
 
-    it("doesn't say nothing can add to a bill while what a coding harness pays with can't be read", async () => {
-      usedFor = {
-        ...USED_FOR,
-        "openai:default": { stepOpen: false, rows: [wire("chat", false, "pay_per_use")] },
-      };
-      const pools = [pool("default", ["anthropic:max", "openai:default"])];
-      show([CLAUDE, KEY], { pools });
-      await waitFor(() => expect(line()?.dataset.billLine).toBe("none"));
-      const { rows } = usedFor["openai:default"];
-      usedFor = { ...usedFor, "openai:default": { stepOpen: false, rows: rows.map((row) => ({ ...row, harnessUnread: true })) } };
-      cleanup();
-      show([CLAUDE, KEY], { pools });
-      await waitFor(() => expect(document.querySelector('[data-routing-row="openai:default"]')).not.toBeNull());
-      // Its window has the runtime's answer, so the line has it too.
-      await openAccount("openai:default");
-      expect(kindsIn("openai:default")).toEqual(["chat"]);
-      expect(line()).toBeNull();
-    });
-
     it("counts a router's own connection beside its synced accounts only when a coding harness pays with it", async () => {
       const synced = {
         id: "anthropic:via:cliproxy:a1",
@@ -621,6 +584,20 @@ describe("the top line", () => {
       };
       show([ROUTER, synced], { pools: [pool("default", [synced.id])] });
       await waitFor(() => expect(line()?.textContent).toContain("1 use can add to a bill"));
+    });
+
+    it.each([
+      ["another pool", ["anthropic:max"], ["openai:default"], false],
+      ["the open pool", ["anthropic:max", "openai:default"], [], true],
+    ])("Show on an account of %s offers to remove it from the open pool only if it is there", async (_case, open, work, offered) => {
+      show([CLAUDE, KEY], { pools: [pool("default", open), pool("work", work)] });
+      await waitFor(() => expect(line()?.textContent).toContain("2 uses can add to a bill"));
+      fireEvent.click(toggle());
+      fireEvent.click(within(line()!).getByRole("button", { name: /^Show / }));
+      await waitFor(() => expect(document.querySelector('[data-test-modal="openai:default"]')).not.toBeNull());
+      const accountWindow = within(document.querySelector('[data-test-modal="openai:default"]') as HTMLElement);
+      expect(accountWindow.getByRole("button", { name: "Disconnect" })).toBeInTheDocument();
+      expect(accountWindow.queryAllByRole("button", { name: "Remove from Default Pool" })).toHaveLength(offered ? 1 : 0);
     });
   });
 
@@ -640,7 +617,11 @@ describe("the top line", () => {
       },
     };
     await renderPage();
-    await waitFor(() => expect(document.querySelector("[data-quiet-kinds]")?.textContent).toContain("Memory search"));
+    await waitFor(() => expect(document.querySelector('[data-bill-line="quiet"]')).not.toBeNull());
+    expect(document.querySelector('[data-bill-line="quiet"]')?.textContent).not.toContain(
+      "Nothing Arc uses by itself can add to a bill.",
+    );
+    expect(document.querySelector("[data-quiet-kinds]")?.textContent).toContain("Memory search");
     expect(document.querySelector("[data-quiet-kinds]")?.textContent).toContain(
       "Arc will not pick anything for it by itself.",
     );

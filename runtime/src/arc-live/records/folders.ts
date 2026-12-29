@@ -24,7 +24,8 @@ export function nameText(name: Buffer): string | null {
 export type LeftOut = "too-large" | "hard-linked" | "changed" | "not-plain" | "unreadable";
 
 export type PlainRead =
-  | { kind: "text"; bytes: Buffer; mtimeMs: number }
+  | { kind: "text"; bytes: Buffer; mtimeMs: number; stats: Stats }
+  | { kind: "reused"; size: number }
   | { kind: "left-out"; why: LeftOut }
   /** Not there: it was never there, or it was deleted since it was listed (`gone`: a pull removes files as this reads). */
   | { kind: "none"; gone: boolean };
@@ -46,7 +47,12 @@ function unreadable(error: unknown): boolean {
  * and the open (a pull removes files while this reads) is none, not a failure; one swapped for a link or another
  * file in that gap is left out as changed.
  */
-export async function readPlain(folder: TreeFolder, name: string, max: number): Promise<PlainRead> {
+export async function readPlain(
+  folder: TreeFolder,
+  name: string,
+  max: number,
+  canReuse?: (seen: Stats) => boolean,
+): Promise<PlainRead> {
   let seen: Stats | null;
   try {
     seen = await look(folder, enc(name));
@@ -67,6 +73,9 @@ export async function readPlain(folder: TreeFolder, name: string, max: number): 
   }
   if (seen.size > max) {
     return leftOut("too-large");
+  }
+  if (canReuse?.(seen)) {
+    return { kind: "reused", size: seen.size };
   }
   let opened: Awaited<ReturnType<TreeFolder["openFile"]>>;
   try {
@@ -90,7 +99,7 @@ export async function readPlain(folder: TreeFolder, name: string, max: number): 
     }
     const buffer = Buffer.alloc(stats.size);
     const { bytesRead } = await handle.read(buffer, 0, stats.size, 0);
-    return { kind: "text", bytes: buffer.subarray(0, bytesRead), mtimeMs: stats.mtimeMs };
+    return { kind: "text", bytes: buffer.subarray(0, bytesRead), mtimeMs: stats.mtimeMs, stats };
   } finally {
     await handle.close();
   }

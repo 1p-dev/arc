@@ -75,7 +75,7 @@ export function McpAccessTab({
           description="Create a key for this harness, or take one you have: paste the key you saved, or reissue it."
         />
         <div ref={keyStep} className="scroll-mt-24 rounded-xl bg-card px-4 py-4 shadow-surface sm:px-5" data-assist-surface="Admin › MCP › Key">
-          <HarnessKeyPicker keys={keys} choice={choice} onKeysChanged={onKeysChanged} />
+          <HarnessKeyPicker keys={keys} choice={choice} onKeysChanged={onKeysChanged} flush />
         </div>
       </div>
 

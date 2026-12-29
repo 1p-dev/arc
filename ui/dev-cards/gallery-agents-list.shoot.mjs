@@ -55,20 +55,18 @@ async function rows() {
 }
 
 async function pick(name) {
-  // The picker leaves out the agent already picked (the row above it shows that one), so a scope that already reads
-  // as `name` needs no click.
-  const label = (await page.locator("[data-sidebar-agent-switcher]").textContent()) ?? "";
-  report.scopeBeforePick = [...(report.scopeBeforePick ?? []), `${name}: ${label.trim()}`];
-  if (label.includes(name)) return;
-  await page.locator("[data-sidebar-agent-switcher]").click();
+  await page.locator("[data-sidebar-filter-trigger]").click();
+  const row = page.locator("[data-sidebar-filter-agent]");
+  report.scopeBeforePick = [...(report.scopeBeforePick ?? []), `${name}: ${((await row.textContent()) ?? "").trim()}`];
+  await row.click();
   await page.locator("[data-sidebar-agent-picker]").getByRole("button", { name, exact: true }).click();
-  await page.waitForFunction((label) => document.querySelector("[data-sidebar-agent-switcher]")?.textContent?.includes(label), name);
+  await page.waitForFunction((label) => (document.querySelector("[data-sidebar-agent-chip]")?.textContent ?? "All agents").includes(label), name);
 }
 
 const has = (list, title) => list.some((row) => row.text.includes(title));
 
 await page.goto(`${base}/dev-cards/gallery-agents-list.html`, { waitUntil: "networkidle" });
-await page.waitForSelector("[data-sidebar-agent-switcher]");
+await page.waitForSelector("[data-sidebar-filter-trigger]");
 
 await pick("Mai");
 const mai = await rows();

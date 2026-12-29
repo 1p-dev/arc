@@ -364,6 +364,78 @@ describe("the card of a turn no account could answer", () => {
     },
   );
 
+  it("uses generic provider attempt copy in walkModelFallback attempts and rawError for sandboxed chats", async () => {
+    const store = accounts([WORK]);
+    store.othersUse = { [WORK]: { allowed: true, by: "operator", at: "2026-01-01T00:00:00.000Z" } };
+    const rawEmail = "robin@example.com";
+    for (const outside of [false, true]) {
+      const failure = await failedTurn({
+        store,
+        pool: [WORK],
+        reason: "rate_limit",
+        failedOn: WORK,
+        error: `429 usage limit reached for ${rawEmail} (Work)`,
+        sandboxed: true,
+        outside,
+      });
+      expect(failure.presentation.attempts[0]?.error).toBe("The request to ChatGPT failed.");
+      expect(failure.message).not.toContain(rawEmail);
+      expect(JSON.stringify(failure.presentation)).not.toContain(rawEmail);
+      expect(JSON.stringify(serializeOwnersModelFailure(failure))).not.toContain(rawEmail);
+    }
+  });
+
+  it("omits router key-rejection names, picked account names, routing rule ids, and raw extension errors in sandboxed presentations", async () => {
+    const { createModelFallbackFailureError, genericProviderAttemptError } =
+      await import("../model-fallback-failure.js");
+    const { EXTENSION_NOT_INSTALLED_ERROR_CODE } = await import("../auth-profiles/extension-ready.js");
+    expect(genericProviderAttemptError(undefined)).toBe("The provider request failed.");
+    const failure = createModelFallbackFailureError({
+      message: "The request to OpenAI failed.",
+      sanitizeAttemptErrors: true,
+      poolHint: { outside: true },
+      ruleId: "telegram",
+      ownersNoAnswer: {
+        card: { accounts: [], mayHaveActed: false, ownMessage: false },
+        words: { title: "No model answered", message: "Every configured provider is rate-limited." },
+      },
+      attempts: [
+        {
+          provider: "openai",
+          model: "gpt-5",
+          error: "CLIProxyAPI rejected robin@example.com on Work",
+          reason: "rate_limit",
+          keyRejectedBy: ["CLIProxyAPI"],
+          namedAccount: "Work",
+          namedAccountReason: "auth_permanent",
+        },
+      ],
+    });
+    const serialized = JSON.stringify(failure.presentation);
+    expect(serialized).not.toContain("CLIProxyAPI");
+    expect(serialized).not.toContain("robin@example.com");
+    expect(serialized).not.toContain("Work");
+    expect(serialized).not.toContain('routing rule "telegram"');
+    expect(serializeOwnersModelFailure(failure).message).toContain('routing rule "telegram"');
+
+    const extFailure = createModelFallbackFailureError({
+      message: "The request to OpenAI failed.",
+      sanitizeAttemptErrors: true,
+      attempts: [
+        {
+          provider: "openai",
+          model: "gpt-5",
+          code: EXTENSION_NOT_INSTALLED_ERROR_CODE,
+          error: "Extension missing for account robin@example.com on CLIProxyAPI",
+          reason: "auth",
+        },
+      ],
+    });
+    expect(extFailure.presentation.message).toBe("The request to OpenAI failed.");
+    expect(extFailure.presentation.why).toBe("The request to OpenAI failed.");
+    expect(JSON.stringify(extFailure.presentation)).not.toContain("robin@example.com");
+    expect(JSON.stringify(extFailure.presentation)).not.toContain("CLIProxyAPI");
+  });
   it("doesn't call a passing throttle a limit of the account's", async () => {
     const { presentation } = await failedTurn({
       store: accounts([WORK]),

@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createTrackedTempDirs } from "../test-utils/tracked-temp-dirs.js";
+import { resolveCanonicalGatewayDeviceIdentity } from "./canonical-gateway-device.js";
 import {
   COMPANION_KEY_PREFIX,
   COMPANION_KEY_UNPAIRED_GRACE_MS,
@@ -11,7 +12,13 @@ import {
   revokeCompanionKey,
   revokeCompanionKeysForDevice,
 } from "./companion-keys.js";
-import { approveDevicePairing, removePairedDevice, requestDevicePairing } from "./device-pairing.js";
+import {
+  approveDevicePairing,
+  markDevicePairingConnected,
+  removePairedDevice,
+  requestDevicePairing,
+  revokeDeviceToken,
+} from "./device-pairing.js";
 
 const tempDirs = createTrackedTempDirs();
 const createTempDir = () => tempDirs.make("player-one-companion-keys-test-");
@@ -177,17 +184,94 @@ describe("companion renewal keys", () => {
     // The malformed neighbors are dropped rather than carried forward.
     expect(Object.keys(await readStore(baseDir))).toEqual([digest]);
   });
+
+  it("refuses reserved gateway, revoked, non-companion, and other-user paired devices", async () => {
+    const baseDir = await createTempDir();
+    const canonical = resolveCanonicalGatewayDeviceIdentity(baseDir);
+    await expect(issueCompanionKey({ userId: "seed-user", deviceId: canonical.deviceId, baseDir })).rejects.toThrow();
+
+    // A browser Control UI (operator-only, non-companion) cannot hold a renewal key.
+    const browserPending = await requestDevicePairing(
+      {
+        deviceId: "browser-tab-1",
+        publicKey: "browser-tab-1-key",
+        clientId: "player-one-control-ui",
+        role: "operator",
+        scopes: ["operator.admin"],
+      },
+      baseDir,
+    );
+    await approveDevicePairing(browserPending.request.requestId, baseDir);
+    await markDevicePairingConnected("browser-tab-1", undefined, baseDir, { signedInUserId: "seed-user" });
+    await expect(issueCompanionKey({ userId: "seed-user", deviceId: "browser-tab-1", baseDir })).rejects.toThrow();
+
+    // A revoked device cannot receive a renewal key.
+    const revokedPending = await requestDevicePairing(
+      { deviceId: "revoked-node", publicKey: "revoked-node-key", role: "node", scopes: [] },
+      baseDir,
+    );
+    await approveDevicePairing(revokedPending.request.requestId, baseDir);
+    await removePairedDevice("revoked-node", baseDir, { revoke: true });
+    await expect(issueCompanionKey({ userId: "seed-user", deviceId: "revoked-node", baseDir })).rejects.toThrow();
+
+    // Another user's paired companion cannot be taken over, and its existing key stays intact.
+    const annPending = await requestDevicePairing(
+      { deviceId: "ann-pc", publicKey: "ann-pc-key", role: "node", scopes: [] },
+      baseDir,
+    );
+    await approveDevicePairing(annPending.request.requestId, baseDir);
+    await markDevicePairingConnected("ann-pc", undefined, baseDir, { signedInUserId: "ann" });
+    const annKey = await issueCompanionKey({ userId: "ann", deviceId: "ann-pc", baseDir });
+    await expect(issueCompanionKey({ userId: "bob", deviceId: "ann-pc", baseDir })).rejects.toThrow();
+    expect(await lookupCompanionKey(annKey, baseDir)).toEqual({ userId: "ann", deviceId: "ann-pc" });
+
+    // A legacy paired companion (no signedInUserId on the pairing row) that already holds a user's key
+    // cannot be overwritten by a different user either, while its own user can re-sign in.
+    const legacyPending = await requestDevicePairing(
+      { deviceId: "legacy-ann-pc", publicKey: "legacy-ann-pc-key", role: "node", scopes: [] },
+      baseDir,
+    );
+    await approveDevicePairing(legacyPending.request.requestId, baseDir);
+    const legacyAnnKey = await issueCompanionKey({ userId: "ann", deviceId: "legacy-ann-pc", baseDir });
+    await expect(issueCompanionKey({ userId: "bob", deviceId: "legacy-ann-pc", baseDir })).rejects.toThrow();
+    expect(await lookupCompanionKey(legacyAnnKey, baseDir)).toEqual({ userId: "ann", deviceId: "legacy-ann-pc" });
+    const legacyRenewed = await issueCompanionKey({ userId: "ann", deviceId: "legacy-ann-pc", baseDir });
+    expect(await lookupCompanionKey(legacyRenewed, baseDir)).toEqual({ userId: "ann", deviceId: "legacy-ann-pc" });
+
+    // A paired Sidekick mobile app belonging to the same user remains eligible.
+    const phonePending = await requestDevicePairing(
+      {
+        deviceId: "ann-phone",
+        publicKey: "ann-phone-key",
+        clientId: "player-one-ios",
+        role: "operator",
+        scopes: ["operator.admin"],
+      },
+      baseDir,
+    );
+    await approveDevicePairing(phonePending.request.requestId, baseDir);
+    await markDevicePairingConnected("ann-phone", undefined, baseDir, { signedInUserId: "ann" });
+    const phoneKey = await issueCompanionKey({ userId: "ann", deviceId: "ann-phone", baseDir });
+    expect(await lookupCompanionKey(phoneKey, baseDir)).toEqual({ userId: "ann", deviceId: "ann-phone" });
+    await expect(issueCompanionKey({ userId: "bob", deviceId: "ann-phone", baseDir })).rejects.toThrow();
+
+    // A previously issued key is also refused on lookup once its device is denylisted or belongs to another user.
+    await revokeDeviceToken({ deviceId: "ann-phone", role: "operator", baseDir });
+    expect(await lookupCompanionKey(phoneKey, baseDir)).toBeNull();
+    await markDevicePairingConnected("ann-pc", undefined, baseDir, { signedInUserId: "bob" });
+    expect(await lookupCompanionKey(annKey, baseDir)).toBeNull();
+  });
 });
 
 /**
- * The exchange mints a key for any device id the caller names, before that
- * device has connected. Without a check at redemption, a key for an id nobody
- * ever pairs mints operator bootstrap tokens for ever and shows on no list.
- * A key with no paired device keeps working for a day after it was made, for
- * someone who signed in and came back later, and is refused from then on.
+ * The exchange mints a key for the companion's device id before that device has
+ * connected. An unpaired device may renew only while within the initial
+ * ten-minute pairing window (`COMPANION_KEY_UNPAIRED_GRACE_MS`); after that the
+ * pairing must exist.
  */
 describe("a renewal key and the pairing behind it", () => {
   const MINUTE = 60 * 1000;
+  const GRACE = 10 * MINUTE;
   const DAY = 24 * 60 * MINUTE;
   const ISSUED_AT = 1_700_000_000_000;
 
@@ -203,8 +287,8 @@ describe("a renewal key and the pairing behind it", () => {
     return await issueCompanionKey({ userId: "seed-user", deviceId, baseDir, now: () => ISSUED_AT });
   }
 
-  it("gives an unpaired device a day", () => {
-    expect(COMPANION_KEY_UNPAIRED_GRACE_MS).toBe(DAY);
+  it("gives an unpaired device ten minutes to finish pairing", () => {
+    expect(COMPANION_KEY_UNPAIRED_GRACE_MS).toBe(GRACE);
   });
 
   it("renews a device that is paired, however old the key", async () => {
@@ -212,57 +296,58 @@ describe("a renewal key and the pairing behind it", () => {
     const key = await issue(baseDir, "sidekick-device-1");
     await pair(baseDir, "sidekick-device-1");
 
-    for (const age of [MINUTE, 10 * MINUTE, DAY - 1, DAY, DAY + 1, 90 * DAY, 400 * DAY]) {
-      expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + age), `${age}ms old`).toEqual({
+    for (const age of [MINUTE, GRACE - 1, GRACE, GRACE + 1, DAY, 90 * DAY, 400 * DAY]) {
+      const at = () => ISSUED_AT + age;
+      expect(await lookupCompanionKey(key, baseDir, at), `${age}ms old`).toEqual({
         userId: "seed-user",
         deviceId: "sidekick-device-1",
       });
     }
   });
 
-  it("renews a device that has not paired yet, until a day after the key was made", async () => {
+  it("renews an unpaired device within ten minutes while pairing settles", async () => {
     const baseDir = await createTempDir();
     const key = await issue(baseDir, "not-yet-paired");
 
-    for (const age of [0, MINUTE, 10 * MINUTE, 11 * MINUTE, 6 * 60 * MINUTE, DAY - 1]) {
-      expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + age), `${age}ms old`).not.toBeNull();
+    for (const age of [0, MINUTE, 5 * MINUTE, GRACE - 1]) {
+      const at = () => ISSUED_AT + age;
+      expect(await lookupCompanionKey(key, baseDir, at), `${age}ms old`).not.toBeNull();
     }
   });
 
-  it("refuses a device nobody paired from exactly a day on, and does not stamp the refused use", async () => {
+  it("refuses an unpaired device from exactly ten minutes on, without stamping the refused use", async () => {
     const baseDir = await createTempDir();
     const key = await issue(baseDir, "an-id-nobody-pairs");
     await pair(baseDir, "some-other-device");
 
+    expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + GRACE)).toBeNull();
+    expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + GRACE + MINUTE)).toBeNull();
     expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + DAY)).toBeNull();
-    expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + DAY + MINUTE)).toBeNull();
-    expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + 16 * DAY)).toBeNull();
     expect(Object.values(await readStore(baseDir))[0]).toMatchObject({
       deviceId: "an-id-nobody-pairs",
       lastUsedAtMs: ISSUED_AT,
     });
   });
 
-  it("renews the moment the device pairs, even after the day", async () => {
+  it("renews the moment the device pairs, even after ten minutes", async () => {
     const baseDir = await createTempDir();
     const key = await issue(baseDir, "slow-to-connect");
 
-    expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + 2 * DAY)).toBeNull();
+    expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + GRACE + MINUTE)).toBeNull();
     await pair(baseDir, "slow-to-connect");
-    expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + 2 * DAY + MINUTE)).not.toBeNull();
+    expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + GRACE + 2 * MINUTE)).not.toBeNull();
   });
 
-  it("stops renewing a device whose pairing was removed without taking the key", async () => {
+  it("stops renewing after ten minutes when a pairing is removed without taking the key", async () => {
     // Every removal path revokes the key too; this is the second line, for a key
     // a removal missed (a device forgotten by an older build).
     const baseDir = await createTempDir();
     const key = await issue(baseDir, "sidekick-device-1");
     await pair(baseDir, "sidekick-device-1");
-    expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + 2 * DAY)).not.toBeNull();
+    expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + DAY)).not.toBeNull();
 
     await removePairedDevice("sidekick-device-1", baseDir, { revoke: false });
-    // Inside the day an unpaired key still renews; past it, it does not.
-    expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + DAY - MINUTE)).not.toBeNull();
-    expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + 2 * DAY + MINUTE)).toBeNull();
+    expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + GRACE - MINUTE)).not.toBeNull();
+    expect(await lookupCompanionKey(key, baseDir, () => ISSUED_AT + GRACE + MINUTE)).toBeNull();
   });
 });

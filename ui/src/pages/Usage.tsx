@@ -97,6 +97,18 @@ const TAB_PROMPTS: Record<UsageTab, string> = {
     "Explain the API calls tab: what each row records, why there is a prompt excerpt, what happens to failed calls, and how long rows are kept.",
 };
 
+/**
+ * The Overview lays itself out by the room it has, not by the window's width: the menu and the side chat can leave it
+ * 478px of a 1280px window. Under 53rem the period picker stands over the tiles, under 50rem the tables stand under
+ * each other, and under 28rem the tiles are two by two.
+ */
+const OVERVIEW = "[container-name:usage] [container-type:inline-size]";
+const PICKER_STRIP = "overflow-x-auto scrollbar-none -mx-1 px-1";
+const PICKER_ABOVE = `${PICKER_STRIP} [@container_usage_(min-width:53rem)]:hidden`;
+const PICKER_BESIDE = `hidden ${PICKER_STRIP} [@container_usage_(min-width:53rem)]:block`;
+const TILES = "grid flex-1 grid-cols-2 gap-2 [@container_usage_(min-width:28rem)]:grid-cols-4 sm:gap-3";
+const TWO_TABLES = "grid grid-cols-1 gap-6 [@container_usage_(min-width:50rem)]:grid-cols-2";
+
 /** Labels of the Overview stat tiles, shared by the tiles and their skeleton. */
 const STAT_TILE_LABELS = ["Tokens", "Cost", "Messages", "Tool calls"] as const;
 
@@ -253,6 +265,20 @@ function modelLabel(provider?: string, model?: string): string {
   return m;
 }
 
+const COMPACT = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 });
+
+/** A token count on the chart's axis, which has room for about eight characters: "1.5K", "62.5M". */
+export function axisTokens(value: number): string {
+  return COMPACT.format(value);
+}
+
+/** The words at the chart's average line. Tokens are written as the axis beside them writes them. */
+export function chartAverageLabel(measure: ChartTab, average: number): string {
+  if (measure === "Cost") return `avg ${formatCost(average)}`;
+  const whole = Math.round(average);
+  return `avg ${measure === "Tokens" ? axisTokens(whole) : whole.toLocaleString()}`;
+}
+
 function agentLabel(agentId: string): string {
   const last = agentId.split(":").at(-1) ?? agentId;
   return last.charAt(0).toUpperCase() + last.slice(1);
@@ -377,6 +403,9 @@ export default function Usage() {
     return chartData.reduce((sum, row) => sum + row.value, 0) / chartData.length;
   }, [chartData]);
 
+  const averageLabel = chartAverageLabel(chartTab, chartAverage);
+  const showsAverage = chartAverage > 0 && chartData.length > 1;
+
   const totals = data?.totals;
   const hasCost = (totals?.totalCost ?? 0) > 0;
   const totalPct = (n: number, total: number) =>
@@ -406,7 +435,7 @@ export default function Usage() {
   );
 
   const periodPicker = (
-    <div className="flex bg-muted rounded-lg p-0.5 shrink-0">
+    <div className="flex w-fit bg-muted rounded-lg p-0.5 shrink-0">
       {periods.map((p) => (
         <button
           key={p}
@@ -462,14 +491,14 @@ export default function Usage() {
   if (loading && !data) {
     return (
       <PageShell stickyHeader={stickyHeader} fullBleedHeader pageHeader={pageHeader}>
-        <div className="space-y-6" data-assist-surface="Admin › Usage › Overview">
+        <div className={`${OVERVIEW} space-y-6`} data-assist-surface="Admin › Usage › Overview">
           <EstimateNotice />
-          <div className="overflow-x-auto scrollbar-none -mx-1 px-1 sm:hidden">{periodPicker}</div>
+          <div className={PICKER_ABOVE}>{periodPicker}</div>
           <div className="flex items-center justify-between gap-4">
             {/* Mirrors the real tile grid: four surfaced tiles, not the inline
                 stat row this page stopped using. A skeleton that does not match
                 its content is a layout jump waiting to happen. */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 flex-1">
+            <div className={TILES}>
               {STAT_TILE_LABELS.map((label) => (
                 <div key={label} className="rounded-lg bg-card shadow-surface px-3 py-2.5">
                   <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -479,7 +508,7 @@ export default function Usage() {
                 </div>
               ))}
             </div>
-            <div className="hidden sm:block overflow-x-auto scrollbar-none -mx-1 px-1">
+            <div className={PICKER_BESIDE}>
               {periodPicker}
             </div>
           </div>
@@ -496,7 +525,7 @@ export default function Usage() {
               ))}
             </div>
           </div>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className={TWO_TABLES}>
             {[0, 1].map((i) => (
               <div
                 key={i}
@@ -523,20 +552,20 @@ export default function Usage() {
       <div
         // Refetching fades the figures in place. Nothing unmounts, so the chart
         // keeps its geometry and the page does not jump between periods.
-        className={`space-y-6 transition-opacity duration-200 motion-reduce:transition-none ${
+        className={`${OVERVIEW} space-y-6 transition-opacity duration-200 motion-reduce:transition-none ${
           loading ? "opacity-50" : "opacity-100"
         }`}
         data-assist-surface="Admin › Usage › Overview"
       >
         <EstimateNotice />
-        {/* Period picker first on mobile, then a 2x2 grid of stat tiles —
+        {/* Period picker first where there is little room, then a 2x2 grid of stat tiles —
           the previous inline "12.3M tokens · $14.04 cost · 324 messages …"
           row wrapped awkwardly and read as plain copy. Tile geometry
           gives each metric the same visual weight on every viewport. */}
-        <div className="overflow-x-auto scrollbar-none -mx-1 px-1 sm:hidden">{periodPicker}</div>
+        <div className={PICKER_ABOVE}>{periodPicker}</div>
         <div className="flex items-center justify-between gap-4">
           {totals ? (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 flex-1">
+            <div className={TILES}>
               <div className="rounded-lg bg-card shadow-surface px-3 py-2.5">
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                   Tokens
@@ -575,7 +604,7 @@ export default function Usage() {
           ) : (
             <span />
           )}
-          <div className="hidden sm:block overflow-x-auto scrollbar-none -mx-1 px-1">
+          <div className={PICKER_BESIDE}>
             {periodPicker}
           </div>
         </div>
@@ -611,7 +640,8 @@ export default function Usage() {
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData}>
+                {/* The average's label stands right of the plot, so the plot leaves it the room. */}
+                <BarChart data={chartData} margin={{ top: 5, right: showsAverage ? averageLabel.length * 6 + 8 : 5, bottom: 5, left: 5 }}>
                   <XAxis
                     dataKey="date"
                     tick={{ fontSize: 11 }}
@@ -621,7 +651,7 @@ export default function Usage() {
                     tick={{ fontSize: 11 }}
                     stroke="hsl(var(--muted-foreground))"
                     allowDecimals={chartTab === "Cost"}
-                    tickFormatter={chartTab === "Cost" ? (v) => `$${v.toFixed(2)}` : undefined}
+                    tickFormatter={chartTab === "Cost" ? (v) => `$${v.toFixed(2)}` : chartTab === "Tokens" ? axisTokens : undefined}
                   />
                   {/* cursor={false}: recharts' default is a grey block dropped
                       over the hovered band, which covers the bar the reader is
@@ -637,14 +667,14 @@ export default function Usage() {
                     radius={[4, 4, 0, 0]}
                     activeBar={{ fill: "hsl(var(--primary) / 0.82)", stroke: "hsl(var(--primary))", strokeWidth: 1 }}
                   />
-                  {chartAverage > 0 && chartData.length > 1 && (
+                  {showsAverage && (
                     <ReferenceLine
                       y={chartAverage}
                       stroke="hsl(var(--muted-foreground))"
                       strokeDasharray="3 3"
                       strokeWidth={1}
                       label={{
-                        value: `avg ${chartTab === "Cost" ? formatCost(chartAverage) : Math.round(chartAverage).toLocaleString()}`,
+                        value: averageLabel,
                         position: "right",
                         fill: "hsl(var(--muted-foreground))",
                         fontSize: 10,
@@ -681,8 +711,8 @@ export default function Usage() {
         </div>
 
         {/* By Model + By Agent */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-card rounded-lg shadow-surface p-5">
+        <div className={TWO_TABLES}>
+          <div className="bg-card rounded-lg shadow-surface p-5 overflow-x-auto">
             <h2 className="text-sm font-semibold text-card-foreground mb-4">By Model</h2>
             {byModel.length === 0 ? (
               <p className="text-sm text-muted-foreground">No model usage in this period</p>
@@ -736,7 +766,7 @@ export default function Usage() {
             )}
           </div>
 
-          <div className="bg-card rounded-lg shadow-surface p-5">
+          <div className="bg-card rounded-lg shadow-surface p-5 overflow-x-auto">
             <h2 className="text-sm font-semibold text-card-foreground mb-4">By Agent</h2>
             {byAgent.length === 0 ? (
               <p className="text-sm text-muted-foreground">No agent activity in this period</p>

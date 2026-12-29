@@ -7,6 +7,9 @@ import { detectContextOverflow } from "./context-overflow-detection.js";
 import type { PromptCacheLifetime } from "./pi-embedded-runner/prompt-cache-lifetime.js";
 import { withEphemeralModelContent } from "./pi-embedded-runner/trailing-model-context.js";
 import { extractAssistantText } from "./pi-embedded-utils.js";
+import { routerTraceOf } from "./providers/cliproxy-trace.js";
+import { readInternalServedAccount } from "./providers/served-model-capture.js";
+import { parseVirtualAccountProfileId } from "./providers/virtual-account-adapter.js";
 import { extractToolCallsFromAssistant } from "./tool-call-id.js";
 import { reportSystemUsage } from "./usage-sink.js";
 
@@ -172,13 +175,26 @@ function usageOf(message: AssistantMessage): CompactionCallUsage {
   };
 }
 
-function reportUsage(message: AssistantMessage, sessionKey: string | undefined): void {
+function reportUsage(
+  message: AssistantMessage,
+  sessionKey: string | undefined,
+  authProfileId: string | undefined,
+): void {
   const usage = message.usage;
   if (!usage) {
     return;
   }
+  const accountProfileId = readInternalServedAccount(message) ?? (authProfileId?.trim() || undefined);
+  const { routerTrace } = routerTraceOf(message);
+  const routerProvider = routerTrace
+    ? ((accountProfileId ? parseVirtualAccountProfileId(accountProfileId)?.adapter : undefined) ??
+      (typeof message.provider === "string" && message.provider.trim() ? message.provider : undefined))
+    : undefined;
   reportSystemUsage({
     ...(sessionKey ? { sessionKey } : {}),
+    ...(accountProfileId ? { accountProfileId } : {}),
+    ...(routerTrace ? { routerTrace } : {}),
+    ...(routerProvider ? { routerProvider } : {}),
     purpose: "compaction",
     model: message.model,
     inputTokens: usage.input ?? 0, // secret-scan-ok: token count
@@ -233,6 +249,8 @@ export async function runCompactionCacheCall(params: {
   now?: () => number;
   /** The session the call compacts: its usage is recorded under this key. */
   sessionKey?: string;
+  /** The auth profile id of the account serving the turn, used when the stream message carries none. */
+  authProfileId?: string;
 }): Promise<CompactionCacheCallResult> {
   const now = params.now ?? Date.now;
   const messages = params.agent.state.messages;
@@ -276,7 +294,7 @@ export async function runCompactionCacheCall(params: {
         wholeRequestOptions: params.wholeRequestOptions,
         signal: params.signal,
       });
-      reportUsage(reply, params.sessionKey);
+      reportUsage(reply, params.sessionKey, params.authProfileId);
       outcome = readOutcome(reply);
     } catch (error) {
       outcome = { kind: "failed", reason: params.signal.aborted ? "aborted" : "call_failed" };

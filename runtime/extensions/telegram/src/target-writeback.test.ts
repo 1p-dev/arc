@@ -78,6 +78,9 @@ describe("maybePersistResolvedTelegramTarget", () => {
       resolvedChatId: "-100123",
     });
 
+    expect(readConfigFileSnapshotForWrite).toHaveBeenCalledWith({
+      writerLabel: "extension/telegram.target-writeback",
+    });
     expect(writeConfigFile).toHaveBeenCalledTimes(1);
     expect(writeConfigFile).toHaveBeenCalledWith(
       expect.objectContaining({

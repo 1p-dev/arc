@@ -243,7 +243,7 @@ type AgedWaitRow = Row & {
 };
 
 /**
- * Open `waiting` or `blocked` entries whose `waitsOn` names a `session` or `task` (no time set), aged between
+ * Open `waiting` or `blocked` entries whose `waitsOn` names a `session`, `review`, or `task` (no time set), aged between
  * `minAgeMs` and `maxAgeMs`, not yet marked in `journal_stale_wait_flags`, and still their task's latest entry.
  * Uses two bounded B-tree range seeks on `idx_journal_entries_status` (`waiting`, `blocked`), never a table scan.
  */
@@ -263,7 +263,7 @@ export function readAgedSessionOrTaskWaits(
       WHERE e.status = ?
         AND e.at >= ? AND e.at <= ?
         AND e.runtime = 0
-        AND e.wait_kind IN ('session', 'task')
+        AND e.wait_kind IN ('session', 'review', 'task')
         AND e.task_id IS NOT NULL
         AND f.entry_id IS NULL
       ORDER BY e.at DESC, e.id DESC
@@ -283,7 +283,7 @@ export function readAgedSessionOrTaskWaits(
     if (
       row.task_id === null ||
       (row.status !== "waiting" && row.status !== "blocked") ||
-      (row.wait_kind !== "session" && row.wait_kind !== "task") ||
+      (row.wait_kind !== "session" && row.wait_kind !== "review" && row.wait_kind !== "task") ||
       !row.wait_ref
     ) {
       continue;
@@ -319,11 +319,11 @@ export function readAgedSessionOrTaskWaits(
   return open;
 }
 
-/** An open journal wait naming a session (`waitsOn: { kind: "session" }`), as the boot re-check reads it. */
+/** An open journal wait naming a session (`session` or `review`), as the boot re-check reads it. */
 export type OpenSessionWait = { entryId: number; at: number; sessionKey: string; ref: string };
 
 /**
- * Open `waiting` or `blocked` entries whose `waitsOn` names a `session`, written in the last `maxAgeMs`, still their
+ * Open `waiting` or `blocked` entries whose `waitsOn` names a `session` or `review`, written in the last `maxAgeMs`, still their
  * task's latest entry, newest first and at most `limit` in all: the gateway's one boot pass over session waits whose
  * session ended while it was down (`gateway/session-wait-boot-check.ts`). Two bounded range seeks on
  * `idx_journal_entries_status`, never a table scan; a stale-wait flag does not close a wait, so flagged ones count.
@@ -338,7 +338,7 @@ export function readOpenSessionWaits(
   const stmt = db.prepare(
     `SELECT id, at, session_key, task_id, project, wait_ref
        FROM journal_entries INDEXED BY idx_journal_entries_status
-      WHERE status = ? AND at >= ? AND runtime = 0 AND wait_kind = 'session' AND wait_ref IS NOT NULL
+      WHERE status = ? AND at >= ? AND runtime = 0 AND wait_kind IN ('session', 'review') AND wait_ref IS NOT NULL
         AND task_id IS NOT NULL
       ORDER BY at DESC, id DESC
       LIMIT ?`,

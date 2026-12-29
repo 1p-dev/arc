@@ -818,6 +818,7 @@ export function createImportApplyTool(ctx: ImportToolContext, testDeps?: ImportT
         planDigest: plan.planDigest,
         kinds: planned.kinds,
         untouched: plan.counts.keep + plan.counts.skip,
+        ...(planned.notRestored ? { notRestored: planned.notRestored } : {}),
         warnings: plan.warnings,
         leftOutChatKinds: plan.excludedChatKinds,
         ...(Object.keys(planned.leftOutByKind).length > 0 ? { leftOutByKind: planned.leftOutByKind } : {}),

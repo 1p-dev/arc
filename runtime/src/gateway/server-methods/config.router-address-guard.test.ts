@@ -196,13 +196,15 @@ describe("a connected router that takes its address from the config", () => {
       for (const write of [patch, set, apply]) {
         const refused = await write(at(ELSEWHERE), AGENT_TOOL);
         expect(refused.ok).toBe(false);
-        expect(refused.error?.message).toContain("the operator's to change (Admin → Accounts, the router's address)");
+        expect(refused.error?.message).toContain(
+          "the operator's to change (Admin → Accounts & Pools, the router's address)",
+        );
       }
       const config: Record<string, any> = structuredClone(at(ROUTER));
       expect(applyConfigOp(config, "models", structuredClone(at(ELSEWHERE).models), true)).toMatchObject({
         ok: false,
         error: "operator_only",
-        message: expect.stringContaining("Admin → Accounts, the router's address"),
+        message: expect.stringContaining("Admin → Accounts & Pools, the router's address"),
       });
       expect(config).toEqual(at(ROUTER));
       expect((await saved()).models.providers.cliproxy.baseUrl).toBe(ROUTER);

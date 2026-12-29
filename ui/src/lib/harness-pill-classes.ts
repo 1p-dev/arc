@@ -22,3 +22,6 @@ export const HARNESS_STATUS_WORKING_CLASS =
 
 export const HARNESS_STATUS_MUTED_CLASS =
   "bg-[color-mix(in_srgb,hsl(var(--muted-foreground))_12%,hsl(var(--card)))] text-muted-foreground";
+
+/** Solid red pill for an operator-switched-off provider (6.41:1 white on --all-projects in both themes). */
+export const HARNESS_STATUS_OFF_CLASS = "bg-[hsl(var(--all-projects))] text-white";

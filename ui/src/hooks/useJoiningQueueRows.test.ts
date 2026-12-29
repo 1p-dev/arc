@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RawChatMessage } from "@/lib/message-converter";
 import type { QueueSnapshot, ServerComposerQueueItem } from "@/lib/server-composer-queue";
-import { LONGEST_JOIN_MS, stillJoining, useJoiningQueueRows, withJoiningRows } from "./useJoiningQueueRows";
+import { hasThreadBubble, LONGEST_JOIN_MS, stillJoining, useJoiningQueueRows, withJoiningRows } from "./useJoiningQueueRows";
 
 const item = (id: string): ServerComposerQueueItem => ({
   deliveryId: `delivery-${id}`,
@@ -83,5 +83,22 @@ describe("useJoiningQueueRows", () => {
     });
     rerender({ chat: "other" });
     expect(result.current.joining).toEqual([]);
+  });
+
+  it("keeps a row whose bubble just landed in the transcript before the store publishes it", () => {
+    const { result } = renderHook(() => useJoiningQueueRows("chat"));
+    act(() => result.current.queueChanged(queue("a", "b"), queue("b"), (id) => id === "a"));
+    expect(result.current.joining.map((row) => row.idempotencyKey)).toEqual(["a"]);
+    expect(result.current.joining[0]).toMatchObject({ agentRead: true, editable: false, cancellable: false });
+  });
+});
+
+describe("hasThreadBubble", () => {
+  it("matches the converter's client-id bubble id and its deduplication suffix", () => {
+    expect(hasThreadBubble([{ id: "msg-client-queued-1" }], "queued-1")).toBe(true);
+    expect(hasThreadBubble([{ id: "msg-client-queued-1~row-9" }], "queued-1")).toBe(true);
+    expect(hasThreadBubble([{ id: "msg-client-a%2Fb" }], "a/b")).toBe(true);
+    expect(hasThreadBubble([{ id: "msg-client-queued-10" }], "queued-1")).toBe(false);
+    expect(hasThreadBubble([{ id: "msg-seq-4" }], "queued-1")).toBe(false);
   });
 });

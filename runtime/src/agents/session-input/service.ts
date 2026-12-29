@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { formatValidationErrors, validateSessionOverrides } from "../../gateway/protocol/index.js";
+import type { AgentRunWorkKind } from "../../infra/agent-run-work.js";
 import { isSidekickStreamLimitError } from "../../infra/node-process-stream-call.js";
 import { queueEnqueued, queueFinished, queueStarted, registerQueueDepthProvider } from "../../infra/queue-metrics.js";
+import { TURN_GIVEN_BACK } from "../../infra/run-error-code.js";
 import { withTimeout } from "../../infra/timeout.js";
+import { lockGrantClaimId } from "../../locks/notice.js";
 import { isAttachmentAtFault } from "../../media-understanding/workspace-attachment-error.js";
 import { withoutPluginRuntimeGatewayRequestScope } from "../../plugins/runtime/gateway-request-scope.js";
 import { isHostedOwnerInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
@@ -14,13 +17,17 @@ import type { MidTurnSteerLostReason, MidTurnSteerWithdrawal } from "../steering
 import { withoutTurnUseScope } from "../turn-use-scope.js";
 import { emitComposerQueueChanged } from "./composer-queue-events.js";
 import { type WaitingComputerChat, tendComputerWait } from "./computer-wait-rows.js";
+import { inboxHoldTargetOf, isInboxHoldableRow } from "./inbox-held.js";
 import {
   DEFAULT_OUTAGE_RETRY_POLICY,
   isModelOutageFailure,
+  OUTAGE_WAIT_NO_RESET,
   type OutageRetryPolicy,
   outageRetryAt,
   readCooldownWaitResetAtFromError,
   SessionInputTurnFailedError,
+  SessionInputTurnStoppedPartwayError,
+  SHORT_OUTAGE_WAIT,
 } from "./outage-retry.js";
 import { type ClearCooldownWaitOnStopResult, isHeldAlone, type SessionInputQueueStore } from "./store.js";
 import {
@@ -35,6 +42,7 @@ import {
   isOperatorCooldownBypassItem,
   isSessionInputOnceRetryKey,
   requestsSessionModelOverride,
+  resolveSessionInputRunDispatchId,
   SessionInputCardPressRefusedError,
   sessionInputLockRetryKey,
   SessionInputRefusedError,
@@ -183,7 +191,13 @@ export type SessionInputDeliveryDeps = {
    */
   acceptsTurnFollowers?: (item: QueuedSessionInput) => boolean;
   /** Idle/busy fallback. This must wait for the queued agent run to finish. */
-  runTurn: (item: QueuedSessionInput, signal: AbortSignal, onDispatchStart: () => void) => Promise<void>;
+  runTurn: (
+    item: QueuedSessionInput,
+    signal: AbortSignal,
+    onDispatchStart: () => void,
+    withdrawSignal?: AbortSignal,
+    onOwnTurnStarted?: () => void,
+  ) => Promise<void>;
   /**
    * Optional audio preprocessing for composer items with workspace-backed audio
    * attachments, run inside delivery BEFORE steer or turn dispatch so Stop / X
@@ -235,12 +249,50 @@ export type SessionInputDeliveryDeps = {
     undelivered: SessionInputCardPressRefusedError["undelivered"],
   ) => Promise<void>;
   /** Best-effort visible warning before a terminal item is discarded. */
-  appendFailureNotice: (item: QueuedSessionInput, attempts: number) => Promise<void>;
+  appendFailureNotice: (
+    item: QueuedSessionInput,
+    attempts: number,
+    opts?: { stoppedPartway?: AgentRunWorkKind },
+  ) => Promise<void>;
+  /** Called after a terminally failed Inbox reply/answer is held in place instead of dead-lettered. */
+  onInboxRowHeld?: (
+    item: QueuedSessionInput,
+    info: {
+      requestId: string;
+      sessionKey: string;
+      kind: "reply" | "answer";
+      deliveryIssue: string;
+      attachmentAtFault: boolean;
+    },
+  ) => void | Promise<void>;
+  /** Called after an Inbox reply/answer parks on an outage or account cooldown retry. */
+  onInboxRowWaiting?: (
+    item: QueuedSessionInput,
+    info: { requestId: string; sessionKey: string; kind: "reply" | "answer"; nextAttemptAt: number },
+  ) => void | Promise<void>;
+  /** Called after an Inbox reply/answer settles (`processed` or `dropped`). */
+  onInboxRowSettled?: (
+    item: QueuedSessionInput,
+    info: { requestId: string; sessionKey: string; kind: "reply" | "answer"; outcome: "processed" | "dropped" },
+  ) => void | Promise<void>;
+  /**
+   * Called right before dispatching an Inbox reply turn so `orchestration.db`
+   * stays synced with the row's `runDispatchId` and refreshes `replyTurnAt`
+   * across retry cross-DB crashes and outage retry probes.
+   */
+  onInboxReplyDispatching?: (
+    item: QueuedSessionInput,
+    info: { requestId: string; sessionKey: string; idempotencyKey: string; runId: string },
+  ) => void | Promise<void>;
   /**
    * Best-effort word to whoever sent a terminal item, when it has a sender to tell (a teammate's message: T-1206).
    * Called beside `appendFailureNotice`, bounded by the same timeout; the item is discarded either way.
    */
-  notifySender?: (item: QueuedSessionInput, attempts: number) => Promise<void>;
+  notifySender?: (
+    item: QueuedSessionInput,
+    attempts: number,
+    opts?: { stoppedPartway?: AgentRunWorkKind },
+  ) => Promise<void>;
   /**
    * A halt means the session runs nothing that was queued before it
    * (`agents/halted-inputs.ts`, `agents/halt-fence.ts`). Absent, nothing is
@@ -321,6 +373,17 @@ export class SessionInputHeldByHaltError extends Error {
   constructor(readonly comesBack = false) {
     super("the session was halted before the turn was dispatched");
     this.name = "SessionInputHeldByHaltError";
+  }
+}
+
+/**
+ * A non-composer row's turn was withdrawn for a waiting operator message before `agent` RPC dispatch began, so no
+ * session overrides were applied and the row returns to the queue as-is with no attempt spent.
+ */
+export class SessionInputWithdrawnBeforeDispatchError extends Error {
+  constructor() {
+    super("the turn was withdrawn before dispatch so the operator's waiting messages run first");
+    this.name = "SessionInputWithdrawnBeforeDispatchError";
   }
 }
 
@@ -691,6 +754,14 @@ function isInterruptEligibleItem(item: Pick<QueuedSessionInput, "composerItem" |
   return isInterruptEligibleInput(item.payload.input);
 }
 
+/** A lock's grant, which the next in line waits behind, or a recording each try transcribes: a reference, or bytes. */
+function keepsShortOutageWait(input: SessionInput): boolean {
+  const user = input.kind === "user" ? input : undefined;
+  const sent = (user?.composerAttachments ?? []) as Array<{ mimeType?: unknown; content?: unknown } | null>;
+  const files = [...(user?.attachments ?? []), ...sent.filter((file) => typeof file?.content === "string")];
+  return lockGrantClaimId(input) !== undefined || files.some((file) => /^\s*audio\//i.test(String(file?.mimeType)));
+}
+
 function validateStoredPayload(
   payload: unknown,
   options: { composerItem?: boolean; itemKind?: ComposerQueueItemKind; hasComposerAttachments?: boolean } = {},
@@ -882,7 +953,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       prev?.state === live?.state &&
       prev?.processingKind === live?.processingKind &&
       prev?.agentRead === live?.agentRead &&
-      prev?.ownTurn === live?.ownTurn;
+      prev?.ownTurn === live?.ownTurn &&
+      prev?.ownTurnStarted === live?.ownTurnStarted;
     if (live) {
       liveComposerStates.set(item.deliveryId, live);
     } else {
@@ -1150,50 +1222,137 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     });
     if (!finished) {
       deps.logger.debug?.(`session input finish lost its lease: deliveryId=${item.deliveryId} outcome=${outcome}`);
+      return;
+    }
+    if (!item.composerItem && deps.onInboxRowSettled) {
+      const target = inboxHoldTargetOf(item.payload.input);
+      if (target) {
+        void Promise.resolve(
+          deps.onInboxRowSettled(item, {
+            requestId: target.requestId,
+            sessionKey: item.sessionKey,
+            kind: target.kind,
+            outcome,
+          }),
+        ).catch((error) => {
+          deps.logger.warn(
+            `session input inbox settled hook failed: deliveryId=${item.deliveryId} ${errorText(error)}`,
+          );
+        });
+      }
     }
   };
 
-  const deadLetter = async (item: QueuedSessionInput, attempts: number): Promise<void> => {
+  /**
+   * Hold a terminally failed Inbox reply or answer in `session_input_queue`
+   * (`composer_item = 0`, `delivery_issue` set, claim released) so words and
+   * files are never lost and nothing behind it in the chat is blocked.
+   */
+  const holdFailedInboxRow = async (
+    item: QueuedSessionInput,
+    failure: string,
+    attachmentAtFault: boolean,
+  ): Promise<boolean> => {
+    const target = inboxHoldTargetOf(item.payload.input);
+    if (!target || item.composerItem) {
+      return false;
+    }
     try {
-      const onGivenUp = deps.onGivenUp;
-      if (onGivenUp) {
-        await withTimeout(() => onGivenUp(item), { timeoutMs: deadLetterTimeoutMs, label: "given-up item" });
+      if (await deps.hasPersisted(item)) {
+        finish(item, "processed");
+        return true;
       }
-    } catch (error) {
-      deps.logger.warn(
-        `session input given-up step failed: deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ${errorText(error)}`,
-      );
+    } catch {
+      // Best-effort pre-hold persistence check; fall through to hold rather than silently dropping.
+    }
+    forgetOutageWait(item);
+    const held = deps.store.holdInboxItem({
+      deliveryId: item.deliveryId,
+      owner,
+      deliveryIssue: failure,
+      attachmentAtFault,
+      now: now(),
+    });
+    if (!held) {
+      return false;
+    }
+    deps.logger.warn(
+      `evt=session-input-inbox-held deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ` +
+        `requestId=${target.requestId} kind=${target.kind} attachmentAtFault=${attachmentAtFault} error=${failure}`,
+    );
+    if (deps.onInboxRowHeld) {
+      try {
+        await deps.onInboxRowHeld(item, {
+          requestId: target.requestId,
+          sessionKey: item.sessionKey,
+          kind: target.kind,
+          deliveryIssue: failure,
+          attachmentAtFault,
+        });
+      } catch (hookError) {
+        deps.logger.warn(`session input inbox held hook failed: deliveryId=${item.deliveryId} ${errorText(hookError)}`);
+      }
+    }
+    kick();
+    return true;
+  };
+
+  const deadLetter = async (
+    item: QueuedSessionInput,
+    attempts: number,
+    opts?: { stoppedPartway?: AgentRunWorkKind; senderAlreadyTold?: boolean },
+  ): Promise<void> => {
+    const noticeOpts = opts?.stoppedPartway ? { stoppedPartway: opts.stoppedPartway } : undefined;
+    if (!opts?.stoppedPartway) {
+      try {
+        const onGivenUp = deps.onGivenUp;
+        if (onGivenUp) {
+          await withTimeout(() => onGivenUp(item), { timeoutMs: deadLetterTimeoutMs, label: "given-up item" });
+        }
+      } catch (error) {
+        deps.logger.warn(
+          `session input given-up step failed: deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ${errorText(error)}`,
+        );
+      }
     }
     try {
       // Stop waiting only: the notice writer takes no signal, so it may still land late.
-      await withTimeout(() => deps.appendFailureNotice(item, attempts), {
-        timeoutMs: deadLetterTimeoutMs,
-        label: "failure notice",
-      });
+      await withTimeout(
+        () =>
+          noticeOpts ? deps.appendFailureNotice(item, attempts, noticeOpts) : deps.appendFailureNotice(item, attempts),
+        {
+          timeoutMs: deadLetterTimeoutMs,
+          label: "failure notice",
+        },
+      );
     } catch (error) {
       deps.logger.warn(
         `session input failure notice could not be appended: deliveryId=${item.deliveryId} ${errorText(error)}`,
       );
     }
-    try {
-      const notifySender = deps.notifySender;
-      if (notifySender) {
-        await withTimeout(() => notifySender(item, attempts), {
-          timeoutMs: deadLetterTimeoutMs,
-          label: "sender notice",
-        });
+    if (!opts?.senderAlreadyTold) {
+      try {
+        const notifySender = deps.notifySender;
+        if (notifySender) {
+          await withTimeout(
+            () => (noticeOpts ? notifySender(item, attempts, noticeOpts) : notifySender(item, attempts)),
+            {
+              timeoutMs: deadLetterTimeoutMs,
+              label: "sender notice",
+            },
+          );
+        }
+      } catch (error) {
+        deps.logger.warn(
+          `session input sender notice could not be queued: deliveryId=${item.deliveryId} ${errorText(error)}`,
+        );
       }
-    } catch (error) {
-      deps.logger.warn(
-        `session input sender notice could not be queued: deliveryId=${item.deliveryId} ${errorText(error)}`,
-      );
-    } finally {
-      // A broken notice writer must never wedge this queue. The compact receipt
-      // keeps callback retries idempotent while the raw payload is removed.
-      finish(item, "dropped");
-      if (item.composerItem) {
-        publishComposerSnapshot(item.sessionKey);
-      }
+    }
+    // A broken notice writer must never wedge this queue. The compact receipt
+    // keeps callback retries idempotent while the raw payload is removed.
+    finish(item, "dropped");
+    if (item.composerItem) {
+      publishComposerSnapshot(item.sessionKey);
     }
   };
 
@@ -1289,7 +1448,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const fail = async (
     item: QueuedSessionInput,
     error: unknown,
-    opts?: { confirmedUnpersisted?: boolean; forceTerminal?: boolean },
+    opts?: { confirmedUnpersisted?: boolean; forceTerminal?: boolean; forceDeadLetter?: boolean },
   ): Promise<void> => {
     if (stopped) {
       return;
@@ -1322,7 +1481,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     const nextAttempts = item.attempts + 1;
     const failedAt = now();
     // Known-reset account cooldown wait: hold an unpersisted input until the
-    // reset rather than burning the 10-minute outage retry cap or dead-lettering
+    // reset rather than spending the outage's retries or dead-lettering
     // it. A composer item from the owner that bypassed a cooldown park onto the
     // same still-cooled account fails once visibly (pausing the composer queue
     // with the error) instead of silently parking or looping. Non-composer
@@ -1374,7 +1533,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       holdFailedComposerRow(item);
       return;
     }
-    if (cooldownResetAt !== undefined && nextAttempts < outagePolicy.maxAttempts) {
+    if (cooldownResetAt !== undefined && nextAttempts < SHORT_OUTAGE_WAIT.maxAttempts) {
       const retryAt = cooldownResetAt + 1_000;
       const failure = errorText(error);
       const recordedAttempts = deps.store.recordFailure({
@@ -1391,28 +1550,52 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           `evt=session-input-cooldown-wait deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ` +
             `attempts=${recordedAttempts} retryAt=${new Date(retryAt).toISOString()}`,
         );
+        if (!item.composerItem && deps.onInboxRowWaiting) {
+          const target = inboxHoldTargetOf(item.payload.input);
+          if (target) {
+            void Promise.resolve(
+              deps.onInboxRowWaiting(item, {
+                requestId: target.requestId,
+                sessionKey: item.sessionKey,
+                kind: target.kind,
+                nextAttemptAt: retryAt,
+              }),
+            ).catch((hookError) => {
+              deps.logger.warn(
+                `session input inbox waiting hook failed: deliveryId=${item.deliveryId} ${errorText(hookError)}`,
+              );
+            });
+          }
+        }
       }
       return;
     }
-    // No model could serve the turn, for a reason that passes: wait it out for minutes, not seconds (T-1206).
-    const outage = opts?.forceTerminal ? false : isModelOutageFailure(error);
+    // No model could serve the turn, for a reason that passes: keep it and go on trying slowly.
+    const attachmentFault = isAttachmentAtFault(error);
+    const forceTerminal =
+      opts?.forceTerminal === true || (!opts?.forceDeadLetter && isInboxHoldableRow(item) && attachmentFault);
+    const shortWait = isModelOutageFailure(error) && keepsShortOutageWait(item.payload.input);
+    const outage = forceTerminal ? false : isModelOutageFailure(error, shortWait);
     const outageAt = outage
       ? outageRetryAt({
           attempts: nextAttempts,
           createdAt: item.createdAt,
           now: failedAt,
           ordinaryMaxAttempts: maxAttempts,
-          policy: outagePolicy,
+          policy: shortWait ? { ...outagePolicy, ...SHORT_OUTAGE_WAIT } : outagePolicy,
         })
       : null;
-    const terminal = opts?.forceTerminal === true ? true : outage ? outageAt === null : nextAttempts >= maxAttempts;
-    const retryInMs = outageAt !== null ? Math.max(1, outageAt - failedAt) : Math.max(1, retryDelayMs(nextAttempts));
+    const terminal = forceTerminal ? true : outage ? outageAt === null : nextAttempts >= maxAttempts;
+    const retryAt = Math.max(outageAt ?? failedAt + retryDelayMs(nextAttempts), (cooldownResetAt ?? 0) + 1_000);
+    const retryInMs = Math.max(1, retryAt - failedAt);
     const failure = errorText(error);
     const recordedAttempts = deps.store.recordFailure({
       deliveryId: item.deliveryId,
       owner,
       now: failedAt,
       retryAt: failedAt + (terminal ? 0 : retryInMs),
+      // Parked like a wait for a reset: the chat says so, another model or *Run now* sends it, the owner goes past it.
+      cooldownUntil: outageAt !== null ? OUTAGE_WAIT_NO_RESET : null,
       error: failure,
       terminal,
     });
@@ -1422,6 +1605,23 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     if (!terminal) {
       if (outage) {
         outageWaiting.set(item.sessionKey, item.deliveryId);
+        if (!item.composerItem && deps.onInboxRowWaiting) {
+          const target = inboxHoldTargetOf(item.payload.input);
+          if (target) {
+            void Promise.resolve(
+              deps.onInboxRowWaiting(item, {
+                requestId: target.requestId,
+                sessionKey: item.sessionKey,
+                kind: target.kind,
+                nextAttemptAt: failedAt + retryInMs,
+              }),
+            ).catch((hookError) => {
+              deps.logger.warn(
+                `session input inbox waiting hook failed: deliveryId=${item.deliveryId} ${errorText(hookError)}`,
+              );
+            });
+          }
+        }
       }
       deps.logger.info?.(
         `evt=session-input-retry deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} attempts=${recordedAttempts} ` +
@@ -1436,12 +1636,22 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           sessionKey: item.sessionKey,
           owner,
           deliveryIssue: failure,
-          attachmentAtFault: isAttachmentAtFault(error),
+          attachmentAtFault: attachmentFault,
           bumpRevision: false,
           now: now(),
         });
         deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
         holdFailedComposerRow(item);
+        return;
+      }
+      if (
+        !opts?.forceDeadLetter &&
+        (await holdFailedInboxRow(
+          { ...item, attempts: recordedAttempts, lastError: failure },
+          failure,
+          attachmentFault,
+        ))
+      ) {
         return;
       }
       deps.logger.warn(
@@ -1602,7 +1812,57 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     return "dropped";
   };
 
-  const processOne = async (item: QueuedSessionInput): Promise<void> => {
+  /**
+   * When a reply ends without reading a steered composer row (Stop, failure,
+   * timeout, or normal end), release its claim cleanly and disarm any later
+   * composer rows that armed for the next turn while this row was leased, so
+   * re-offering preserves operator order.
+   */
+  const releaseLostComposerSteer = (
+    item: QueuedSessionInput,
+    releaseClaim: () => void,
+    onReofferComposer?: (waitFor: readonly Promise<void>[]) => void,
+  ): void => {
+    dispatchedDeliveries.delete(item.deliveryId);
+    liveComposerStates.delete(item.deliveryId);
+    releaseClaim();
+    const leavingLater: Promise<void>[] = [];
+    let seenItem = false;
+    for (const row of deps.store.listComposerItems(item.sessionKey)) {
+      if (row.deliveryId === item.deliveryId) {
+        seenItem = true;
+        continue;
+      }
+      if (!seenItem) {
+        continue;
+      }
+      if (armedDeliveries.has(row.deliveryId)) {
+        deps.releaseArmedSteer?.(row);
+        armedDeliveries.delete(row.deliveryId);
+        liveComposerStates.delete(row.deliveryId);
+        deps.store.releaseClaim({ deliveryId: row.deliveryId, owner, now: now() });
+        deliveryControllers.get(row.deliveryId)?.abort(new Error("earlier operator message returned to queue"));
+        const worker = inFlightInterrupts.get(row.deliveryId) ?? inFlight.get(row.deliveryId);
+        if (worker) {
+          leavingLater.push(worker);
+        }
+      } else if (!dispatchedDeliveries.has(row.deliveryId)) {
+        const worker = inFlightInterrupts.get(row.deliveryId);
+        if (worker) {
+          leavingLater.push(worker);
+        }
+      }
+    }
+    publishComposerSnapshot(item.sessionKey);
+    if (!deps.store.getComposerQueueState(item.sessionKey).paused) {
+      onReofferComposer?.(leavingLater);
+    }
+  };
+
+  const processOne = async (
+    item: QueuedSessionInput,
+    onReofferComposer?: (waitFor: readonly Promise<void>[]) => void,
+  ): Promise<void> => {
     const gateFailure = streamWaitFailure.get(item.deliveryId);
     if (gateFailure) {
       streamWaitFailure.delete(item.deliveryId);
@@ -1622,20 +1882,71 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           hasComposerAttachments: Boolean(item.attachmentsJson && item.attachmentsJson.length > 0),
         })
       ) {
-        await fail(item, new Error("stored session input payload is invalid"));
+        await fail(item, new Error("stored session input payload is invalid"), { forceDeadLetter: true });
         return;
       }
       if (item.composerItem && deps.store.getComposerQueueState(item.sessionKey).paused) {
         deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
         return;
       }
+      if (item.payload.workStarted) {
+        const durableWork = item.payload.workStarted;
+        const recordedAttempts = Math.max(1, item.attempts);
+        deps.logger.warn(
+          `evt=session-input-reclaimed-after-work-started deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ` +
+            `work=${durableWork} attempts=${recordedAttempts}`,
+        );
+        await deadLetter(item, recordedAttempts, { stoppedPartway: durableWork });
+        return;
+      }
       if (item.attempts >= claimAttemptLimit) {
+        if (item.composerItem) {
+          const failure = item.lastError?.trim() || "Message could not be sent after repeated attempts.";
+          liveComposerStates.delete(item.deliveryId);
+          const updated = deps.store.updateComposerItemFields({
+            deliveryId: item.deliveryId,
+            sessionKey: item.sessionKey,
+            owner,
+            deliveryIssue: failure,
+            bumpRevision: false,
+            now: now(),
+          });
+          if (!updated) {
+            return;
+          }
+          deps.logger.warn(
+            `evt=session-input-composer-attempt-limit deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ` +
+              `attempts=${item.attempts}`,
+          );
+          deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+          holdFailedComposerRow(item);
+          return;
+        }
+        if (isInboxHoldableRow(item)) {
+          const failure = item.lastError?.trim() || "Message could not be sent after repeated attempts.";
+          if (await holdFailedInboxRow(item, failure, false)) {
+            return;
+          }
+        }
         await deadLetter(item, item.attempts);
         return;
       }
 
       const controller = new AbortController();
+      const withdrawController = new AbortController();
       deliveryControllers.set(item.deliveryId, controller);
+      if (!item.composerItem && !item.consumedOnClaim) {
+        inFlightTurns.set(item.sessionKey, {
+          deliveryId: item.deliveryId,
+          composerItem: false,
+          consumedOnClaim: false,
+          withdraw: () => {
+            if (!withdrawController.signal.aborted) {
+              withdrawController.abort(new Error("operator message takes precedence"));
+            }
+          },
+        });
+      }
       const heartbeat = item.consumedOnClaim
         ? undefined
         : setInterval(
@@ -1890,15 +2201,12 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           return;
         }
         if (steerOutcome === "ended" || steerOutcome === "aborted" || steerOutcome === "timed_out") {
-          // A Stop took the turn away before the model read the message: that is
-          // no failed delivery, so it costs no attempt and no retry delay.
-          if (
-            item.composerItem &&
-            (steerOutcome === "aborted" || deps.store.getComposerQueueState(item.sessionKey).paused)
-          ) {
-            liveComposerStates.delete(item.deliveryId);
-            deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
-            publishComposerSnapshot(item.sessionKey);
+          if (item.composerItem) {
+            releaseLostComposerSteer(
+              item,
+              () => void deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() }),
+              onReofferComposer,
+            );
             return;
           }
           if (holdForNextProcess(item, `steer-${steerOutcome}`)) {
@@ -1948,24 +2256,63 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           return;
         }
 
+        if (withdrawController.signal.aborted) {
+          liveComposerStates.delete(item.deliveryId);
+          takeBackArmedWith(item);
+          const released = deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+          trace("release", item, "fifo", `released=${released} reason=operator-first-before-dispatch`);
+          return;
+        }
         if (item.composerItem) {
           setLiveComposerState(item, { state: "delivering", ownTurn: true });
           composerTurnsAwaitingEntry.set(item.idempotencyKey, item);
+        }
+        const markOwnTurnStarted = (): void => {
+          if (!item.composerItem || stopped) {
+            return;
+          }
+          const current = liveComposerStates.get(item.deliveryId);
+          if (current?.state === "delivering" && current.ownTurn && !current.ownTurnStarted) {
+            setLiveComposerState(item, { ...current, ownTurnStarted: true });
+          }
+        };
+        if (!item.composerItem && deps.onInboxReplyDispatching) {
+          const inboxTarget = inboxHoldTargetOf(item.payload.input);
+          if (inboxTarget?.kind === "reply") {
+            try {
+              await deps.onInboxReplyDispatching(item, {
+                requestId: inboxTarget.requestId,
+                sessionKey: item.sessionKey,
+                idempotencyKey: item.idempotencyKey,
+                runId: resolveSessionInputRunDispatchId(item),
+              });
+            } catch (hookError) {
+              deps.logger.warn(
+                `session input inbox dispatch sync hook failed: deliveryId=${item.deliveryId} ${errorText(hookError)}`,
+              );
+            }
+          }
         }
         trace("dispatch", item, "fifo");
         handedOffToRunTurn = true;
         streamGrantedReleases.delete(item.sessionKey);
         let followersKicked = false;
         try {
-          await deps.runTurn(item, controller.signal, () => {
-            dispatchedDeliveries.add(item.deliveryId);
-            releaseCapacity(item.deliveryId);
-            if (!followersKicked) {
-              followersKicked = true;
-              offerWaitingComposerRows(item.sessionKey);
-              kickTurnFollowers(item);
-            }
-          });
+          await deps.runTurn(
+            item,
+            controller.signal,
+            () => {
+              dispatchedDeliveries.add(item.deliveryId);
+              releaseCapacity(item.deliveryId);
+              if (!followersKicked) {
+                followersKicked = true;
+                offerWaitingComposerRows(item.sessionKey);
+                kickTurnFollowers(item);
+              }
+            },
+            !item.composerItem && !item.consumedOnClaim ? withdrawController.signal : undefined,
+            markOwnTurnStarted,
+          );
           if (item.composerItem) {
             await Promise.resolve();
             liveComposerStates.delete(item.deliveryId);
@@ -1981,6 +2328,44 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             if (item.composerItem) {
               publishComposerSnapshot(item.sessionKey);
             }
+            return;
+          }
+          if (error instanceof SessionInputTurnStoppedPartwayError) {
+            // The turn already called a tool, emitted visible output, or entered
+            // an unobservable external run: settle it once without repeating it
+            // and tell the person and/or sending agent that it stopped partway.
+            const failedAt = now();
+            const failure = errorText(error);
+            const recordedAttempts = item.consumedOnClaim
+              ? item.attempts + 1
+              : deps.store.recordFailure({
+                  deliveryId: item.deliveryId,
+                  owner,
+                  now: failedAt,
+                  retryAt: failedAt,
+                  cooldownUntil: null,
+                  error: failure,
+                  terminal: true,
+                });
+            if (recordedAttempts === null) {
+              return;
+            }
+            liveComposerStates.delete(item.deliveryId);
+            deps.logger.warn(
+              `evt=session-input-stopped-partway deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ` +
+                `work=${error.work} attempts=${recordedAttempts} error=${failure}`,
+            );
+            await deadLetter({ ...item, attempts: recordedAttempts, lastError: failure }, recordedAttempts, {
+              stoppedPartway: error.work,
+              senderAlreadyTold: error.senderAlreadyTold,
+            });
+            return;
+          }
+          if (error instanceof SessionInputWithdrawnBeforeDispatchError) {
+            liveComposerStates.delete(item.deliveryId);
+            takeBackArmedWith(item);
+            const released = deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+            trace("release", item, "fifo", `released=${released} reason=operator-first-before-dispatch`);
             return;
           }
           let confirmedUnpersisted = false;
@@ -2002,6 +2387,19 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
               return;
             }
             // Without durable proof, use the bounded retry path below.
+          }
+          // A steer's restart or an operator-first withdrawal took the turn out of its lane before it began
+          // (`given-back-turn.ts`): no failed try.
+          if (error instanceof SessionInputTurnFailedError && error.code === TURN_GIVEN_BACK) {
+            liveComposerStates.delete(item.deliveryId);
+            takeBackArmedWith(item);
+            const released = deps.store.giveBack({ deliveryId: item.deliveryId, owner, now: now() });
+            const reason = withdrawController.signal.aborted ? "operator-first" : "steer-restart";
+            trace("release", item, "fifo", `released=${released} reason=${reason}`);
+            if (item.composerItem) {
+              publishComposerSnapshot(item.sessionKey);
+            }
+            return;
           }
           if (error instanceof SessionInputCardPressRefusedError) {
             await dropRefusedCardPress(item, error);
@@ -2028,6 +2426,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         }
         heartbeatTimers.delete(item.deliveryId);
         deliveryControllers.delete(item.deliveryId);
+        if (inFlightTurns.get(item.sessionKey)?.deliveryId === item.deliveryId) {
+          inFlightTurns.delete(item.sessionKey);
+        }
         armedDeliveries.delete(item.deliveryId);
         dispatchedDeliveries.delete(item.deliveryId);
         liveComposerStates.delete(item.deliveryId);
@@ -2055,15 +2456,40 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   };
 
   /**
+   * Release the rows armed to join the turn of `item`, which goes back to the queue: the operator's others with one of
+   * theirs, and every non-composer row armed on that session with a non-composer row so none jumps ahead of it or into
+   * the turn that replaced it. Released in the same step as `item`, they wait behind it again.
+   */
+  const takeBackArmedWith = (item: QueuedSessionInput): void => {
+    const joinsWithItem = (row: QueuedSessionInput): boolean =>
+      item.composerItem ? row.composerItem === true : row.composerItem !== true;
+    for (const row of armedDeliveries.values()) {
+      if (row.sessionKey !== item.sessionKey || row.deliveryId === item.deliveryId || !joinsWithItem(row)) {
+        continue;
+      }
+      deps.releaseArmedSteer?.(row);
+      armedDeliveries.delete(row.deliveryId);
+      liveComposerStates.delete(row.deliveryId);
+      deliveryControllers.get(row.deliveryId)?.abort(new Error("the turn it was to join went back to the queue"));
+      deps.store.releaseClaim({ deliveryId: row.deliveryId, owner, now: now() });
+    }
+  };
+
+  /**
    * @param onSteerPushed Called once the batch is on pi's steering queue for a
    *   live run. From that instant the next interrupt worker for this session may
    *   run: pi's own queue is FIFO within a run, so a later push cannot overtake
    *   this one, and waiting for the model to reach the drain seam only delays
    *   the next message by a whole reply cycle.
    */
-  const processInterrupt = async (deliveryId: string, onSteerPushed?: () => void): Promise<void> => {
+  const processInterrupt = async (
+    deliveryId: string,
+    onSteerPushed?: () => void,
+    onReofferComposer?: (waitFor: readonly Promise<void>[]) => void,
+  ): Promise<void> => {
     // A drain claims nothing: the row waits in the queue for the next process.
-    if (!started || stopped || isGatewayDraining()) {
+    // Never concurrently claim a row already running in processOne or reconciling.
+    if (!started || stopped || isGatewayDraining() || inFlight.has(deliveryId) || inFlightReconciles.has(deliveryId)) {
       return;
     }
     const claimed = deps.store.claimForInterrupt({
@@ -2073,6 +2499,16 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       leaseMs,
     });
     if (!claimed) {
+      return;
+    }
+    if (claimed.payload.workStarted) {
+      const durableWork = claimed.payload.workStarted;
+      const recordedAttempts = Math.max(1, claimed.attempts);
+      deps.logger.warn(
+        `evt=session-input-interrupt-after-work-started deliveryId=${claimed.deliveryId} sessionKey=${claimed.sessionKey} ` +
+          `work=${durableWork} attempts=${recordedAttempts}`,
+      );
+      await deadLetter(claimed, recordedAttempts, { stoppedPartway: durableWork });
       return;
     }
     let item: QueuedSessionInput = claimed;
@@ -2287,6 +2723,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         if (beforeSteer !== "keep") {
           break;
         }
+        if (item.composerItem && waitsBehindComposerRow(item.sessionKey, item.deliveryId)) {
+          releaseInterrupt(item);
+          kick();
+          return;
+        }
 
         const outcome = await attemptSteer();
         if (armed) {
@@ -2318,10 +2759,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           }
           return;
         }
-        if (item.composerItem && outcome === "aborted" && deps.store.getComposerQueueState(item.sessionKey).paused) {
-          liveComposerStates.delete(item.deliveryId);
-          releaseInterrupt(item);
-          publishComposerSnapshot(item.sessionKey);
+        if (item.composerItem && (outcome === "aborted" || outcome === "ended" || outcome === "timed_out")) {
+          releaseLostComposerSteer(item, () => releaseInterrupt(item), onReofferComposer);
+          if (!onReofferComposer && !deps.store.getComposerQueueState(item.sessionKey).paused) {
+            kick();
+          }
           return;
         }
         // Only a plain refusal ("not streaming right now") is worth another
@@ -2480,7 +2922,13 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   };
 
   const kickInterrupt = (deliveryId: string, sessionKey: string, batch?: { broken: boolean }): void => {
-    if (!started || stopped || inFlightInterrupts.has(deliveryId)) {
+    if (
+      !started ||
+      stopped ||
+      inFlightInterrupts.has(deliveryId) ||
+      inFlight.has(deliveryId) ||
+      inFlightReconciles.has(deliveryId)
+    ) {
       return;
     }
     const previous = interruptChains.get(sessionKey);
@@ -2493,6 +2941,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     // behind the session's earlier interrupt workers, the run its own time.
     const chainedAt = now();
     let workerStartedAt = chainedAt;
+    let reofferComposer: readonly Promise<void>[] | undefined;
     queueEnqueued(SESSION_INPUT_INTERRUPT_SERIES);
     const task = withoutCallerScopes(() =>
       (previous ?? Promise.resolve())
@@ -2501,7 +2950,13 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           queueStarted(SESSION_INPUT_INTERRUPT_SERIES, workerStartedAt - chainedAt);
           return batch
             ? processBatchFollower(deliveryId, batch, () => releaseChain())
-            : processInterrupt(deliveryId, () => releaseChain());
+            : processInterrupt(
+                deliveryId,
+                () => releaseChain(),
+                (waitFor) => {
+                  reofferComposer = waitFor;
+                },
+              );
         })
         .catch((error) => {
           deps.logger.warn(
@@ -2516,17 +2971,34 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             kick();
           }
         })
-        .finally(() => {
+        .finally(async () => {
           queueFinished(SESSION_INPUT_INTERRUPT_SERIES, now() - workerStartedAt);
           // A worker that never pushed (refused, armed then expired, cancelled,
           // stopped) releases its link here instead.
           releaseChain();
-          inFlightInterrupts.delete(deliveryId);
-          // Only the tail clears the chain: an earlier link finishing must not
-          // drop the entry a later one is queued behind.
-          if (interruptChainTails.get(sessionKey) === deliveryId) {
-            interruptChainTails.delete(sessionKey);
-            interruptChains.delete(sessionKey);
+          const hasLeavingLater = Boolean(reofferComposer && reofferComposer.length > 0);
+          if (hasLeavingLater) {
+            beginReofferComposerHold(sessionKey);
+          }
+          try {
+            if (hasLeavingLater) {
+              await Promise.allSettled(reofferComposer!);
+            }
+          } finally {
+            if (hasLeavingLater) {
+              endReofferComposerHold(sessionKey);
+            }
+            inFlightInterrupts.delete(deliveryId);
+            // Only the tail clears the chain: an earlier link finishing must not
+            // drop the entry a later one is queued behind.
+            if (interruptChainTails.get(sessionKey) === deliveryId) {
+              interruptChainTails.delete(sessionKey);
+              interruptChains.delete(sessionKey);
+            }
+          }
+          if (reofferComposer) {
+            offerWaitingComposerRows(sessionKey);
+            kick();
           }
         }),
     );
@@ -2535,8 +3007,147 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     inFlightInterrupts.set(deliveryId, task);
   };
 
+  /** In-flight non-composer FIFO turns by session, so the central helper can withdraw a not-yet-started lane turn. */
+  const inFlightTurns = new Map<
+    string,
+    { deliveryId: string; composerItem: boolean; consumedOnClaim: boolean; withdraw: () => void }
+  >();
+
   /** The first message of a queue that has just gone on again, by delivery id, with its chat, until its worker ends. */
-  const resumedHeads = new Map<string, string>();
+  const resumedHeads = new Map<string, { sessionKey: string; worker: Promise<void>; recheckOnExit: boolean }>();
+
+  const isConsumedComposerRow = (row: QueuedSessionInput): boolean => {
+    const live = liveComposerStates.get(row.deliveryId);
+    return live?.agentRead === true || live?.state === "read" || live?.state === "entered";
+  };
+
+  /**
+   * The first runnable composer item waiting in `sessionKey`, skipping failed-alone and already-read/entered rows and a
+   * lone trailing `session-settings` barrier with no runnable message after it.
+   */
+  const firstRunnableComposerHead = (sessionKey: string): QueuedSessionInput | undefined => {
+    const rows = deps.store.listComposerItems(sessionKey);
+    const index = rows.findIndex((row) => !isHeldAlone(row) && !isConsumedComposerRow(row));
+    if (index === -1) {
+      return undefined;
+    }
+    const head = rows[index];
+    if (
+      head.itemKind === "session-settings" &&
+      !rows
+        .slice(index + 1)
+        .some((row) => !isHeldAlone(row) && !isConsumedComposerRow(row) && row.itemKind !== "session-settings")
+    ) {
+      return undefined;
+    }
+    return head;
+  };
+
+  const trackResumedHead = (
+    deliveryId: string,
+    sessionKey: string,
+    worker: Promise<void>,
+    recheckOnExit?: boolean,
+  ): void => {
+    const existing = resumedHeads.get(deliveryId);
+    if (existing) {
+      if (recheckOnExit) {
+        existing.recheckOnExit = true;
+      }
+      if (existing.worker === worker) {
+        return;
+      }
+      recheckOnExit = existing.recheckOnExit || recheckOnExit;
+    }
+    const entry = { sessionKey, worker, recheckOnExit: Boolean(recheckOnExit) };
+    resumedHeads.set(deliveryId, entry);
+    void worker.then(() => {
+      if (resumedHeads.get(deliveryId) === entry) {
+        resumedHeads.delete(deliveryId);
+      }
+      if (started && !stopped) {
+        const nextHead = firstRunnableComposerHead(sessionKey);
+        const nextWorker = nextHead
+          ? (inFlightInterrupts.get(nextHead.deliveryId) ?? inFlight.get(nextHead.deliveryId))
+          : undefined;
+        if (entry.recheckOnExit || (nextWorker && nextWorker !== worker)) {
+          steerComposerHead(sessionKey);
+        }
+      }
+      kick();
+    });
+  };
+
+  /** The operator's own connection queued this message, and it acts for the owner: only such a row withdraws another turn. */
+  const isOwnersQueuedComposerMessage = (row: QueuedSessionInput): boolean =>
+    isOperatorQueuedMessage(row) && row.payload.composerAuthor?.ownerAuthority === true;
+
+  /**
+   * The first runnable operator composer item waiting in `sessionKey`. Returns undefined when the head row is not the
+   * operator's (e.g. a non-owner app or write-only connection) or when a `session-settings` barrier is not followed by
+   * a runnable operator message.
+   */
+  const firstRunnableOperatorComposerHead = (sessionKey: string): QueuedSessionInput | undefined => {
+    const rows = deps.store.listComposerItems(sessionKey);
+    const index = rows.findIndex((row) => !isHeldAlone(row) && !isConsumedComposerRow(row));
+    if (index === -1) {
+      return undefined;
+    }
+    const head = rows[index];
+    if (head.itemKind === "session-settings") {
+      if (head.payload.settingsAuthor?.ownerAuthority !== true) {
+        return undefined;
+      }
+      const nextMessage = rows
+        .slice(index + 1)
+        .find((row) => !isHeldAlone(row) && !isConsumedComposerRow(row) && row.itemKind !== "session-settings");
+      return nextMessage && isOwnersQueuedComposerMessage(nextMessage) ? head : undefined;
+    }
+    return isOwnersQueuedComposerMessage(head) ? head : undefined;
+  };
+
+  /**
+   * When the operator's queue is unpaused and has runnable operator items waiting, withdraw any not-yet-started
+   * non-composer turn already handed to the chat's lane so its message returns to the queue with no attempt spent and
+   * the operator's messages go first. A turn that has already started ignores the withdrawal signal.
+   */
+  const withdrawWaitingTurnForOperator = (sessionKey: string): boolean => {
+    if (deps.store.getComposerQueueState(sessionKey).paused) {
+      return false;
+    }
+    const head = firstRunnableOperatorComposerHead(sessionKey);
+    if (!head) {
+      return false;
+    }
+    const turn = inFlightTurns.get(sessionKey);
+    if (!turn || turn.composerItem || turn.consumedOnClaim) {
+      return false;
+    }
+    deps.store.pullForwardComposerRowsWaitingForChat(sessionKey, now());
+    rememberResumedRows(sessionKey);
+    const headWorker = inFlightInterrupts.get(head.deliveryId) ?? inFlight.get(head.deliveryId);
+    if (headWorker) {
+      trackResumedHead(head.deliveryId, sessionKey, headWorker);
+    }
+    turn.withdraw();
+    return true;
+  };
+
+  /** Chats whose lost composer steer is awaiting later workers before re-offering, ref-counted per session. */
+  const reofferingComposerSessions = new Map<string, number>();
+
+  const beginReofferComposerHold = (sessionKey: string): void => {
+    reofferingComposerSessions.set(sessionKey, (reofferingComposerSessions.get(sessionKey) ?? 0) + 1);
+  };
+
+  const endReofferComposerHold = (sessionKey: string): void => {
+    const remaining = (reofferingComposerSessions.get(sessionKey) ?? 0) - 1;
+    if (remaining > 0) {
+      reofferingComposerSessions.set(sessionKey, remaining);
+    } else {
+      reofferingComposerSessions.delete(sessionKey);
+    }
+  };
 
   /**
    * The operator's rows that wait for a free chat (`waitsForFreeChat`) and were in the queue when it went on again, by
@@ -2602,9 +3213,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
    * still letting go of that message (its steer was just taken back) is waited for: a second one cannot start beside it.
    */
   const steerComposerHead = (sessionKey: string): void => {
-    const head = deps.store
-      .listComposerItems(sessionKey)
-      .find((row) => !isHeldAlone(row) && liveComposerStates.get(row.deliveryId)?.state !== "entered");
+    const head = firstRunnableComposerHead(sessionKey);
     if (
       !head ||
       head.itemKind === "session-settings" ||
@@ -2621,18 +3230,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     if (!leaving) {
       offerWaitingComposerRows(sessionKey);
     }
-    const worker = leaving ?? inFlightInterrupts.get(deliveryId);
+    const worker = leaving ?? inFlightInterrupts.get(deliveryId) ?? inFlight.get(deliveryId);
     if (!worker) {
       return;
     }
-    resumedHeads.set(deliveryId, sessionKey);
-    void worker.then(() => {
-      resumedHeads.delete(deliveryId);
-      if (leaving && started && !stopped) {
-        steerComposerHead(sessionKey);
-      }
-      kick();
-    });
+    trackResumedHead(deliveryId, sessionKey, worker, Boolean(leaving));
   };
 
   /**
@@ -2780,7 +3382,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
    * expires into a turn of its own. The wait ends with that worker: a run reads the message, or ends without it.
    */
   const heldForOperator = (): string[] => {
-    const held = [...resumedHeads.values()];
+    const held = [
+      ...Array.from(resumedHeads.values(), (entry) => entry.sessionKey),
+      ...reofferingComposerSessions.keys(),
+    ];
     for (const [sessionKey, resumed] of resumedRows) {
       if (resumedRowWaits(sessionKey, resumed)) {
         held.push(sessionKey);
@@ -2830,6 +3435,17 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     heartbeat.unref?.();
     heartbeatTimers.set(item.deliveryId, heartbeat);
     try {
+      if (item.payload.workStarted) {
+        const durableWork = item.payload.workStarted;
+        const recordedAttempts = Math.max(1, item.attempts);
+        deps.logger.warn(
+          `evt=session-input-expired-lease-stopped-partway deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ` +
+            `work=${durableWork} attempts=${recordedAttempts}`,
+        );
+        await deadLetter(item, recordedAttempts, { stoppedPartway: durableWork });
+        kick();
+        return;
+      }
       if (!item.payload.consumeOnClaim) {
         try {
           if (await deps.hasPersisted(item)) {
@@ -3084,20 +3700,32 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           // A fresh claim means we are no longer idle-blocked; let the next block
           // log immediately rather than waiting out the interval.
           lastWaitLogAt = 0;
-          const task = processOne(item)
+          let reofferComposer: readonly Promise<void>[] | undefined;
+          const task = processOne(item, (waitFor) => {
+            reofferComposer = waitFor;
+          })
             .catch((error) => {
               deps.logger.warn(
                 `session input worker failed unexpectedly: deliveryId=${item.deliveryId} ${errorText(error)}`,
               );
             })
-            .finally(() => {
+            .finally(async () => {
               queueFinished(SESSION_INPUT_QUEUE_SERIES, now() - claimedAt);
-              inFlight.delete(item.deliveryId);
-              inFlightSessions.delete(item.sessionKey);
               // Belt-and-braces: an item that ended before it ever dispatched
               // (persistence short-circuit, failure, dead-letter) still frees its
               // slot here. A dispatched item was already removed.
               capacityHeld.delete(item.deliveryId);
+              try {
+                if (reofferComposer && reofferComposer.length > 0) {
+                  await Promise.allSettled(reofferComposer);
+                }
+              } finally {
+                inFlight.delete(item.deliveryId);
+                inFlightSessions.delete(item.sessionKey);
+              }
+              if (reofferComposer) {
+                offerWaitingComposerRows(item.sessionKey);
+              }
               kick();
             });
           inFlight.set(item.deliveryId, task);
@@ -3274,6 +3902,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       streamWaitFailure.clear();
       steerRetries.clear();
       resumedRows.clear();
+      reofferingComposerSessions.clear();
+      inFlightTurns.clear();
     },
 
     /** Deterministic test/diagnostic seam; ordinary callers only use deliver(). */
@@ -3284,6 +3914,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     notifySessionTurnEnded(sessionKey: string): void {
       deps.store.pullForwardComposerRowsWaitingForChat(sessionKey, now());
       kick();
+    },
+
+    withdrawWaitingTurnForOperator(sessionKey: string): boolean {
+      return withdrawWaitingTurnForOperator(cleanRequiredString(sessionKey, "sessionKey"));
     },
 
     getComposerQueueSnapshot(sessionKey: string): QueueSnapshot {
@@ -3343,6 +3977,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         queueEnqueued(SESSION_INPUT_QUEUE_SERIES);
         // The ones refused or released before are offered again with it.
         offerWaitingComposerRows(sessionKey);
+        pullOutageHeadForward(sessionKey, result.deliveryId);
         kick();
       }
       const item = queue.items.find((entry) => entry.deliveryId === result.deliveryId);
@@ -3663,9 +4298,24 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       sessionKey: string;
       /** A message that failed stays held: a Stop is no *Try again*. */
       keepFailed?: boolean;
+      /** Only an operator Stop withdraws a waiting non-composer turn ahead of waiting operator messages. */
+      withdrawWaitingTurn?: boolean;
+      /** Retry this one failed message only, leaving any other failed rows held. */
+      idempotencyKey?: string;
     }): { ok: true; queue: QueueSnapshot } {
       const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
       const at = now();
+      if (params.idempotencyKey !== undefined) {
+        const idempotencyKey = cleanRequiredString(params.idempotencyKey, "idempotencyKey");
+        const { retried } = deps.store.retryComposerItem({ sessionKey, idempotencyKey, now: at });
+        if (!retried) {
+          return { ok: true, queue: deps.store.readComposerSnapshot(sessionKey, liveComposerStates) };
+        }
+        const queue = publishComposerSnapshot(sessionKey);
+        steerComposerHead(sessionKey);
+        kick();
+        return { ok: true, queue };
+      }
       deps.store.setComposerQueuePaused({
         sessionKey,
         paused: false,
@@ -3677,6 +4327,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       deps.store.pullForwardComposerRowsWaitingForChat(sessionKey, at);
       rememberResumedRows(sessionKey);
       const queue = publishComposerSnapshot(sessionKey);
+      if (params.withdrawWaitingTurn) {
+        withdrawWaitingTurnForOperator(sessionKey);
+      }
       steerComposerHead(sessionKey);
       kick();
       return { ok: true, queue };
@@ -3694,6 +4347,22 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     clearCooldownWaitOnStop(sessionKey: string): ClearCooldownWaitOnStopResult {
       const cleanKey = cleanRequiredString(sessionKey, "sessionKey");
       return deps.store.clearCooldownWaitOnStop(cleanKey, now());
+    },
+
+    listHeldInboxItems(options?: { requestIds?: readonly string[]; heldOnly?: boolean }): QueuedSessionInput[] {
+      return deps.store.listHeldInboxItems({ ...options, now: now() });
+    },
+
+    retryHeldInboxItem(params: { requestId: string; idempotencyKey?: string; deliveryId?: string }) {
+      const result = deps.store.retryHeldInboxItem({ ...params, now: now() });
+      if (result.retried) {
+        if (outageWaiting.get(result.sessionKey) === result.deliveryId) {
+          outageWaiting.delete(result.sessionKey);
+          lastPullForward.delete(result.sessionKey);
+        }
+        kick();
+      }
+      return result;
     },
 
     reorderComposerQueue(params: { sessionKey: string; orderedIds: readonly string[]; editor: ComposerRowEditor }): {

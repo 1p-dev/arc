@@ -1,5 +1,5 @@
 /** Fetches and paginates the sidebar's chat list for the current scope. */
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Folder } from "lucide-react";
 import { isSidebarAgentVisible, sidebarRowVisibility, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_HIDDEN_AGENTS, SIDEBAR_HIDDEN_KEY_FRAGMENTS, isEngramTerminalSessionChange } from "@/lib/sidebarSessions";
 import { GatewayContext } from "@/gateway/store";
@@ -7,9 +7,11 @@ import { isUnreadOnlySidebarFilter, sidebarChatsListFilter, sidebarFilterScopeKe
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { chatFolderKey, type ChatFolderRef, type ChatFolderStats } from "@/hooks/useChatFolders";
-import { PINNED_FETCH_LIMIT, PINNED_FETCH_MAX, SIDEBAR_PAGE, SIDEBAR_POLL_INTERVAL, SIDEBAR_SCOPE_CACHE, type SessionIndexListRow, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarFolderSeedsRead, markSidebarFolderSeedsReadInScope, markSidebarRowsRead, markSidebarRowsReadInScope, patchSidebarFolderSeedsTitle, patchSidebarRowsTitle, patchSidebarScopeCacheTitles, removeSidebarFolderSeedRows, rowToSidebarSession, sidebarReadPatchFromIndexEvent, sidebarScopeSeed, sidebarTitlePatchFromIndexEvent } from "./session-rows";
+import { SIDEBAR_PAGE, SIDEBAR_POLL_INTERVAL, SIDEBAR_SCOPE_CACHE, type SessionIndexListRow, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarScopeCache, type SidebarSession, markSidebarFolderSeedsRead, markSidebarFolderSeedsReadInScope, markSidebarRowsRead, markSidebarRowsReadInScope, mergeUniqueSidebarSessions, patchSidebarFolderSeedsTitle, patchSidebarRowsProject, patchSidebarRowsTitle, patchSidebarScopeCacheTitles, removeMovedChatFromFolderSeeds, removeSidebarFolderSeedRows, rowToSidebarSession, sidebarProjectPatchFromIndexEvent, sidebarReadPatchFromIndexEvent, sidebarScopeSeed, sidebarTitlePatchFromIndexEvent } from "./session-rows";
 import { sidebarIndexEventVerdict } from "./sidebar-index-events";
-import { placeSidebarFolderRow, placeSidebarRow, raisePinnedRow } from "./sidebar-row-patch";
+import { readPinnedRows, readRowsUpTo, readSidebarRow } from "./sidebar-list-reads";
+import { placeSidebarFolderRow, placeSidebarRow, raisePinnedRow, refreshPinnedRow, rowsBelowHead } from "./sidebar-row-patch";
+import type { SidebarFolderRows } from "./useSidebarFolderPages";
 import { createThrottledTask } from "@/lib/throttledTask";
 
 /** A burst of list-changing events (a bulk trash, a pin and its title) is
@@ -21,12 +23,42 @@ const SIDEBAR_MAYBE_NEW_WINDOW_MS = 3_000;
 /** Messages in held chats are gathered this long, then each chat's row is
  *  read once. */
 const SIDEBAR_ROW_PATCH_COALESCE_MS = 300;
-/** More changed chats than this in one gathering: one list read is cheaper. */
+/** The most rows read in one go; the others follow, as many each time. A
+ *  list read would not do instead: it leaves the rows below the first page
+ *  and in the folders as they were. */
 const SIDEBAR_ROW_PATCH_MAX = 12;
 /** How long a chat a list read showed is not in this view stays ignored.
  *  Short, because a chat whose message here was bookkeeping (which moves no
  *  list) would otherwise be ignored when its real messages come. */
 const SIDEBAR_OUT_OF_SCOPE_TTL_MS = 60_000;
+
+/** A row read again, and where it goes besides the lists that hold it. */
+type PlacedRow = {
+  fresh: SidebarSession;
+  /** Read for a message, which puts a pinned chat on top. */
+  raisesPin: boolean;
+  insertIntoRecent: boolean;
+  insertIntoFolders: readonly string[];
+};
+const placePinnedRow = (rows: SidebarSession[], fresh: SidebarSession, raisesPin: boolean) =>
+  (raisesPin ? raisePinnedRow : refreshPinnedRow)(rows, fresh);
+/** The three lists whose rows can change while the list is being read. */
+type RowLists = Pick<SidebarScopeCache, "sessions" | "pinned" | "folderPages">;
+
+/** The three lists with a row read again in its place. An unread-only view drops a chat that has been read. */
+function placeInLists<Lists extends RowLists>(
+  lists: Lists,
+  { fresh, raisesPin, insertIntoRecent, insertIntoFolders }: PlacedRow,
+  unreadOnly: boolean,
+): Lists {
+  return {
+    ...lists,
+    sessions: placeSidebarRow(lists.sessions, fresh, unreadOnly && !fresh.unread, insertIntoRecent),
+    pinned: placePinnedRow(lists.pinned, fresh, raisesPin),
+    folderPages: placeSidebarFolderRow(lists.folderPages, fresh, insertIntoFolders).pages,
+  };
+}
+
 export function useSidebarSessions(
   agents: { id: string }[],
   filterAgentId: string | null | undefined,
@@ -47,6 +79,8 @@ export function useSidebarSessions(
    * 2026-09-13: "i cant see my pinned chats in web panel").
    */
   pinnedWithoutOrganisation = false,
+  /** The rows the folder pages' own hook has loaded; their messages come through here too. */
+  folderRows?: RefObject<SidebarFolderRows | null>,
 ) {
   const folderPrefetchKey = JSON.stringify(folderPrefetchFolders);
   const stableFolderPrefetchFolders = useMemo(
@@ -129,14 +163,32 @@ export function useSidebarSessions(
   const inFlightRef = useRef(false);
   const pendingRef = useRef(false);
   const loadMoreInFlightRef = useRef(false);
+  // The scope whose rows this hook has kept up to date since it last read all of them. Until then, and after a lost
+  // connection, a message may have been missed, so the next read takes every loaded row and not the first page alone.
+  const wholeReadScopeRef = useRef<string | null>(null);
+  // What changed on screen while a list read was under way, in order: its answer may be older, so it is all done again
+  // on that answer.
+  const sinceReadRef = useRef<Array<(lists: RowLists) => RowLists>>([]);
+  const alsoOnAnswer = useCallback((change: (lists: RowLists) => RowLists) => {
+    if (inFlightRef.current) sinceReadRef.current.push(change);
+  }, []);
+  // The latest read of each row, so that a slow answer never replaces a newer one.
+  const rowReadsRef = useRef<Map<string, { raisesPin: boolean }>>(new Map());
   // Chats a list read since the last structural change showed are not in this
   // scope, so their messages are ignored (sidebar-index-events.ts). Reset on a
   // scope switch and on every structural change.
   const outOfScopeRef = useRef<{ scope: string; keys: Map<string, number> }>({ scope: scopeKey, keys: new Map() });
-  if (outOfScopeRef.current.scope !== scopeKey) outOfScopeRef.current = { scope: scopeKey, keys: new Map() };
+  if (outOfScopeRef.current.scope !== scopeKey) {
+    outOfScopeRef.current = { scope: scopeKey, keys: new Map() };
+    // Messages in the other view were not heard for this one.
+    wholeReadScopeRef.current = null;
+  }
   const awaitingListRef = useRef<Set<string>>(new Set());
-  const filterKindsRef = useRef(filterRequest.kinds);
-  filterKindsRef.current = filterRequest.kinds;
+  // Chats the person wrote in that the view did not hold, until their next message (sidebar-index-events.ts). Kept
+  // across a scope switch, whose own read may also come before that message is stored.
+  const awaitsMessageRef = useRef<Set<string>>(new Set());
+  const filterRequestRef = useRef(filterRequest);
+  filterRequestRef.current = filterRequest;
   const filterParticipatedRef = useRef(sortByOperator);
   filterParticipatedRef.current = sortByOperator;
 
@@ -156,9 +208,11 @@ export function useSidebarSessions(
     if (!scopeReady) {
       setSessions([]); setPinned([]); setHasMore(false); setLoading(true); return;
     }
-    if (!hasAgents || gw.status !== "connected") {
+    if (!hasAgents) {
       setSessions([]); setPinned([]); setLoading(false); return;
     }
+    // The rows on screen stay; they are all read again once the connection is back.
+    if (gw.status !== "connected") { setLoading(false); return; }
     if (inFlightRef.current) { pendingRef.current = true; return; }
     inFlightRef.current = true;
     // The chats whose messages asked for this read (sidebar-index-events.ts).
@@ -167,67 +221,44 @@ export function useSidebarSessions(
     const id = ++fetchRef.current;
     setLoading(true);
     const agentScope = filterAgentId ? { agentId: filterAgentId } : {};
-    const pinnedProjectScope = allProjects ? {} : { projectId };
+    const whole = wholeReadScopeRef.current !== scopeKey;
+    // The event stream sleeps in a hidden tab, and after a reconnect there it goes on from the newest event. So what a
+    // hidden tab reads may be old by the time it is shown, and it is all read again then.
+    wholeReadScopeRef.current = document.visibilityState === "hidden" ? null : scopeKey;
+    sinceReadRef.current = [];
+    if (whole) {
+      void folderRows?.current?.refresh().then((done) => {
+        if (!done) wholeReadScopeRef.current = null;
+      });
+    }
     const cachedBeforeFetch = SIDEBAR_SCOPE_CACHE.get(scopeKey);
     const membershipChangedBeforeFetch =
       fetchedMembershipRevisionRef.current !== folderMembershipRevision;
     const shouldPrefetchFolders = projectOrganisation && (
-      membershipChangedBeforeFetch
+      whole
+      || membershipChangedBeforeFetch
       || cachedBeforeFetch === undefined
       || requestPrefetchFolders.some(
         (folder) => cachedBeforeFetch.folderPages[folderResultKey(folder)] === undefined,
       )
     );
-    // Pinned is every chat the operator pinned in this scope, whatever its
-    // key looks like: no key-shape hiding. The chat list lifts that hiding
-    // under a kind filter (the default "Chats" is one), so it shows chats with
-    // `:cron:` or `:subagent:` keys; hidden from Pinned, such a chat vanished
-    // from the sidebar the moment it was pinned (#766). Hidden agents stay out.
-    const fetchPinned = async () => {
-      const sessions: SessionIndexListRow[] = [];
-      let offset = 0;
-      while (true) {
-        const response = await gw.request("session_index.list", {
-          ...agentScope,
-          ...pinnedProjectScope,
-          isPinned: true,
-          isArchived: false,
-          limit: PINNED_FETCH_LIMIT,
-          offset,
-          orderBy: "updatedAt",
-          order: "desc",
-          micro: true,
-          includeTotal: false,
-          excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
-        });
-        if (!response.ok || !response.payload) return response;
-        const page = (response.payload as { sessions?: SessionIndexListRow[] }).sessions ?? [];
-        sessions.push(...page);
-        if (
-          !loadAllPinned
-          || page.length < PINNED_FETCH_LIMIT
-          // Every project's pins arrive through this one serial pager in All
-          // projects, and it re-runs on each poll, reconnect and session-index
-          // event. Expanded pins are a browsing aid, not an export: stop at a
-          // sane ceiling rather than walking an instance-wide pin list.
-          || sessions.length >= PINNED_FETCH_MAX
-        ) {
-          return { ok: true, payload: { sessions } };
-        }
-        offset += page.length;
-      }
+    const listRequest = {
+      ...agentScope,
+      projectId,
+      allProjects,
+      allProjectFolders,
+      folder: null,
+      includePinned: true,
+      ...filterRequest,
+      excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
+      excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
+      allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
     };
-    Promise.all([
-      // Folder-aware native query: foldered chats never consume the Recent
-      // page, and the aggregate is calculated without loading folder rows.
-      gw.request("sidebar.chats.list", {
-        ...agentScope,
-        projectId,
-        allProjects,
-        allProjectFolders,
-        folder: null,
-        includePinned: true,
-        ...filterRequest,
+    // Folder-aware native query: foldered chats never consume the Recent
+    // page, and the aggregate is calculated without loading folder rows.
+    const readRecent = async () => {
+      const response = await gw.request("sidebar.chats.list", {
+        ...listRequest,
         limit: SIDEBAR_PAGE,
         ...(projectOrganisation
           ? {
@@ -237,48 +268,46 @@ export function useSidebarSessions(
                 : undefined,
             }
           : {}),
-        excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
-        excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
-        allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
-      }),
+      });
+      // Refused: the rows on screen stay, and the next read takes them all.
+      if (!response.ok) throw new Error("The chat list could not be read.");
+      const page = (response.payload ?? {}) as SidebarChatPagePayload;
+      const held = () => activeScopeKeyRef.current === scopeKey ? SIDEBAR_SCOPE_CACHE.get(scopeKey)?.sessions.length ?? 0 : 0;
+      if (!whole || membershipChangedBeforeFetch || !page.nextCursor || held() <= SIDEBAR_PAGE) return { page, below: null };
+      const below = await readRowsUpTo(gw, listRequest, page.nextCursor, () => held() - (page.sessions?.length ?? 0));
+      if (!below) wholeReadScopeRef.current = null;
+      return { page, below };
+    };
+    Promise.all([
+      readRecent(),
       projectOrganisation || pinnedWithoutOrganisation
-        ? fetchPinned()
-        : Promise.resolve({ ok: true, payload: { sessions: [] } }),
+        ? readPinnedRows(gw, { ...agentScope, projectId, allProjects }, loadAllPinned)
+        : Promise.resolve<SessionIndexListRow[] | null>([]),
     ]).then(
-      ([recentRes, pinnedRes]) => {
+      ([{ page: recentPayload, below: belowRead }, pinnedRows]) => {
         if (fetchRef.current !== id || activeScopeKeyRef.current !== scopeKey) return;
-        const recentPayload = recentRes.ok && recentRes.payload
-          ? recentRes.payload as SidebarChatPagePayload
-          : {};
-        const recentRows = recentPayload.sessions ?? [];
-        const pinnedRows = (pinnedRes.ok && pinnedRes.payload
-          ? ((pinnedRes.payload as { sessions?: SessionIndexListRow[] }).sessions ?? [])
-          : []) as SessionIndexListRow[];
         const visible = (rows: SessionIndexListRow[]) =>
           rows.filter((r) => rowVisible(r.sessionKey, r.agentId, r.chatKind));
         const mapRow = (r: SessionIndexListRow) => rowToSidebarSession(r, { sortByOperator });
-        const refreshedHead = visible(recentRows).map(mapRow);
-        const nextPinned = pinnedRows
-          .filter((r) => isSidebarAgentVisible(r.sessionKey, r.agentId))
-          .map((r) => rowToSidebarSession(r));
+        const refreshedHead = visible(recentPayload.sessions ?? []).map(mapRow);
+        // A pinned row's time follows the rule of the list under it.
+        const readPinned = pinnedRows
+          ?.filter((r) => isSidebarAgentVisible(r.sessionKey, r.agentId))
+          .map(mapRow) ?? pinnedRef.current;
         const membershipChanged = membershipChangedBeforeFetch;
         fetchedMembershipRevisionRef.current = folderMembershipRevision;
         const cachedScope = SIDEBAR_SCOPE_CACHE.get(scopeKey);
         const previous = cachedScope?.sessions ?? sessionsRef.current;
-        const preserveTail =
-          !membershipChanged
-          && cachedScope !== undefined
-          && previous.length > SIDEBAR_PAGE;
-        const nextSessions = preserveTail
-          ? [
-              ...refreshedHead,
-              ...previous
-                .slice(SIDEBAR_PAGE)
-                .filter((row) => !refreshedHead.some((head) => head.key === row.key)),
-            ]
-          : refreshedHead;
         const refreshedCursor = recentPayload.nextCursor ?? null;
-        const nextPageCursor = preserveTail ? nextCursorRef.current : refreshedCursor;
+        const below = membershipChanged || cachedScope === undefined
+          ? []
+          : belowRead
+            ? visible(belowRead.rows).map(mapRow)
+            : previous.length > SIDEBAR_PAGE ? rowsBelowHead(refreshedHead, refreshedCursor, previous) : [];
+        const readSessions = mergeUniqueSidebarSessions(refreshedHead, below);
+        const nextPageCursor = belowRead
+          ? belowRead.nextCursor
+          : below.length > 0 ? nextCursorRef.current : refreshedCursor;
         const nextHasMore = nextPageCursor !== null;
         const nextFolderStats = projectOrganisation
           ? Object.fromEntries((recentPayload.folderStats ?? []).flatMap((stats) => (
@@ -290,7 +319,7 @@ export function useSidebarSessions(
                 : []
             )))
           : {};
-        const nextFolderPages = projectOrganisation && recentPayload.folderPages
+        const readFolderPages: Record<string, SidebarFolderPageSeed> = projectOrganisation && recentPayload.folderPages
           ? Object.fromEntries(
               recentPayload.folderPages.flatMap((page) => (
                 allProjectFolders || page.projectId === projectId
@@ -309,6 +338,11 @@ export function useSidebarSessions(
           : projectOrganisation
             ? (cachedScope?.folderPages ?? prefetchedFolderPagesRef.current)
             : {};
+        const { sessions: nextSessions, pinned: nextPinned, folderPages: nextFolderPages } =
+          sinceReadRef.current.reduce<RowLists>(
+            (lists, change) => change(lists),
+            { sessions: readSessions, pinned: readPinned, folderPages: readFolderPages },
+          );
         const cache = {
           sessions: nextSessions,
           pinned: nextPinned,
@@ -343,6 +377,7 @@ export function useSidebarSessions(
         setLoading(false);
       },
       () => {
+        wholeReadScopeRef.current = null;
         if (fetchRef.current !== id || activeScopeKeyRef.current !== scopeKey) return;
         everLoadedRef.current = true;
         setLoading(false);
@@ -363,6 +398,7 @@ export function useSidebarSessions(
     pinnedWithoutOrganisation,
     filterAgentId,
     folderMembershipRevision,
+    folderRows,
     projectId,
     projectOrganisation,
     filterKey,
@@ -420,7 +456,7 @@ export function useSidebarSessions(
         hasMore: nextHasMore,
         nextCursor: nextPageCursor,
         folderStats: folderStatsRef.current,
-        folderPages: prefetchedFolderPages,
+        folderPages: prefetchedFolderPagesRef.current,
       });
       setSessions(nextSessions);
       setNextCursor(nextPageCursor);
@@ -434,7 +470,6 @@ export function useSidebarSessions(
     allProjects,
     filterAgentId,
     gw,
-    prefetchedFolderPages,
     projectId,
     scopeKey,
     scopeReady,
@@ -445,81 +480,109 @@ export function useSidebarSessions(
   // surface-presence attach persists it server-side; this only avoids waiting
   // for the lightweight read event to return through the shared event stream.
   const markReadLocal = useCallback((sessionKey: string) => {
+    const markRead = <Lists extends RowLists>(lists: Lists, remove: boolean): Lists => ({
+      ...lists,
+      sessions: markSidebarRowsRead(lists.sessions, sessionKey, remove),
+      pinned: markSidebarRowsRead(lists.pinned, sessionKey, false),
+      folderPages: markSidebarFolderSeedsRead(lists.folderPages, sessionKey, remove),
+    });
+    alsoOnAnswer((lists) => markRead(lists, unreadOnly));
     setSessions((rows) => markSidebarRowsRead(rows, sessionKey, unreadOnly));
     setPinned((rows) => markSidebarRowsRead(rows, sessionKey, false));
     const updateCache = (cacheKey: string, remove: boolean) => {
       const cached = SIDEBAR_SCOPE_CACHE.get(cacheKey);
-      if (!cached) return;
-      SIDEBAR_SCOPE_CACHE.set(cacheKey, {
-        ...cached,
-        sessions: markSidebarRowsRead(cached.sessions, sessionKey, remove),
-        pinned: markSidebarRowsRead(cached.pinned, sessionKey, false),
-        folderPages: markSidebarFolderSeedsRead(
-          cached.folderPages,
-          sessionKey,
-          remove,
-        ),
-      });
+      if (cached) SIDEBAR_SCOPE_CACHE.set(cacheKey, markRead(cached, remove));
     };
     updateCache(scopeKey, unreadOnly);
     if (allScopeKey !== scopeKey) updateCache(allScopeKey, false);
-  }, [allScopeKey, scopeKey, unreadOnly]);
+  }, [allScopeKey, alsoOnAnswer, scopeKey, unreadOnly]);
 
   // A Mark all read made elsewhere: clear the rows its scope covered in the
   // live lists and in every cached scope, folder seeds included, so a refetch
   // that reuses the cache does not bring the marks back.
   const markReadScopeLocal = useCallback((scope: { projectId?: string; agentId?: string; kinds?: string[] }) => {
+    const markRead = <Lists extends RowLists>(lists: Lists): Lists => ({
+      ...lists,
+      sessions: markSidebarRowsReadInScope(lists.sessions, scope),
+      pinned: markSidebarRowsReadInScope(lists.pinned, scope),
+      folderPages: markSidebarFolderSeedsReadInScope(lists.folderPages, scope),
+    });
+    alsoOnAnswer(markRead);
     setSessions((rows) => markSidebarRowsReadInScope(rows, scope));
     setPinned((rows) => markSidebarRowsReadInScope(rows, scope));
     for (const cacheKey of new Set([scopeKey, allScopeKey])) {
       const cached = SIDEBAR_SCOPE_CACHE.get(cacheKey);
-      if (!cached) continue;
-      SIDEBAR_SCOPE_CACHE.set(cacheKey, {
-        ...cached,
-        sessions: markSidebarRowsReadInScope(cached.sessions, scope),
-        pinned: markSidebarRowsReadInScope(cached.pinned, scope),
-        folderPages: markSidebarFolderSeedsReadInScope(cached.folderPages, scope),
-      });
+      if (cached) SIDEBAR_SCOPE_CACHE.set(cacheKey, markRead(cached));
     }
-  }, [allScopeKey, scopeKey]);
+  }, [allScopeKey, alsoOnAnswer, scopeKey]);
 
   // Renames must reach folder rows too. Those come from cached folder pages
   // that doFetch deliberately reuses (only membership changes re-prefetch
   // them), so patch the title in place across live rows and every scope
   // cache; useSidebarFolderPages patches its own loaded pages the same way.
   const patchTitleLocal = useCallback((sessionKey: string, title: string | null) => {
+    alsoOnAnswer((lists) => ({
+      sessions: patchSidebarRowsTitle(lists.sessions, sessionKey, title),
+      pinned: patchSidebarRowsTitle(lists.pinned, sessionKey, title),
+      folderPages: patchSidebarFolderSeedsTitle(lists.folderPages, sessionKey, title),
+    }));
     setSessions((rows) => patchSidebarRowsTitle(rows, sessionKey, title));
     setPinned((rows) => patchSidebarRowsTitle(rows, sessionKey, title));
     // The folder pages held here too: a rename no longer re-reads the list,
     // which used to refresh them from the patched cache.
     setPrefetchedFolderPages((pages) => patchSidebarFolderSeedsTitle(pages, sessionKey, title));
     patchSidebarScopeCacheTitles(sessionKey, title);
-  }, []);
+  }, [alsoOnAnswer]);
 
   const removeLocal = useCallback((sessionKeys: Iterable<string>) => {
     const removed = new Set(sessionKeys);
     if (removed.size === 0) return;
     const removeRows = (rows: SidebarSession[]) =>
-      rows.filter((row) => !removed.has(row.key));
+      rows.some((row) => removed.has(row.key)) ? rows.filter((row) => !removed.has(row.key)) : rows;
+    const remove = <Lists extends RowLists>(lists: Lists): Lists => ({
+      ...lists,
+      sessions: removeRows(lists.sessions),
+      pinned: removeRows(lists.pinned),
+      folderPages: removeSidebarFolderSeedRows(lists.folderPages, removed),
+    });
+    alsoOnAnswer(remove);
     setSessions((rows) => removeRows(rows));
     setPinned((rows) => removeRows(rows));
-    for (const cacheKey of [scopeKey, allScopeKey]) {
+    // The folder pages held here too, or the next message in that folder would bring the chat back.
+    setPrefetchedFolderPages((pages) => removeSidebarFolderSeedRows(pages, removed));
+    for (const cacheKey of new Set([scopeKey, allScopeKey])) {
       const cached = SIDEBAR_SCOPE_CACHE.get(cacheKey);
-      if (!cached) continue;
-      SIDEBAR_SCOPE_CACHE.set(cacheKey, {
-        ...cached,
-        sessions: removeRows(cached.sessions),
-        pinned: removeRows(cached.pinned),
-        folderPages: removeSidebarFolderSeedRows(cached.folderPages, removed),
-      });
+      if (cached) SIDEBAR_SCOPE_CACHE.set(cacheKey, remove(cached));
     }
-  }, [allScopeKey, scopeKey]);
+  }, [allScopeKey, alsoOnAnswer, scopeKey]);
+
+  // Under All projects a chat moved by an agent or another window keeps its
+  // row in Recent and Pinned with the new project and leaves its old project's
+  // cached folder page immediately, since an ordinary list read reuses folders.
+  const patchProjectLocal = useCallback((sessionKey: string, nextProjectId: string) => {
+    const patch = <Lists extends RowLists>(lists: Lists): Lists => ({
+      ...lists,
+      sessions: patchSidebarRowsProject(lists.sessions, sessionKey, nextProjectId),
+      pinned: patchSidebarRowsProject(lists.pinned, sessionKey, nextProjectId),
+      folderPages: removeMovedChatFromFolderSeeds(lists.folderPages, sessionKey, nextProjectId),
+    });
+    alsoOnAnswer(patch);
+    setSessions((rows) => patchSidebarRowsProject(rows, sessionKey, nextProjectId));
+    setPinned((rows) => patchSidebarRowsProject(rows, sessionKey, nextProjectId));
+    setPrefetchedFolderPages((pages) => removeMovedChatFromFolderSeeds(pages, sessionKey, nextProjectId));
+    for (const cacheKey of new Set([scopeKey, allScopeKey])) {
+      const cached = SIDEBAR_SCOPE_CACHE.get(cacheKey);
+      if (cached) SIDEBAR_SCOPE_CACHE.set(cacheKey, patch(cached));
+    }
+  }, [allScopeKey, alsoOnAnswer, scopeKey]);
 
   // Initial fetch + refetch on runtime reconnect
   useEffect(() => {
     doFetch();
     const unsub = gw.onStatus((status) => {
-      if (status === "connected") doFetch();
+      if (status !== "connected") return;
+      wholeReadScopeRef.current = null;
+      doFetch();
     });
     return unsub;
   }, [gw, doFetch]);
@@ -539,7 +602,8 @@ export function useSidebarSessions(
     () => latestDoFetchRef.current(),
     { windowMs: SIDEBAR_MAYBE_NEW_WINDOW_MS, leading: true },
   ), []);
-  const patchQueueRef = useRef<Set<string>>(new Set());
+  /** The rows to read again, each with whether a message is the reason. */
+  const patchQueueRef = useRef<Map<string, boolean>>(new Map());
   const latestFlushRef = useRef<() => void>(() => {});
   const rowPatchRead = useMemo(() => createThrottledTask(
     () => latestFlushRef.current(),
@@ -561,82 +625,106 @@ export function useSidebarSessions(
     maybeNewRead.request();
   }, [maybeNewRead]);
 
-  const applyFreshRow = useCallback((fresh: SidebarSession, insertIntoRecent = false) => {
-    const drop = unreadOnly && !fresh.unread;
-    const heldInFolder = Object.values(prefetchedFolderPagesRef.current)
-      .flatMap((page) => page.sessions)
-      .find((row) => row.key === fresh.key);
+  /** `inView`: the chat belongs to this view, so a list without it may only be older than the row. */
+  const applyFreshRow = useCallback((fresh: SidebarSession, inView: boolean, raisesPin: boolean) => {
+    const heldInFolder = folderRows?.current?.held(fresh.key)
+      ?? Object.values(prefetchedFolderPagesRef.current)
+        .flatMap((page) => page.sessions)
+        .find((row) => row.key === fresh.key);
     const folderUnreadMoved = heldInFolder !== undefined && heldInFolder.unread !== fresh.unread;
-    setSessions((rows) => placeSidebarRow(rows, fresh, drop, insertIntoRecent));
-    setPinned((rows) => raisePinnedRow(rows, fresh));
-    setPrefetchedFolderPages((pages) => placeSidebarFolderRow(pages, fresh).pages);
+    const leftFolderProject = heldInFolder !== undefined
+      && Boolean(fresh.projectId)
+      && heldInFolder.projectId !== fresh.projectId;
+    const inRecent = sessionsRef.current.some((row) => row.key === fresh.key);
+    const insertIntoRecent = raisesPin && inView && fresh.isPinned && !inRecent;
+    // A row below a folder's first page moves up into it, here as in the hook that holds it.
+    const holdingFolders = folderRows?.current?.place(fresh) ?? [];
+    const placed: PlacedRow = { fresh, raisesPin, insertIntoRecent, insertIntoFolders: inView ? holdingFolders : [] };
+    // The answer on its way may have a row of Recent below its first page, and so not have it at all. A chat that left
+    // the view, for another project say, is rightly missing from it.
+    alsoOnAnswer((lists) => placeInLists(lists, { ...placed, insertIntoRecent: inView && (insertIntoRecent || inRecent) }, unreadOnly));
+    setSessions((rows) => placeSidebarRow(rows, fresh, unreadOnly && !fresh.unread, insertIntoRecent));
+    setPinned((rows) => placePinnedRow(rows, fresh, raisesPin));
+    setPrefetchedFolderPages((pages) => placeSidebarFolderRow(pages, fresh, placed.insertIntoFolders).pages);
     const cached = SIDEBAR_SCOPE_CACHE.get(scopeKey);
-    if (cached) {
-      SIDEBAR_SCOPE_CACHE.set(scopeKey, {
-        ...cached,
-        sessions: placeSidebarRow(cached.sessions, fresh, drop, insertIntoRecent),
-        pinned: raisePinnedRow(cached.pinned, fresh),
-        folderPages: placeSidebarFolderRow(cached.folderPages, fresh).pages,
-      });
-    }
+    if (cached) SIDEBAR_SCOPE_CACHE.set(scopeKey, placeInLists(cached, placed, unreadOnly));
     // A foldered chat turning unread or read moves its folder's count, which
-    // only the list read carries.
-    if (folderUnreadMoved) scheduleMaybeNew();
-  }, [scheduleMaybeNew, scopeKey, unreadOnly]);
+    // only the list read carries. One whose project changed also needs a list
+    // read for its new place in Recent and updated folder counts.
+    if (leftFolderProject) scheduleStructural();
+    else if (folderUnreadMoved) scheduleMaybeNew();
+  }, [alsoOnAnswer, folderRows, scheduleMaybeNew, scheduleStructural, scopeKey, unreadOnly]);
 
   const flushRowPatches = useCallback(() => {
-    const keys = [...patchQueueRef.current];
-    patchQueueRef.current.clear();
-    if (keys.length === 0 || gw.status !== "connected") return;
-    if (keys.length > SIDEBAR_ROW_PATCH_MAX) {
-      latestDoFetchRef.current();
-      return;
-    }
+    const queue = patchQueueRef.current;
+    // Every row is read again once the connection is back.
+    if (gw.status !== "connected") queue.clear();
+    const next = [...queue].slice(0, SIDEBAR_ROW_PATCH_MAX);
+    next.forEach(([key]) => queue.delete(key));
+    if (queue.size > 0) rowPatchRead.request();
     const requestScope = scopeKey;
-    for (const sessionKey of keys) {
-      void gw.request("session_index.get", { sessionKey }).then(
-        (response) => {
+    for (const [sessionKey, forMessage] of next) {
+      const last = rowReadsRef.current.get(sessionKey);
+      // This read takes the place of one still under way, and so of the message that one was for.
+      const read = { raisesPin: forMessage || last?.raisesPin === true };
+      rowReadsRef.current.set(sessionKey, read);
+      const isLatest = () => rowReadsRef.current.get(sessionKey) === read;
+      // Pinned shows a chat the person never wrote in under My chats too.
+      const orAnyones = () => pinnedRef.current.some((held) => held.key === sessionKey);
+      void readSidebarRow(gw, sessionKey, { participated: filterParticipatedRef.current, orAnyones }).then(
+        (row) => {
+          if (!isLatest()) return;
+          rowReadsRef.current.delete(sessionKey);
           if (activeScopeKeyRef.current !== requestScope) return;
-          const row = response.ok
-            ? ((response.payload as { session?: (SessionIndexListRow & { isArchived?: boolean; trashed?: boolean }) | null })?.session ?? null)
-            : null;
-          // Gone, archived or trashed since: that changes the list itself.
-          if (!row || row.isArchived || row.trashed) {
+          // Gone, archived or trashed since, or a pinned chat with no message yet: only the list tells which.
+          if (!row) {
             scheduleStructural();
             return;
           }
-          const matchesKinds =
-            !filterKindsRef.current?.length
-            || (typeof row.chatKind === "string" && filterKindsRef.current.includes(row.chatKind));
-          const insertPinnedIntoRecent =
-            row.isPinned === true
-            && !sessionsRef.current.some((held) => held.key === row.sessionKey)
-            && (allProjects || row.projectId === projectId)
-            && (!filterAgentId || row.agentId === filterAgentId)
+          // Moved to another project: it is gone from this one, its folders included, which an ordinary list read reuses.
+          if (!allProjects && row.projectId !== projectId) {
+            removeLocal([sessionKey]);
+            folderRows?.current?.remove(sessionKey);
+            return;
+          }
+          const { kinds, unreadState, participated } = filterRequestRef.current;
+          const fresh = rowToSidebarSession(row, { sortByOperator: participated === true });
+          const inView =
+            (!filterAgentId || row.agentId === filterAgentId)
             && rowVisible(row.sessionKey, row.agentId, row.chatKind)
-            && matchesKinds
-            && (!filterParticipatedRef.current || Boolean(row.lastOperatorAt));
-          applyFreshRow(
-            rowToSidebarSession(row, { sortByOperator: filterParticipatedRef.current }),
-            insertPinnedIntoRecent,
-          );
+            && (!kinds?.length || (typeof row.chatKind === "string" && kinds.includes(row.chatKind)))
+            && (!participated || Boolean(row.lastOperatorAt))
+            && (!unreadState || fresh.unread === (unreadState === "unread"));
+          applyFreshRow(fresh, inView, read.raisesPin);
         },
-        () => scheduleStructural(),
+        () => {
+          if (isLatest()) rowReadsRef.current.delete(sessionKey);
+          // With the connection gone every row is read again once it is back.
+          if (gw.status !== "connected") return;
+          // The first page alone would leave a row below it as it was. On the slower throttle, since each message asks
+          // again while the row can't be read.
+          wholeReadScopeRef.current = null;
+          scheduleMaybeNew();
+        },
       );
     }
-  }, [allProjects, applyFreshRow, filterAgentId, gw, projectId, rowVisible, scheduleStructural, scopeKey]);
+  }, [allProjects, applyFreshRow, filterAgentId, folderRows, gw, projectId, removeLocal, rowPatchRead, rowVisible, scheduleMaybeNew, scheduleStructural, scopeKey]);
   latestFlushRef.current = flushRowPatches;
 
-  const queueRowPatch = useCallback((sessionKey: string) => {
-    patchQueueRef.current.add(sessionKey);
+  const queueRowPatch = useCallback((sessionKey: string, forMessage: boolean) => {
+    patchQueueRef.current.set(sessionKey, forMessage || patchQueueRef.current.get(sessionKey) === true);
     rowPatchRead.request();
   }, [rowPatchRead]);
+
+  /** For a change made here, which its event would tell a moment later. */
+  const rereadRow = useCallback((sessionKey: string) => queueRowPatch(sessionKey, false), [queueRowPatch]);
 
   const isLoaded = useCallback((sessionKey: string) => (
     sessionsRef.current.some((row) => row.key === sessionKey)
     || pinnedRef.current.some((row) => row.key === sessionKey)
     || Object.values(prefetchedFolderPagesRef.current).some((page) => page.sessions.some((row) => row.key === sessionKey))
-  ), []);
+    || folderRows?.current?.held(sessionKey) !== undefined
+  ), [folderRows]);
 
   // Title and read events patch in place; a message updates its own row; only
   // a change to which chats are listed reads the list again.
@@ -646,6 +734,16 @@ export function useSidebarSessions(
       const titlePatch = sidebarTitlePatchFromIndexEvent(event);
       if (titlePatch) {
         patchTitleLocal(titlePatch.sessionKey, titlePatch.title);
+        patchedLocally = true;
+      }
+      const projectPatch = sidebarProjectPatchFromIndexEvent(event);
+      if (projectPatch) {
+        if (!allProjects && projectPatch.projectId !== projectId) {
+          removeLocal([projectPatch.sessionKey]);
+          folderRows?.current?.remove(projectPatch.sessionKey);
+        } else if (allProjects) {
+          patchProjectLocal(projectPatch.sessionKey, projectPatch.projectId);
+        }
         patchedLocally = true;
       }
     }
@@ -659,7 +757,7 @@ export function useSidebarSessions(
     }
     const verdict = sidebarIndexEventVerdict(event, {
       filterAgentId,
-      kinds: filterKindsRef.current,
+      kinds: filterRequestRef.current.kinds,
       participated: filterParticipatedRef.current,
       isLoaded,
       isKnownOutOfScope: (sessionKey) => {
@@ -669,24 +767,28 @@ export function useSidebarSessions(
         outOfScopeRef.current.keys.delete(sessionKey);
         return false;
       },
+      awaitsMessage: (sessionKey) => awaitsMessageRef.current.has(sessionKey),
       patchedLocally,
     });
-    if (
-      event.type === "session_index.updated" &&
-      event.payload?.action === "operator_message" &&
-      event.entityId
-    ) {
-      outOfScopeRef.current.keys.delete(event.entityId);
+    if (event.type === "session_index.updated" && event.entityId) {
+      if (event.payload?.action === "operator_message") {
+        outOfScopeRef.current.keys.delete(event.entityId);
+        if (verdict.kind === "maybe-new") awaitsMessageRef.current.add(event.entityId);
+      } else if (verdict.kind === "maybe-new" || verdict.kind === "patch-row") {
+        // Its message is heard. One more read per write: a chat that read does not list either is outside this view.
+        awaitsMessageRef.current.delete(event.entityId);
+      }
     }
     switch (verdict.kind) {
       case "structural":
         scheduleStructural();
+        if (verdict.sessionKey) queueRowPatch(verdict.sessionKey, !verdict.inPlace);
         return;
       case "maybe-new":
         scheduleMaybeNew(verdict.sessionKey);
         return;
       case "patch-row":
-        queueRowPatch(verdict.sessionKey);
+        queueRowPatch(verdict.sessionKey, !verdict.inPlace);
         return;
       case "patched":
         // A read moves the folders' unread counts, which only the list carries.
@@ -695,7 +797,7 @@ export function useSidebarSessions(
       default:
         return;
     }
-  }, [filterAgentId, isLoaded, markReadLocal, markReadScopeLocal, patchTitleLocal, projectOrganisation, queueRowPatch, scheduleMaybeNew, scheduleStructural]));
+  }, [allProjects, filterAgentId, folderRows, isLoaded, markReadLocal, markReadScopeLocal, patchProjectLocal, patchTitleLocal, projectId, projectOrganisation, queueRowPatch, removeLocal, scheduleMaybeNew, scheduleStructural]));
 
   // Engram deliberately bypasses generic plugin hooks and their index events.
   // Its terminal runtime lifecycle event follows the native catalogue write.
@@ -723,6 +825,7 @@ export function useSidebarSessions(
     markReadLocal,
     patchTitleLocal,
     removeLocal,
+    rereadRow,
     refetch: doFetch,
   };
 }

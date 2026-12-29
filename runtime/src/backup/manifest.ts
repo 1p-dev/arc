@@ -203,6 +203,8 @@ export type ManifestProject = {
   /** Legacy field from the short-lived icon-only implementation. */
   icon?: string | null;
   isDefault: boolean;
+  /** Whether the project was pinned on the source instance; absent only in older backups. */
+  isPinned?: boolean;
   /**
    * The project's parent, in this archive's source ids; null or absent at the
    * top level. Optional with no schema bump: an older importer ignores it and
@@ -410,6 +412,9 @@ export function validateManifestProjectIds(manifest: MasterManifest): void {
     }
     if (project.allowedPoolsUnreadable !== undefined && project.allowedPoolsUnreadable !== true) {
       throw new Error("invalid project pool binding");
+    }
+    if (project.isPinned !== undefined && typeof project.isPinned !== "boolean") {
+      throw new Error("invalid project pin flag");
     }
     if (project.allowedPools !== undefined) {
       if (

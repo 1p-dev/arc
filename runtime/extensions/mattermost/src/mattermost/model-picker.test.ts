@@ -2,9 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../../../../src/plugins/runtime.js";
+import { createTestRegistry } from "../../../../test/helpers/extensions/plugin-routing.js";
 import type { PlayerOneConfig } from "../../runtime-api.js";
+import { mattermostPlugin } from "../channel.js";
 import {
   buildMattermostAllowedModelRefs,
+  canShowAccountInMattermostModelPicker,
   parseMattermostModelPickerContext,
   renderMattermostModelSummaryView,
   renderMattermostModelsPickerView,
@@ -162,6 +166,166 @@ describe("Mattermost model picker", () => {
         }),
       ).toBe("openai/gpt-5");
     } finally {
+      fs.rmSync(testDir, { recursive: true, force: true });
+    }
+  });
+
+  it("omits trailing account selectors on stored model overrides in Mattermost current-model resolution and views", () => {
+    const testDir = fs.mkdtempSync(path.join(os.tmpdir(), "mm-model-picker-override-"));
+    try {
+      const storeFile = path.join(testDir, "support.json");
+      fs.writeFileSync(
+        storeFile,
+        JSON.stringify({
+          "agent:support:main": {
+            sessionId: "sid-mm-override",
+            updatedAt: 1,
+            providerOverride: "openai",
+            modelOverride: "gpt-5@openai:team/alice@example.com",
+          },
+        }),
+      );
+      const cfg: PlayerOneConfig = {
+        session: {
+          store: path.join(testDir, "{agentId}.json"),
+        },
+      };
+
+      const resolved = resolveMattermostModelPickerCurrentModel({
+        cfg,
+        route: {
+          agentId: "support",
+          sessionKey: "agent:support:main",
+        },
+        data,
+      });
+      expect(resolved).toBe("openai/gpt-5");
+
+      const summary = renderMattermostModelSummaryView({
+        ownerUserId: "user-1",
+        currentModel: "openai/gpt-5@openai:team/alice@example.com",
+      });
+      expect(summary.text).toContain("Current: openai/gpt-5");
+      expect(summary.text).not.toContain("team/alice");
+      expect(summary.text).not.toContain("@openai:");
+
+      const modelsView = renderMattermostModelsPickerView({
+        ownerUserId: "user-1",
+        data,
+        provider: "openai",
+        page: 1,
+        currentModel: "openai/gpt-5@openai:team/alice@example.com",
+      });
+      expect(modelsView.text).toContain("Current: openai/gpt-5");
+      expect(modelsView.text).not.toContain("team/alice");
+      expect(modelsView.buttons.flat().map((button) => button.text)).toContain("gpt-5 [current]");
+    } finally {
+      fs.rmSync(testDir, { recursive: true, force: true });
+    }
+  });
+
+  it("shows stored account selectors in Mattermost picker views for a direct non-sandboxed owner DM and keeps them hidden for groups, sandboxed chats, and non-owners", () => {
+    const testDir = fs.mkdtempSync(path.join(os.tmpdir(), "mm-model-picker-owner-account-"));
+    setActivePluginRegistry(createTestRegistry([{ pluginId: "mattermost", source: "test", plugin: mattermostPlugin }]));
+    try {
+      const storeFile = path.join(testDir, "support.json");
+      fs.writeFileSync(
+        storeFile,
+        JSON.stringify({
+          "agent:support:mattermost:default:direct:owner-1": {
+            sessionId: "sid-mm-owner-dm",
+            updatedAt: 1,
+            providerOverride: "openai",
+            modelOverride: "gpt-5@openai:team/alice@example.com",
+          },
+        }),
+      );
+      const ownerCfg: PlayerOneConfig = {
+        commands: { ownerAllowFrom: ["mattermost:owner-1"] },
+        session: { store: path.join(testDir, "{agentId}.json") },
+      };
+
+      const ownerAllowed = canShowAccountInMattermostModelPicker({
+        cfg: ownerCfg,
+        accountId: "default",
+        senderId: "owner-1",
+        kind: "direct",
+        chatType: "direct",
+        agentId: "support",
+        sessionKey: "agent:support:mattermost:default:direct:owner-1",
+      });
+      expect(ownerAllowed).toBe(true);
+
+      const ownerResolved = resolveMattermostModelPickerCurrentModel({
+        cfg: ownerCfg,
+        route: { agentId: "support", sessionKey: "agent:support:mattermost:default:direct:owner-1" },
+        data,
+        preserveAccount: ownerAllowed,
+      });
+      expect(ownerResolved).toBe("openai/gpt-5@openai:team/alice@example.com");
+
+      const ownerSummary = renderMattermostModelSummaryView({
+        ownerUserId: "owner-1",
+        currentModel: ownerResolved,
+        preserveAccount: ownerAllowed,
+      });
+      expect(ownerSummary.text).toContain("Current: openai/gpt-5@openai:team/alice@example.com");
+
+      const ownerModels = renderMattermostModelsPickerView({
+        ownerUserId: "owner-1",
+        data,
+        provider: "openai",
+        page: 1,
+        currentModel: ownerResolved,
+        preserveAccount: ownerAllowed,
+      });
+      expect(ownerModels.text).toContain("Current: openai/gpt-5@openai:team/alice@example.com");
+      expect(ownerModels.buttons.flat().map((button) => button.text)).toContain("gpt-5 [current]");
+
+      // Non-owner DM, group/channel chat, and sandboxed owner DM all stay hidden.
+      expect(
+        canShowAccountInMattermostModelPicker({
+          cfg: ownerCfg,
+          accountId: "default",
+          senderId: "stranger-2",
+          kind: "direct",
+          chatType: "direct",
+          agentId: "support",
+          sessionKey: "agent:support:mattermost:default:direct:stranger-2",
+        }),
+      ).toBe(false);
+      expect(
+        canShowAccountInMattermostModelPicker({
+          cfg: ownerCfg,
+          accountId: "default",
+          senderId: "owner-1",
+          kind: "channel",
+          chatType: "channel",
+          agentId: "support",
+          sessionKey: "agent:support:mattermost:channel:chan-1",
+        }),
+      ).toBe(false);
+      expect(
+        canShowAccountInMattermostModelPicker({
+          cfg: { ...ownerCfg, agents: { defaults: { sandbox: { mode: "all" } } } },
+          accountId: "default",
+          senderId: "owner-1",
+          kind: "direct",
+          chatType: "direct",
+          agentId: "support",
+          sessionKey: "agent:support:mattermost:default:direct:owner-1",
+        }),
+      ).toBe(false);
+      expect(
+        resolveMattermostModelPickerCurrentModel({
+          cfg: ownerCfg,
+          route: { agentId: "support", sessionKey: "agent:support:mattermost:default:direct:owner-1" },
+          data,
+          preserveAccount: false,
+        }),
+      ).toBe("openai/gpt-5");
+    } finally {
+      resetPluginRuntimeStateForTest();
       fs.rmSync(testDir, { recursive: true, force: true });
     }
   });

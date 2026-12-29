@@ -58,6 +58,13 @@ vi.mock("@/components/apps/app-socket", async (importOriginal) => ({
 
 // The Dashboard's own page reads a dozen live sources; here only where `/dashboard` goes matters.
 vi.mock("@/components/dashboard/DashboardHome", () => ({ DashboardHome: () => <div data-testid="dashboard-home" /> }));
+vi.mock("@/components/dashboard/board/KanbanBoardHome", () => ({
+  KanbanBoardHome: () => <div data-testid="kanban-board-home" />,
+}));
+vi.mock("@/components/dashboard/board/DashboardDataProvider", () => ({
+  DashboardDataProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+  useSharedDashboardData: () => null,
+}));
 
 import AppPage from "@/pages/AppPage";
 import DashboardPage from "@/pages/Dashboard";
@@ -233,9 +240,10 @@ describe("Live arc opened bare, from the menu", () => {
     });
 
     openDashboardAt("/dashboard");
-    // While settling, only Dashboard and Activity appear (no flash of arc tabs on no-arc installs).
+    // While settling, only Board, Running, and Activity appear (no flash of arc tabs on no-arc installs).
     expect([...document.querySelectorAll("[data-tab-header-tabs] button")].map((b) => b.textContent)).toEqual([
-      "Dashboard",
+      "Board",
+      "Running",
       "Activity",
     ]);
     expect(screen.queryByRole("button", { name: "Organization" })).toBeNull();
@@ -247,7 +255,8 @@ describe("Live arc opened bare, from the menu", () => {
     resolveTarget!(res({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }));
     await waitFor(() => {
       expect([...document.querySelectorAll("[data-tab-header-tabs] button")].map((b) => b.textContent)).toEqual([
-        "Dashboard",
+        "Board",
+        "Running",
         "Activity",
         "Organization",
         "Tasks",
@@ -281,7 +290,8 @@ describe("Live arc opened bare, from the menu", () => {
     expect(at()).toBe("/dashboard/tasks");
     expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?tab=tasks&single=1`);
     expect([...document.querySelectorAll("[data-tab-header-tabs] button")].map((b) => b.textContent)).toEqual([
-      "Dashboard",
+      "Board",
+      "Running",
       "Activity",
       "Organization",
       "Tasks",
@@ -289,29 +299,30 @@ describe("Live arc opened bare, from the menu", () => {
     ]);
   });
 
-  it("Dashboard (/dashboard) opens on DashboardHome without mounting Live arc, and hides arc-only tabs when there is no arc", async () => {
+  it("Dashboard (/dashboard) opens on Board without mounting Live arc, and hides arc-only tabs when there is no arc", async () => {
     answering({ ok: true, pretend: false, chat: null, notSetUp: false }, {});
     const at = openDashboardAt("/dashboard");
-    expect(screen.getByTestId("dashboard-home")).toBeInTheDocument();
+    expect(screen.getByTestId("kanban-board-home")).toBeInTheDocument();
     expect(screen.queryByTitle("Live arc")).toBeNull();
     expect(at()).toBe("/dashboard");
     await waitFor(() => {
       expect(screen.queryByRole("button", { name: "Tasks" })).toBeNull();
     });
-    expect(screen.getByRole("button", { name: "Dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Board" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Running" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Activity" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Organization" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Decisions" })).toBeNull();
     expect(gw.request.mock.calls.filter(([m]) => m === "apps.get" || m === "apps.session.mint")).toEqual([]);
   });
 
-  it("Dashboard shows all 5 tabs when arc.target names an arc, shares one Live arc frame across views, and never queries journal.query itself", async () => {
+  it("Dashboard shows all 6 tabs when arc.target names an arc, shares one Live arc frame across views, and never queries journal.query itself", async () => {
     answering({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }, {});
     const at = openDashboardAt("/dashboard/activity");
     const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
     expect(at()).toBe("/dashboard/activity");
     expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?tab=activity&single=1`);
-    for (const label of ["Dashboard", "Activity", "Organization", "Tasks", "Decisions"]) {
+    for (const label of ["Board", "Running", "Activity", "Organization", "Tasks", "Decisions"]) {
       expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
     }
     expect(gw.request.mock.calls.filter(([m]) => m === "journal.query")).toEqual([]);
@@ -338,8 +349,8 @@ describe("Live arc opened bare, from the menu", () => {
     postSpy.mockRestore();
     expect(appPort).not.toBeNull();
 
-    // Initially all 5 tabs show from arc.target.
-    for (const label of ["Dashboard", "Activity", "Organization", "Tasks", "Decisions"]) {
+    // Initially all 6 tabs show from arc.target.
+    for (const label of ["Board", "Running", "Activity", "Organization", "Tasks", "Decisions"]) {
       expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
     }
 
@@ -350,7 +361,8 @@ describe("Live arc opened bare, from the menu", () => {
       expect(screen.queryByRole("button", { name: "Tasks" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Decisions" })).toBeNull();
     });
-    expect(screen.getByRole("button", { name: "Dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Board" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Running" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Activity" })).toBeInTheDocument();
 
     // Live arc reports arc=1: Organization, Tasks, and Decisions come back.
@@ -367,10 +379,10 @@ describe("Live arc opened bare, from the menu", () => {
     answering({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }, {});
     const at = openDashboardAt("/dashboard");
 
-    // DashboardHome stays visible while the shared Live arc frame mounts hidden in the background.
+    // Board stays visible while the shared Live arc frame mounts hidden in the background.
     const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
     expect(at()).toBe("/dashboard");
-    expect(screen.getByTestId("dashboard-home").closest("[data-page-slot]")).not.toHaveClass("hidden");
+    expect(screen.getByTestId("kanban-board-home").closest("[data-page-slot]")).not.toHaveClass("hidden");
     expect(frame.closest("[data-page-slot]")).toHaveClass("hidden");
     expect(document.querySelectorAll("iframe")).toHaveLength(1);
 
@@ -399,10 +411,10 @@ describe("Live arc opened bare, from the menu", () => {
     appPort!.close();
   });
 
-  it("keeps the Dashboard's own filters (?status=, ?kind=) on the Dashboard", () => {
+  it("routes the Dashboard's own filters (?status=, ?kind=) to the Running tab", () => {
     const at = openDashboardAt("/dashboard?status=failed&kind=job");
     expect(screen.getByTestId("dashboard-home")).toBeInTheDocument();
-    expect(at()).toBe("/dashboard?status=failed&kind=job");
+    expect(at()).toBe("/dashboard/running?status=failed&kind=job");
   });
 
   // Frank, 17 Dec 2026: "the arc page still has the old inbox too". Its old links open the Inbox page, and Live arc

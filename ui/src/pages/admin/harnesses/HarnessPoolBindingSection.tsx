@@ -60,8 +60,15 @@ import {
 import { availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
 import {
+  providerSwitchedOffLead,
+  providerSwitchedOffTitle,
+  switchedOffProviderNames,
+} from "./harness-ready-words";
+import { HARNESS_STATUS_OFF_CLASS } from "./HarnessVisualParts";
+import {
   coolingChip,
   harnessLabel,
+  harnessSummaryAccounts,
   PROFILES_PATH,
   standingOf,
 } from "./model";
@@ -160,6 +167,17 @@ function ReadyAccountStatusBadge({
           Only when picked
         </span>
       );
+    case "provider-switched-off":
+      return (
+        <span
+          className={cn(STATUS_CHIP, HARNESS_STATUS_OFF_CLASS)}
+          title={providerSwitchedOffTitle(account)}
+          data-provider-switched-off={account.profileId}
+        >
+          <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Provider switched off
+        </span>
+      );
     case "extension-not-installed":
       return (
         <span
@@ -189,6 +207,9 @@ function annotateAccountStates(
   byProfile: Readonly<Record<string, ProviderAccount>>,
 ): HarnessReadyAccount[] {
   return entries.map((entry) => {
+    if (entry.state === "provider-switched-off") {
+      return entry;
+    }
     const info = byProfile[entry.profileId];
     if (entry.state === "not-used-in-arc" || entry.reason === "not_used_in_arc" || isAccountNotUsedInArc(info?.uses)) {
       return {
@@ -223,6 +244,7 @@ function resolvePreviewAccounts(
         return {
           profileId: entry.profileId,
           provider: entry.provider,
+          served: entry.served,
           label: entry.label,
           planLabel: entry.planLabel,
           via: entry.via?.adapter,
@@ -340,7 +362,16 @@ export function HarnessPoolBindingSection({
 }) {
   const gw = useGateway();
   const name = harnessLabel(view.harness);
-  const { pools, defaultPoolId, supported: poolsSupported, loading: poolsLoading, reload: reloadPools, setPools } = useAccountPools();
+  const {
+    pools,
+    defaultPoolId,
+    supported: poolsSupported,
+    loading: poolsLoading,
+    error: poolsError,
+    storeUnavailable: poolStoreUnavailable,
+    reload: reloadPools,
+    setPools,
+  } = useAccountPools();
   const { profiles } = useRoutingProfiles();
   const { data: providerUsage } = useProviderUsage();
 
@@ -377,20 +408,24 @@ export function HarnessPoolBindingSection({
   const rawPoolId = view.poolId?.trim() || "";
   const assignedPoolId = rawPoolId || defaultPoolId || DEFAULT_POOL_ID;
   const matchedPool = pools.find((p) => p.id === assignedPoolId);
-  // P3-1 (review-956.md): when an endpoint-routed harness references a deleted non-default pool,
-  // runtime fails closed. Never silently pretend it points to Default Pool or leak the raw UUID.
+  const isNamedPool = Boolean(rawPoolId) && rawPoolId !== DEFAULT_POOL_ID;
+  // A pool missing from `pools.list` while the pool store can't be opened isn't known to be deleted.
   const isDanglingPool =
-    Boolean(rawPoolId) &&
-    rawPoolId !== DEFAULT_POOL_ID &&
+    isNamedPool &&
     !poolsLoading &&
+    !poolsError &&
     poolsSupported &&
+    !poolStoreUnavailable &&
     !matchedPool;
-  const assignedPool = isDanglingPool ? undefined : (matchedPool ?? pools[0]);
+  const namedPoolNotLoaded =
+    isNamedPool && !poolStoreUnavailable && !matchedPool && (poolsLoading || Boolean(poolsError) || !poolsSupported);
+  const assignedPool =
+    isDanglingPool || poolStoreUnavailable || namedPoolNotLoaded ? undefined : (matchedPool ?? pools[0]);
   const assignedProfileId = view.routingProfile ?? view.profile ?? "";
 
   const previewAccounts = useMemo(
-    () => (isDanglingPool ? [] : resolvePreviewAccounts(view, assignedPool, byProfile)),
-    [isDanglingPool, view, assignedPool, byProfile],
+    () => (isDanglingPool || poolStoreUnavailable ? [] : resolvePreviewAccounts(view, assignedPool, byProfile)),
+    [isDanglingPool, poolStoreUnavailable, view, assignedPool, byProfile],
   );
   const previewDisplays = useMemo(() => {
     const items = previewAccounts.map((entry) => ({
@@ -411,8 +446,21 @@ export function HarnessPoolBindingSection({
       ]),
     );
   }, [previewAccounts, byProfile, usageByProfile]);
-  const readyCount = previewAccounts.filter((item) => standingOf(item, now) === "ready").length;
-  const coolingCount = previewAccounts.filter((item) => standingOf(item, now) === "cooling").length;
+  const summaryAccounts = useMemo(
+    () => harnessSummaryAccounts(view, previewAccounts),
+    [view, previewAccounts],
+  );
+  const readyCount = summaryAccounts.filter((item) => standingOf(item, now) === "ready").length;
+  const coolingCount = summaryAccounts.filter((item) => standingOf(item, now) === "cooling").length;
+  const chooserPools = useMemo(() => {
+    if (isDanglingPool || !assignedPool || (summaryAccounts.length === 0 && !view.poolHasOwnAccounts)) return pools;
+    return pools.map((pool) => (pool.id === assignedPool.id ? { ...pool, readyCount } : pool));
+  }, [isDanglingPool, assignedPool, summaryAccounts.length, view.poolHasOwnAccounts, pools, readyCount]);
+  const switchedOffNames =
+    !isDanglingPool && readyCount === 0 && coolingCount === 0
+      ? switchedOffProviderNames(summaryAccounts, now)
+      : [];
+  const accountsPoolHref = `/admin/accounts?pool=${encodeURIComponent(assignedPoolId)}`;
 
   const handlePoolChange = async (nextValue: string) => {
     if (nextValue === assignedPoolId && !isDanglingPool) return;
@@ -467,11 +515,11 @@ export function HarnessPoolBindingSection({
         title="Account pool & routing"
         testId="harness-pool-header"
         count={
-          previewAccounts.length > 0 ? (
+          summaryAccounts.length > 0 ? (
             <>
               <SectionCount value={readyCount} label="ready" />
               {coolingCount > 0 ? `, ${coolingCount} cooling` : ""}
-              {previewAccounts.length > readyCount ? ` of ${previewAccounts.length}` : ""}
+              {summaryAccounts.length > readyCount ? ` of ${summaryAccounts.length}` : ""}
             </>
           ) : undefined
         }
@@ -484,18 +532,38 @@ export function HarnessPoolBindingSection({
             className={ADMIN_ACTION_BUTTON_CLASS}
             data-harness-manage-pool-link
           >
-            <Link to={isDanglingPool ? "/admin/accounts" : `/admin/accounts?pool=${encodeURIComponent(assignedPoolId)}`}>
+            <Link to={isDanglingPool || poolStoreUnavailable ? "/admin/accounts" : `/admin/accounts?pool=${encodeURIComponent(assignedPoolId)}`}>
               Manage in Accounts
             </Link>
           </Button>
         }
       />
 
-      {isDanglingPool ? (
+      {poolStoreUnavailable ? (
+        <Notice role="alert" tone="warning" accent data-harness-pools-unavailable>
+          <AlertTriangle aria-hidden="true" />
+          <NoticeText>
+            The account pools couldn&rsquo;t be read, so {name}&rsquo;s pool can&rsquo;t be shown or changed until they can.
+          </NoticeText>
+        </Notice>
+      ) : isDanglingPool ? (
         <Notice role="alert" tone="warning" accent data-harness-dangling-pool>
           <AlertTriangle aria-hidden="true" />
           <NoticeText>
             The account pool assigned to {name} was deleted. {name} will not run until you choose another pool below.
+          </NoticeText>
+        </Notice>
+      ) : null}
+
+      {switchedOffNames.length > 0 ? (
+        <Notice role="status" tone="warning" accent data-harness-provider-switched-off-notice>
+          <Ban aria-hidden="true" />
+          <NoticeText>
+            {providerSwitchedOffLead(switchedOffNames)}{" "}
+            <Link to={accountsPoolHref} className="font-medium text-foreground underline underline-offset-2">
+              Accounts &amp; Pools
+            </Link>
+            .
           </NoticeText>
         </Notice>
       ) : null}
@@ -506,22 +574,28 @@ export function HarnessPoolBindingSection({
           title="Account pool"
           help="Which pool's accounts may run and pay for this harness."
           data-harness-pool-picker-row
-          control={() => (
-            <AccountPoolChooser
-              variant="dropdown"
-              label={`${name} account pool`}
-              triggerData={{ "data-harness-pool-select": true }}
-              className="w-56"
-              pools={pools}
-              value={isDanglingPool ? rawPoolId : assignedPoolId}
-              danglingPoolId={isDanglingPool ? rawPoolId : null}
-              disabled={savingBinding}
-              onChange={(next) => {
-                if (next !== null) void handlePoolChange(next);
-              }}
-              onCreatePool={() => setCreatePoolOpen(true)}
-            />
-          )}
+          control={() =>
+            poolStoreUnavailable || namedPoolNotLoaded ? (
+              <span className="text-sm text-muted-foreground" data-harness-pool-unavailable-value>
+                Pool not loaded
+              </span>
+            ) : (
+              <AccountPoolChooser
+                variant="dropdown"
+                label={`${name} account pool`}
+                triggerData={{ "data-harness-pool-select": true }}
+                className="w-56"
+                pools={chooserPools}
+                value={isDanglingPool ? rawPoolId : assignedPoolId}
+                danglingPoolId={isDanglingPool ? rawPoolId : null}
+                disabled={savingBinding}
+                onChange={(next) => {
+                  if (next !== null) void handlePoolChange(next);
+                }}
+                onCreatePool={() => setCreatePoolOpen(true)}
+              />
+            )
+          }
         />
 
         <AdminSettingRow
@@ -564,16 +638,26 @@ export function HarnessPoolBindingSection({
       <div className="space-y-2" data-harness-ready-accounts>
         <div className="flex items-baseline justify-between gap-2">
           <h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            {isDanglingPool
-              ? "Assigned pool deleted"
-              : `Accounts in ${assignedPool?.name ?? "Default Pool"}`}
+            {poolStoreUnavailable
+              ? "Account pools unavailable"
+              : isDanglingPool
+                ? "Assigned pool deleted"
+                : `Accounts in ${assignedPool?.name ?? "this pool"}`}
           </h3>
-          {!isDanglingPool ? (
+          {!isDanglingPool && !poolStoreUnavailable ? (
             <span className="text-xs text-muted-foreground">Read-only preview · ordered by pool priority</span>
           ) : null}
         </div>
 
-        {isDanglingPool ? (
+        {poolStoreUnavailable ? (
+          <div className={SECTION_LIST_CLASS}>
+            <EmptyState
+              icon={AlertTriangle}
+              title="Account pools couldn’t be read"
+              description={`The account pools couldn’t be read, so ${name}’s assigned pool and accounts can’t be shown until they can.`}
+            />
+          </div>
+        ) : isDanglingPool ? (
           <div className={SECTION_LIST_CLASS}>
             <EmptyState
               icon={AlertTriangle}
@@ -596,7 +680,7 @@ export function HarnessPoolBindingSection({
           </div>
         ) : (
           <ul
-            aria-label={`Accounts in ${assignedPool?.name ?? "Default Pool"}`}
+            aria-label={`Accounts in ${assignedPool?.name ?? "this pool"}`}
             className={cn(SECTION_LIST_CLASS, "divide-y divide-border")}
           >
             {previewAccounts.map((entry, idx) => {

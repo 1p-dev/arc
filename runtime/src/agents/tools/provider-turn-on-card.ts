@@ -14,11 +14,9 @@
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import { phraseCanBill, type BillingPhrase } from "../../canon/billing-phrase.js";
 import { HARNESS_IDS, harnessDisplayName } from "../../canon/harnesses/index.js";
-import { isPlayerOneTrialAccount } from "../../canon/player-one-plans.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { providerPageName } from "../../canon/provider-page-name.js";
 import { ACCOUNT_USE_KINDS, isRoutingKind, ROUTING_KIND_LABELS } from "../../canon/routing-kinds.js";
-import { curatedProviderBilling } from "../../catalog/curated-models.js";
 import { loadConfig } from "../../config/config.js";
 import { accountConsentedForHarnessPool } from "../../gateway/harness-pool/effective-pool.js";
 import { readHarnessPoolRecord } from "../../gateway/harness-pool/list-store.js";
@@ -33,7 +31,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { distinctAccountName } from "../auth-profiles/account-page-name.js";
 import { accountUsableInArc, accountUseRefusal } from "../auth-profiles/account-use-refusal.js";
-import { storedProfileBill } from "../auth-profiles/may-bill.js";
+import { storedProfileBill, storedProfilePlanOverage } from "../auth-profiles/may-bill.js";
 import { clearOperatorDisable } from "../auth-profiles/operator-disable.js";
 import { accountOwnerBillingSetting } from "../auth-profiles/owner-billing-read.js";
 import {
@@ -52,10 +50,13 @@ import {
 } from "../auth-profiles/virtual-account-fields.js";
 import { resolveUserTimezone } from "../date-time.js";
 import { runsOnOllamaCloud } from "../ollama-defaults.js";
-import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.js";
+import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { getDiscoveredModels, pruneDiscoveredRowsToLiveRouters } from "../providers/discovery-cache.js";
 import { emitCatalogChanged } from "../providers/events.js";
-import { isRoutableOwnChatAccount, readSwitchedOffProviderIds } from "../providers/player-one-plans-own-chat.js";
+import {
+  readSwitchedOffProviderIds,
+  wouldTurnOnEndPlayerOneFreeTrial,
+} from "../providers/player-one-plans-own-chat.js";
 import { providerRowsOf, switchProvider } from "../providers/provider-switch.js";
 import type { ProviderRecord } from "../providers/store.js";
 import { visibleOnCard } from "./policy/card-text.js";
@@ -348,9 +349,9 @@ export function describeTurnOnBilling(
     const billingRows = rows.filter((row) => row.canBill);
     const basePhrase = billingPhraseOfStoredProfile(store, id);
     // Nothing stored says whether use beyond the plan is charged: the catalogue may know that it is.
-    const mayBill = storedProfileBill(store, id) === "may_bill";
-    const chargesByCatalogue =
-      mayBill && curatedProviderBilling(store.profiles[id]?.provider ?? "")?.overage === "per-token";
+    const planOverage = storedProfilePlanOverage(store, id);
+    const mayBill = planOverage !== undefined;
+    const chargesByCatalogue = planOverage === "charges";
     if (billingRows.length === 0 && perUseModels.length === 0 && !mayBill && !phraseCanBill(basePhrase)) {
       continue;
     }
@@ -370,7 +371,7 @@ export function describeTurnOnBilling(
       // Where the account bills per use as a whole, every model does.
       ...(perUseModels.length > 0 && basePhrase !== "pay_per_use" ? { perUseModels } : {}),
       ...(basePhrase === "plan_can_cost_extra" || chargesByCatalogue ? { chargesPastPlan: true as const } : {}),
-      ...(mayBill && !chargesByCatalogue ? { unknownPastPlan: true as const } : {}),
+      ...(planOverage === "unknown" ? { unknownPastPlan: true as const } : {}),
     });
   }
 
@@ -449,65 +450,7 @@ type TurnOnAsAskedSnapshot = {
   billing: TurnOnAfterConnectBillingSnapshot;
 };
 
-/**
- * Whether turning on `target` would cause an own chat account to become routable for chat
- * while the install holds a Player One free trial account (which `afterChatUseMayHaveStarted` removes).
- */
-export function wouldTurnOnEndPlayerOneFreeTrial(params: {
-  store: AuthProfileStore;
-  rows: readonly TurnOnProviderRow[];
-  target: Pick<TurnOnAfterConnectTarget, "providerId" | "profileId" | "providerStayedOff" | "accountStayedOff">;
-  now: number;
-  switchedOffProviders?: ReadonlySet<string>;
-}): boolean {
-  const { store, rows, target, now } = params;
-  if (!Object.keys(store.profiles ?? {}).some((id) => isPlayerOneTrialAccount(id))) {
-    return false;
-  }
-  const beforeSwitchedOff = new Set<string>(params.switchedOffProviders ?? readSwitchedOffProviderIds());
-  for (const row of rows) {
-    if (!row.enabled) {
-      beforeSwitchedOff.add(normalizeProviderId(row.id));
-      beforeSwitchedOff.add(normalizeProviderIdForAuth(row.id));
-    }
-  }
-  if (target.providerStayedOff) {
-    beforeSwitchedOff.add(normalizeProviderId(target.providerId));
-    beforeSwitchedOff.add(normalizeProviderIdForAuth(target.providerId));
-  }
-  const wantedAuth = normalizeProviderIdForAuth(target.providerId);
-  const afterSwitchedOff = new Set<string>(beforeSwitchedOff);
-  if (target.providerStayedOff) {
-    for (const id of afterSwitchedOff) {
-      if (normalizeProviderIdForAuth(id) === wantedAuth) {
-        afterSwitchedOff.delete(id);
-      }
-    }
-  }
-  const afterStore: AuthProfileStore =
-    target.accountStayedOff && store.operatorDisabled?.[target.profileId]
-      ? {
-          ...store,
-          operatorDisabled: Object.fromEntries(
-            Object.entries(store.operatorDisabled).filter(([id]) => id !== target.profileId),
-          ),
-        }
-      : store;
-  const rowById = new Map<string, TurnOnProviderRow>();
-  for (const row of rows) {
-    rowById.set(row.id, row);
-    rowById.set(normalizeProviderId(row.id), row);
-    rowById.set(normalizeProviderIdForAuth(row.id), row);
-  }
-  const getRow = (id: string) =>
-    rowById.get(id) ?? rowById.get(normalizeProviderId(id)) ?? rowById.get(normalizeProviderIdForAuth(id));
-  const checkIds = target.providerStayedOff ? profileIdsOfProvider(store, target.providerId) : [target.profileId];
-  return checkIds.some(
-    (id) =>
-      !isRoutableOwnChatAccount(store, id, { switchedOffProviders: beforeSwitchedOff, getProvider: getRow, now }) &&
-      isRoutableOwnChatAccount(afterStore, id, { switchedOffProviders: afterSwitchedOff, getProvider: getRow, now }),
-  );
-}
+export { wouldTurnOnEndPlayerOneFreeTrial };
 
 function snapshotProviderRows(rows: readonly TurnOnProviderRow[]): ProviderRowSnapshot[] {
   return rows
@@ -733,7 +676,7 @@ function wordsAfterQuestion(params: TurnOnCardWords): string[] {
         ? `The new ${saved} for ${visibleOnCard(params.accountName)} was saved, and ${provider} stayed off.`
         : `The new ${saved} was saved, and this account stayed off.`,
     both ? "Once on, they stay on until you turn them off." : "Once on, it stays on until you turn it off.",
-    ...(params.endsFreeTrial ? ["Saying yes ends your Player One free trial."] : []),
+    ...(params.endsFreeTrial ? ["Saying yes ends your free Player One AI."] : []),
     ...(params.billing && params.billing.bills.length === 0 ? [params.billing.line] : []),
   ];
 }

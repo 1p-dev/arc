@@ -324,10 +324,63 @@ async function insideReply(context, theme, scene, { later, inList = false, leave
   return result;
 }
 
-async function openPage(context, theme, errors = []) {
+/**
+ * A queued message whose bubble lands one frame earlier than usual (the frame right after the 300 ms reconcile timer,
+ * before the following animation frame) because React's commit and `@assistant-ui/store`'s MessageChannel publish finish
+ * in time. Giving the page a brief real-time pause between frames in the join window reproduces that earlier join on
+ * every run; the line must stay under the limit at 1280 and 390, never turn back, never lose the message, and under
+ * reduced motion land the bubble and closing panel in the same frame.
+ */
+async function earlyJoin(context, theme, reduced, errors) {
+  const page = await openPage(context, theme, errors, 8);
+  await page.evaluate(async () => {
+    const { clock, play } = window.__smoothChat;
+    let queued = false;
+    void play("queue").then(() => (queued = true));
+    for (let rest = 0; rest < 30; rest += queued ? 1 : 0) await clock.step(1);
+  });
+  const baseRows = await page.evaluate(async () => {
+    const { sampler, clock, play } = window.__smoothChat;
+    sampler.samples.length = 0;
+    sampler.follow("last");
+    await clock.step(1);
+    window.__earlyJoinDone = false;
+    void play("join").then(() => (window.__earlyJoinDone = true));
+    return sampler.samples.at(-1).held.rows;
+  });
+  let frame = 0;
+  for (let rest = 0; rest < 60; ) {
+    // gallery-smooth-chat-clock patches window.setTimeout, so the real-time pause runs in Node outside the page.
+    if (frame >= 16 && frame <= 24) await new Promise((resolve) => setTimeout(resolve, 15));
+    const done = await page.evaluate(async () => {
+      await window.__smoothChat.clock.step(1);
+      return Boolean(window.__earlyJoinDone);
+    });
+    frame += 1;
+    if (done) rest += 1;
+  }
+  const samples = await page.evaluate(() => window.__smoothChat.sampler.samples.slice());
+  await page.close();
+  const timerFrame = samples.findIndex((sample) => sample.at - samples[0].at >= 300);
+  const joinFrame = samples.findIndex((sample) => sample.held.rows > baseRows);
+  const verdict = judge("join", samples, reduced);
+  if (timerFrame < 0 || joinFrame < 0 || joinFrame > timerFrame + 1) {
+    verdict.faults.push(`expected an early join by frame ${timerFrame + 1}, saw frame ${joinFrame}`);
+  }
+  if (reduced) {
+    const all = steps(samples.map((sample) => sample.line));
+    const moved = all.map((by, i) => (samples[i].inView && samples[i + 1].inView ? by : 0));
+    if (movesOf(moved).some((move) => Math.min(...move) < -STILL && Math.max(...move) > STILL)) {
+      verdict.faults.push("reduced motion splits the bubble and closing queue across frames");
+    }
+  }
+  return { ...verdict, joinFrame };
+}
+
+async function openPage(context, theme, errors = [], older = 4) {
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(String(error).slice(0, 300)));
-  await page.goto(`${base}/dev-cards/gallery-smooth-chat.html?older=4&theme=${theme}${FAULT ? `&fault=${FAULT}` : ""}`, { waitUntil: "load", timeout: 120_000 });
+  await page.goto(`${base}/dev-cards/gallery-smooth-chat.html?older=${older}&theme=${theme}${FAULT ? `&fault=${FAULT}` : ""}`, { waitUntil: "load", timeout: 120_000 });
   await page.waitForSelector(".chat-thread-reveal", { timeout: 120_000 });
   // Past the two seconds in which late cards still count as opening the chat.
   await page.evaluate(() => window.__smoothChat.clock.step(180));
@@ -438,6 +491,12 @@ for (const [view, { theme, ...options }] of Object.entries(VIEWS)) {
       console.log(inside.measured ? "  FAIL" : "  FAIL the reply did not change round the reader as it should, so nothing was measured");
     }
   }
+  const early = await earlyJoin(context, theme, options.reducedMotion === "reduce", errors);
+  results[view].push({ ...early, scene: "join-early" });
+  failures += early.faults.length;
+  console.log(
+    `${view} join-early (frame ${early.joinFrame}): ${early.most} px a frame of ${early.whole} (frame ${early.at}), gap ${early.nearest} (${early.finished})${early.faults.map((fault) => `\n  FAIL ${fault}`).join("")}`,
+  );
   if (!options.reducedMotion) {
     const late = await lateGrowth(context, theme);
     console.log(`${view} fallback in the frame a reply grows: the last line is at most ${late.below.toFixed(1)} px below the view's end, out of view in ${late.frames} frames`);

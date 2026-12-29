@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { onAgentRunWorkStarted, type AgentRunWorkEvent } from "../infra/agent-run-work.js";
 import {
   buildAssistantStreamData,
   consumePendingToolMediaIntoReply,
@@ -335,5 +336,43 @@ describe("silent reply NO_REPLY streaming suppression", () => {
     } as never);
 
     expect(agentEvents).toEqual([]);
+  });
+
+  it("marks work started only on visible reply chunks, not on <think> blocks or NO_REPLY prefixes", () => {
+    const seen: AgentRunWorkEvent[] = [];
+    const unsubscribe = onAgentRunWorkStarted((event) => {
+      if (event.runId === "run-silent-test") {
+        seen.push(event);
+      }
+    });
+    try {
+      const { ctx } = createStreamingTestCtx();
+      ctx.params.suppressAssistantDisplay = true;
+
+      handleMessageUpdate(ctx, {
+        message: { role: "assistant", content: [] },
+        assistantMessageEvent: { type: "text_delta", delta: "<think>private reasoning</think>" },
+      } as never);
+      handleMessageUpdate(ctx, {
+        message: { role: "assistant", content: [] },
+        assistantMessageEvent: { type: "text_delta", delta: "NO_RE" },
+      } as never);
+      handleMessageUpdate(ctx, {
+        message: { role: "assistant", content: [] },
+        assistantMessageEvent: { type: "text_delta", delta: "PLY" },
+      } as never);
+      expect(seen).toEqual([]);
+
+      // Visible text marks work started even when suppressAssistantDisplay is true.
+      const { ctx: visibleCtx } = createStreamingTestCtx();
+      visibleCtx.params.suppressAssistantDisplay = true;
+      handleMessageUpdate(visibleCtx, {
+        message: { role: "assistant", content: [] },
+        assistantMessageEvent: { type: "text_delta", delta: "Visible answer text" },
+      } as never);
+      expect(seen).toEqual([{ runId: "run-silent-test", kind: "answer" }]);
+    } finally {
+      unsubscribe();
+    }
   });
 });

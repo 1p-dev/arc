@@ -344,4 +344,31 @@ describe("Engram UI links", () => {
       undefined,
     );
   });
+
+  it("stacks the sleep explanation sentence above the How sleep works button with a gap", () => {
+    render(
+      <GatewayContext.Provider value={state.gateway as never}>
+        <SleepEditor
+          slug="travel-memory"
+          settings={memorySettings}
+          inboxCount={2}
+          sleepRunning={false}
+          sleepSessionKey={null}
+          lastSleepAt={null}
+          sleepFaultAt={null}
+          sleepFaultReason={null}
+        />
+      </GatewayContext.Provider>,
+    );
+
+    const button = screen.getByRole("button", { name: "How sleep works" });
+    const callout = button.closest("blockquote");
+    expect(callout).not.toBeNull();
+    expect(callout).toHaveClass("flex", "flex-col", "items-start", "gap-2");
+    const sentence = callout!.querySelector("p");
+    expect(sentence).not.toBeNull();
+    expect(sentence).toHaveTextContent(
+      "Sleep tidies this memory. It reads new entries from the inbox and files them into the right places.",
+    );
+  });
 });
