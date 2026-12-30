@@ -19,6 +19,17 @@ Security is the exception. If you think you have found a vulnerability, follow [
 - **Test or CI changes chasing failures already red on `main`.** Do not open one. Those are known and tracked; a test change is welcome when it is needed to prove a fix or cover new behaviour in the same pull request.
 - **Changes to persistent storage or the configuration schema.** Open an issue and get the design agreed before writing it.
 
+## How a change gets in
+
+Every change to `main` arrives as a pull request, maintainers' own changes included: nobody pushes to `main` directly. A pull request is merged once the four checks below pass and a maintainer has read it.
+
+- `check-landing`: the tests and checks for the parts you touched.
+- `secret-scan`: no keys, credentials or tokens in any commit you add.
+- `identity-scan`: no personal or private references in any commit you add.
+- `old-history`: your branch is based on this repository's own history.
+
+If you are not a maintainer, the checks wait until one of us approves them. A draft is not ready to merge; mark it ready and the checks run again.
+
 ## Making a change
 
 1. Fork, clone, and install the git hooks once per clone: `sh scripts/install-git-hooks.sh`. The pre-commit hook scans what you are adding for keys, credentials and email addresses.
@@ -27,7 +38,7 @@ Security is the exception. If you think you have found a vulnerability, follow [
 4. Type-check (`pnpm --dir runtime tsgo`, `npm --prefix ui run typecheck`), run the test files you touched in one batched invocation, and run `pnpm check` from `runtime/` or `npm --prefix ui run lint`.
 5. Format the files you touched with `npx oxfmt <path>`, and keep line endings LF.
 6. Stage and commit by path, with a subject shaped `type(scope): what changed`.
-7. Open the pull request from a branch maintainers can push to, with "Allow edits by maintainers" left on.
+7. Push the branch to your fork and open the pull request against `main`, with "Allow edits by maintainers" left on.
 
 ## The pull request
 

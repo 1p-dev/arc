@@ -18,6 +18,8 @@ if (!repoRoot) {
 }
 
 const PUBLIC_CI_PATH = resolve(repoRoot, ".github/workflows/pr-check-public.yml");
+const GUARD_CHECKS_PATH = resolve(repoRoot, ".github/workflows/guard-checks.yml");
+const IDENTITY_SCAN_PATH = resolve(repoRoot, ".github/workflows/identity-scan.yml");
 
 type WorkflowStep = {
   id?: string;
@@ -40,6 +42,8 @@ type WorkflowJob = {
   "runs-on"?: unknown;
   uses?: string;
   if?: string;
+  permissions?: Record<string, string>;
+  environment?: string | { name?: string };
   "timeout-minutes"?: number;
   steps?: WorkflowStep[];
 };
@@ -112,10 +116,12 @@ describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
         "(!github.event.repository.private || github.event_name == 'workflow_dispatch') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)",
       );
     }
-    // Every other job sits behind the gate (directly or via plan), and check-landing
-    // requires gate to have succeeded so private-repo automatic events stay dormant.
+    // Every worker job sits behind the gate (directly or via plan), and check-landing
+    // runs on public repositories and workflow_dispatch while staying skipped on private repos.
     expect(workflow.jobs?.plan?.needs).toEqual(["gate"]);
-    expect(workflow.jobs?.["check-landing"]?.if).toBe("${{ !cancelled() && needs.gate.result == 'success' }}");
+    expect(workflow.jobs?.["check-landing"]?.if).toBe(
+      "${{ !cancelled() && (!github.event.repository.private || github.event_name == 'workflow_dispatch') }}",
+    );
     // Public fork PRs must be allowed on GitHub-hosted runners (gated by GitHub's approval setting).
     expect(operativeText).not.toContain("head.repo.full_name == github.repository");
   });
@@ -199,8 +205,11 @@ describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
     expect(platformStep?.env?.CHECK_LANDING_VITEST_BATCH_SIZE).toBe("50");
     expect(platformStep?.env?.CHECK_LANDING_WHOLE_TREE_LIMIT).toBeUndefined();
 
-    // check-landing fails red whenever plan did not succeed (e.g. secret scan failure).
+    // check-landing fails whenever gate or plan did not succeed.
     const aggregateStep = (gateJob?.steps ?? []).find((step) => step.name === "Verify all planned checks passed");
+    expect(aggregateStep?.env?.GATE_RESULT).toBe("${{ needs.gate.result }}");
+    expect(aggregateStep?.env?.PLAN_RESULT).toBe("${{ needs.plan.result }}");
+    expect(aggregateStep?.run).toContain('if [ "$GATE_RESULT" != "success" ]; then');
     expect(aggregateStep?.run).toContain('if [ "$PLAN_RESULT" != "success" ]; then');
 
     // Run the workflow's own plan parser against a release-size plan to pin shard
@@ -298,29 +307,12 @@ describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
     }
   });
 
-  it("scans the lines each commit in the PR or push adds for secrets, before any install, without printing values", () => {
+  it("leaves secret and identity scanning to guard-checks.yml and deletes identity-scan.yml", () => {
     const planSteps = workflow.jobs?.plan?.steps ?? [];
-    const names = planSteps.map((step) => step.name ?? step.uses ?? "");
-    const scanAt = names.indexOf("Scan added lines for secrets");
-    expect(scanAt).toBeGreaterThan(names.indexOf("Resolve diff base"));
-    expect(scanAt).toBeLessThan(names.indexOf("Plan checks"));
-    // No install happens anywhere in the plan job before or after secret scanning.
+    expect(planSteps.some((step) => step.name === "Scan added lines for secrets")).toBe(false);
+    expect(planSteps.some((step) => step.run?.includes("secret-scan.mjs"))).toBe(false);
     expect(planSteps.some((step) => step.run && /\b(pnpm|npm)\b.*\b(install|ci)\b/.test(step.run))).toBe(false);
-    const scan = planSteps[scanAt];
-    // Runs on every event the job runs on: no step-level condition can skip it.
-    expect(scan?.if).toBeUndefined();
-    expect(scan?.run).toContain("set -euo pipefail");
-    expect(scan?.run).toContain(
-      'node "$SCAN_SCRIPT" --config "$SCAN_CONFIG" --range "${BASE}..${SCAN_HEAD}" --hide-values',
-    );
-    // A pull request is scanned up to its own head commit (HEAD^2 of the merge ref), so merges
-    // inside the PR are read too, with its base commit's scanner and allowlist, never its own;
-    // a base without them fails the step rather than falling back to the PR's copies.
-    expect(scan?.run).toContain('SCAN_HEAD="$(git rev-parse HEAD^2)"');
-    expect(scan?.run).toMatch(/::error::[^\n]*\n\s*exit 1\n/);
-    expect(scan?.run).toContain('git show "${BASE}:scripts/secret-scan.mjs" > "$SCAN_SCRIPT"');
-    expect(scan?.run).toContain('git show "${BASE}:.secret-scan.json" > "$SCAN_CONFIG"');
-    expect(scan?.run).not.toContain("|| true");
+    expect(existsSync(IDENTITY_SCAN_PATH)).toBe(false);
   });
 
   it("avoids pipefail grep -q SIGPIPE traps on git diff checks", () => {
@@ -332,5 +324,396 @@ describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
     expect(readme).toContain(
       "[![Checks](https://github.com/1p-dev/arc/actions/workflows/pr-check-public.yml/badge.svg?branch=main)](https://github.com/1p-dev/arc/actions/workflows/pr-check-public.yml)",
     );
+  });
+});
+
+describe("pull request guard checks workflow (guard-checks.yml)", () => {
+  const text = readFileSync(GUARD_CHECKS_PATH, "utf8");
+  const operativeText = text
+    .split("\n")
+    .filter((line) => !/^\s*#/.test(line))
+    .join("\n");
+  const workflow = parse(text) as Workflow;
+  const serializedWorkflow = JSON.stringify(workflow);
+  const jobs = Object.entries(workflow.jobs ?? {});
+  const expectedOutsiderExpr =
+    "vars.TRUSTED_FORK_REPO == '' || github.event.pull_request.head.repo.full_name != vars.TRUSTED_FORK_REPO";
+  const expectedEnv = `\${{ (${expectedOutsiderExpr}) && 'outsider-approval' || '' }}`;
+
+  it("parses cleanly and triggers only on pull_request_target to main", () => {
+    const doc = parseDocument(text);
+    expect(doc.errors).toEqual([]);
+    expect(triggerNames(workflow)).toEqual(["pull_request_target"]);
+    const on = workflow.on as {
+      pull_request_target?: { branches?: string[]; types?: string[]; "paths-ignore"?: string[]; paths?: string[] };
+    };
+    expect(on.pull_request_target?.branches).toEqual(["main"]);
+    expect(on.pull_request_target?.types).toEqual(["opened", "synchronize", "reopened", "ready_for_review"]);
+    expect(on.pull_request_target?.["paths-ignore"]).toBeUndefined();
+    expect(on.pull_request_target?.paths).toBeUndefined();
+  });
+
+  it("runs three ordinary jobs with no needs, no if, outsider-approval environment, read-only permissions, and no secrets or cache", () => {
+    expect(workflow.permissions).toEqual({ contents: "read" });
+    expect(operativeText).not.toMatch(/secrets\.|GITHUB_TOKEN|id-token|:\s*write\b|actions\/cache|\bcache\s*:/);
+    expect(serializedWorkflow).not.toMatch(/secrets\.|GITHUB_TOKEN|id-token|"write"|actions\/cache/);
+    expect(jobs.map(([id]) => id).toSorted()).toEqual(["identity-scan", "old-history", "secret-scan"]);
+
+    for (const [id, job] of jobs) {
+      expect(job.uses, id).toBeUndefined();
+      expect(job.needs, id).toBeUndefined();
+      expect(job.if, id).toBeUndefined();
+      expect(job["runs-on"], id).toBe("ubuntu-24.04");
+      expect(job["timeout-minutes"], id).toBeGreaterThan(0);
+      expect(job.environment, id).toBe(expectedEnv);
+
+      const checkouts = (job.steps ?? []).filter((step) => step.uses?.startsWith("actions/checkout@"));
+      expect(checkouts.length, `${id} checkout`).toBe(1);
+      expect(checkouts[0]?.with?.ref, `${id} base-only checkout`).toBeUndefined();
+      expect(checkouts[0]?.with?.["fetch-depth"], id).toBe(0);
+      expect(checkouts[0]?.with?.["persist-credentials"], id).toBe(false);
+
+      for (const step of job.steps ?? []) {
+        if (step.run) {
+          expect(step.run, `${id}:${step.name ?? "(unnamed)"}`).not.toContain("${{");
+          expect(step.run, id).not.toMatch(/\bgit\s+(checkout|switch|merge|cherry-pick)\b/);
+          expect(step.run, id).not.toMatch(/\b(pnpm|npm)\b.*\b(install|ci|build)\b/);
+          expect(step.run, id).not.toContain("|| true");
+        }
+      }
+    }
+  });
+
+  it("runs base secret-scan with --hide-values and base identity-scan with --public-only over BASE..PR_HEAD", () => {
+    const secretRun = workflow.jobs?.["secret-scan"]?.steps?.find((step) => step.run)?.run ?? "";
+    expect(secretRun).toContain(
+      'node scripts/secret-scan.mjs --config .secret-scan.json --range "${BASE}..${PR_HEAD}" --hide-values',
+    );
+    expect(secretRun).toContain('origin "refs/pull/${PR_NUMBER}/head"');
+
+    const identityRun = workflow.jobs?.["identity-scan"]?.steps?.find((step) => step.run)?.run ?? "";
+    expect(identityRun).toContain(
+      'node scripts/identity-scan.mjs --config .identity-scan.json --range "${BASE}..${PR_HEAD}" --public-only',
+    );
+    expect(identityRun).toContain('origin "refs/pull/${PR_NUMBER}/head"');
+  });
+
+  it("fails old-history on any unrelated root commit without printing commit hashes, and passes normal history", () => {
+    const script =
+      workflow.jobs?.["old-history"]?.steps?.find((step) => step.name === "Check pull request root history")?.run ?? "";
+    expect(script).toContain("git rev-list --max-parents=0");
+
+    const dir = mkdtempSync(join(tmpdir(), "guard-old-history-"));
+    try {
+      const origin = join(dir, "origin.git");
+      const author = join(dir, "author");
+      const runner = join(dir, "runner");
+      const runnerTemp = join(dir, "runner-temp");
+      const gitEnv = {
+        ...process.env,
+        GIT_AUTHOR_NAME: "Test",
+        GIT_AUTHOR_EMAIL: "test@example.com",
+        GIT_COMMITTER_NAME: "Test",
+        GIT_COMMITTER_EMAIL: "test@example.com",
+      };
+      const git = (args: string[]) =>
+        execFileSync("git", args, { env: gitEnv, encoding: "utf8", stdio: "pipe" }).trim();
+      git(["init", "--bare", "-b", "main", origin]);
+      git(["clone", origin, author]);
+      writeFileSync(join(author, "base.txt"), "base\n", "utf8");
+      git(["-C", author, "add", "base.txt"]);
+      git(["-C", author, "commit", "-m", "base"]);
+      git(["-C", author, "push", "origin", "main"]);
+      const baseRoot = git(["-C", author, "rev-parse", "HEAD"]);
+
+      // PR 1: normal branch from main
+      git(["-C", author, "checkout", "-b", "good"]);
+      writeFileSync(join(author, "good.txt"), "ok\n", "utf8");
+      git(["-C", author, "add", "good.txt"]);
+      git(["-C", author, "commit", "-m", "good"]);
+      const goodHead = git(["-C", author, "rev-parse", "HEAD"]);
+      git(["-C", author, "push", "origin", "HEAD:refs/pull/1/head"]);
+
+      // PR 2: orphan commit
+      git(["-C", author, "checkout", "--orphan", "orphan"]);
+      git(["-C", author, "rm", "-rf", "."]);
+      writeFileSync(join(author, "orphan.txt"), "unrelated\n", "utf8");
+      git(["-C", author, "add", "orphan.txt"]);
+      git(["-C", author, "commit", "-m", "orphan"]);
+      const orphanRoot = git(["-C", author, "rev-parse", "HEAD"]);
+      git(["-C", author, "push", "origin", "HEAD:refs/pull/2/head"]);
+
+      // PR 3: main branch merging the orphan history
+      git(["-C", author, "checkout", "-b", "merged", "main"]);
+      git(["-C", author, "merge", "--allow-unrelated-histories", "-m", "merge", "orphan"]);
+      const mergedHead = git(["-C", author, "rev-parse", "HEAD"]);
+      git(["-C", author, "push", "origin", "HEAD:refs/pull/3/head"]);
+
+      git(["clone", origin, runner]);
+      execFileSync("mkdir", ["-p", runnerTemp]);
+
+      const runCheck = (prNumber: string, prHead: string) => {
+        try {
+          const out = execFileSync("bash", ["-c", script], {
+            cwd: runner,
+            env: { ...gitEnv, RUNNER_TEMP: runnerTemp, PR_NUMBER: prNumber, PR_HEAD: prHead },
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+          });
+          return { ok: true, output: out };
+        } catch (err) {
+          const e = err as { stdout?: string; stderr?: string };
+          return { ok: false, output: `${e.stdout ?? ""}\n${e.stderr ?? ""}` };
+        }
+      };
+
+      const good = runCheck("1", goodHead);
+      expect(good.ok, good.output).toBe(true);
+      expect(good.output).not.toMatch(/[0-9a-f]{7,40}/);
+
+      const orphan = runCheck("2", orphanRoot);
+      expect(orphan.ok).toBe(false);
+      expect(orphan.output).not.toContain(orphanRoot.slice(0, 7));
+      expect(orphan.output).not.toContain(baseRoot.slice(0, 7));
+      expect(orphan.output).not.toMatch(/[0-9a-f]{7,40}/);
+
+      const merged = runCheck("3", mergedHead);
+      expect(merged.ok).toBe(false);
+      expect(merged.output).not.toContain(orphanRoot.slice(0, 7));
+      expect(merged.output).not.toContain(mergedHead.slice(0, 7));
+      expect(merged.output).not.toMatch(/[0-9a-f]{7,40}/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("checks restricted paths as the first step of old-history with pull-requests:read only on that job", () => {
+    expect(workflow.jobs?.["secret-scan"]?.permissions).toBeUndefined();
+    expect(workflow.jobs?.["identity-scan"]?.permissions).toBeUndefined();
+    expect(workflow.jobs?.["old-history"]?.permissions).toEqual({
+      contents: "read",
+      "pull-requests": "read",
+    });
+
+    const firstStep = workflow.jobs?.["old-history"]?.steps?.[0];
+    expect(firstStep?.name).toBe("Check restricted paths");
+    expect(firstStep?.env).toEqual({
+      GH_TOKEN: "${{ github.token }}",
+      OUTSIDER: `\${{ ${expectedOutsiderExpr} }}`,
+      PR: "${{ github.event.pull_request.number }}",
+      COUNT: "${{ github.event.pull_request.changed_files }}",
+      HEAD_SHA: "${{ github.event.pull_request.head.sha }}",
+    });
+
+    // Verify both environment and OUTSIDER expressions fail closed when TRUSTED_FORK_REPO is unset or empty.
+    const evalOutsider = (expr: string, trustedFork: string | undefined, headRepo: string | null) => {
+      const normalized = expr.replace(/^\$\{\{\s*/, "").replace(/\s*\}\}$/, "");
+      const varsVal = trustedFork ?? "";
+      const headVal = headRepo ?? "";
+      if (normalized === expectedOutsiderExpr) {
+        return varsVal === "" || headVal !== varsVal;
+      }
+      if (normalized === `(${expectedOutsiderExpr}) && 'outsider-approval' || ''`) {
+        return varsVal === "" || headVal !== varsVal ? "outsider-approval" : "";
+      }
+      throw new Error(`unexpected expression: ${expr}`);
+    };
+    const cases: Array<[string | undefined, string | null, boolean]> = [
+      [undefined, "owner/arc", true],
+      ["", "owner/arc", true],
+      [undefined, null, true],
+      ["", "", true],
+      ["owner/arc", null, true],
+      ["owner/arc", "outsider/arc", true],
+      ["owner/arc", "owner/arc", false],
+    ];
+    for (const [trustedFork, headRepo, expectOutsider] of cases) {
+      expect(evalOutsider(firstStep!.env!.OUTSIDER, trustedFork, headRepo)).toBe(expectOutsider);
+      for (const [id, job] of jobs) {
+        const environment = typeof job.environment === "string" ? job.environment : "";
+        expect(evalOutsider(environment, trustedFork, headRepo), id).toBe(expectOutsider ? "outsider-approval" : "");
+      }
+    }
+    const run = firstStep?.run ?? "";
+    expect(run).toContain('[ "$OUTSIDER" = true ] || exit 0');
+    expect(run).toContain('gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100"');
+    expect(run).toContain('[ "$(wc -l < "$RUNNER_TEMP/files")" -eq "$COUNT" ] || exit 1');
+    expect(run).toContain("tr '\\t' '\\n'");
+
+    const start = run.indexOf("<<'PATTERNS'\n");
+    const end = run.indexOf("\nPATTERNS", start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const patterns = run.slice(start + "<<'PATTERNS'\n".length, end);
+
+    const dir = mkdtempSync(join(tmpdir(), "guard-restricted-paths-"));
+    try {
+      const patternFile = join(dir, "patterns.txt");
+      const pathFile = join(dir, "path.txt");
+      writeFileSync(patternFile, `${patterns}\n`, "utf8");
+
+      const matches = (candidate: string): boolean => {
+        writeFileSync(pathFile, `${candidate}\n`, "utf8");
+        try {
+          execFileSync("grep", ["-Eqf", patternFile, pathFile], { stdio: "ignore" });
+          return true;
+        } catch (err) {
+          const code = (err as { status?: number }).status;
+          if (code === 1) {
+            return false;
+          }
+          throw err;
+        }
+      };
+
+      const shouldMatch = [
+        // 1-2: .github/**, scripts/**
+        ".github/CODEOWNERS",
+        ".github/workflows/guard-checks.yml",
+        "scripts/check-landing.sh",
+        "scripts/ci/battery-plan.sh",
+        // 3-5: root config files
+        ".identity-scan.json",
+        ".secret-scan.json",
+        ".nvmrc",
+        // 6-11: **/package*, **/pnpm*, **/.npmrc, **/.pnpmfile.cjs
+        "package.json",
+        "runtime/package.json",
+        "a/b/package.json",
+        "package-lock.json",
+        "ui/package-lock.json",
+        "pnpm-lock.yaml",
+        "runtime/pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "runtime/pnpm-workspace.yaml",
+        ".npmrc",
+        "runtime/.npmrc",
+        ".pnpmfile.cjs",
+        "runtime/.pnpmfile.cjs",
+        // 12-19: **/tsconfig*.json, **/vitest*, **/vite*.config.ts, tool configs, **/.gitattributes
+        "tsconfig.json",
+        "runtime/tsconfig.base.json",
+        "vitest.config.ts",
+        "runtime/vitest.e2e.config.ts",
+        "vite.config.ts",
+        "ui/vite.dev.config.ts",
+        "playwright.config.ts",
+        "ui/playwright.config.ts",
+        "eslint.config.js",
+        "ui/eslint.config.js",
+        ".oxlintrc.json",
+        "runtime/.oxlintrc.json",
+        "tsdown.config.ts",
+        "runtime/tsdown.config.ts",
+        ".gitattributes",
+        "runtime/.gitattributes",
+        // 20-24: subtree script/patch folders
+        "runtime/patches/dep.patch",
+        "runtime/patches/sub/dep.patch",
+        "runtime/scripts/build.mjs",
+        "packages/web-sdk/scripts/gen.mjs",
+        "services/search-indexer/scripts/check.sh",
+        "platform-tests/scripts/run.mjs",
+        // 25-31: test harness files & CI workflow tests
+        "runtime/test/setup.ts",
+        "runtime/test/global-setup.ts",
+        "runtime/test/non-isolated-runner.ts",
+        "runtime/test/helpers/env.ts",
+        "runtime/test/helpers/sub/mock.ts",
+        "platform-tests/setup.ts",
+        "ui/src/test/setup.ts",
+        "ui/src/test/helpers/render.tsx",
+        "runtime/src/scripts/ci-workflow-runners.test.ts",
+        "runtime/src/scripts/ci-new.test.ts",
+      ];
+
+      const shouldNotMatch = [
+        // Near misses for .github/** and scripts/**
+        "docs/.github/note.md",
+        ".github-docs/readme.md",
+        ".github",
+        "docs/scripts/example.sh",
+        "scripts-extra/a.sh",
+        "scripts",
+        // Near misses for root dotfiles
+        "sub/.identity-scan.json",
+        ".identity-scan.json.bak",
+        "xidentity-scan.json",
+        "sub/.secret-scan.json",
+        ".secret-scan.json.bak",
+        "sub/.nvmrc",
+        ".nvmrc.example",
+        // Near misses for **/package*, **/pnpm*, **/.npmrc, **/.pnpmfile.cjs
+        "mypackage.json",
+        "runtime/mypackage.json",
+        "package.json.bak",
+        "package-lock.json.bak",
+        "package-lock-2.json",
+        "mypnpm-lock.yaml",
+        "pnpm-lock.yaml.bak",
+        "pnpm-workspace.yml",
+        "my.npmrc",
+        "runtime/.npmrc.example",
+        "runtime/a.pnpmfile.cjs",
+        "runtime/.pnpmfile.cjs.bak",
+        // Near misses for **/tsconfig*.json, **/vitest*, **/vite*.config.ts, tool configs, **/.gitattributes
+        "mytsconfig.json",
+        "tsconfig.jsonc",
+        "runtime/tsconfig/sub.json",
+        "myvitest.config.ts",
+        "runtime/vitest-dir/helper.ts",
+        "ui/myvite.config.ts",
+        "ui/vite/sub.config.ts",
+        "ui/vite.config.js",
+        "ui/viteXconfig.ts",
+        "ui/myplaywright.config.ts",
+        "ui/playwright.config.js",
+        "ui/myeslint.config.js",
+        "ui/eslint.config.mjs",
+        "runtime/my.oxlintrc.json",
+        "runtime/.oxlintrc.jsonc",
+        "runtime/mytsdown.config.ts",
+        "runtime/tsdown.config.mjs",
+        "runtime/my.gitattributes",
+        "runtime/.gitattributes.bak",
+        // Near misses for subtree folders
+        "other/runtime/patches/dep.patch",
+        "runtime/patches-old/dep.patch",
+        "other/runtime/scripts/build.mjs",
+        "runtime/scripts-old/build.mjs",
+        "packages/other/scripts/gen.mjs",
+        "packages/web-sdk/scripts-old/gen.mjs",
+        "services/other/scripts/check.sh",
+        "platform-tests/scripts-old/run.mjs",
+        // Near misses for test harness files & CI workflow tests
+        "runtime/test/setup.tsx",
+        "runtime/test/sub/setup.ts",
+        "runtime/test/global-setup.tsx",
+        "runtime/test/non-isolated-runner.js",
+        "runtime/test/helpers-extra/env.ts",
+        "platform-tests/sub/setup.ts",
+        "platform-tests/setup.tsx",
+        "ui/src/testing/setup.ts",
+        "ui/src/App.test.tsx",
+        "runtime/src/scripts/my-ci-foo.test.ts",
+        "runtime/src/scripts/ci-foo/bar.test.ts",
+        "runtime/src/scripts/ci-foo.test.tsx",
+        "runtime/src/scripts/other.test.ts",
+        // Ordinary contributor files
+        "README.md",
+        "docs/technical/develop/contributing.md",
+        "runtime/src/index.ts",
+        "ui/src/App.tsx",
+      ];
+
+      for (const p of shouldMatch) {
+        expect(matches(p), `expected restricted match for ${p}`).toBe(true);
+      }
+      for (const p of shouldNotMatch) {
+        expect(matches(p), `expected non-match for ${p}`).toBe(false);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

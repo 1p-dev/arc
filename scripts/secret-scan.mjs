@@ -7,8 +7,8 @@
 // codebase never triggers it, so there is no baseline file to maintain.
 //
 // --range does the same for the lines ADDED by each commit in a range: how to
-// audit a span of history by hand, and what public CI runs on every pull request
-// and push to main (.github/workflows/pr-check-public.yml, with --hide-values).
+// audit a span of history by hand, and what CI runs on every pull request
+// (.github/workflows/guard-checks.yml, with --hide-values).
 // Each commit is read on its own, so a secret added in one commit and removed in
 // the next is still found: it is in the history either way. A merge commit is
 // read as its remerge diff, so only the lines its conflict resolution (or any

@@ -126,14 +126,14 @@ Every image build is triggered by a tag push or run by hand. A plain `v*` tag re
 | Voice Bot (Build) | `.github/workflows/voice-bot-build.yml` | Builds and publishes the multi-arch voice bot image from `services/voice-bot` | `v*`, `voice-v*`, manual |
 | web-sdk-publish | `.github/workflows/web-sdk-publish.yml` | Tests, builds and publishes `packages/web-sdk` to npm via trusted publishing | `web-sdk-v*` |
 | Release tag is on main | `.github/workflows/release-on-main.yml` | Reusable gate verifying a tagged commit is an ancestor of `main` (called by `web-sdk-publish.yml`) | Called workflow |
-| Public CI | `.github/workflows/pr-check-public.yml` | Secret scan on added lines, `scripts/check-landing.sh` over changed paths, plus UI, `packages/web-sdk` and `services/search-indexer` checks when changed | Pull requests to `main`, pushes to `main`, manual |
-| Identity scan | `.github/workflows/identity-scan.yml` | Public-boundary scan (`scripts/identity-scan.mjs`) over pull request commits or the whole tree | Pull requests to `main`, manual |
+| Public CI | `.github/workflows/pr-check-public.yml` | `scripts/check-landing.sh` over changed paths, plus UI, `packages/web-sdk` and `services/search-indexer` checks when changed | Pull requests to `main`, pushes to `main`, manual |
+| Guard checks | `.github/workflows/guard-checks.yml` | Secret scan, identity scan and root-history check over pull request commits | Pull requests to `main` |
 
 The gateway workflow's `vault-verify` job gates the multi-arch gateway builds on `go mod verify`, `go vet`, unit tests, `govulncheck` and `go-licenses check` over `services/vault/`, and the root `Dockerfile` compiles the static broker in-tree inside its `player-one-vault-bin` stage (`go vet`, static-linking check and SHA-256 checksum).
 
 Each image workflow produces the same tag set from `docker/metadata-action`: the full version, the major and minor series, the major series, and `latest` only when the version carries no pre-release suffix. The component prefix is stripped before the version is resolved, so `ui-v0.0.103` yields exactly the tags a plain `v0.0.103` build would. Every release workflow verifies that the tagged commit is an ancestor of `main` before building or publishing (inline in the four image workflows and via `.github/workflows/release-on-main.yml` for `web-sdk-publish.yml`).
 
-`pr-check-public.yml` (`Public CI`) and `identity-scan.yml` (`Identity scan`) run on GitHub-hosted `ubuntu-24.04` runners on pull requests to `main` (with `pr-check-public.yml` also running on pushes to `main`). Both workflows require no secrets and keep checkout credentials disabled; `pr-check-public.yml` scans added lines for secrets before installing any dependencies.
+`pr-check-public.yml` (`Public CI`) and `guard-checks.yml` (`Guard checks`) run on GitHub-hosted `ubuntu-24.04` runners on pull requests to `main` (with `pr-check-public.yml` also running on pushes to `main`). Both workflows require no secrets and keep checkout credentials disabled.
 
 ## How a release reaches an installation
 
