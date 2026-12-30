@@ -34,7 +34,7 @@
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 
 const argv = process.argv.slice(2);
@@ -345,6 +345,7 @@ function scanLine(rel, lineNo, text, opts = {}) {
 
   const ctx = { rel, text };
   for (const rule of RULES) {
+    if (opts.skipGenericSecret && rule.id === "generic-secret") continue;
     // Anchored high-signal rules (keys, tokens, JWTs, private keys, credentialed URLs)
     // run linearly across the whole line so long tokens (e.g. 900-char JWTs) crossing a
     // window edge are never missed. Only unanchored rules (`generic-secret`) are windowed.
@@ -432,8 +433,6 @@ function scanLine(rel, lineNo, text, opts = {}) {
 // ---------------------------------------------------------------------------
 // sources: staged diff (default) or every tracked file (--all)
 // ---------------------------------------------------------------------------
-const KNOWN_BINARY_EXTS = new Set(".png .jpg .jpeg .gif .webp .ico .bmp .avif .icns .tif .tiff .heic .heif .mp3 .wav .ogg .opus .flac .m4a .aac .mp4 .webm .mov .mkv .woff .woff2 .ttf .otf .eot .pdf .zip .gz .tgz .tar .bz2 .xz .zst .7z .wasm .sqlite .db .docx .xlsx .pptx".split(" "));
-
 function unquoteGitPath(raw) {
   const s = raw.replace(/\t$/, "");
   if (!s.startsWith('"') || !s.endsWith('"')) return s;
@@ -443,20 +442,8 @@ function unquoteGitPath(raw) {
   )).toString("utf8");
 }
 
-function parseBinaryTarget(raw) {
-  if (!raw.startsWith("Binary files ") || !raw.endsWith(" differ")) return null;
-  const inner = raw.slice(13, -7);
-  if (inner.endsWith(" and /dev/null")) return null;
-  const mid = (inner.length - 5) / 2;
-  const dst = inner.startsWith("/dev/null and ") ? inner.slice(14)
-    : Number.isInteger(mid) && inner.slice(mid, mid + 5) === " and " ? inner.slice(mid + 5)
-    : / and ("b\/.*?"|b\/.+)$/.exec(inner)?.[1];
-  const p = dst ? unquoteGitPath(dst) : null;
-  return !p || p === "/dev/null" ? null : p.replace(/^b\//, "");
-}
-
 function scanStaged() {
-  return scanDiff(git([`--attr-source=${EMPTY_TREE}`, "diff", "--cached", "--no-renames", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--diff-filter=ACMR"]));
+  return scanDiff(git([`--attr-source=${EMPTY_TREE}`, "diff", "--cached", "--no-renames", "--text", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--diff-filter=ACMR"]));
 }
 
 /**
@@ -467,6 +454,7 @@ function scanStaged() {
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 function scanRange(spec) {
+  const sep = `__${randomBytes(16).toString("hex")}__`;
   let log, msgLog;
   try {
     if (git(["rev-list", "--min-parents=3", spec]).trim()) {
@@ -481,12 +469,13 @@ function scanRange(spec) {
       "-p",
       "--no-renames",
       "--diff-merges=remerge",
+      "--text",
       "-U0",
       "--no-color",
       "--no-ext-diff",
       "--no-textconv",
       "--diff-filter=ACMR",
-      "--format=%x00%H",
+      `--format=${sep}%H`,
       spec,
       "--",
     ]);
@@ -496,7 +485,7 @@ function scanRange(spec) {
     process.exit(2);
   }
   const findings = [];
-  const commits = log.split("\0").filter(Boolean);
+  const commits = log.split(sep).filter(Boolean);
   for (const chunk of commits) {
     const newline = chunk.indexOf("\n");
     const sha = (newline === -1 ? chunk : chunk.slice(0, newline)).trim();
@@ -510,7 +499,7 @@ function scanRange(spec) {
     if (sep === -1) continue;
     const sha = rec.slice(0, sep).trim();
     rec.slice(sep + 1).split("\n").forEach((line, i) => {
-      for (const finding of scanLine("<commit-message>", i + 1, line, { scanEmails: false })) {
+      for (const finding of scanLine("<commit-message>", i + 1, line, { scanEmails: false, skipGenericSecret: true })) {
         findings.push({ ...finding, commit: sha.slice(0, 12) });
       }
     });
@@ -546,14 +535,6 @@ function scanDiff(diff) {
     }
     if (raw.startsWith("diff --git ")) {
       rel = null;
-      continue;
-    }
-    const binRel = parseBinaryTarget(raw);
-    if (binRel && !fileIsAllowed(binRel) && !KNOWN_BINARY_EXTS.has(path.extname(binRel).toLowerCase())) {
-      findings.push({
-        rel: binRel, lineNo: 1, ruleId: "binary-file", label: "binary change in non-binary file",
-        value: binRel, isEmail: false, fp: fingerprint(binRel, "binary-file", binRel),
-      });
       continue;
     }
     if (raw.startsWith("+++ ")) {

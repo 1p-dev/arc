@@ -351,37 +351,60 @@ describe("secret-scan --range cannot be talked out of a line", () => {
     }
   });
 
-  it("fails on binary changes in non-binary extensions and allows known binary extensions", () => {
+  it("diffs NUL-byte files as text in staged and range scans", () => {
     const box = sandbox();
     try {
+      const trackedNulFile = path.resolve(__dirname, "..", "..", "runtime/src/gateway/client-usage-store.ts");
       fs.writeFileSync(path.join(box.dir, "icon.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]));
-      box.run("add", "icon.png");
+      fs.writeFileSync(path.join(box.dir, "client-usage-store.ts"), fs.readFileSync(trackedNulFile));
+      box.run("add", "icon.png", "client-usage-store.ts");
       expect(spawnSync(process.execPath, [SCRIPT], { cwd: box.dir, encoding: "utf8" }).status).toBe(0);
-      box.run("commit", "-q", "-m", "add png");
+      box.run("commit", "-q", "-m", "add clean png and tracked NUL-byte ts file");
       expect(box.scanHere(`${box.base}..HEAD`).status).toBe(0);
 
-      const afterPng = box.run("rev-parse", "HEAD");
-      fs.writeFileSync(path.join(box.dir, "blob.txt"), Buffer.from([0x61, 0x00, 0x62, 0x0a]));
-      box.run("add", "blob.txt");
+      // Ordinary edit to a tracked file containing a literal NUL byte passes.
+      const beforeEdit = box.run("rev-parse", "HEAD");
+      fs.appendFileSync(path.join(box.dir, "client-usage-store.ts"), "\n// ordinary edit\n");
+      box.run("add", "client-usage-store.ts");
+      expect(spawnSync(process.execPath, [SCRIPT], { cwd: box.dir, encoding: "utf8" }).status).toBe(0);
+      box.run("commit", "-q", "-m", "ordinary edit to NUL-byte ts file");
+      expect(box.scanHere(`${beforeEdit}..HEAD`).status).toBe(0);
+
+      // NUL-byte files holding tokens (including .png and paths ending with " and /dev/null") are caught.
+      const beforeTokens = box.run("rev-parse", "HEAD");
+      fs.writeFileSync(
+        path.join(box.dir, "blob.png"),
+        Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00]), Buffer.from(` ${TOKEN}\nsecond ${TOKEN}\n`)]),
+      );
+      const weirdPath = "docs/a and /dev/null";
+      fs.mkdirSync(path.dirname(path.join(box.dir, weirdPath)), { recursive: true });
+      fs.writeFileSync(path.join(box.dir, weirdPath), Buffer.from(`prefix\x00\nkey = ${TOKEN}\n`));
+      box.run("add", "blob.png", weirdPath);
+
       const staged = spawnSync(process.execPath, [SCRIPT], { cwd: box.dir, encoding: "utf8" });
       expect(staged.status).toBe(1);
-      expect(`${staged.stdout}${staged.stderr}`).toContain("blob.txt:1");
+      expect(`${staged.stdout}${staged.stderr}`).toContain("blob.png:1");
+      expect(`${staged.stdout}${staged.stderr}`).toContain("blob.png:2");
+      expect(`${staged.stdout}${staged.stderr}`).toContain(`${weirdPath}:2`);
 
-      box.run("commit", "-q", "-m", "add binary txt");
-      const ranged = box.scanHere(`${afterPng}..HEAD`, "--hide-values");
+      box.run("commit", "-q", "-m", "add NUL-byte files with tokens");
+      const ranged = box.scanHere(`${beforeTokens}..HEAD`, "--hide-values");
       expect(ranged.status).toBe(1);
-      expect(ranged.out).toContain("blob.txt:1");
-      expect(ranged.out).toContain("rule=binary-file");
+      expect(ranged.out).toContain("blob.png:1");
+      expect(ranged.out).toContain("blob.png:2");
+      expect(ranged.out).toContain(`${weirdPath}:2`);
+      expect(ranged.out).toContain("rule=github-token");
     } finally {
       box.done();
     }
   });
 
-  it("scans commit messages for secrets while allowing sign-off emails", () => {
+  it("scans commit messages with structured rules while skipping generic-secret and emails", () => {
     const box = sandbox();
     try {
+      const genericMsg = `fix(auth): clear ${["auth", "token"].join("_")}=${["k9m2p5q8", "r1s4t7v0"].join("")} on reset`;
       box.put("a.txt", "clean\n");
-      box.run("commit", "-q", "-m", `chore: clean change\n\nSigned-off-by: Contributor <${MAIL}>`);
+      box.run("commit", "-q", "-m", `${genericMsg}\n\nSigned-off-by: Contributor <${MAIL}>`);
       expect(box.scanHere(`${box.base}..HEAD`).status).toBe(0);
 
       const beforeMsg = box.run("rev-parse", "HEAD");
