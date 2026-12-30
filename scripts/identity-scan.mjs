@@ -40,6 +40,8 @@ const MAX_BLOB_BYTES = 5 * 1024 * 1024;
 const BINARY_PROBE_BYTES = 8192;
 const MIN_REASON_LENGTH = 8;
 const INLINE_PRAGMA_RE = /identity-scan-ok:\s*\S.{7,}/i;
+const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+const KNOWN_BINARY_EXTS = new Set(".png .jpg .jpeg .gif .webp .ico .bmp .avif .icns .tif .tiff .heic .heif .mp3 .wav .ogg .opus .flac .m4a .aac .mp4 .webm .mov .mkv .woff .woff2 .ttf .otf .eot .pdf .zip .gz .tgz .tar .bz2 .xz .zst .7z .wasm .sqlite .db .docx .xlsx .pptx".split(" "));
 
 const DEFAULT_SKIP_GLOBS = [
   "**/package-lock.json",
@@ -179,11 +181,32 @@ function parseArgs(argv) {
 }
 
 function git(args, cwd) {
-  return execFileSync("git", args, {
+  return execFileSync("git", ["-c", "core.quotePath=false", ...args], {
     cwd,
     encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,
   });
+}
+
+function unquoteGitPath(raw) {
+  const s = raw.replace(/\t$/, "");
+  if (!s.startsWith('"') || !s.endsWith('"')) return s;
+  const esc = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, "\\": 92 };
+  return Buffer.concat([...s.slice(1, -1).matchAll(/\\([0-7]{3}|.)|([^\\]+)/g)].map((m) =>
+    m[2] ? Buffer.from(m[2], "utf8") : Buffer.from([m[1].length === 3 ? parseInt(m[1], 8) : (esc[m[1]] ?? m[1].charCodeAt(0))]),
+  )).toString("utf8");
+}
+
+function parseBinaryTarget(raw) {
+  if (!raw.startsWith("Binary files ") || !raw.endsWith(" differ")) return null;
+  const inner = raw.slice(13, -7);
+  if (inner.endsWith(" and /dev/null")) return null;
+  const mid = (inner.length - 5) / 2;
+  const dst = inner.startsWith("/dev/null and ") ? inner.slice(14)
+    : Number.isInteger(mid) && inner.slice(mid, mid + 5) === " and " ? inner.slice(mid + 5)
+    : / and ("b\/.*?"|b\/.+)$/.exec(inner)?.[1];
+  const p = dst ? unquoteGitPath(dst) : null;
+  return !p || p === "/dev/null" ? null : p.replace(/^b\//, "");
 }
 
 function globToRe(glob) {
@@ -657,26 +680,51 @@ function scanDiffText(diff, scanner, meta = {}) {
   const findings = [];
   let rel = null;
   let newLine = 0;
+  let oldLeft = 0;
+  let newLeft = 0;
 
   for (const raw of diff.split("\n")) {
+    if (oldLeft > 0 || newLeft > 0) {
+      if (raw.startsWith("+")) {
+        newLeft -= 1;
+        if (rel && !scanner.shouldSkipFile(rel)) {
+          for (const f of scanner.scanLine(rel, newLine, raw.slice(1), "file")) {
+            findings.push({ ...f, ...meta });
+          }
+        }
+        newLine += 1;
+      } else if (raw.startsWith("-")) {
+        oldLeft -= 1;
+      } else if (raw.startsWith(" ")) {
+        oldLeft -= 1;
+        newLeft -= 1;
+        newLine += 1;
+      }
+      continue;
+    }
+    if (raw.startsWith("diff --git ")) {
+      rel = null;
+      continue;
+    }
+    const binRel = parseBinaryTarget(raw);
+    if (binRel && !scanner.shouldSkipFile(binRel) && !KNOWN_BINARY_EXTS.has(path.extname(binRel).toLowerCase())) {
+      findings.push({
+        rel: binRel, lineNo: 1, ruleId: "binary-file", category: "binary-file",
+        label: "binary change in non-binary file", value: binRel, masked: false,
+        fp: fingerprint(binRel, "binary-file", binRel), targetKind: "file", ...meta,
+      });
+      continue;
+    }
     if (raw.startsWith("+++ ")) {
-      const p = raw.slice(4);
+      const p = unquoteGitPath(raw.slice(4));
       rel = p === "/dev/null" ? null : p.replace(/^b\//, "");
       continue;
     }
-    if (raw.startsWith("@@")) {
-      const m = /\+(\d+)/.exec(raw);
-      newLine = m ? parseInt(m[1], 10) : 0;
-      continue;
-    }
-    if (!rel || scanner.shouldSkipFile(rel)) continue;
-    if (raw.startsWith("+") && !raw.startsWith("+++")) {
-      for (const f of scanner.scanLine(rel, newLine, raw.slice(1), "file")) {
-        findings.push({ ...f, ...meta });
-      }
-      newLine += 1;
-    } else if (raw.startsWith(" ")) {
-      newLine += 1;
+    const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(raw);
+    if (hunk) {
+      oldLeft = hunk[1] === undefined ? 1 : parseInt(hunk[1], 10);
+      newLine = parseInt(hunk[2], 10);
+      newLeft = hunk[3] === undefined ? 1 : parseInt(hunk[3], 10);
     }
   }
 
@@ -684,7 +732,7 @@ function scanDiffText(diff, scanner, meta = {}) {
 }
 
 function scanStaged(root, scanner) {
-  const diff = git(["diff", "--cached", "--no-renames", "-U0", "--no-color", "--diff-filter=ACMR"], root);
+  const diff = git([`--attr-source=${EMPTY_TREE}`, "diff", "--cached", "--no-renames", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--diff-filter=ACMR"], root);
   const findings = scanDiffText(diff, scanner);
   return { findings, stats: { filesScanned: null, commitsScanned: 0, blobsScanned: 0 } };
 }
@@ -741,6 +789,7 @@ function scanRange(root, scanner, opts) {
     // --no-renames so a file moved from a privatePath to a public path is scanned whole.
     diffLog = git(
       [
+        `--attr-source=${EMPTY_TREE}`,
         "log",
         "--no-merges",
         "--no-renames",
@@ -748,6 +797,7 @@ function scanRange(root, scanner, opts) {
         "-U0",
         "--no-color",
         "--no-ext-diff",
+        "--no-textconv",
         "--diff-filter=ACMR",
         "--format=%x00%H",
         opts.range,
@@ -759,6 +809,7 @@ function scanRange(root, scanner, opts) {
     // during merge conflict resolution cannot bypass the range check.
     mergeDiffLog = git(
       [
+        `--attr-source=${EMPTY_TREE}`,
         "log",
         "--merges",
         "--diff-merges=first-parent",
@@ -767,6 +818,7 @@ function scanRange(root, scanner, opts) {
         "-U0",
         "--no-color",
         "--no-ext-diff",
+        "--no-textconv",
         "--diff-filter=ACMR",
         "--format=%x00%H",
         opts.range,
@@ -857,7 +909,7 @@ function collectHistoryObjects(root, spec, scanner) {
     // privatePath and a public path is still recorded under its public path.
     const child = spawn(
       "git",
-      ["log", "--root", "-m", "--no-renames", "--diff-filter=AM", "--raw", "--no-abbrev", "-z", "--format=", spec],
+      ["-c", "core.quotePath=false", `--attr-source=${EMPTY_TREE}`, "log", "--root", "-m", "--no-renames", "--no-textconv", "--diff-filter=AM", "--raw", "--no-abbrev", "-z", "--format=", spec],
       {
         cwd: root,
         stdio: ["ignore", "pipe", "pipe"],

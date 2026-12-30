@@ -14,8 +14,8 @@
 # workflow files from the PR itself, so an outsider could add their own
 # `runs-on: self-hosted` job. The actual enforcement lives in GitHub settings:
 # every self-hosted runner group excludes public repos, zero repo-level
-# self-hosted runners exist on 1p-dev/arc, and fork PRs from first-time
-# outside contributors require maintainer approval.
+# self-hosted runners exist on 1p-dev/arc, and fork PRs from outside
+# contributors require maintainer approval.
 #
 # Sharding & memory bounds: a release-size push can select thousands of runtime
 # and platform tests plus UI, web-sdk, and search-indexer checks, which cannot
@@ -67,7 +67,7 @@ jobs:
     # Automatic triggers run on public repositories only; workflow_dispatch
     # always runs.
     # Draft PRs wait until marked ready. Fork PRs run on hosted ubuntu-24.04
-    # (gated by GitHub's first-time contributor approval setting).
+    # (gated by GitHub's outside contributor approval setting).
     if: (!github.event.repository.private || github.event_name == 'workflow_dispatch') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     timeout-minutes: 10

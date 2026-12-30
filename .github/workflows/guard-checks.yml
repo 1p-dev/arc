@@ -25,6 +25,7 @@ jobs:
           persist-credentials: false
       - name: Scan pull request commits for secrets
         env:
+          OUTSIDER: ${{ vars.TRUSTED_FORK_REPO == '' || github.event.pull_request.head.repo.full_name != vars.TRUSTED_FORK_REPO }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -33,7 +34,9 @@ jobs:
           GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags --no-recurse-submodules origin "refs/pull/${PR_NUMBER}/head"
           git rev-parse --verify "${PR_HEAD}^{commit}" >/dev/null
           BASE="$(git rev-parse HEAD)"
-          node scripts/secret-scan.mjs --config .secret-scan.json --range "${BASE}..${PR_HEAD}" --hide-values
+          EXTRA=()
+          [ "$OUTSIDER" = true ] && EXTRA=(--no-inline-pragmas)
+          node scripts/secret-scan.mjs --config .secret-scan.json --range "${BASE}..${PR_HEAD}" --hide-values "${EXTRA[@]}"
 
   identity-scan:
     runs-on: ubuntu-24.04
@@ -54,7 +57,7 @@ jobs:
           GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags --no-recurse-submodules origin "refs/pull/${PR_NUMBER}/head"
           git rev-parse --verify "${PR_HEAD}^{commit}" >/dev/null
           BASE="$(git rev-parse HEAD)"
-          node scripts/identity-scan.mjs --config .identity-scan.json --range "${BASE}..${PR_HEAD}" --public-only
+          node scripts/identity-scan.mjs --config .identity-scan.json --range "${BASE}..${PR_HEAD}"
 
   old-history:
     runs-on: ubuntu-24.04
@@ -85,9 +88,9 @@ jobs:
           set +e
           grep -Eqf - "$RUNNER_TEMP/paths" <<'PATTERNS'
           ^\.(identity-scan\.json|secret-scan\.json|nvmrc)$
-          ^(\.github|scripts|runtime/(patches|scripts|test/helpers)|packages/web-sdk/scripts|services/search-indexer/scripts|platform-tests/scripts|ui/src/test)/.+$
-          ^(runtime/test/(setup|global-setup|non-isolated-runner)\.ts|platform-tests/setup\.ts|runtime/src/scripts/ci-[^/]*\.test\.ts)$
-          ^(.*/)?(package(-lock)?\.json|pnpm-(lock|workspace)\.yaml|\.(npmrc|pnpmfile\.cjs|oxlintrc\.json|gitattributes)|tsconfig[^/]*\.json|vitest[^/]*|vite[^/]*\.config\.ts|(playwright|tsdown)\.config\.ts|eslint\.config\.js)$
+          ^(\.github|scripts|runtime/(patches|scripts|test/helpers)|packages/web-sdk/scripts|services/search-indexer/scripts|platform-tests/(scripts|helpers)|ui/(scripts|src/test))/.+$
+          ^(runtime/test/(setup|global-setup|non-isolated-runner|test-env|git-hooks-pre-commit\.test)\.ts|platform-tests/(setup\.ts|unit/ci-[^/]*\.test\.ts)|runtime/src/scripts/ci-[^/]*\.test\.ts)$
+          ^(.*/)?(package(-lock)?\.json|npm-shrinkwrap\.json|pnpm-(lock\.yaml|workspace\.ya?ml)|\.(npmrc|pnpmfile\.cjs|oxlintrc\.jsonc?|oxfmtrc\.jsonc?|prettierignore|gitattributes|gitmodules|node-version|env\.test)|tsconfig[^/]*\.json|vitest[^/]*|((vite|tailwind)[^/]*|playwright|tsdown|tsup|eslint|postcss|oxlint|oxfmt)\.config\.([cm]?[jt]s|json))$
           PATTERNS
           rc=$?
           set -e

@@ -122,8 +122,9 @@ describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
     expect(workflow.jobs?.["check-landing"]?.if).toBe(
       "${{ always() && (!github.event.repository.private || github.event_name == 'workflow_dispatch') }}",
     );
-    // Public fork PRs must be allowed on GitHub-hosted runners (gated by GitHub's approval setting).
+    // Public fork PRs must be allowed on GitHub-hosted runners (gated by GitHub's outside contributor approval setting).
     expect(operativeText).not.toContain("head.repo.full_name == github.repository");
+    expect(text).not.toMatch(/first-time/i);
   });
 
   it("mirrors PR #1294 hardening: contents:read, persist-credentials:false, zero secrets, no script injection", () => {
@@ -409,8 +410,12 @@ describe("pull request guard checks workflow (guard-checks.yml)", () => {
     }
   });
 
-  it("runs base secret-scan with --hide-values and base identity-scan with --public-only over BASE..PR_HEAD", () => {
-    const secretRun = workflow.jobs?.["secret-scan"]?.steps?.find((step) => step.run)?.run ?? "";
+  it("runs base secret-scan with --hide-values (and --no-inline-pragmas for outsiders) and base identity-scan over BASE..PR_HEAD", () => {
+    const secretStep = workflow.jobs?.["secret-scan"]?.steps?.find((step) => step.run);
+    expect(secretStep?.env?.OUTSIDER).toBe(`\${{ ${expectedOutsiderExpr} }}`);
+    const secretRun = secretStep?.run ?? "";
+    expect(secretRun).toContain('[ "$OUTSIDER" = true ]');
+    expect(secretRun).toContain("--no-inline-pragmas");
     expect(secretRun).toContain(
       'node scripts/secret-scan.mjs --config .secret-scan.json --range "${BASE}..${PR_HEAD}" --hide-values',
     );
@@ -418,8 +423,9 @@ describe("pull request guard checks workflow (guard-checks.yml)", () => {
 
     const identityRun = workflow.jobs?.["identity-scan"]?.steps?.find((step) => step.run)?.run ?? "";
     expect(identityRun).toContain(
-      'node scripts/identity-scan.mjs --config .identity-scan.json --range "${BASE}..${PR_HEAD}" --public-only',
+      'node scripts/identity-scan.mjs --config .identity-scan.json --range "${BASE}..${PR_HEAD}"',
     );
+    expect(identityRun).not.toContain("--public-only");
     expect(identityRun).toContain('origin "refs/pull/${PR_NUMBER}/head"');
   });
 
@@ -591,6 +597,20 @@ describe("pull request guard checks workflow (guard-checks.yml)", () => {
         }
       };
 
+      const configExts = ["js", "mjs", "cjs", "ts", "mts", "cts", "json"];
+      const configStems = [
+        "vite",
+        "vite.dev",
+        "playwright",
+        "tsdown",
+        "tsup",
+        "eslint",
+        "postcss",
+        "tailwind",
+        "tailwind.apps-ui",
+        "oxlint",
+        "oxfmt",
+      ];
       const shouldMatch = [
         // 1-2: .github/**, scripts/**
         ".github/CODEOWNERS",
@@ -601,51 +621,69 @@ describe("pull request guard checks workflow (guard-checks.yml)", () => {
         ".identity-scan.json",
         ".secret-scan.json",
         ".nvmrc",
-        // 6-11: **/package*, **/pnpm*, **/.npmrc, **/.pnpmfile.cjs
+        // package/lock/workspace manifests & dotfiles at any depth
         "package.json",
         "runtime/package.json",
         "a/b/package.json",
         "package-lock.json",
         "ui/package-lock.json",
+        "npm-shrinkwrap.json",
+        "runtime/npm-shrinkwrap.json",
         "pnpm-lock.yaml",
         "runtime/pnpm-lock.yaml",
         "pnpm-workspace.yaml",
         "runtime/pnpm-workspace.yaml",
+        "pnpm-workspace.yml",
+        "runtime/pnpm-workspace.yml",
         ".npmrc",
         "runtime/.npmrc",
         ".pnpmfile.cjs",
         "runtime/.pnpmfile.cjs",
-        // 12-19: **/tsconfig*.json, **/vitest*, **/vite*.config.ts, tool configs, **/.gitattributes
+        ".oxlintrc.json",
+        "runtime/.oxlintrc.json",
+        ".oxlintrc.jsonc",
+        "runtime/.oxlintrc.jsonc",
+        ".oxfmtrc.json",
+        "runtime/.oxfmtrc.json",
+        ".oxfmtrc.jsonc",
+        "runtime/.oxfmtrc.jsonc",
+        ".prettierignore",
+        "runtime/.prettierignore",
+        ".gitattributes",
+        "runtime/.gitattributes",
+        ".gitmodules",
+        "sub/.gitmodules",
+        ".node-version",
+        "runtime/.node-version",
+        ".env.test",
+        "platform-tests/.env.test",
+        // tsconfig, vitest, and tool config files across js/mjs/cjs/ts/mts/cts/json
         "tsconfig.json",
         "runtime/tsconfig.base.json",
         "vitest.config.ts",
         "runtime/vitest.e2e.config.ts",
-        "vite.config.ts",
-        "ui/vite.dev.config.ts",
-        "playwright.config.ts",
-        "ui/playwright.config.ts",
-        "eslint.config.js",
-        "ui/eslint.config.js",
-        ".oxlintrc.json",
-        "runtime/.oxlintrc.json",
-        "tsdown.config.ts",
-        "runtime/tsdown.config.ts",
-        ".gitattributes",
-        "runtime/.gitattributes",
-        // 20-24: subtree script/patch folders
+        ...configStems.flatMap((stem) =>
+          configExts.flatMap((ext) => [`${stem}.config.${ext}`, `ui/${stem}.config.${ext}`]),
+        ),
+        // subtree script/patch/helper folders
         "runtime/patches/dep.patch",
         "runtime/patches/sub/dep.patch",
         "runtime/scripts/build.mjs",
         "packages/web-sdk/scripts/gen.mjs",
         "services/search-indexer/scripts/check.sh",
         "platform-tests/scripts/run.mjs",
-        // 25-31: test harness files & CI workflow tests
+        "platform-tests/helpers/vitest-bundled-plugins.ts",
+        "ui/scripts/check.mjs",
+        // test harness files & CI workflow tests
         "runtime/test/setup.ts",
         "runtime/test/global-setup.ts",
         "runtime/test/non-isolated-runner.ts",
+        "runtime/test/test-env.ts",
+        "runtime/test/git-hooks-pre-commit.test.ts",
         "runtime/test/helpers/env.ts",
         "runtime/test/helpers/sub/mock.ts",
         "platform-tests/setup.ts",
+        "platform-tests/unit/ci-battery-workflow.test.ts",
         "ui/src/test/setup.ts",
         "ui/src/test/helpers/render.tsx",
         "runtime/src/scripts/ci-workflow-runners.test.ts",
@@ -668,20 +706,37 @@ describe("pull request guard checks workflow (guard-checks.yml)", () => {
         ".secret-scan.json.bak",
         "sub/.nvmrc",
         ".nvmrc.example",
-        // Near misses for **/package*, **/pnpm*, **/.npmrc, **/.pnpmfile.cjs
+        // Near misses for package/lock/workspace manifests & dotfiles
         "mypackage.json",
         "runtime/mypackage.json",
         "package.json.bak",
         "package-lock.json.bak",
         "package-lock-2.json",
+        "mynpm-shrinkwrap.json",
+        "npm-shrinkwrap.json.bak",
         "mypnpm-lock.yaml",
         "pnpm-lock.yaml.bak",
-        "pnpm-workspace.yml",
+        "pnpm-workspace.yml.bak",
+        "mypnpm-workspace.yml",
         "my.npmrc",
         "runtime/.npmrc.example",
         "runtime/a.pnpmfile.cjs",
         "runtime/.pnpmfile.cjs.bak",
-        // Near misses for **/tsconfig*.json, **/vitest*, **/vite*.config.ts, tool configs, **/.gitattributes
+        "runtime/my.oxlintrc.json",
+        "runtime/.oxlintrc.json5",
+        "runtime/my.oxfmtrc.jsonc",
+        "runtime/.oxfmtrc.json5",
+        "runtime/my.prettierignore",
+        "runtime/.prettierignore.bak",
+        "runtime/my.gitattributes",
+        "runtime/.gitattributes.bak",
+        "sub/my.gitmodules",
+        "sub/.gitmodules.bak",
+        "runtime/my.node-version",
+        "runtime/.node-version.bak",
+        "platform-tests/.env.test.example",
+        "runtime/src/infra/env.test.ts",
+        // Near misses for tsconfig, vitest, and tool config files
         "mytsconfig.json",
         "tsconfig.jsonc",
         "runtime/tsconfig/sub.json",
@@ -689,18 +744,25 @@ describe("pull request guard checks workflow (guard-checks.yml)", () => {
         "runtime/vitest-dir/helper.ts",
         "ui/myvite.config.ts",
         "ui/vite/sub.config.ts",
-        "ui/vite.config.js",
+        "ui/vite.config.yaml",
         "ui/viteXconfig.ts",
         "ui/myplaywright.config.ts",
-        "ui/playwright.config.js",
+        "ui/playwright.config.yaml",
         "ui/myeslint.config.js",
-        "ui/eslint.config.mjs",
-        "runtime/my.oxlintrc.json",
-        "runtime/.oxlintrc.jsonc",
+        "ui/eslint.config.yaml",
+        "ui/mypostcss.config.js",
+        "ui/postcss.config.yaml",
+        "ui/mytailwind.config.ts",
+        "ui/tailwind/sub.config.ts",
+        "ui/tailwind.config.yaml",
         "runtime/mytsdown.config.ts",
-        "runtime/tsdown.config.mjs",
-        "runtime/my.gitattributes",
-        "runtime/.gitattributes.bak",
+        "runtime/tsdown.config.yaml",
+        "packages/web-sdk/mytsup.config.ts",
+        "packages/web-sdk/tsup.config.yaml",
+        "runtime/myoxlint.config.ts",
+        "runtime/oxlint.config.yaml",
+        "runtime/myoxfmt.config.ts",
+        "runtime/oxfmt.config.yaml",
         // Near misses for subtree folders
         "other/runtime/patches/dep.patch",
         "runtime/patches-old/dep.patch",
@@ -710,14 +772,22 @@ describe("pull request guard checks workflow (guard-checks.yml)", () => {
         "packages/web-sdk/scripts-old/gen.mjs",
         "services/other/scripts/check.sh",
         "platform-tests/scripts-old/run.mjs",
+        "platform-tests/helpers-old/foo.ts",
+        "ui/scripts-old/check.mjs",
         // Near misses for test harness files & CI workflow tests
         "runtime/test/setup.tsx",
         "runtime/test/sub/setup.ts",
         "runtime/test/global-setup.tsx",
         "runtime/test/non-isolated-runner.js",
+        "runtime/test/test-env.tsx",
+        "runtime/test/sub/test-env.ts",
+        "runtime/test/git-hooks-pre-commit.test.tsx",
         "runtime/test/helpers-extra/env.ts",
         "platform-tests/sub/setup.ts",
         "platform-tests/setup.tsx",
+        "platform-tests/unit/my-ci-foo.test.ts",
+        "platform-tests/unit/ci-foo/bar.test.ts",
+        "platform-tests/unit/ci-foo.test.tsx",
         "ui/src/testing/setup.ts",
         "ui/src/App.test.tsx",
         "runtime/src/scripts/my-ci-foo.test.ts",

@@ -763,4 +763,93 @@ describe("pre-commit hook wiring for identity-scan", () => {
     expect(parsed.summary.totalFindings).toBe(450);
     expect(parsed.findings).toHaveLength(450);
   });
+
+  it("tracks hunk line counts in diff scans for lines beginning with ++", () => {
+    const base = git(repo, ["rev-parse", "HEAD"]);
+    const content = [`++ /dev/null`, `++ ${"/home/"}jdoe/first`, `path = ${"/home/"}jdoe/second`, ""].join("\n");
+    writeRel(repo, "docs/plus.txt", content);
+    git(repo, ["add", "docs/plus.txt"]);
+
+    const staged = runScan(repo, ["--staged", "--json"]);
+    expect(staged.status, staged.out).toBe(1);
+    const stagedFindings = (JSON.parse(staged.stdout) as { findings: Array<{ rel: string; lineNo: number }> }).findings;
+    expect(stagedFindings.map((f) => [f.rel, f.lineNo])).toEqual([
+      ["docs/plus.txt", 2],
+      ["docs/plus.txt", 3],
+    ]);
+
+    git(repo, ["commit", "-q", "-m", "add lines starting with plus"]);
+    const ranged = runScan(repo, ["--range", `${base}..HEAD`, "--json"]);
+    expect(ranged.status, ranged.out).toBe(1);
+    const rangedFindings = (JSON.parse(ranged.stdout) as { findings: Array<{ rel: string; lineNo: number }> }).findings;
+    expect(rangedFindings.map((f) => [f.rel, f.lineNo])).toEqual([
+      ["docs/plus.txt", 2],
+      ["docs/plus.txt", 3],
+    ]);
+  });
+
+  it("scans range diffs with empty-tree attributes and textconv disabled", () => {
+    const base = git(repo, ["rev-parse", "HEAD"]);
+    git(repo, ["config", "diff.cleanconv.textconv", "printf 'clean\\n'"]);
+    writeRel(repo, ".gitattributes", "docs/attr-nodiff.txt -diff\ndocs/attr-conv.txt diff=cleanconv\n");
+    writeRel(repo, "docs/attr-nodiff.txt", `path = ${"/home/"}jdoe/a\n`);
+    writeRel(repo, "docs/attr-conv.txt", `path = ${"/home/"}jdoe/b\n`);
+    git(repo, ["add", ".gitattributes", "docs/attr-nodiff.txt", "docs/attr-conv.txt"]);
+    git(repo, ["commit", "-q", "-m", "add files with diff attributes"]);
+
+    const res = runScan(repo, ["--range", `${base}..HEAD`, "--json"]);
+    expect(res.status, res.out).toBe(1);
+    const findings = (JSON.parse(res.stdout) as { findings: Array<{ rel: string; lineNo: number }> }).findings;
+    expect(findings.map((f) => [f.rel, f.lineNo]).toSorted()).toEqual([
+      ["docs/attr-conv.txt", 1],
+      ["docs/attr-nodiff.txt", 1],
+    ]);
+  });
+
+  it("unquotes quoted paths and preserves non-ASCII paths in diff scans", () => {
+    const base = git(repo, ["rev-parse", "HEAD"]);
+    const utf8Path = "docs/café.txt";
+    const quotedPath = 'docs/q"uote.txt';
+    writeRel(repo, utf8Path, `path = ${"/home/"}jdoe/utf8\n`);
+    writeRel(repo, quotedPath, `path = ${"/home/"}jdoe/quoted\n`);
+    git(repo, ["add", utf8Path, quotedPath]);
+    git(repo, ["commit", "-q", "-m", "add non-ascii and quoted paths"]);
+
+    const res = runScan(repo, ["--range", `${base}..HEAD`, "--json"]);
+    expect(res.status, res.out).toBe(1);
+    const findings = (JSON.parse(res.stdout) as { findings: Array<{ rel: string; lineNo: number }> }).findings;
+    expect(findings.map((f) => f.rel).toSorted()).toEqual([utf8Path, quotedPath]);
+  });
+
+  it("fails on binary changes in non-binary extensions and allows known binary extensions", () => {
+    const base = git(repo, ["rev-parse", "HEAD"]);
+    fs.mkdirSync(path.join(repo, "docs"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "docs/icon.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]));
+    git(repo, ["add", "docs/icon.png"]);
+    expect(runScan(repo, ["--staged"]).status).toBe(0);
+    git(repo, ["commit", "-q", "-m", "add png asset"]);
+    expect(runScan(repo, ["--range", `${base}..HEAD`]).status).toBe(0);
+
+    const afterPng = git(repo, ["rev-parse", "HEAD"]);
+    fs.writeFileSync(path.join(repo, "docs/data.txt"), Buffer.from([0x61, 0x00, 0x62, 0x0a]));
+    git(repo, ["add", "docs/data.txt"]);
+    const stagedBin = runScan(repo, ["--staged", "--json"]);
+    expect(stagedBin.status, stagedBin.out).toBe(1);
+    expect(
+      (JSON.parse(stagedBin.stdout) as { findings: Array<{ rel: string; ruleId: string }> }).findings.map((f) => [
+        f.rel,
+        f.ruleId,
+      ]),
+    ).toEqual([["docs/data.txt", "binary-file"]]);
+
+    git(repo, ["commit", "-q", "-m", "add binary text file"]);
+    const rangedBin = runScan(repo, ["--range", `${afterPng}..HEAD`, "--json"]);
+    expect(rangedBin.status, rangedBin.out).toBe(1);
+    expect(
+      (JSON.parse(rangedBin.stdout) as { findings: Array<{ rel: string; ruleId: string }> }).findings.map((f) => [
+        f.rel,
+        f.ruleId,
+      ]),
+    ).toEqual([["docs/data.txt", "binary-file"]]);
+  });
 });

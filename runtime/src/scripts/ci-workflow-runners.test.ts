@@ -556,6 +556,7 @@ describe("the private repository's tag builds are armed only by their own variab
         `${file}.jobs.build-amd64.runs-on=${PRIVATE_TAG_AMD64_RUNS_ON}`,
       ]),
       `${GUARD_CHECKS_WORKFLOW}.jobs.secret-scan.environment=${GUARD_CHECKS_ENVIRONMENT}`,
+      `${GUARD_CHECKS_WORKFLOW}.jobs.secret-scan.steps[1].env.OUTSIDER=\${{ ${GUARD_CHECKS_OUTSIDER_EXPR} }}`,
       `${GUARD_CHECKS_WORKFLOW}.jobs.identity-scan.environment=${GUARD_CHECKS_ENVIRONMENT}`,
       `${GUARD_CHECKS_WORKFLOW}.jobs.old-history.environment=${GUARD_CHECKS_ENVIRONMENT}`,
       `${GUARD_CHECKS_WORKFLOW}.jobs.old-history.steps[0].env.OUTSIDER=\${{ ${GUARD_CHECKS_OUTSIDER_EXPR} }}`,
@@ -578,8 +579,8 @@ describe("the private repository's tag builds are armed only by their own variab
           "vars.PRIVATE_REPO_TAG_IMAGE_NAMESPACE",
           "vars.PRIVATE_REPO_TAG_SKIP_ARM64",
         ].flatMap((name) => PRIVATE_TAG_IMAGE_WORKFLOWS.map(() => name)),
-        // Twice in each of the four guard-checks expressions (unset/empty check and comparison).
-        ...Array.from({ length: 8 }, () => "vars.TRUSTED_FORK_REPO"),
+        // Twice in each of the five guard-checks expressions (unset/empty check and comparison).
+        ...Array.from({ length: 10 }, () => "vars.TRUSTED_FORK_REPO"),
       ].toSorted(),
     );
   });

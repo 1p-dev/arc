@@ -13,8 +13,8 @@
 // the next is still found: it is in the history either way. A merge commit is
 // read as its remerge diff, so only the lines its conflict resolution (or any
 // change beyond the automatic merge) adds are scanned; a clean merge adds none.
-// Lines a rename only moved are not scanned, and the range ignores
-// .gitattributes, so a `-diff` or `binary` attribute cannot hide a text file.
+// Renames are disabled (--no-renames), and diffs read empty-tree attributes with
+// textconv disabled.
 //
 // Whitelisting (four layers, see .secret-scan.json):
 //   1. allowFiles      glob paths that are never scanned
@@ -45,7 +45,8 @@ if (args.has("--help") || args.has("-h")) {
       "  --all             audit every tracked file instead of staged changes\n" +
       "  --range <a>..<b>  scan the lines each commit in a git range adds (CI)\n" +
       "  --config <path>   read the allowlist from <path> instead of .secret-scan.json\n" +
-      "  --hide-values     report file, rule and fingerprint only, no masked fragment\n" +
+      "  --hide-values        report file, rule and fingerprint only, no masked fragment\n" +
+      "  --no-inline-pragmas  ignore inline secret-scan-ok and pii-ok pragmas\n" +
       "  bypass: SECRET_SCAN_DISABLE=1 git commit ...  (or git commit --no-verify)",
   );
   process.exit(0);
@@ -61,7 +62,7 @@ if (range !== null && (!range || range.startsWith("-"))) {
 }
 
 function git(a) {
-  return execFileSync("git", a, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  return execFileSync("git", ["-c", "core.quotePath=false", ...a], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
 }
 
 // `--config <path>` or `--config=<path>`: CI reads the allowlist from the pull
@@ -78,6 +79,7 @@ if (configArg !== null && (!configArg || configArg.startsWith("-"))) {
 // Public CI logs are readable by anyone: there even a masked fragment of a found
 // value is withheld, and the finding is named by file, rule and fingerprint.
 const hideValues = args.has("--hide-values");
+const noInlinePragmas = args.has("--no-inline-pragmas");
 
 const ROOT = git(["rev-parse", "--show-toplevel"]).trim();
 
@@ -104,9 +106,12 @@ if (configArg !== null && !existsSync(CONFIG_PATH)) {
 }
 if (existsSync(CONFIG_PATH)) {
   try {
-    config = { ...DEFAULTS, ...JSON.parse(readFileSync(CONFIG_PATH, "utf8")) };
+    const parsed = JSON.parse(readFileSync(CONFIG_PATH, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("expected a JSON object");
+    config = { ...DEFAULTS, ...parsed };
   } catch (err) {
-    console.error(`secret-scan: could not parse ${path.basename(CONFIG_PATH)} (${err.message}); using defaults`);
+    console.error(`secret-scan: could not parse ${path.basename(CONFIG_PATH)} (${err.message})`);
+    process.exit(2);
   }
 }
 
@@ -330,7 +335,7 @@ function lineWindows(text) {
   return windows;
 }
 
-function scanLine(rel, lineNo, text) {
+function scanLine(rel, lineNo, text, opts = {}) {
   if (!text) return [];
   const wholeLine = [{ offset: 0, slice: text }];
   const windows = lineWindows(text);
@@ -373,7 +378,7 @@ function scanLine(rel, lineNo, text) {
       }
     }
   }
-  if (config.scanEmails) {
+  if (opts.scanEmails ?? config.scanEmails) {
     const reEmail = /\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b/g;
     const emailByStart = windowed ? new Map() : null;
     for (const win of windows) {
@@ -411,8 +416,8 @@ function scanLine(rel, lineNo, text) {
     }
   }
   // line-level + finding-level whitelisting
-  const secretPragma = /secret-scan-ok/i.test(text);
-  const piiPragma = /pii-ok/i.test(text);
+  const secretPragma = !noInlinePragmas && /secret-scan-ok/i.test(text);
+  const piiPragma = !noInlinePragmas && /pii-ok/i.test(text);
   return out.filter((f) => {
     if (secretPragma) return false;
     if (piiPragma && f.isEmail) return false;
@@ -427,8 +432,31 @@ function scanLine(rel, lineNo, text) {
 // ---------------------------------------------------------------------------
 // sources: staged diff (default) or every tracked file (--all)
 // ---------------------------------------------------------------------------
+const KNOWN_BINARY_EXTS = new Set(".png .jpg .jpeg .gif .webp .ico .bmp .avif .icns .tif .tiff .heic .heif .mp3 .wav .ogg .opus .flac .m4a .aac .mp4 .webm .mov .mkv .woff .woff2 .ttf .otf .eot .pdf .zip .gz .tgz .tar .bz2 .xz .zst .7z .wasm .sqlite .db .docx .xlsx .pptx".split(" "));
+
+function unquoteGitPath(raw) {
+  const s = raw.replace(/\t$/, "");
+  if (!s.startsWith('"') || !s.endsWith('"')) return s;
+  const esc = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, "\\": 92 };
+  return Buffer.concat([...s.slice(1, -1).matchAll(/\\([0-7]{3}|.)|([^\\]+)/g)].map((m) =>
+    m[2] ? Buffer.from(m[2], "utf8") : Buffer.from([m[1].length === 3 ? parseInt(m[1], 8) : (esc[m[1]] ?? m[1].charCodeAt(0))]),
+  )).toString("utf8");
+}
+
+function parseBinaryTarget(raw) {
+  if (!raw.startsWith("Binary files ") || !raw.endsWith(" differ")) return null;
+  const inner = raw.slice(13, -7);
+  if (inner.endsWith(" and /dev/null")) return null;
+  const mid = (inner.length - 5) / 2;
+  const dst = inner.startsWith("/dev/null and ") ? inner.slice(14)
+    : Number.isInteger(mid) && inner.slice(mid, mid + 5) === " and " ? inner.slice(mid + 5)
+    : / and ("b\/.*?"|b\/.+)$/.exec(inner)?.[1];
+  const p = dst ? unquoteGitPath(dst) : null;
+  return !p || p === "/dev/null" ? null : p.replace(/^b\//, "");
+}
+
 function scanStaged() {
-  return scanDiff(git(["diff", "--cached", "-U0", "--no-color", "--diff-filter=ACMR"]));
+  return scanDiff(git([`--attr-source=${EMPTY_TREE}`, "diff", "--cached", "--no-renames", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--diff-filter=ACMR"]));
 }
 
 /**
@@ -439,14 +467,19 @@ function scanStaged() {
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 function scanRange(spec) {
-  let log;
+  let log, msgLog;
   try {
+    if (git(["rev-list", "--min-parents=3", spec]).trim()) {
+      console.error(`secret-scan: commit with more than two parents in ${spec}`);
+      process.exit(1);
+    }
     log = git([
       // The empty tree as the attribute source: the range's own .gitattributes
       // cannot mark a text file `-diff` or `binary` and so hide its lines.
       `--attr-source=${EMPTY_TREE}`,
       "log",
       "-p",
+      "--no-renames",
       "--diff-merges=remerge",
       "-U0",
       "--no-color",
@@ -457,6 +490,7 @@ function scanRange(spec) {
       spec,
       "--",
     ]);
+    msgLog = git(["log", "--format=%x00%H%x1f%B", spec]);
   } catch (err) {
     console.error(`secret-scan: git cannot read the range ${spec}: ${err.message.split("\n")[0]}`);
     process.exit(2);
@@ -471,6 +505,16 @@ function scanRange(spec) {
     }
   }
   // `--diff-filter` also drops a commit that only deletes files: nothing it adds can hold a secret.
+  for (const rec of msgLog.split("\0").filter(Boolean)) {
+    const sep = rec.indexOf("\x1f");
+    if (sep === -1) continue;
+    const sha = rec.slice(0, sep).trim();
+    rec.slice(sep + 1).split("\n").forEach((line, i) => {
+      for (const finding of scanLine("<commit-message>", i + 1, line, { scanEmails: false })) {
+        findings.push({ ...finding, commit: sha.slice(0, 12) });
+      }
+    });
+  }
   console.log(`secret-scan: ${commits.length} commit(s) with added or changed files in ${spec}`);
   return findings;
 }
@@ -500,8 +544,20 @@ function scanDiff(diff) {
       }
       continue;
     }
+    if (raw.startsWith("diff --git ")) {
+      rel = null;
+      continue;
+    }
+    const binRel = parseBinaryTarget(raw);
+    if (binRel && !fileIsAllowed(binRel) && !KNOWN_BINARY_EXTS.has(path.extname(binRel).toLowerCase())) {
+      findings.push({
+        rel: binRel, lineNo: 1, ruleId: "binary-file", label: "binary change in non-binary file",
+        value: binRel, isEmail: false, fp: fingerprint(binRel, "binary-file", binRel),
+      });
+      continue;
+    }
     if (raw.startsWith("+++ ")) {
-      const p = raw.slice(4);
+      const p = unquoteGitPath(raw.slice(4));
       rel = p === "/dev/null" ? null : p.replace(/^b\//, "");
       continue;
     }
