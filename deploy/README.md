@@ -4,7 +4,7 @@ Arc is a self-hosted workspace and agent runtime: a Node.js runtime (`gateway`) 
 
 ## Prerequisites
 
-- **Linux (x86_64 or arm64)**, **macOS (Apple Silicon or Intel)**, or **Windows via WSL2** (Ubuntu or another Linux distribution; not tested yet). On Windows, run every command in this guide in the Ubuntu window, not in PowerShell or Git Bash: see [Windows (WSL2)](#windows-wsl2).
+- **Linux (x86_64 or arm64)**, **macOS (Apple Silicon or Intel)**, or **Windows via WSL2** (Ubuntu or another Linux distribution; tested with Ubuntu on Windows 11 with WSL already installed). On Windows, run every command in this guide in the Ubuntu window, not in PowerShell or Git Bash: see [Windows (WSL2)](#windows-wsl2).
 - At least 8 GiB of RAM (16 GiB recommended if enabling voice, or building from source) and at least 15 GiB of free disk space. On Windows, this is the memory inside WSL2, which gets half of the PC's memory by default, so use a PC with 16 GiB or more (or see [Windows (WSL2)](#windows-wsl2)).
 - **An embedding provider for memory search**, which the install needs: a Google Gemini API key (free tier; see [Getting a free Gemini API key](#getting-a-free-gemini-api-key)), an OpenRouter API key, or your own Ollama. See [Memory search (Fold)](#memory-search-fold).
 - `curl`, `tar`, and `openssl`. Docker Engine 26.0 or later with Docker Compose 2.26.0 or later is required (the `fold` service mounts one subpath of a volume, which older versions reject for the whole Compose file). The one-line installer can set up Docker (or Homebrew and Colima on macOS) for you after asking, and `install.sh` and `upgrade.sh` stop before changing anything on an older Docker, naming the versions found and how to update.
@@ -13,9 +13,9 @@ Arc is a self-hosted workspace and agent runtime: a Node.js runtime (`gateway`) 
 
 ## Windows (WSL2)
 
-> **Not tested yet.** Windows via WSL2 is not tested yet.
+> **Tested on Windows 11 with WSL already installed.** Not tested yet: Windows 10, the first `wsl --install` and the restart after it.
 
-Arc is designed to run on Windows 10 and 11 inside WSL2, with Ubuntu (not tested yet).
+Arc is designed to run on Windows 10 and 11 inside WSL2, with Ubuntu.
 
 The one-line install doesn't work in PowerShell, Command Prompt or Git Bash.
 
@@ -32,11 +32,12 @@ The one-line install doesn't work in PowerShell, Command Prompt or Git Bash.
   memory=8GB
   ```
 
-- Docker: the installer offers to install Docker Engine inside Ubuntu. If you already use Docker Desktop, say no, turn on its WSL integration for Ubuntu (**Settings** > **Resources** > **WSL Integration**), and run the installer again.
+- Docker: the installer offers to install Docker Engine inside Ubuntu. If you already use Docker Desktop, say no, turn on its WSL integration for Ubuntu (**Settings** > **Resources** > **WSL Integration**), and run the installer again. If you let the installer set Docker up, Docker's own script first recommends Docker Desktop and waits 20 seconds; you can leave it and it carries on.
+- Closing the Ubuntu window stops Arc. Open Ubuntu again to bring it back.
 
 ## One-line install (recommended)
 
-On Windows (not tested yet), run this in the Ubuntu window, not in PowerShell ([how](#windows-wsl2)).
+On Windows, run this in the Ubuntu window, not in PowerShell ([how](#windows-wsl2)).
 
 ```bash
 curl -fsSL https://1p.dev/install | bash
