@@ -120,7 +120,7 @@ describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
     // runs on public repositories and workflow_dispatch while staying skipped on private repos.
     expect(workflow.jobs?.plan?.needs).toEqual(["gate"]);
     expect(workflow.jobs?.["check-landing"]?.if).toBe(
-      "${{ !cancelled() && (!github.event.repository.private || github.event_name == 'workflow_dispatch') }}",
+      "${{ always() && (!github.event.repository.private || github.event_name == 'workflow_dispatch') }}",
     );
     // Public fork PRs must be allowed on GitHub-hosted runners (gated by GitHub's approval setting).
     expect(operativeText).not.toContain("head.repo.full_name == github.repository");
@@ -205,12 +205,37 @@ describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
     expect(platformStep?.env?.CHECK_LANDING_VITEST_BATCH_SIZE).toBe("50");
     expect(platformStep?.env?.CHECK_LANDING_WHOLE_TREE_LIMIT).toBeUndefined();
 
-    // check-landing fails whenever gate or plan did not succeed.
+    // check-landing fails whenever gate or plan did not succeed, or any job was cancelled.
     const aggregateStep = (gateJob?.steps ?? []).find((step) => step.name === "Verify all planned checks passed");
     expect(aggregateStep?.env?.GATE_RESULT).toBe("${{ needs.gate.result }}");
     expect(aggregateStep?.env?.PLAN_RESULT).toBe("${{ needs.plan.result }}");
     expect(aggregateStep?.run).toContain('if [ "$GATE_RESULT" != "success" ]; then');
     expect(aggregateStep?.run).toContain('if [ "$PLAN_RESULT" != "success" ]; then');
+    const baseResults = {
+      GATE_RESULT: "success",
+      PLAN_RESULT: "success",
+      CORE_RESULT: "success",
+      RUNTIME_TESTS_RESULT: "skipped",
+      PLATFORM_TESTS_RESULT: "skipped",
+      UI_RESULT: "skipped",
+      WEB_SDK_RESULT: "skipped",
+      SEARCH_INDEXER_RESULT: "skipped",
+    };
+    const runAggregate = (overrides: Partial<typeof baseResults>) => {
+      try {
+        execFileSync("bash", ["-c", aggregateStep?.run ?? ""], {
+          env: { ...process.env, ...baseResults, ...overrides },
+          stdio: "pipe",
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    expect(runAggregate({})).toBe(true);
+    for (const key of Object.keys(baseResults) as Array<keyof typeof baseResults>) {
+      expect(runAggregate({ [key]: "cancelled" }), `${key}=cancelled`).toBe(false);
+    }
 
     // Run the workflow's own plan parser against a release-size plan to pin shard
     // counts, total test preservation, and per-shard browser routing.

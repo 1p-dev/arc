@@ -28,7 +28,7 @@ Every change to `main` arrives as a pull request, maintainers' own changes inclu
 - `identity-scan`: no personal or private references in any commit you add.
 - `old-history`: your branch is based on this repository's own history.
 
-If you are not a maintainer, the checks wait until one of us approves them. A draft is not ready to merge; mark it ready and the checks run again.
+The checks on a pull request from your fork wait until one of us approves them. A pull request from a fork that changes the workflows, the scripts, a package manifest or lockfile, or the test configuration fails `old-history`; say in the pull request what needs to change, and one of us carries it over. A draft is not ready to merge; mark it ready and the checks run again.
 
 ## Making a change
 
