@@ -23,7 +23,11 @@
 
 - **Work that carries on without you**: agents run jobs and scheduled tasks, and bring their questions and approvals to one inbox.
 
-<!-- video: The Inbox -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/arc-inbox-dark.webp">
+  <img src="docs/images/arc-inbox-light.webp" alt="In Arc, Maya places a bookshop reordering decision and its supporting figures into Alex's Inbox; Alex picks an option, and Maya writes the order list." width="1000">
+</picture>
+<p><sub>Maya puts a decision into Alex's Inbox, with the figures it rests on. He picks, and she writes the order list. Real screens from Arc 4.2.5. The bookshop and its figures are made up, the pointer is drawn, and the waits are cut, the longest 12 seconds.</sub></p>
 
 The coding harnesses **Claude Code**, **Codex**, **Antigravity**, **Kimi Code**, **OpenCode** and **GitHub Copilot CLI** can work as Arc agents over ACP alongside Arc's own embedded runner, and you can describe repeatable processes (flows, early access) in plain English for Arc to compile and run.
 
