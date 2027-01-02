@@ -259,4 +259,164 @@ describe("secret-scan --range cannot be talked out of a line", () => {
       box.done();
     }
   });
+
+  it("scans files moved out of an allowlisted directory without treating them as renames", () => {
+    const box = sandbox();
+    try {
+      fs.mkdirSync(path.join(box.dir, "ignored"), { recursive: true });
+      box.put(".secret-scan.json", JSON.stringify({ allowFiles: ["ignored/**"] }));
+      box.put("ignored/a.txt", `key = ${TOKEN}\n`);
+      box.run("commit", "-q", "-m", "add allowlisted file");
+      const beforeMove = box.run("rev-parse", "HEAD");
+      box.run("mv", "ignored/a.txt", "moved.txt");
+      const staged = spawnSync(process.execPath, [SCRIPT], { cwd: box.dir, encoding: "utf8" });
+      expect(staged.status).toBe(1);
+      expect(`${staged.stdout}${staged.stderr}`).toContain("moved.txt:1");
+
+      box.run("commit", "-q", "-m", "move file");
+      const ranged = box.scanHere(`${beforeMove}..HEAD`);
+      expect(ranged.status).toBe(1);
+      expect(ranged.out).toContain("moved.txt:1");
+    } finally {
+      box.done();
+    }
+  });
+
+  it("fails on a range containing a commit with more than two parents", () => {
+    const box = sandbox();
+    try {
+      box.run("switch", "-q", "-c", "s1", box.base);
+      box.put("s1.txt", "one\n");
+      box.run("commit", "-q", "-m", "s1");
+      box.run("switch", "-q", "-c", "s2", box.base);
+      box.put("s2.txt", "two\n");
+      box.run("commit", "-q", "-m", "s2");
+      box.run("switch", "-q", "main");
+      box.put("m.txt", "main\n");
+      box.run("commit", "-q", "-m", "main");
+      box.run("merge", "-q", "--no-edit", "s1", "s2");
+      const res = box.scanHere(`${box.base}..HEAD`);
+      expect(res.status).toBe(1);
+    } finally {
+      box.done();
+    }
+  });
+
+  it("ignores inline pragmas when --no-inline-pragmas is passed", () => {
+    const box = sandbox();
+    try {
+      box.put("pragmas.txt", `key = ${TOKEN} // secret-scan-ok\nmail ${MAIL} // pii-ok\n`);
+      box.run("commit", "-q", "-m", "add pragma lines");
+      expect(box.scanHere(`${box.base}..HEAD`).status).toBe(0);
+      const strict = box.scanHere(`${box.base}..HEAD`, "--no-inline-pragmas");
+      expect(strict.status).toBe(1);
+      expect(strict.out).toContain("pragmas.txt:1");
+      expect(strict.out).toContain("pragmas.txt:2");
+    } finally {
+      box.done();
+    }
+  });
+
+  it("exits 2 when a config file cannot be parsed as JSON", () => {
+    const box = sandbox();
+    try {
+      box.put("clean.txt", "nothing here\n");
+      box.run("commit", "-q", "-m", "clean");
+      const badCfg = path.join(box.dir, "bad-config.json");
+      fs.writeFileSync(badCfg, "{not json");
+      expect(box.scanHere(`${box.base}..HEAD`, "--config", badCfg).status).toBe(2);
+
+      fs.writeFileSync(path.join(box.dir, ".secret-scan.json"), "{not json");
+      expect(box.scanHere(`${box.base}..HEAD`).status).toBe(2);
+    } finally {
+      box.done();
+    }
+  });
+
+  it("unquotes quoted paths and preserves non-ASCII paths in diff scans", () => {
+    const box = sandbox();
+    try {
+      const utf8Path = "café.txt";
+      const quotedPath = 'q"uote.txt';
+      box.put(utf8Path, `key = ${TOKEN}\n`);
+      box.put(quotedPath, `key = ${TOKEN}\n`);
+      box.run("commit", "-q", "-m", "add special filenames");
+      const res = box.scanHere(`${box.base}..HEAD`);
+      expect(res.status).toBe(1);
+      expect(res.out).toContain(` ${utf8Path}:1`);
+      expect(res.out).toContain(` ${quotedPath}:1`);
+      expect(res.out).not.toContain(`"b/`);
+    } finally {
+      box.done();
+    }
+  });
+
+  it("diffs NUL-byte files as text in staged and range scans", () => {
+    const box = sandbox();
+    try {
+      const trackedNulFile = path.resolve(__dirname, "..", "..", "runtime/src/gateway/client-usage-store.ts");
+      fs.writeFileSync(path.join(box.dir, "icon.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]));
+      fs.writeFileSync(path.join(box.dir, "client-usage-store.ts"), fs.readFileSync(trackedNulFile));
+      box.run("add", "icon.png", "client-usage-store.ts");
+      expect(spawnSync(process.execPath, [SCRIPT], { cwd: box.dir, encoding: "utf8" }).status).toBe(0);
+      box.run("commit", "-q", "-m", "add clean png and tracked NUL-byte ts file");
+      expect(box.scanHere(`${box.base}..HEAD`).status).toBe(0);
+
+      // Ordinary edit to a tracked file containing a literal NUL byte passes.
+      const beforeEdit = box.run("rev-parse", "HEAD");
+      fs.appendFileSync(path.join(box.dir, "client-usage-store.ts"), "\n// ordinary edit\n");
+      box.run("add", "client-usage-store.ts");
+      expect(spawnSync(process.execPath, [SCRIPT], { cwd: box.dir, encoding: "utf8" }).status).toBe(0);
+      box.run("commit", "-q", "-m", "ordinary edit to NUL-byte ts file");
+      expect(box.scanHere(`${beforeEdit}..HEAD`).status).toBe(0);
+
+      // NUL-byte files holding tokens (including .png and paths ending with " and /dev/null") are caught.
+      const beforeTokens = box.run("rev-parse", "HEAD");
+      fs.writeFileSync(
+        path.join(box.dir, "blob.png"),
+        Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00]), Buffer.from(` ${TOKEN}\nsecond ${TOKEN}\n`)]),
+      );
+      const weirdPath = "docs/a and /dev/null";
+      fs.mkdirSync(path.dirname(path.join(box.dir, weirdPath)), { recursive: true });
+      fs.writeFileSync(path.join(box.dir, weirdPath), Buffer.from(`prefix\x00\nkey = ${TOKEN}\n`));
+      box.run("add", "blob.png", weirdPath);
+
+      const staged = spawnSync(process.execPath, [SCRIPT], { cwd: box.dir, encoding: "utf8" });
+      expect(staged.status).toBe(1);
+      expect(`${staged.stdout}${staged.stderr}`).toContain("blob.png:1");
+      expect(`${staged.stdout}${staged.stderr}`).toContain("blob.png:2");
+      expect(`${staged.stdout}${staged.stderr}`).toContain(`${weirdPath}:2`);
+
+      box.run("commit", "-q", "-m", "add NUL-byte files with tokens");
+      const ranged = box.scanHere(`${beforeTokens}..HEAD`, "--hide-values");
+      expect(ranged.status).toBe(1);
+      expect(ranged.out).toContain("blob.png:1");
+      expect(ranged.out).toContain("blob.png:2");
+      expect(ranged.out).toContain(`${weirdPath}:2`);
+      expect(ranged.out).toContain("rule=github-token");
+    } finally {
+      box.done();
+    }
+  });
+
+  it("scans commit messages with structured rules while skipping generic-secret and emails", () => {
+    const box = sandbox();
+    try {
+      const genericMsg = `fix(auth): clear ${["auth", "token"].join("_")}=${["k9m2p5q8", "r1s4t7v0"].join("")} on reset`;
+      box.put("a.txt", "clean\n");
+      box.run("commit", "-q", "-m", `${genericMsg}\n\nSigned-off-by: Contributor <${MAIL}>`);
+      expect(box.scanHere(`${box.base}..HEAD`).status).toBe(0);
+
+      const beforeMsg = box.run("rev-parse", "HEAD");
+      box.put("b.txt", "clean\n");
+      box.run("commit", "-q", "-m", `chore: include ${TOKEN}`);
+      const res = box.scanHere(`${beforeMsg}..HEAD`, "--hide-values");
+      expect(res.status).toBe(1);
+      expect(res.out).toContain("<commit-message>:1");
+      expect(res.out).toContain("rule=github-token");
+      expect(res.out).not.toContain("ghp_");
+    } finally {
+      box.done();
+    }
+  });
 });

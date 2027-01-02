@@ -1,0 +1,130 @@
+# Pull request guard checks on GitHub-hosted ubuntu-24.04.
+name: Guard checks
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guard-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  secret-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: ${{ (vars.TRUSTED_FORK_REPO == '' || github.event.pull_request.head.repo.full_name != vars.TRUSTED_FORK_REPO) && 'outsider-approval' || '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan pull request commits for secrets
+        env:
+          OUTSIDER: ${{ vars.TRUSTED_FORK_REPO == '' || github.event.pull_request.head.repo.full_name != vars.TRUSTED_FORK_REPO }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Invalid pull request metadata."; exit 1; }
+          GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags --no-recurse-submodules origin "refs/pull/${PR_NUMBER}/head"
+          git rev-parse --verify "${PR_HEAD}^{commit}" >/dev/null
+          BASE="$(git rev-parse HEAD)"
+          EXTRA=()
+          [ "$OUTSIDER" = true ] && EXTRA=(--no-inline-pragmas)
+          node scripts/secret-scan.mjs --config .secret-scan.json --range "${BASE}..${PR_HEAD}" --hide-values "${EXTRA[@]}"
+
+  identity-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: ${{ (vars.TRUSTED_FORK_REPO == '' || github.event.pull_request.head.repo.full_name != vars.TRUSTED_FORK_REPO) && 'outsider-approval' || '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan pull request commits for internal references
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Invalid pull request metadata."; exit 1; }
+          GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags --no-recurse-submodules origin "refs/pull/${PR_NUMBER}/head"
+          git rev-parse --verify "${PR_HEAD}^{commit}" >/dev/null
+          BASE="$(git rev-parse HEAD)"
+          node scripts/identity-scan.mjs --config .identity-scan.json --range "${BASE}..${PR_HEAD}"
+
+  old-history:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    environment: ${{ (vars.TRUSTED_FORK_REPO == '' || github.event.pull_request.head.repo.full_name != vars.TRUSTED_FORK_REPO) && 'outsider-approval' || '' }}
+    steps:
+      # Fails outside pull requests that touch restricted paths.
+      - name: Check restricted paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTSIDER: ${{ vars.TRUSTED_FORK_REPO == '' || github.event.pull_request.head.repo.full_name != vars.TRUSTED_FORK_REPO }}
+          PR: ${{ github.event.pull_request.number }}
+          COUNT: ${{ github.event.pull_request.changed_files }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [ "$OUTSIDER" = true ] || exit 0
+          [[ "$PR" =~ ^[0-9]+$ && "$COUNT" =~ ^[0-9]+$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          still() { [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)" = "$HEAD_SHA" ] || exit 1; }
+          still
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[] | [.filename, (.previous_filename // empty)] | @tsv' > "$RUNNER_TEMP/files"
+          still
+          [ "$(wc -l < "$RUNNER_TEMP/files")" -eq "$COUNT" ] || exit 1
+          tr '\t' '\n' < "$RUNNER_TEMP/files" > "$RUNNER_TEMP/paths"
+          set +e
+          grep -Eqf - "$RUNNER_TEMP/paths" <<'PATTERNS'
+          ^\.(identity-scan\.json|secret-scan\.json)$
+          ^(\.github|scripts|runtime/(patches|scripts|test/helpers)|packages/web-sdk/scripts|services/search-indexer/scripts|platform-tests/(scripts|helpers)|ui/(scripts|src/test))/.+$
+          ^(runtime/test/(setup|global-setup|non-isolated-runner|test-env|git-hooks-pre-commit\.test)\.ts|platform-tests/(setup\.ts|unit/ci-[^/]*\.test\.ts)|runtime/src/scripts/ci-[^/]*\.test\.ts)$
+          ^(.*/)?(package(-lock)?\.json|npm-shrinkwrap\.json|pnpm-(lock\.yaml|workspace\.ya?ml)|\.(nvmrc|npmrc|pnpmfile\.cjs|oxlintrc\.jsonc?|oxfmtrc\.jsonc?|prettierignore|gitattributes|gitmodules|node-version|env(\.[^/]*)?)|tsconfig[^/]*\.json|vitest[^/]*|((vite|tailwind)[^/]*|playwright|tsdown|tsup|eslint|postcss|oxlint|oxfmt)\.config\.([cm]?[jt]s|json))$
+          PATTERNS
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
+            echo "::error::Pull request touches a restricted path."
+            exit 1
+          elif [ "$rc" -ne 1 ]; then
+            echo "::error::Restricted path check failed."
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check pull request root history
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Invalid pull request metadata."; exit 1; }
+          [ "$(git rev-parse --is-shallow-repository)" = "false" ] || { echo "::error::Full repository history is required."; exit 1; }
+          GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags --no-recurse-submodules origin "refs/pull/${PR_NUMBER}/head"
+          git rev-parse --verify "${PR_HEAD}^{commit}" >/dev/null
+          BASE="$(git rev-parse HEAD)"
+          git rev-list --max-parents=0 "$BASE" | LC_ALL=C sort -u > "$RUNNER_TEMP/base-roots"
+          git rev-list --max-parents=0 "$PR_HEAD" | LC_ALL=C sort -u > "$RUNNER_TEMP/head-roots"
+          if [ ! -s "$RUNNER_TEMP/base-roots" ] || [ ! -s "$RUNNER_TEMP/head-roots" ]; then
+            echo "::error::Could not determine root commits."
+            exit 1
+          fi
+          extra="$(LC_ALL=C comm -23 "$RUNNER_TEMP/head-roots" "$RUNNER_TEMP/base-roots")"
+          if [ -n "$extra" ]; then
+            echo "::error::Pull request history contains a root commit not present in base."
+            exit 1
+          fi
+          echo "Pull request history matches base roots."

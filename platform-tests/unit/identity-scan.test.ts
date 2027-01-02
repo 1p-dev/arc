@@ -763,4 +763,195 @@ describe("pre-commit hook wiring for identity-scan", () => {
     expect(parsed.summary.totalFindings).toBe(450);
     expect(parsed.findings).toHaveLength(450);
   });
+
+  it("tracks hunk line counts in diff scans for lines beginning with ++", () => {
+    const base = git(repo, ["rev-parse", "HEAD"]);
+    const content = [`++ /dev/null`, `++ ${"/home/"}jdoe/first`, `path = ${"/home/"}jdoe/second`, ""].join("\n");
+    writeRel(repo, "docs/plus.txt", content);
+    git(repo, ["add", "docs/plus.txt"]);
+
+    const staged = runScan(repo, ["--staged", "--json"]);
+    expect(staged.status, staged.out).toBe(1);
+    const stagedFindings = (JSON.parse(staged.stdout) as { findings: Array<{ rel: string; lineNo: number }> }).findings;
+    expect(stagedFindings.map((f) => [f.rel, f.lineNo])).toEqual([
+      ["docs/plus.txt", 2],
+      ["docs/plus.txt", 3],
+    ]);
+
+    git(repo, ["commit", "-q", "-m", "add lines starting with plus"]);
+    const ranged = runScan(repo, ["--range", `${base}..HEAD`, "--json"]);
+    expect(ranged.status, ranged.out).toBe(1);
+    const rangedFindings = (JSON.parse(ranged.stdout) as { findings: Array<{ rel: string; lineNo: number }> }).findings;
+    expect(rangedFindings.map((f) => [f.rel, f.lineNo])).toEqual([
+      ["docs/plus.txt", 2],
+      ["docs/plus.txt", 3],
+    ]);
+  });
+
+  it("scans range diffs with empty-tree attributes and textconv disabled", () => {
+    const base = git(repo, ["rev-parse", "HEAD"]);
+    git(repo, ["config", "diff.cleanconv.textconv", "printf 'clean\\n'"]);
+    writeRel(repo, ".gitattributes", "docs/attr-nodiff.txt -diff\ndocs/attr-conv.txt diff=cleanconv\n");
+    writeRel(repo, "docs/attr-nodiff.txt", `path = ${"/home/"}jdoe/a\n`);
+    writeRel(repo, "docs/attr-conv.txt", `path = ${"/home/"}jdoe/b\n`);
+    git(repo, ["add", ".gitattributes", "docs/attr-nodiff.txt", "docs/attr-conv.txt"]);
+    git(repo, ["commit", "-q", "-m", "add files with diff attributes"]);
+
+    const res = runScan(repo, ["--range", `${base}..HEAD`, "--json"]);
+    expect(res.status, res.out).toBe(1);
+    const findings = (JSON.parse(res.stdout) as { findings: Array<{ rel: string; lineNo: number }> }).findings;
+    expect(findings.map((f) => [f.rel, f.lineNo]).toSorted()).toEqual([
+      ["docs/attr-conv.txt", 1],
+      ["docs/attr-nodiff.txt", 1],
+    ]);
+  });
+
+  it("unquotes quoted paths and preserves non-ASCII paths in diff scans", () => {
+    const base = git(repo, ["rev-parse", "HEAD"]);
+    const utf8Path = "docs/café.txt";
+    const quotedPath = 'docs/q"uote.txt';
+    writeRel(repo, utf8Path, `path = ${"/home/"}jdoe/utf8\n`);
+    writeRel(repo, quotedPath, `path = ${"/home/"}jdoe/quoted\n`);
+    git(repo, ["add", utf8Path, quotedPath]);
+    git(repo, ["commit", "-q", "-m", "add non-ascii and quoted paths"]);
+
+    const res = runScan(repo, ["--range", `${base}..HEAD`, "--json"]);
+    expect(res.status, res.out).toBe(1);
+    const findings = (JSON.parse(res.stdout) as { findings: Array<{ rel: string; lineNo: number }> }).findings;
+    expect(findings.map((f) => f.rel).toSorted()).toEqual([utf8Path, quotedPath]);
+  });
+
+  it("diffs NUL-byte files as text in staged and range scans", () => {
+    const base = git(repo, ["rev-parse", "HEAD"]);
+    fs.mkdirSync(path.join(repo, "docs"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "docs/icon.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]));
+    fs.writeFileSync(
+      path.join(repo, "docs/client-usage-store.ts"),
+      fs.readFileSync(path.join(ROOT, "runtime/src/gateway/client-usage-store.ts")),
+    );
+    git(repo, ["add", "docs/icon.png", "docs/client-usage-store.ts"]);
+    expect(runScan(repo, ["--staged"]).status).toBe(0);
+    git(repo, ["commit", "-q", "-m", "add png and tracked NUL-byte ts file"]);
+    expect(runScan(repo, ["--range", `${base}..HEAD`]).status).toBe(0);
+
+    // Ordinary edit to a tracked file containing a literal NUL byte passes.
+    const beforeEdit = git(repo, ["rev-parse", "HEAD"]);
+    fs.appendFileSync(path.join(repo, "docs/client-usage-store.ts"), "\n// ordinary edit\n");
+    git(repo, ["add", "docs/client-usage-store.ts"]);
+    expect(runScan(repo, ["--staged"]).status).toBe(0);
+    git(repo, ["commit", "-q", "-m", "ordinary edit to NUL-byte ts file"]);
+    expect(runScan(repo, ["--range", `${beforeEdit}..HEAD`]).status).toBe(0);
+
+    // NUL-byte files holding matches (including .png and paths ending with " and /dev/null") are caught.
+    const beforeMatches = git(repo, ["rev-parse", "HEAD"]);
+    fs.writeFileSync(
+      path.join(repo, "docs/blob.png"),
+      Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00]),
+        Buffer.from(` ${"/home/"}jdoe/one\npath = ${"/home/"}jdoe/two\n`),
+      ]),
+    );
+    const weirdPath = "docs/a and /dev/null";
+    fs.mkdirSync(path.dirname(path.join(repo, weirdPath)), { recursive: true });
+    fs.writeFileSync(path.join(repo, weirdPath), Buffer.from(`prefix\x00\npath = ${"/home/"}jdoe/three\n`));
+    git(repo, ["add", "docs/blob.png", weirdPath]);
+
+    const staged = runScan(repo, ["--staged", "--json"]);
+    expect(staged.status, staged.out).toBe(1);
+    expect(
+      (JSON.parse(staged.stdout) as { findings: Array<{ rel: string; lineNo: number; ruleId: string }> }).findings.map(
+        (f) => [f.rel, f.lineNo, f.ruleId],
+      ),
+    ).toEqual([
+      [weirdPath, 2, "linux-home-path"],
+      ["docs/blob.png", 1, "linux-home-path"],
+      ["docs/blob.png", 2, "linux-home-path"],
+    ]);
+
+    git(repo, ["commit", "-q", "-m", "add NUL-byte files with matches"]);
+    const ranged = runScan(repo, ["--range", `${beforeMatches}..HEAD`, "--json"]);
+    expect(ranged.status, ranged.out).toBe(1);
+    expect(
+      (JSON.parse(ranged.stdout) as { findings: Array<{ rel: string; lineNo: number; ruleId: string }> }).findings.map(
+        (f) => [f.rel, f.lineNo, f.ruleId],
+      ),
+    ).toEqual([
+      [weirdPath, 2, "linux-home-path"],
+      ["docs/blob.png", 1, "linux-home-path"],
+      ["docs/blob.png", 2, "linux-home-path"],
+    ]);
+  });
+
+  it("uses remerge diffs for two-parent merges and refuses commits with more than two parents", () => {
+    const base = git(repo, ["rev-parse", "HEAD"]);
+    git(repo, ["checkout", "-q", "-b", "feat"]);
+    commitFile(repo, "feat.txt", "clean feature line\n", "feature commit");
+
+    // Advance main after branch point with a file that would match if re-diffed against first parent.
+    git(repo, ["checkout", "-q", "main"]);
+    commitFile(repo, "main-only.txt", `path = ${"/home/"}jdoe/on-main\n`, "main advance");
+
+    // Clean merge of main into feat must pass main..feat.
+    git(repo, ["checkout", "-q", "feat"]);
+    git(repo, ["merge", "-q", "--no-edit", "main"]);
+    const cleanMerge = runScan(repo, ["--range", "main..feat"]);
+    expect(cleanMerge.status, cleanMerge.out).toBe(0);
+
+    // Conflict resolution introducing a match fails.
+    const beforeConflict = git(repo, ["rev-parse", "HEAD"]);
+    git(repo, ["checkout", "-q", "main"]);
+    commitFile(repo, "shared.txt", "from main\n", "main shared");
+    git(repo, ["checkout", "-q", "feat"]);
+    commitFile(repo, "shared.txt", "from feat\n", "feat shared");
+    spawnSync("git", ["merge", "--no-commit", "main"], { cwd: repo, encoding: "utf8", env: gitEnv() });
+    writeRel(repo, "shared.txt", `resolved ${"/home/"}jdoe/in-conflict\n`);
+    git(repo, ["add", "shared.txt"]);
+    git(repo, ["commit", "-q", "-m", "resolve conflict"]);
+    const conflictRes = runScan(repo, ["--range", `${beforeConflict}..HEAD`, "--json"]);
+    expect(conflictRes.status, conflictRes.out).toBe(1);
+    expect(
+      (JSON.parse(conflictRes.stdout) as { findings: Array<{ rel: string; ruleId: string }> }).findings.some(
+        (f) => f.rel === "shared.txt" && f.ruleId === "linux-home-path",
+      ),
+    ).toBe(true);
+
+    // Commit with more than two parents fails.
+    git(repo, ["checkout", "-q", "main"]);
+    git(repo, ["reset", "-q", "--hard", base]);
+    git(repo, ["branch", "-D", "feat"]);
+    git(repo, ["checkout", "-q", "-b", "s1", base]);
+    commitFile(repo, "s1.txt", "one\n", "s1");
+    git(repo, ["checkout", "-q", "-b", "s2", base]);
+    commitFile(repo, "s2.txt", "two\n", "s2");
+    git(repo, ["checkout", "-q", "main"]);
+    commitFile(repo, "m.txt", "main\n", "m");
+    git(repo, ["merge", "-q", "--no-edit", "s1", "s2"]);
+    expect(runScan(repo, ["--range", `${base}..HEAD`]).status).toBe(1);
+  });
+
+  it("excludes engram/** from stale-engram-path while still running other rules on engram/**", () => {
+    const concrete = ["engram", "events", "2026", "01", "real-note.md"].join("/");
+    const notePath = ["engram", "concepts", "note.md"].join("/");
+    const otherPath = ["engram", "concepts", "other.md"].join("/");
+    commitFile(repo, notePath, `See ${concrete}\n`, "engram internal link");
+    const cleanEngram = runScan(repo, ["--all"]);
+    expect(cleanEngram.status, cleanEngram.out).toBe(0);
+
+    commitFile(repo, "docs/note.md", `See ${concrete}\n`, "public stale engram ref");
+    const publicRef = runScan(repo, ["--all", "--json"]);
+    expect(publicRef.status, publicRef.out).toBe(1);
+    expect(
+      (JSON.parse(publicRef.stdout) as { findings: Array<{ rel: string; ruleId: string }> }).findings.map((f) => [
+        f.rel,
+        f.ruleId,
+      ]),
+    ).toEqual([["docs/note.md", "stale-engram-path"]]);
+
+    commitFile(repo, otherPath, `path = ${"/home/"}jdoe/work\n`, "other rule inside engram");
+    const otherRule = runScan(repo, ["--all", "--json"]);
+    expect(otherRule.status, otherRule.out).toBe(1);
+    expect(
+      (JSON.parse(otherRule.stdout) as { findings: Array<{ rel: string; ruleId: string }> }).findings,
+    ).toContainEqual(expect.objectContaining({ rel: otherPath, ruleId: "linux-home-path" }));
+  });
 });

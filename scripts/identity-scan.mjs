@@ -29,7 +29,7 @@
 //   node scripts/identity-scan.mjs --help
 
 import { execFileSync, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -40,6 +40,7 @@ const MAX_BLOB_BYTES = 5 * 1024 * 1024;
 const BINARY_PROBE_BYTES = 8192;
 const MIN_REASON_LENGTH = 8;
 const INLINE_PRAGMA_RE = /identity-scan-ok:\s*\S.{7,}/i;
+const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 const DEFAULT_SKIP_GLOBS = [
   "**/package-lock.json",
@@ -179,11 +180,20 @@ function parseArgs(argv) {
 }
 
 function git(args, cwd) {
-  return execFileSync("git", args, {
+  return execFileSync("git", ["-c", "core.quotePath=false", ...args], {
     cwd,
     encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,
   });
+}
+
+function unquoteGitPath(raw) {
+  const s = raw.replace(/\t$/, "");
+  if (!s.startsWith('"') || !s.endsWith('"')) return s;
+  const esc = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, "\\": 92 };
+  return Buffer.concat([...s.slice(1, -1).matchAll(/\\([0-7]{3}|.)|([^\\]+)/g)].map((m) =>
+    m[2] ? Buffer.from(m[2], "utf8") : Buffer.from([m[1].length === 3 ? parseInt(m[1], 8) : (esc[m[1]] ?? m[1].charCodeAt(0))]),
+  )).toString("utf8");
 }
 
 function globToRe(glob) {
@@ -657,26 +667,42 @@ function scanDiffText(diff, scanner, meta = {}) {
   const findings = [];
   let rel = null;
   let newLine = 0;
+  let oldLeft = 0;
+  let newLeft = 0;
 
   for (const raw of diff.split("\n")) {
+    if (oldLeft > 0 || newLeft > 0) {
+      if (raw.startsWith("+")) {
+        newLeft -= 1;
+        if (rel && !scanner.shouldSkipFile(rel)) {
+          for (const f of scanner.scanLine(rel, newLine, raw.slice(1), "file")) {
+            findings.push({ ...f, ...meta });
+          }
+        }
+        newLine += 1;
+      } else if (raw.startsWith("-")) {
+        oldLeft -= 1;
+      } else if (raw.startsWith(" ")) {
+        oldLeft -= 1;
+        newLeft -= 1;
+        newLine += 1;
+      }
+      continue;
+    }
+    if (raw.startsWith("diff --git ")) {
+      rel = null;
+      continue;
+    }
     if (raw.startsWith("+++ ")) {
-      const p = raw.slice(4);
+      const p = unquoteGitPath(raw.slice(4));
       rel = p === "/dev/null" ? null : p.replace(/^b\//, "");
       continue;
     }
-    if (raw.startsWith("@@")) {
-      const m = /\+(\d+)/.exec(raw);
-      newLine = m ? parseInt(m[1], 10) : 0;
-      continue;
-    }
-    if (!rel || scanner.shouldSkipFile(rel)) continue;
-    if (raw.startsWith("+") && !raw.startsWith("+++")) {
-      for (const f of scanner.scanLine(rel, newLine, raw.slice(1), "file")) {
-        findings.push({ ...f, ...meta });
-      }
-      newLine += 1;
-    } else if (raw.startsWith(" ")) {
-      newLine += 1;
+    const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(raw);
+    if (hunk) {
+      oldLeft = hunk[1] === undefined ? 1 : parseInt(hunk[1], 10);
+      newLine = parseInt(hunk[2], 10);
+      newLeft = hunk[3] === undefined ? 1 : parseInt(hunk[3], 10);
     }
   }
 
@@ -684,7 +710,7 @@ function scanDiffText(diff, scanner, meta = {}) {
 }
 
 function scanStaged(root, scanner) {
-  const diff = git(["diff", "--cached", "--no-renames", "-U0", "--no-color", "--diff-filter=ACMR"], root);
+  const diff = git([`--attr-source=${EMPTY_TREE}`, "diff", "--cached", "--no-renames", "--text", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--diff-filter=ACMR"], root);
   const findings = scanDiffText(diff, scanner);
   return { findings, stats: { filesScanned: null, commitsScanned: 0, blobsScanned: 0 } };
 }
@@ -734,41 +760,27 @@ function scanCommitMeta(sha, authorLine, committerLine, body, scanner) {
 }
 
 function scanRange(root, scanner, opts) {
+  const sep = `__${randomBytes(16).toString("hex")}__`;
   let diffLog;
-  let mergeDiffLog;
   try {
-    // Scan every non-merge commit individually (catches add-then-remove) with
-    // --no-renames so a file moved from a privatePath to a public path is scanned whole.
+    if (git(["rev-list", "--min-parents=3", opts.range], root).trim()) {
+      console.error(`identity-scan: commit with more than two parents in ${opts.range}`);
+      process.exit(1);
+    }
     diffLog = git(
       [
+        `--attr-source=${EMPTY_TREE}`,
         "log",
-        "--no-merges",
+        "--diff-merges=remerge",
         "--no-renames",
+        "--text",
         "-p",
         "-U0",
         "--no-color",
         "--no-ext-diff",
+        "--no-textconv",
         "--diff-filter=ACMR",
-        "--format=%x00%H",
-        opts.range,
-        "--",
-      ],
-      root,
-    );
-    // Also scan merge commits against their first parent so lines introduced
-    // during merge conflict resolution cannot bypass the range check.
-    mergeDiffLog = git(
-      [
-        "log",
-        "--merges",
-        "--diff-merges=first-parent",
-        "--no-renames",
-        "-p",
-        "-U0",
-        "--no-color",
-        "--no-ext-diff",
-        "--diff-filter=ACMR",
-        "--format=%x00%H",
+        `--format=${sep}%H`,
         opts.range,
         "--",
       ],
@@ -780,14 +792,12 @@ function scanRange(root, scanner, opts) {
 
   const findings = [];
   const seenCommits = new Set();
-  for (const logText of [diffLog, mergeDiffLog]) {
-    for (const chunk of logText.split("\0").filter(Boolean)) {
-      const nl = chunk.indexOf("\n");
-      const sha = (nl === -1 ? chunk : chunk.slice(0, nl)).trim();
-      seenCommits.add(sha);
-      const diff = nl === -1 ? "" : chunk.slice(nl + 1);
-      findings.push(...scanDiffText(diff, scanner, { commit: sha.slice(0, 12) }));
-    }
+  for (const chunk of diffLog.split(sep).filter(Boolean)) {
+    const nl = chunk.indexOf("\n");
+    const sha = (nl === -1 ? chunk : chunk.slice(0, nl)).trim();
+    seenCommits.add(sha);
+    const diff = nl === -1 ? "" : chunk.slice(nl + 1);
+    findings.push(...scanDiffText(diff, scanner, { commit: sha.slice(0, 12) }));
   }
 
   let commitsScanned = seenCommits.size;
@@ -857,7 +867,7 @@ function collectHistoryObjects(root, spec, scanner) {
     // privatePath and a public path is still recorded under its public path.
     const child = spawn(
       "git",
-      ["log", "--root", "-m", "--no-renames", "--diff-filter=AM", "--raw", "--no-abbrev", "-z", "--format=", spec],
+      ["-c", "core.quotePath=false", `--attr-source=${EMPTY_TREE}`, "log", "--root", "-m", "--no-renames", "--no-textconv", "--diff-filter=AM", "--raw", "--no-abbrev", "-z", "--format=", spec],
       {
         cwd: root,
         stdio: ["ignore", "pipe", "pipe"],

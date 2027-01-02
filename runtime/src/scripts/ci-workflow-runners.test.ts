@@ -17,9 +17,10 @@
  *
  * 2. SAFE TRIGGERS ONLY. Workflows may trigger on `push`, `workflow_dispatch`,
  *    `workflow_call`, `schedule`, or `pull_request` (which runs on hosted
- *    runners only). Triggers that execute with repository write access or
- *    secrets on an outsider's event (`pull_request_target`, `workflow_run`,
- *    `issue_comment`, etc.) are refused outright.
+ *    runners only). Only `guard-checks.yml` may trigger on `pull_request_target`,
+ *    with read-only permissions, base-only checkouts, no `needs`/`if`, and the
+ *    `outsider-approval` environment expression on every job. Other triggers
+ *    (`workflow_run`, `issue_comment`, etc.) are refused outright.
  *
  * 3. RELEASE GATES, ACTION PINNING, RELEASE ENVIRONMENT, NO SCRIPT INJECTION,
  *    NO PRIVATE CDN OR BULK SECRETS.
@@ -54,10 +55,15 @@ const PRIVATE_TAG_IMAGE_WORKFLOWS = [
 const LOCAL_REUSABLE_WORKFLOW = /^\.\/\.github\/workflows\/(?!.*\.\.)[A-Za-z0-9._/-]+\.ya?ml$/;
 const PINNED_ACTION_USES = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}$/;
 const SAFE_TRIGGERS = new Set(["push", "workflow_dispatch", "workflow_call", "schedule", "pull_request"]);
+const GUARD_CHECKS_WORKFLOW = "guard-checks.yml";
+const GUARD_CHECKS_OUTSIDER_EXPR =
+  "vars.TRUSTED_FORK_REPO == '' || github.event.pull_request.head.repo.full_name != vars.TRUSTED_FORK_REPO";
+const GUARD_CHECKS_ENVIRONMENT = `\${{ (${GUARD_CHECKS_OUTSIDER_EXPR}) && 'outsider-approval' || '' }}`;
 
 type Step = {
   name?: string;
   uses?: string;
+  with?: Record<string, unknown>;
   run?: string;
 };
 
@@ -213,7 +219,56 @@ function topLevel(expression: string): { balanced: boolean; or: boolean; and: st
   return { balanced: depth === 0 && !quote, or, and };
 }
 
-/** Triggers an outsider can abuse to gain elevated permissions or secrets. */
+/** Split an expression on top-level || outside quotes and parentheses. */
+function splitTopLevelOr(expression: string): string[] {
+  let depth = 0;
+  let quote = false;
+  let start = 0;
+  const parts: string[] = [];
+  for (let i = 0; i < expression.length; i++) {
+    const c = expression[i];
+    if (c === "'") {
+      quote = !quote;
+    } else if (!quote && c === "(") {
+      depth++;
+    } else if (!quote && c === ")") {
+      depth--;
+    } else if (!quote && depth === 0 && expression.startsWith("||", i)) {
+      parts.push(expression.slice(start, i).trim());
+      start = i + 2;
+      i++;
+    }
+  }
+  parts.push(expression.slice(start).trim());
+  return parts;
+}
+
+/** True when a top-level && term gates automatic runs to public repositories (and optionally workflow_dispatch). */
+function gatesPrivateRepo(term: string): boolean {
+  let inner = term.trim();
+  while (inner.startsWith("(") && inner.endsWith(")")) {
+    const unwrapped = inner.slice(1, -1).trim();
+    if (!topLevel(unwrapped).balanced) {
+      break;
+    }
+    inner = unwrapped;
+  }
+  if (/^!\s*github\.event\.repository\.private$/.test(inner)) {
+    return true;
+  }
+  const parts = topLevel(inner);
+  if (!parts.balanced || !parts.or) {
+    return false;
+  }
+  const orTerms = splitTopLevelOr(inner);
+  return (
+    orTerms.length === 2 &&
+    orTerms.some((t) => /^!\s*github\.event\.repository\.private$/.test(t)) &&
+    orTerms.some((t) => /^github\.event_name\s*==\s*'workflow_dispatch'$/.test(t))
+  );
+}
+
+/** Triggers allowed per workflow, with strict guards for guard-checks.yml's pull_request_target. */
 function triggerTrustProblems(name: string, workflow: Workflow): string[] {
   const problems: string[] = [];
   const on = triggers(workflow);
@@ -221,8 +276,35 @@ function triggerTrustProblems(name: string, workflow: Workflow): string[] {
     problems.push(`${name}: no trigger`);
   }
   for (const trigger of on) {
+    if (trigger === "pull_request_target" && name === GUARD_CHECKS_WORKFLOW) {
+      continue;
+    }
     if (!SAFE_TRIGGERS.has(trigger)) {
       problems.push(`${name}: trigger ${trigger} is refused`);
+    }
+  }
+  if (on.includes("pull_request_target") && name === GUARD_CHECKS_WORKFLOW) {
+    if (on.length !== 1) {
+      problems.push(`${name}: pull_request_target workflow must not mix other triggers`);
+    }
+    for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
+      const envName = typeof job.environment === "string" ? job.environment : job.environment?.name;
+      if (envName !== GUARD_CHECKS_ENVIRONMENT) {
+        problems.push(`${name}:${id}: pull_request_target job must use the outsider-approval environment expression`);
+      }
+      if (job.needs !== undefined || job.if !== undefined) {
+        problems.push(`${name}:${id}: pull_request_target guard job must have no needs or if`);
+      }
+      for (const step of job.steps ?? []) {
+        if (step.uses?.startsWith("actions/checkout@")) {
+          if (step.with?.ref !== undefined) {
+            problems.push(`${name}:${id}: pull_request_target checkout must not set ref`);
+          }
+          if (step.with?.["persist-credentials"] !== false) {
+            problems.push(`${name}:${id}: pull_request_target checkout must set persist-credentials: false`);
+          }
+        }
+      }
     }
   }
   return problems;
@@ -327,7 +409,7 @@ function privateRepoDormancyProblems(name: string, workflow: Workflow): string[]
       !parts.or &&
       parts.and.some((term) => {
         const match = /^needs\.([A-Za-z0-9_-]+)\.result\s*==\s*'success'$/.exec(term);
-        return Boolean(match && needSet.has(match[1]));
+        return Boolean(match && needSet.has(match[1])) || gatesPrivateRepo(term);
       });
     if (!requiresUpstreamSuccess) {
       problems.push(
@@ -379,7 +461,7 @@ describe("every public workflow job runs on a pinned GitHub-hosted ubuntu runner
       .toSorted();
     expect(names).toEqual([
       "gateway-build.yml",
-      "identity-scan.yml",
+      "guard-checks.yml",
       "pr-check-public.yml",
       "release-on-main.yml",
       "search-indexer-build.yml",
@@ -465,13 +547,20 @@ describe("the private repository's tag builds are armed only by their own variab
     return found.toSorted();
   }
 
-  it("reads exactly four variables, each in one place per image workflow and nowhere else", () => {
-    const expected = PRIVATE_TAG_IMAGE_WORKFLOWS.flatMap((file) => [
-      `${file}.jobs.release_on_main.if=${gateIf}`,
-      `${file}.jobs.release_on_main.steps[0].env.PRIVATE_TAG_IMAGE_NAMESPACE=\${{ vars.PRIVATE_REPO_TAG_IMAGE_NAMESPACE }}`,
-      `${file}.jobs.release_on_main.steps[0].env.PRIVATE_TAG_SKIP_ARM64=\${{ vars.PRIVATE_REPO_TAG_SKIP_ARM64 }}`,
-      `${file}.jobs.build-amd64.runs-on=${PRIVATE_TAG_AMD64_RUNS_ON}`,
-    ]).toSorted();
+  it("reads only the expected repository variables in their pinned places and nowhere else", () => {
+    const expected = [
+      ...PRIVATE_TAG_IMAGE_WORKFLOWS.flatMap((file) => [
+        `${file}.jobs.release_on_main.if=${gateIf}`,
+        `${file}.jobs.release_on_main.steps[0].env.PRIVATE_TAG_IMAGE_NAMESPACE=\${{ vars.PRIVATE_REPO_TAG_IMAGE_NAMESPACE }}`,
+        `${file}.jobs.release_on_main.steps[0].env.PRIVATE_TAG_SKIP_ARM64=\${{ vars.PRIVATE_REPO_TAG_SKIP_ARM64 }}`,
+        `${file}.jobs.build-amd64.runs-on=${PRIVATE_TAG_AMD64_RUNS_ON}`,
+      ]),
+      `${GUARD_CHECKS_WORKFLOW}.jobs.secret-scan.environment=${GUARD_CHECKS_ENVIRONMENT}`,
+      `${GUARD_CHECKS_WORKFLOW}.jobs.secret-scan.steps[1].env.OUTSIDER=\${{ ${GUARD_CHECKS_OUTSIDER_EXPR} }}`,
+      `${GUARD_CHECKS_WORKFLOW}.jobs.identity-scan.environment=${GUARD_CHECKS_ENVIRONMENT}`,
+      `${GUARD_CHECKS_WORKFLOW}.jobs.old-history.environment=${GUARD_CHECKS_ENVIRONMENT}`,
+      `${GUARD_CHECKS_WORKFLOW}.jobs.old-history.steps[0].env.OUTSIDER=\${{ ${GUARD_CHECKS_OUTSIDER_EXPR} }}`,
+    ].toSorted();
     expect(variableReads(workflowFiles())).toEqual(expected);
 
     // The raw text agrees: no other spelling (vars[...], a comment-free second read) slips past the parse.
@@ -482,15 +571,17 @@ describe("the private repository's tag builds are armed only by their own variab
     expect(raw).not.toMatch(/\bvars\s*\[/);
     expect(raw.match(/\bvars\.[A-Za-z0-9_]+/g)?.toSorted()).toEqual(
       [
-        // Twice in the runs-on expression: the guard and the label.
-        "vars.PRIVATE_REPO_TAG_AMD64_RUNNER",
-        "vars.PRIVATE_REPO_TAG_AMD64_RUNNER",
-        "vars.PRIVATE_REPO_TAG_IMAGE_BUILDS",
-        "vars.PRIVATE_REPO_TAG_IMAGE_NAMESPACE",
-        "vars.PRIVATE_REPO_TAG_SKIP_ARM64",
-      ]
-        .flatMap((name) => PRIVATE_TAG_IMAGE_WORKFLOWS.map(() => name))
-        .toSorted(),
+        ...[
+          // Twice in the runs-on expression: the guard and the label.
+          "vars.PRIVATE_REPO_TAG_AMD64_RUNNER",
+          "vars.PRIVATE_REPO_TAG_AMD64_RUNNER",
+          "vars.PRIVATE_REPO_TAG_IMAGE_BUILDS",
+          "vars.PRIVATE_REPO_TAG_IMAGE_NAMESPACE",
+          "vars.PRIVATE_REPO_TAG_SKIP_ARM64",
+        ].flatMap((name) => PRIVATE_TAG_IMAGE_WORKFLOWS.map(() => name)),
+        // Twice in each of the five guard-checks expressions (unset/empty check and comparison).
+        ...Array.from({ length: 10 }, () => "vars.TRUSTED_FORK_REPO"),
+      ].toSorted(),
     );
   });
 
@@ -672,6 +763,38 @@ describe("only safe triggers are allowed", () => {
         `x.yml: trigger ${trigger} is refused`,
       ]);
     }
+    expect(
+      triggerTrustProblems("guard-checks.yml", {
+        on: { pull_request_target: { branches: ["main"] } },
+        jobs: {
+          bad_env: {
+            "runs-on": "ubuntu-24.04",
+            steps: [
+              {
+                uses: "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+                with: { ref: "${{ github.event.pull_request.head.sha }}", "persist-credentials": true },
+              },
+            ],
+          },
+          bad_if: {
+            "runs-on": "ubuntu-24.04",
+            environment: GUARD_CHECKS_ENVIRONMENT,
+            if: "true",
+          },
+          bad_unset_env: {
+            "runs-on": "ubuntu-24.04",
+            environment:
+              "${{ github.event.pull_request.head.repo.full_name != vars.TRUSTED_FORK_REPO && 'outsider-approval' || '' }}",
+          },
+        },
+      }),
+    ).toEqual([
+      "guard-checks.yml:bad_env: pull_request_target job must use the outsider-approval environment expression",
+      "guard-checks.yml:bad_env: pull_request_target checkout must not set ref",
+      "guard-checks.yml:bad_env: pull_request_target checkout must set persist-credentials: false",
+      "guard-checks.yml:bad_if: pull_request_target guard job must have no needs or if",
+      "guard-checks.yml:bad_unset_env: pull_request_target job must use the outsider-approval environment expression",
+    ]);
   });
 });
 
@@ -807,6 +930,14 @@ jobs:
     needs: [gate, other]
     if: \${{ !cancelled() && needs.gate.result == 'success' && (needs.other.result == 'skipped' || needs.other.result == 'success') }}
     runs-on: ubuntu-24.04
+  ok_public_guard:
+    needs: [gate]
+    if: \${{ !cancelled() && (!github.event.repository.private || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-24.04
+  bad_public_or_true:
+    needs: [gate]
+    if: \${{ !cancelled() && (!github.event.repository.private || true) }}
+    runs-on: ubuntu-24.04
   bad_always:
     needs: [gate]
     if: always()
@@ -826,6 +957,7 @@ jobs:
 `),
       ),
     ).toEqual([
+      "bypass.yml:bad_public_or_true: status function in automatic-trigger workflow must require an upstream job result == 'success'",
       "bypass.yml:bad_always: status function in automatic-trigger workflow must require an upstream job result == 'success'",
       "bypass.yml:bad_not_cancelled: status function in automatic-trigger workflow must require an upstream job result == 'success'",
       "bypass.yml:bad_or_beside: status function in automatic-trigger workflow must require an upstream job result == 'success'",

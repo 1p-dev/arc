@@ -7,14 +7,14 @@
 // codebase never triggers it, so there is no baseline file to maintain.
 //
 // --range does the same for the lines ADDED by each commit in a range: how to
-// audit a span of history by hand, and what public CI runs on every pull request
-// and push to main (.github/workflows/pr-check-public.yml, with --hide-values).
+// audit a span of history by hand, and what CI runs on every pull request
+// (.github/workflows/guard-checks.yml, with --hide-values).
 // Each commit is read on its own, so a secret added in one commit and removed in
 // the next is still found: it is in the history either way. A merge commit is
 // read as its remerge diff, so only the lines its conflict resolution (or any
 // change beyond the automatic merge) adds are scanned; a clean merge adds none.
-// Lines a rename only moved are not scanned, and the range ignores
-// .gitattributes, so a `-diff` or `binary` attribute cannot hide a text file.
+// Renames are disabled (--no-renames), and diffs read empty-tree attributes with
+// textconv disabled.
 //
 // Whitelisting (four layers, see .secret-scan.json):
 //   1. allowFiles      glob paths that are never scanned
@@ -34,7 +34,7 @@
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 
 const argv = process.argv.slice(2);
@@ -45,7 +45,8 @@ if (args.has("--help") || args.has("-h")) {
       "  --all             audit every tracked file instead of staged changes\n" +
       "  --range <a>..<b>  scan the lines each commit in a git range adds (CI)\n" +
       "  --config <path>   read the allowlist from <path> instead of .secret-scan.json\n" +
-      "  --hide-values     report file, rule and fingerprint only, no masked fragment\n" +
+      "  --hide-values        report file, rule and fingerprint only, no masked fragment\n" +
+      "  --no-inline-pragmas  ignore inline secret-scan-ok and pii-ok pragmas\n" +
       "  bypass: SECRET_SCAN_DISABLE=1 git commit ...  (or git commit --no-verify)",
   );
   process.exit(0);
@@ -61,7 +62,7 @@ if (range !== null && (!range || range.startsWith("-"))) {
 }
 
 function git(a) {
-  return execFileSync("git", a, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  return execFileSync("git", ["-c", "core.quotePath=false", ...a], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
 }
 
 // `--config <path>` or `--config=<path>`: CI reads the allowlist from the pull
@@ -78,6 +79,7 @@ if (configArg !== null && (!configArg || configArg.startsWith("-"))) {
 // Public CI logs are readable by anyone: there even a masked fragment of a found
 // value is withheld, and the finding is named by file, rule and fingerprint.
 const hideValues = args.has("--hide-values");
+const noInlinePragmas = args.has("--no-inline-pragmas");
 
 const ROOT = git(["rev-parse", "--show-toplevel"]).trim();
 
@@ -104,9 +106,12 @@ if (configArg !== null && !existsSync(CONFIG_PATH)) {
 }
 if (existsSync(CONFIG_PATH)) {
   try {
-    config = { ...DEFAULTS, ...JSON.parse(readFileSync(CONFIG_PATH, "utf8")) };
+    const parsed = JSON.parse(readFileSync(CONFIG_PATH, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("expected a JSON object");
+    config = { ...DEFAULTS, ...parsed };
   } catch (err) {
-    console.error(`secret-scan: could not parse ${path.basename(CONFIG_PATH)} (${err.message}); using defaults`);
+    console.error(`secret-scan: could not parse ${path.basename(CONFIG_PATH)} (${err.message})`);
+    process.exit(2);
   }
 }
 
@@ -330,7 +335,7 @@ function lineWindows(text) {
   return windows;
 }
 
-function scanLine(rel, lineNo, text) {
+function scanLine(rel, lineNo, text, opts = {}) {
   if (!text) return [];
   const wholeLine = [{ offset: 0, slice: text }];
   const windows = lineWindows(text);
@@ -340,6 +345,7 @@ function scanLine(rel, lineNo, text) {
 
   const ctx = { rel, text };
   for (const rule of RULES) {
+    if (opts.skipGenericSecret && rule.id === "generic-secret") continue;
     // Anchored high-signal rules (keys, tokens, JWTs, private keys, credentialed URLs)
     // run linearly across the whole line so long tokens (e.g. 900-char JWTs) crossing a
     // window edge are never missed. Only unanchored rules (`generic-secret`) are windowed.
@@ -373,7 +379,7 @@ function scanLine(rel, lineNo, text) {
       }
     }
   }
-  if (config.scanEmails) {
+  if (opts.scanEmails ?? config.scanEmails) {
     const reEmail = /\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b/g;
     const emailByStart = windowed ? new Map() : null;
     for (const win of windows) {
@@ -411,8 +417,8 @@ function scanLine(rel, lineNo, text) {
     }
   }
   // line-level + finding-level whitelisting
-  const secretPragma = /secret-scan-ok/i.test(text);
-  const piiPragma = /pii-ok/i.test(text);
+  const secretPragma = !noInlinePragmas && /secret-scan-ok/i.test(text);
+  const piiPragma = !noInlinePragmas && /pii-ok/i.test(text);
   return out.filter((f) => {
     if (secretPragma) return false;
     if (piiPragma && f.isEmail) return false;
@@ -427,8 +433,17 @@ function scanLine(rel, lineNo, text) {
 // ---------------------------------------------------------------------------
 // sources: staged diff (default) or every tracked file (--all)
 // ---------------------------------------------------------------------------
+function unquoteGitPath(raw) {
+  const s = raw.replace(/\t$/, "");
+  if (!s.startsWith('"') || !s.endsWith('"')) return s;
+  const esc = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, "\\": 92 };
+  return Buffer.concat([...s.slice(1, -1).matchAll(/\\([0-7]{3}|.)|([^\\]+)/g)].map((m) =>
+    m[2] ? Buffer.from(m[2], "utf8") : Buffer.from([m[1].length === 3 ? parseInt(m[1], 8) : (esc[m[1]] ?? m[1].charCodeAt(0))]),
+  )).toString("utf8");
+}
+
 function scanStaged() {
-  return scanDiff(git(["diff", "--cached", "-U0", "--no-color", "--diff-filter=ACMR"]));
+  return scanDiff(git([`--attr-source=${EMPTY_TREE}`, "diff", "--cached", "--no-renames", "--text", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--diff-filter=ACMR"]));
 }
 
 /**
@@ -439,30 +454,38 @@ function scanStaged() {
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 function scanRange(spec) {
-  let log;
+  const sep = `__${randomBytes(16).toString("hex")}__`;
+  let log, msgLog;
   try {
+    if (git(["rev-list", "--min-parents=3", spec]).trim()) {
+      console.error(`secret-scan: commit with more than two parents in ${spec}`);
+      process.exit(1);
+    }
     log = git([
       // The empty tree as the attribute source: the range's own .gitattributes
       // cannot mark a text file `-diff` or `binary` and so hide its lines.
       `--attr-source=${EMPTY_TREE}`,
       "log",
       "-p",
+      "--no-renames",
       "--diff-merges=remerge",
+      "--text",
       "-U0",
       "--no-color",
       "--no-ext-diff",
       "--no-textconv",
       "--diff-filter=ACMR",
-      "--format=%x00%H",
+      `--format=${sep}%H`,
       spec,
       "--",
     ]);
+    msgLog = git(["log", "--format=%x00%H%x1f%B", spec]);
   } catch (err) {
     console.error(`secret-scan: git cannot read the range ${spec}: ${err.message.split("\n")[0]}`);
     process.exit(2);
   }
   const findings = [];
-  const commits = log.split("\0").filter(Boolean);
+  const commits = log.split(sep).filter(Boolean);
   for (const chunk of commits) {
     const newline = chunk.indexOf("\n");
     const sha = (newline === -1 ? chunk : chunk.slice(0, newline)).trim();
@@ -471,6 +494,16 @@ function scanRange(spec) {
     }
   }
   // `--diff-filter` also drops a commit that only deletes files: nothing it adds can hold a secret.
+  for (const rec of msgLog.split("\0").filter(Boolean)) {
+    const sep = rec.indexOf("\x1f");
+    if (sep === -1) continue;
+    const sha = rec.slice(0, sep).trim();
+    rec.slice(sep + 1).split("\n").forEach((line, i) => {
+      for (const finding of scanLine("<commit-message>", i + 1, line, { scanEmails: false, skipGenericSecret: true })) {
+        findings.push({ ...finding, commit: sha.slice(0, 12) });
+      }
+    });
+  }
   console.log(`secret-scan: ${commits.length} commit(s) with added or changed files in ${spec}`);
   return findings;
 }
@@ -500,8 +533,12 @@ function scanDiff(diff) {
       }
       continue;
     }
+    if (raw.startsWith("diff --git ")) {
+      rel = null;
+      continue;
+    }
     if (raw.startsWith("+++ ")) {
-      const p = raw.slice(4);
+      const p = unquoteGitPath(raw.slice(4));
       rel = p === "/dev/null" ? null : p.replace(/^b\//, "");
       continue;
     }

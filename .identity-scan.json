@@ -306,6 +306,7 @@
       "label": "reference to removed repository engram/ directory",
       "pattern": "\\bengram/(?:concepts|events|inbox|memory\\.md|README\\.md|index\\.md)\\b",
       "flags": "g",
+      "excludePaths": ["engram/**"],
       "matchCommitMessages": false,
       "mask": false
     },
