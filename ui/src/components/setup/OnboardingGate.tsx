@@ -28,6 +28,10 @@ export function isPreAccountRestorePath(pathname: string): boolean {
   return normalized === PRE_ACCOUNT_RESTORE_PATH;
 }
 
+export function isRouterPanelPath(pathname: string): boolean {
+  return /^\/admin\/routers\/[^/]+$/.test(pathname.replace(/\/+$/, "") || "/");
+}
+
 function preAccountRestoreTarget(importId: string | null | undefined): string {
   return importId
     ? `${PRE_ACCOUNT_RESTORE_PATH}?import=${encodeURIComponent(importId)}`
@@ -91,7 +95,10 @@ function OnboardingGateWithRouter({ children }: { children: ReactNode }) {
   const canRestore = readiness.hasModels === false && readiness.canRestoreBeforeAccount === true;
   const pendingImportId = canRestore ? (readiness.pendingRestoreImportId ?? null) : null;
   const shouldRedirectToPendingRestore =
-    Boolean(pendingImportId) && !preferProviderSetup && !isPreAccountRestorePath(location.pathname);
+    Boolean(pendingImportId) &&
+    !preferProviderSetup &&
+    !isPreAccountRestorePath(location.pathname) &&
+    !isRouterPanelPath(location.pathname);
 
   // When a full restore without an AI account restarted with an unreleased hold
   // (or is still awaiting restart) and the owner lands on `/` (or reloads another
@@ -190,6 +197,7 @@ function OnboardingGateInner({
 }) {
   const readiness = useReadiness();
   const { loading, hasModels } = readiness;
+  const [addDialogOpen, setAddDialogOpen] = useState(false);
 
   // Still probing -- ConnectionManager shows the "Checking runtime" card.
   if (loading || hasModels === null) {
@@ -200,7 +208,10 @@ function OnboardingGateInner({
   // standalone Restore page (no menus, ribbon, tabs, or help panel that would
   // lead nowhere before an account exists), or show provider setup with a quiet
   // path to Restore. Non-owners get provider setup only, with nothing new.
-  if (hasModels === false) {
+  if (hasModels === false || addDialogOpen) {
+    if (isRouterPanelPath(pathname)) {
+      return <>{children}</>;
+    }
     const canRestore = readiness.canRestoreBeforeAccount === true;
     const pendingImportId = canRestore ? (readiness.pendingRestoreImportId ?? null) : null;
     const showPreAccountRestore =
@@ -221,7 +232,12 @@ function OnboardingGateInner({
     return (
       <GateScreen contentClassName={canRestore ? "max-w-4xl space-y-6" : "max-w-4xl"}>
         <Suspense fallback={null}>
-          <ProvidersSection embedded onProviderAdded={readiness.recheck} />
+          <ProvidersSection
+            embedded
+            firstRun
+            onProviderAdded={readiness.recheck}
+            onAddDialogOpenChange={setAddDialogOpen}
+          />
           {canRestore ? (
             <div
               data-first-screen-restore

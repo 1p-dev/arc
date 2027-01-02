@@ -157,14 +157,14 @@ describe("exec approval messages never carry the raw command (#682)", () => {
     expect(followup).toContain('"ref":"vault:{item-a}"');
   });
 
-  it("masks a token that appears in the echoed command output", () => {
+  it("gives the output as its sender prepared it", () => {
+    // What a reader may see of it is decided where the follow-up is sent (`bash-tools.exec-host-shared.ts`).
+    const output = maskSecretShapes(`{"created":"${LINE_KEY}"}`);
     const followup = buildExecApprovalFollowupPrompt({
       command: COMMAND,
-      result: { status: "completed", exitCode: 0, output: `{"created":"${LINE_KEY}"}` },
+      result: { status: "completed", exitCode: 0, output },
     });
-    expectNoSecret(followup, "followup with token in output");
-    expect(followup).toContain("Command output:");
-    expect(followup).toContain(maskSecretShapes(`{"created":"${LINE_KEY}"}`));
+    expect(followup).toContain(`Command output:\n${output}`);
   });
 
   it("keeps the secret out of the pending approval tool result the model reads", () => {

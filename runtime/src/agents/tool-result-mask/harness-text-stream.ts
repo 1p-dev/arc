@@ -1,3 +1,4 @@
+import { storedValueSafeCut } from "../../vault/exact-scrub.js";
 import { scrubHarnessText } from "./harness-text.js";
 
 /**
@@ -13,32 +14,7 @@ const PEM_END = "-----END ";
 
 /** Where in `text` the part that may still be completing a stored value starts; `text.length` when none. */
 export function harnessTextSafeCut(text: string, values: readonly string[]): number {
-  let cut = text.length;
-  // The earliest place the text's end is the start of a stored value that is longer than what is there.
-  for (const value of values) {
-    const first = value[0];
-    if (!first) {
-      continue;
-    }
-    for (let at = text.indexOf(first, Math.max(0, text.length - value.length + 1)); at !== -1 && at < cut; ) {
-      if (value.startsWith(text.slice(at))) {
-        cut = at;
-        break;
-      }
-      at = text.indexOf(first, at + 1);
-    }
-  }
-  // A whole value that runs across the cut is held whole.
-  for (let moved = true; moved; ) {
-    moved = false;
-    for (const value of values) {
-      const start = value ? text.lastIndexOf(value, cut - 1) : -1;
-      if (start !== -1 && start < cut && start + value.length > cut) {
-        cut = start;
-        moved = true;
-      }
-    }
-  }
+  let cut = storedValueSafeCut(text, values);
   // A PEM block still open.
   const begin = text.lastIndexOf(PEM_BEGIN, cut);
   if (begin !== -1 && text.indexOf(PEM_END, begin) === -1) {

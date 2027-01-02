@@ -46,11 +46,8 @@ describe("the message after an account was connected from a chat", () => {
   });
 
   it.each([
-    ["trial-ended", "Own AI account connected in the Add account window. The free trial has ended."],
-    [
-      "trial-goes-on",
-      "Own AI account connected in the Add account window. Arc doesn't use it for chat by itself, so the free trial goes on.",
-    ],
+    ["trial-ended", "Own AI account connected. The free trial has ended."],
+    ["trial-goes-on", "Own AI account connected. Arc doesn't use it for chat by itself, so the free trial goes on."],
   ] as const)("starts one turn that says only what happened: %s", async (outcome, text) => {
     connected(outcome);
     await startOwnAccountTurn(ONBOARDING_SESSION_KEY, { deliver, plans });

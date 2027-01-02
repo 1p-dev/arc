@@ -747,6 +747,24 @@ if [[ "$CHECK_DOCKER" == "1" ]]; then
         fi
       fi
 
+      # Warn when an existing voice-bot container is stopped or not on ARC_VERSION.
+      vb_custom_img="${PLAYER_ONE_VOICE_BOT_IMAGE:-$(read_env_value "$SCRIPT_DIR/.env" "PLAYER_ONE_VOICE_BOT_IMAGE" 2>/dev/null || true)}"
+      vb_cid=""
+      [[ -n "$vb_custom_img" ]] || vb_cid="$(run_compose -f "$SCRIPT_DIR/docker-compose.yml" --profile voice-bot ps -a -q voice-bot 2>/dev/null | head -n 1 || true)"
+      if [[ -n "$vb_cid" ]]; then
+        vb_info="$(run_docker inspect -f '{{.State.Status}} {{.Config.Image}}' "$vb_cid" 2>/dev/null || true)"
+        read -r vb_status vb_image <<< "$vb_info"
+        vb_img="${vb_image%%@*}"
+        arc_ver="$(read_env_value "$SCRIPT_DIR/.env" "ARC_VERSION" 2>/dev/null || true)"
+        arc_ver="${arc_ver#v}"
+        vb_fix="Run 'docker compose --profile voice-bot pull voice-bot' then 'docker compose --profile voice-bot up -d voice-bot'."
+        if [[ -n "$vb_status" && "$vb_status" != "running" ]]; then
+          warn "Voice bot container is ${vb_status}. ${vb_fix}"
+        elif [[ -n "$vb_status" && -n "$arc_ver" && "$vb_img" != *:"$arc_ver" && "$vb_img" != *:v"$arc_ver" ]]; then
+          warn "Voice bot runs ${vb_image:-unknown} instead of ARC_VERSION (${arc_ver}). ${vb_fix}"
+        fi
+      fi
+
       # Fold is part of Arc. Without an embedding provider, or when Docker is too old
       # to limit Fold to workspaces, it is held on purpose (see docker-compose.yml),
       # so say that plainly rather than wait for /health.

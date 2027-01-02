@@ -62,6 +62,7 @@ import { AMAZON_BEDROCK_PROVIDER_ID, isBedrockConverseApi } from "../amazon-bedr
 import { bedrockHostCredentialsEnabled } from "../aws-credentials.js";
 import { HOST_CLOUD_PROVIDERS, resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { hasEmptyDiscoveredModelList } from "../providers/discovery-cache.js";
 import { getKnownProvider, isUserAddressProvider } from "../providers/known-providers.js";
 import { wouldTurnOnEndPlayerOneFreeTrial } from "../providers/player-one-plans-own-chat.js";
 import { SWITCH_ONLY_META_KEY } from "../providers/store.js";
@@ -1929,6 +1930,7 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
   // with an address shows it (host and path) in its window. Virtual accounts behind an adapter are ordinary accounts
   // and never carry the router's own address, management-key state, or router panel controls.
   const addressFacts = readRouterAddressFacts(storeRows);
+  const uncountedRouterSources = new Set<string>();
   const connectionsOf = (provider: string): ConnectionFacts[] => {
     const wanted = normalizeProviderIdForAuth(provider);
     const entries = Object.entries(configProviders).filter(
@@ -1994,6 +1996,10 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
     }
     if (facts?.routerKeyLinked) {
       row.routerKeyLinked = true;
+      const storeRow = storeRows.find((r) => r.id.trim().toLowerCase() === row.provider.trim().toLowerCase());
+      if (row.source === "profile" && storeRow?.baseUrl && hasEmptyDiscoveredModelList(storeRow.id, storeRow.baseUrl)) {
+        uncountedRouterSources.add(`profile:${row.id}`);
+      }
     }
     if (facts?.routerType) {
       row.routerType = facts.routerType;
@@ -2018,7 +2024,9 @@ export function checkOnboardStatus(stateDir: string, options?: CheckOnboardStatu
     Object.assign(row, resolveRowExtensionMetadata(row, manifestSnapshot));
   }
 
-  return { hasCredentials: sources.length > 0, sources, providers, accountOrder, lastGood };
+  const countedSources = sources.filter((source) => !uncountedRouterSources.has(source));
+  const hasCredentials = countedSources.length > 0; // secret-scan-ok: boolean readiness flag
+  return { hasCredentials, sources: countedSources, providers, accountOrder, lastGood };
 }
 
 /** One account's use switches on its Accounts row (`uses`); a switch the account does not carry is absent. */

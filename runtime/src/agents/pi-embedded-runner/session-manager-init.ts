@@ -1,5 +1,7 @@
+import { closeSync, openSync } from "node:fs";
 import fs from "node:fs/promises";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { hasErrnoCode } from "../../infra/errors.js";
 import { diagnosticLogger as diag } from "../../logging/diagnostic.js";
 import { isTailLoadedSessionManager } from "../../sessions/session-manager-tail.js";
 import { markSessionTranscriptSeqFullRewrite } from "../../sessions/transcript-seq.js";
@@ -132,7 +134,8 @@ export async function prepareSessionManagerForRun(params: {
       header.playerOneSessionVersion = params.playerOneSessionVersion;
     }
     sm.sessionId = params.sessionId;
-    if (!params.hadSessionFile) {
+    // `flushed` is false only for a manager that read no file: one that was there a moment ago is not header-only.
+    if (!params.hadSessionFile || !sm.flushed) {
       // New session: put the corrected header on disk now (see
       // flushNewSessionHeader) so the first turn is readable and sequenced
       // from its first append instead of from its first assistant reply.
@@ -161,6 +164,25 @@ export async function prepareSessionManagerForRun(params: {
 }
 
 /**
+ * Pi's full-file writer empties a file that exists. A manager that read none may only make a new one: a file that is
+ * there after all could not be seen when the chat was opened, and holds its messages.
+ */
+function createMessageFile(sessionFile: string): void {
+  try {
+    closeSync(openSync(sessionFile, "wx"));
+  } catch (cause) {
+    throw hasErrnoCode(cause, "EEXIST")
+      ? new Error(
+          "Arc couldn't read this chat's messages just now, so it didn't answer. Please send your message again.",
+          {
+            cause,
+          },
+        )
+      : cause;
+  }
+}
+
+/**
  * Persist an explicitly injected user-only branch without fabricating an
  * assistant message. Pi normally defers every entry until the first assistant
  * arrives. Runtime recovery and typed system entries are already complete
@@ -176,10 +198,13 @@ export function flushSessionManagerWithoutAssistant(sessionManager: SessionManag
     return false;
   }
 
-  const writable = sessionManager as unknown as { flushed: boolean };
+  const writable = sessionManager as unknown as { flushed: boolean; persist?: boolean; sessionFile?: string };
   const rewriteFile = Reflect.get(writable, "_rewriteFile");
   if (typeof rewriteFile !== "function") {
     throw new Error("SessionManager full-file writer is unavailable");
+  }
+  if (!writable.flushed && writable.persist && writable.sessionFile) {
+    createMessageFile(writable.sessionFile);
   }
   Reflect.apply(rewriteFile, writable, []);
   writable.flushed = true;

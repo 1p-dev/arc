@@ -181,7 +181,7 @@ describe("own account connected: Player One AI removed", () => {
     it("hears that the trial goes on beside an account Arc doesn't use for chat by itself", async () => {
       await withPlans();
       await expectOwnAccount(CHAT, deps);
-      await noteTrialGoesOn(deps);
+      await noteTrialGoesOn("fal:default", deps);
       expect(await told()).toEqual(["trial-goes-on"]);
     });
 
@@ -189,7 +189,7 @@ describe("own account connected: Player One AI removed", () => {
       await withPlans();
       await expectOwnAccount(CHAT, deps);
       await connect("anthropic:default", keyAccount("anthropic"));
-      await noteTrialGoesOn(deps);
+      await noteTrialGoesOn("anthropic:default", deps);
       expect(await told()).toEqual(["trial-ended"]);
     });
 
@@ -200,7 +200,7 @@ describe("own account connected: Player One AI removed", () => {
         remove: async () => await removePlayerOnePlansForOwnAccount("openai:default", deps),
         append: async () => ({ ok: true }),
         resolveSessionKey: () => "agent:main:main",
-        noteTrialGoesOn: () => noteTrialGoesOn(deps),
+        noteTrialGoesOn: (profileId: string) => noteTrialGoesOn(profileId, deps),
       };
       // Connected, but not routable for chat by itself: nothing is stored that serves chat.
       afterChatUseMayHaveStarted({ profileId: "openai:default", wasRoutableForChat: false }, hook);

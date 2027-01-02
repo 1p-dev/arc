@@ -997,6 +997,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
       }
       const restoreFields = resolvePreAccountRestoreFields({
         hasCredentials: result.hasCredentials, // secret-scan-ok: boolean readiness flag
+        providers: result.providers,
         role: typeof client?.connect?.role === "string" ? client.connect.role : "",
         scopes: Array.isArray(client?.connect?.scopes) ? client.connect.scopes : [],
         deviceId: client?.connect?.device?.id,

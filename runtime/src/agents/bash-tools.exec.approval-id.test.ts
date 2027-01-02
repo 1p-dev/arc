@@ -11,6 +11,17 @@ vi.mock("../infra/resource-exec-budget.js", async (importOriginal) =>
   (await import("../../test/helpers/exec-admission.js")).admitEveryExec(importOriginal),
 );
 
+// No Vault is open in this test. It counts as one that holds nothing and answers once it is asked, as after a restart.
+const vault = vi.hoisted(() => ({ asked: false }));
+vi.mock("./tool-result-mask/secrets.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./tool-result-mask/secrets.js")>()),
+  maskableSecrets: async () => {
+    vault.asked = true;
+    return [];
+  },
+  vaultAnswered: () => vault.asked,
+}));
+
 vi.mock("./tools/gateway.js", () => ({
   callGatewayTool: vi.fn(),
   readGatewayCallOptions: vi.fn(() => ({})),
@@ -767,6 +778,61 @@ describe("exec approvals", () => {
     const shownLines = lines.slice(0, Number(offset));
     expect(text).toContain(`Command output:\n${shownLines.join("\n")}\n`);
     expect(text).not.toContain(`\n${lines[Number(offset) + 1]}\n`);
+  });
+
+  describe("a sign-in link in an approved command's output", () => {
+    const value = ["Zq7Wx9Pk", "2Lm4Nb6V", "c8Xa1Sd3"].join("");
+    const link = `https://accounts.example.test/auth?client_id=app-1&token=${value}`;
+
+    /** The follow-up's output, in the exec call of a turn from `origin` whose result is checked for stored values. */
+    async function approvedOutput(host: "gateway" | "node", origin: "operator" | "contact" | undefined) {
+      vault.asked = false;
+      mockAcceptedApprovalFlow({
+        onNodeInvoke: (params) => {
+          const invoke = params as { command?: string };
+          return invoke.command === "system.run.prepare"
+            ? buildPreparedSystemRunPayload(params)
+            : { payload: { success: true, stdout: `Open ${link}\n`, stderr: "", exitCode: 0 } };
+        },
+      });
+      const { holdRunTurnOrigin } = await import("./turn-origin.js");
+      const { withResultCheck } = await import("./tool-result-mask/as-written.js");
+      const runId = `run-link-${host}-${origin ?? "unknown"}`;
+      if (origin) {
+        holdRunTurnOrigin(runId, { origin, passedOn: false }, "agent:main:main");
+      }
+      const tool = createExecTool({
+        operatorDeviceTurn: { sessionKey: "agent:main:main", runId },
+        runId,
+        attended: true,
+        host,
+        ask: "always",
+        approvalRunningNoticeMs: 0,
+        sessionKey: "agent:main:main",
+        elevated: { enabled: true, allowed: true, defaultLevel: "ask" },
+      });
+      const command = `printf 'Open %s\\n' '${link}'`;
+      const result = await withResultCheck(true, () => tool.execute("call-link", { command, workdir: process.cwd() }));
+      expect(result.details.status).toBe("approval-pending");
+      await expect.poll(() => sessionInputMocks.deliver.mock.calls.length, { timeout: 5_000, interval: 20 }).toBe(1);
+      const delivered = sessionInputMocks.deliver.mock.calls[0]?.[0] as { input?: { text?: string } } | undefined;
+      // The command line above it stays as the card shows it; only the output is looked at.
+      const output = delivered?.input?.text?.split("Command output:\n")[1] ?? "";
+      expect(output).toContain("Open https://accounts.example.test/auth?client_id=app-1");
+      return output;
+    }
+
+    it.each(["gateway", "node"] as const)("is whole on the %s for the operator's own turn", async (host) => {
+      expect(await approvedOutput(host, "operator")).toContain(link);
+    });
+
+    // A turn that isn't inside is refused on a paired computer before it gets here.
+    it.each(["contact", undefined] as const)(
+      "has its token hidden on the gateway for a turn from %s",
+      async (origin) => {
+        expect(await approvedOutput("gateway", origin)).not.toContain(value);
+      },
+    );
   });
 
   /**

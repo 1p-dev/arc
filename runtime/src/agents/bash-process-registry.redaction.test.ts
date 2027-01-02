@@ -60,6 +60,15 @@ describe("exec output redaction in the process registry", () => {
     expect(s.tail).not.toContain(SECRET);
   });
 
+  it("masks a split value at the end of a long run of characters, in output kept as it was written", () => {
+    const s = session();
+    s.asWritten = true;
+    const long = "x".repeat(400);
+    appendOutput(s, "stdout", `${long}${SECRET.slice(0, 10)}`);
+    appendOutput(s, "stdout", `${SECRET.slice(10)}\n`);
+    expect(s.aggregated).toBe(`${long}[REDACTED:LLM_PROVIDER_PLAYER_ONE_API_KEY]\n`);
+  });
+
   it("masks stderr too", () => {
     const s = session();
     appendOutput(s, "stderr", `error: bad key ${SECRET}`);

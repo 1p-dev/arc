@@ -42,7 +42,7 @@ import { buildChatRequestFailureMessage, persistChatRequestFailureInSessionLane 
 import { isChatStartRefused } from "./chat-start-refusal.js";
 import { formatControlPlaneActor, resolveControlPlaneActor } from "./control-plane-audit.js";
 import { consumeControlPlaneWriteBudget, CONTROL_PLANE_WRITE_RATE_LIMIT } from "./control-plane-rate-limit.js";
-import { damagedRowErrorRefusal } from "./damaged-chat-refusal.js";
+import { CHAT_NOT_READ_REASON, damagedRowErrorRefusal } from "./damaged-chat-refusal.js";
 import { getInlineUserTurnRejection } from "./inline-user-turn-limit.js";
 import { authorizeLocalRuntimeGatewayCapabilityMethod } from "./local-runtime-capability.js";
 import { projectScopeOf } from "./method-project-scope.js";
@@ -581,7 +581,8 @@ export async function handleGatewayRequest(
       return undefined;
     }
     // Nor one refused because the chat's stored settings are damaged: a record of it would need a row of its own there.
-    if (refusalDetails?.reason === CHAT_SETTINGS_DAMAGED_REASON) {
+    // Nor one whose chat could not be read: it goes back to the composer, to be sent again.
+    if (refusalDetails?.reason === CHAT_SETTINGS_DAMAGED_REASON || refusalDetails?.reason === CHAT_NOT_READ_REASON) {
       return undefined;
     }
     // Nor a press its card refused: the card says why, and a row of it would read to the agent as the answer.

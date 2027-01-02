@@ -7,7 +7,7 @@
  * thread's content before any reply, then in Thread's `leading` slot), so it can sit in the full-width page and panel
  * today, or a right-hand pane later.
  */
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, Clock, Info, Minus, MoreHorizontal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -21,6 +21,7 @@ import { CHOICE_LABEL_CHARS } from "@/lib/question-choices";
 import type { EntryCard } from "@/lib/inbox/inbox-entry-thread";
 import type { HistoryOutcomeKind } from "@/lib/inbox/inbox-model";
 import { cn } from "@/lib/utils";
+import { keepInPlace } from "@/lib/keep-in-place";
 import { ENTRY_BODY_PICTURES } from "./inbox-pictures";
 import { InboxSenderMark, type InboxAvatar } from "./InboxParts";
 
@@ -246,6 +247,13 @@ export function InboxEntryCard({
   align = "center",
 }: InboxEntryCardProps) {
   const [showEarlier, setShowEarlier] = useState(false);
+  const earlierRowRef = useRef<HTMLParagraphElement>(null);
+  const earlierTopBefore = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const before = earlierTopBefore.current;
+    earlierTopBefore.current = null;
+    if (before !== null && earlierRowRef.current) keepInPlace(earlierRowRef.current, before);
+  }, [showEarlier]);
   const busy = decide?.busy === true;
   return (
     <PictureFrameContext.Provider value={ENTRY_BODY_PICTURES}>
@@ -315,7 +323,7 @@ export function InboxEntryCard({
         </div>
       ))}
 
-      <p className="mt-3 text-xs text-muted-foreground">
+      <p ref={earlierRowRef} className="mt-3 text-xs text-muted-foreground">
         {times.asked}
         {card.updated ? (
           <>
@@ -328,7 +336,10 @@ export function InboxEntryCard({
               type="button"
               aria-expanded={showEarlier}
               className="underline decoration-[hsl(var(--divider))] underline-offset-2 hover:text-foreground"
-              onClick={() => setShowEarlier((open) => !open)}
+              onClick={() => {
+                earlierTopBefore.current = earlierRowRef.current?.getBoundingClientRect().top ?? null;
+                setShowEarlier((open) => !open);
+              }}
             >
               {showEarlier ? "Hide the earlier version" : "See the earlier version"}
             </button>

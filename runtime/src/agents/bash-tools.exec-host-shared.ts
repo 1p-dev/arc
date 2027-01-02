@@ -13,6 +13,8 @@ import {
   resolveExecApprovalInitiatingSurfaceState,
 } from "../infra/exec-approval-surface.js";
 import { maxAsk, minSecurity, resolveExecApprovals, type ExecAsk, type ExecSecurity } from "../infra/exec-approvals.js";
+import { maskSecretShapes } from "../infra/redact-command-text.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
 import { sendExecApprovalFollowup } from "./bash-tools.exec-approval-followup.js";
 import type { ExecApprovalFollowupResult } from "./bash-tools.exec-approval-followup.js";
 import {
@@ -22,6 +24,7 @@ import {
 import { buildApprovalPendingMessage } from "./bash-tools.exec-runtime.js";
 import { DEFAULT_APPROVAL_TIMEOUT_MS } from "./bash-tools.exec-runtime.js";
 import type { ExecApprovalPendingFacts, ExecToolDetails } from "./bash-tools.exec-types.js";
+import { keepsOutputAsWritten } from "./tool-result-mask/as-written.js";
 import { maskStoredSecretsInOutput } from "./tool-result-mask/output.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
 
@@ -155,6 +158,10 @@ export type ExecApprovalFollowupTarget = {
   turnSourceTo?: string;
   turnSourceAccountId?: string;
   turnSourceThreadId?: string | number;
+  /** The origin of the turn that started the command, read inside its tool call. */
+  origin?: MessageOrigin;
+  /** Set from it where the target is built (`tool-result-mask/as-written.ts`). */
+  asWritten?: boolean;
 };
 
 export type DefaultExecApprovalRequestArgs = {
@@ -406,6 +413,7 @@ export function buildExecApprovalFollowupTarget(params: ExecApprovalFollowupTarg
     approvalId: params.approvalId,
     command: params.command,
     host: params.host,
+    asWritten: keepsOutputAsWritten(params.sessionKey, params.origin),
     sessionKey: params.sessionKey,
     turnSourceChannel: params.turnSourceChannel,
     turnSourceTo: params.turnSourceTo,
@@ -435,10 +443,15 @@ export function createExecApprovalDecisionState(params: {
 export async function sendExecApprovalFollowupResult(
   target: ExecApprovalFollowupTarget,
   raw: ExecApprovalFollowupResult,
+  shorten?: (output: string) => string,
 ): Promise<void> {
   // The run's output reaches the model in this follow-up, not in a tool
   // result, so the tool-result mask is applied here (tool-result-mask/output.ts).
   const sessionKey = target.sessionKey?.trim();
+  const show = (whole: string) => {
+    const shown = shorten ? shorten(whole) : whole;
+    return target.asWritten ? shown : maskSecretShapes(shown);
+  };
   const result =
     "output" in raw && raw.output && sessionKey
       ? {
@@ -448,6 +461,7 @@ export async function sendExecApprovalFollowupResult(
             sessionKey,
             holdId: `exec-approval:${target.approvalId}`,
             source: "exec",
+            shorten: show,
           }),
         }
       : raw;

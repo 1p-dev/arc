@@ -7420,6 +7420,449 @@ set -e
 assert_eq "$rc" "1" "18h: non-container low-memory preflight still refuses"
 assert_contains "$out" "--force-preflight" "18h: non-container refusal keeps --force-preflight"
 
+# ============================================================================
+# 19. Hand-started voice-bot profile in upgrade.sh and smoke-check.sh warning
+# ============================================================================
+echo "=== 19. Hand-started voice-bot profile and smoke-check warning ==="
+
+S19_BIN="${WORK_ROOT}/s19-bin"
+S19_INNER_BIN="${WORK_ROOT}/s19-inner-bin"
+S19_STATE="${WORK_ROOT}/s19-state"
+mkdir -p "$S19_BIN"
+make_docker_stub "$S19_INNER_BIN" "$S19_STATE"
+mkdir -p \
+  "${S19_STATE}/volumes/arc_player-one-home/vault-keys" \
+  "${S19_STATE}/volumes/arc_player-one-state" \
+  "${S19_STATE}/volumes/arc_fold-data" \
+  "${S19_STATE}/volumes/arc_qdrant-data"
+printf '{"key":"v1"}\n' > "${S19_STATE}/volumes/arc_player-one-home/vault-keys/keyring.json"
+printf 'sqlite-v1\n' > "${S19_STATE}/volumes/arc_player-one-state/vault.db"
+printf 'fold-v1\n' > "${S19_STATE}/volumes/arc_fold-data/fold.db"
+printf 'vec-v1\n' > "${S19_STATE}/volumes/arc_qdrant-data/collection.bin"
+
+cat > "${S19_BIN}/docker" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "\${1:-}" == "compose" ]]; then
+  printf 'COMPOSE_PROFILES=%s | %s\n' "\${COMPOSE_PROFILES-<unset>}" "\$*" >> "${S19_STATE}/compose-calls.log"
+  if [[ "\$*" == *"ps --services --status running"* ]]; then
+    printf '%s\n' traefik ui gateway search-indexer fold qdrant
+    if [[ "\${STUB_VOICE_RUNNING:-0}" == "1" ]] && [[ "\$*" == *"--profile voice-bot"* || ",\${COMPOSE_PROFILES:-}," == *,voice-bot,* ]]; then
+      printf '%s\n' voice-bot
+    fi
+    exit 0
+  fi
+fi
+exec "${S19_INNER_BIN}/docker" "\$@"
+EOF
+chmod +x "${S19_BIN}/docker"
+
+s19_make_install() {
+  local dir="$1"
+  local extra_env="${2:-}"
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  cp "${DEPLOY_DIR}/docker-compose.yml" "${DEPLOY_DIR}/upgrade.sh" "${DEPLOY_DIR}/restore.sh" "${DEPLOY_DIR}/smoke-check.sh" "$dir/"
+  chmod +x "${dir}/upgrade.sh" "${dir}/restore.sh" "${dir}/smoke-check.sh"
+  cat > "${dir}/versions.env" <<'EOF'
+ARC_VERSION=4.1.0
+FOLD_VERSION=0.6.4
+QDRANT_IMAGE=qdrant/qdrant:v1.13.6
+TRAEFIK_IMAGE=traefik:v3.6.25
+EOF
+  (
+    umask 077
+    cat > "${dir}/.env" <<'EOF'
+ARC_VERSION=4.1.0
+PLAYER_ONE_PUBLIC_URL=http://localhost:8080
+OLLAMA_URL=http://host.docker.internal:11434
+FOLD_VERSION=0.6.4
+QDRANT_IMAGE=qdrant/qdrant:v1.13.6
+TRAEFIK_IMAGE=traefik:v3.6.25
+EOF
+    if [[ -n "$extra_env" ]]; then
+      printf '%s\n' "$extra_env" >> "${dir}/.env"
+    fi
+    chmod 600 "${dir}/.env"
+  )
+}
+
+# 19a. Hand-started voice-bot without backup: uses COMPOSE_PROFILES=voice-bot for this run only, never writes .env.
+S19_NOBKP_DIR="${WORK_ROOT}/s19-nobkp"
+s19_make_install "$S19_NOBKP_DIR"
+: > "${S19_STATE}/compose-calls.log"
+: > "${S19_STATE}/docker.log"
+set +e
+out="$(env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE -u PLAYER_ONE_VOICE_BOT_IMAGE \
+  PATH="${S19_BIN}:$PATH" STUB_DOCKER_STATE="$S19_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  STUB_VOICE_RUNNING=1 \
+  "${S19_NOBKP_DIR}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+s19_log="$(cat "${S19_STATE}/compose-calls.log")"
+s19_pull_line="$(grep ' pull$' <<< "$s19_log" | head -n 1 || true)"
+s19_up_line="$(grep ' up -d$' <<< "$s19_log" | head -n 1 || true)"
+assert_eq "$rc" "0" "19a: upgrade without backup succeeds with hand-started voice-bot"
+assert_contains "$s19_log" "COMPOSE_PROFILES=<unset> | compose --profile voice-bot ps --services --status running" "19a: probes running voice-bot with --profile voice-bot"
+assert_contains "$s19_pull_line" "COMPOSE_PROFILES=voice-bot | compose " "19a: pull receives COMPOSE_PROFILES=voice-bot"
+assert_not_contains "$s19_pull_line" "--profile" "19a: pull does not pass --profile flags"
+assert_eq "$s19_up_line" "COMPOSE_PROFILES=voice-bot | compose up -d" "19a: up -d receives COMPOSE_PROFILES=voice-bot without --profile"
+assert_contains "$out" "Note: voice-bot is running but not in .env; including it for this run only (put COMPOSE_PROFILES=voice-bot in .env to keep it)." "19a: prints one-line note with COMPOSE_PROFILES=voice-bot"
+assert_eq "$(grep -cF "put COMPOSE_PROFILES=voice-bot in .env" <<< "$out" || true)" "1" "19a: prints voice-bot note once"
+assert_contains "$(cat "${S19_NOBKP_DIR}/.env")" "ARC_VERSION=4.2.0" "19a: updates ARC_VERSION in .env"
+assert_not_contains "$(cat "${S19_NOBKP_DIR}/.env")" "COMPOSE_PROFILES=" "19a: never writes COMPOSE_PROFILES to .env"
+
+# 19b(i). Hand-started voice-bot with backup: pull, stop, and start include voice-bot; .env stays unchanged for profiles.
+S19_BKP_DIR="${WORK_ROOT}/s19-bkp"
+s19_make_install "$S19_BKP_DIR"
+: > "${S19_STATE}/compose-calls.log"
+: > "${S19_STATE}/docker.log"
+set +e
+out="$(env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE -u PLAYER_ONE_VOICE_BOT_IMAGE \
+  PATH="${S19_BIN}:$PATH" STUB_DOCKER_STATE="$S19_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  STUB_VOICE_RUNNING=1 STUB_PS_IDS="arc-gateway-1 arc-voice-bot-1" \
+  "${S19_BKP_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "${WORK_ROOT}/s19-bkp-out" --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+s19_log="$(cat "${S19_STATE}/compose-calls.log")"
+s19_pull_line="$(grep ' pull$' <<< "$s19_log" | head -n 1 || true)"
+s19_stop_line="$(grep ' voice-bot stop$' <<< "$s19_log" | head -n 1 || true)"
+s19_up_line="$(grep ' up -d$' <<< "$s19_log" | head -n 1 || true)"
+assert_eq "$rc" "0" "19b(i): upgrade with backup succeeds with hand-started voice-bot"
+assert_contains "$s19_pull_line" "COMPOSE_PROFILES=voice-bot | compose " "19b(i): pull receives COMPOSE_PROFILES=voice-bot"
+assert_not_contains "$s19_pull_line" "--profile" "19b(i): pull does not pass --profile flags"
+assert_contains "$s19_stop_line" "COMPOSE_PROFILES=voice-bot | compose " "19b(i): stop runs with COMPOSE_PROFILES=voice-bot"
+assert_eq "$s19_up_line" "COMPOSE_PROFILES=voice-bot | compose up -d" "19b(i): up -d restarts voice-bot after backup"
+assert_eq "$(grep -cF "put COMPOSE_PROFILES=voice-bot in .env" <<< "$out" || true)" "1" "19b(i): prints voice-bot note once"
+assert_not_contains "$(cat "${S19_BKP_DIR}/.env")" "COMPOSE_PROFILES=" "19b(i): backup upgrade never writes COMPOSE_PROFILES to .env"
+
+# 19b(ii). Failure restart after backup stop keeps existing profiles plus voice-bot.
+S19_FAIL_DIR="${WORK_ROOT}/s19-fail"
+s19_make_install "$S19_FAIL_DIR" "COMPOSE_PROFILES=extra"
+: > "${S19_STATE}/compose-calls.log"
+: > "${S19_STATE}/docker.log"
+set +e
+out="$(env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE -u PLAYER_ONE_VOICE_BOT_IMAGE \
+  PATH="${S19_BIN}:$PATH" STUB_DOCKER_STATE="$S19_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  STUB_VOICE_RUNNING=1 STUB_PS_IDS="arc-gateway-1" STUB_EXIT_137_CID="arc-gateway-1" \
+  "${S19_FAIL_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "${WORK_ROOT}/s19-bkp-fail" --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+s19_log="$(cat "${S19_STATE}/compose-calls.log")"
+assert_eq "$rc" "1" "19b(ii): unclean stop aborts backup"
+assert_contains "$s19_log" "COMPOSE_PROFILES=extra,voice-bot | compose up -d" "19b(ii): failure restart preserves extra and voice-bot"
+assert_eq "$(grep '^COMPOSE_PROFILES=' "${S19_FAIL_DIR}/.env" || true)" "COMPOSE_PROFILES=extra" "19b(ii): .env keeps COMPOSE_PROFILES=extra unchanged"
+
+# 19b(iii). Signal restart during backup keeps existing profiles plus voice-bot.
+S19_SIG_DIR="${WORK_ROOT}/s19-sig"
+s19_make_install "$S19_SIG_DIR" "COMPOSE_PROFILES=extra"
+: > "${S19_STATE}/compose-calls.log"
+: > "${S19_STATE}/docker.log"
+env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE -u PLAYER_ONE_VOICE_BOT_IMAGE \
+  PATH="${S19_BIN}:$PATH" STUB_DOCKER_STATE="$S19_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  STUB_VOICE_RUNNING=1 STUB_PS_IDS="arc-gateway-1" STUB_RUN_SLEEP=2 \
+  "${S19_SIG_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "${WORK_ROOT}/s19-bkp-sig" --skip-smoke \
+  --tarball-url "file://${TGZ_420}" > "${WORK_ROOT}/s19-sig.out" 2>&1 </dev/null &
+s19_pid=$!
+for _ in $(seq 1 300); do
+  grep -q 'tar czf' "${S19_STATE}/docker.log" 2>/dev/null && break
+  sleep 0.1
+done
+kill -TERM "$s19_pid" 2>/dev/null || true
+set +e
+wait "$s19_pid"
+rc=$?
+set -e
+s19_log="$(cat "${S19_STATE}/compose-calls.log")"
+assert_eq "$rc" "130" "19b(iii): TERM during backup exits 130"
+assert_contains "$s19_log" "COMPOSE_PROFILES=extra,voice-bot | compose up -d" "19b(iii): signal restart preserves extra and voice-bot"
+assert_eq "$(grep '^COMPOSE_PROFILES=' "${S19_SIG_DIR}/.env" || true)" "COMPOSE_PROFILES=extra" "19b(iii): .env keeps COMPOSE_PROFILES=extra unchanged"
+
+# 19c(i). Another profile already listed in .env: combined value keeps both without --profile flags.
+S19_EXTRA_DIR="${WORK_ROOT}/s19-extra"
+s19_make_install "$S19_EXTRA_DIR" "COMPOSE_PROFILES=extra"
+: > "${S19_STATE}/compose-calls.log"
+: > "${S19_STATE}/docker.log"
+set +e
+out="$(env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE -u PLAYER_ONE_VOICE_BOT_IMAGE \
+  PATH="${S19_BIN}:$PATH" STUB_DOCKER_STATE="$S19_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  STUB_VOICE_RUNNING=1 \
+  "${S19_EXTRA_DIR}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+s19_log="$(cat "${S19_STATE}/compose-calls.log")"
+s19_pull_line="$(grep ' pull$' <<< "$s19_log" | head -n 1 || true)"
+s19_up_line="$(grep ' up -d$' <<< "$s19_log" | head -n 1 || true)"
+assert_eq "$rc" "0" "19c(i): upgrade succeeds when .env already lists another profile"
+assert_contains "$out" "put COMPOSE_PROFILES=extra,voice-bot in .env" "19c(i): note names existing profile plus voice-bot"
+assert_contains "$s19_pull_line" "COMPOSE_PROFILES=extra,voice-bot | compose " "19c(i): pull keeps extra and adds voice-bot"
+assert_not_contains "$s19_pull_line" "--profile" "19c(i): pull does not pass --profile flags"
+assert_eq "$s19_up_line" "COMPOSE_PROFILES=extra,voice-bot | compose up -d" "19c(i): up -d keeps extra and adds voice-bot without --profile"
+assert_eq "$(grep '^COMPOSE_PROFILES=' "${S19_EXTRA_DIR}/.env" || true)" "COMPOSE_PROFILES=extra" "19c(i): .env keeps COMPOSE_PROFILES=extra unchanged"
+
+# 19c(ii). voice-bot already listed alongside another profile in .env: no override and no note.
+S19_LISTED_DIR="${WORK_ROOT}/s19-listed"
+s19_make_install "$S19_LISTED_DIR" "COMPOSE_PROFILES=extra,voice-bot"
+: > "${S19_STATE}/compose-calls.log"
+: > "${S19_STATE}/docker.log"
+set +e
+out="$(env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE -u PLAYER_ONE_VOICE_BOT_IMAGE \
+  PATH="${S19_BIN}:$PATH" STUB_DOCKER_STATE="$S19_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  STUB_VOICE_RUNNING=1 \
+  "${S19_LISTED_DIR}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+s19_log="$(cat "${S19_STATE}/compose-calls.log")"
+s19_pull_line="$(grep ' pull$' <<< "$s19_log" | head -n 1 || true)"
+s19_up_line="$(grep ' up -d$' <<< "$s19_log" | head -n 1 || true)"
+assert_eq "$rc" "0" "19c(ii): upgrade succeeds when .env already includes voice-bot"
+assert_not_contains "$out" "not in .env" "19c(ii): prints no note when voice-bot is already in .env"
+assert_contains "$s19_pull_line" "COMPOSE_PROFILES=<unset> | compose " "19c(ii): pull leaves COMPOSE_PROFILES unset for .env"
+assert_eq "$s19_up_line" "COMPOSE_PROFILES=<unset> | compose up -d" "19c(ii): up -d leaves COMPOSE_PROFILES unset for .env"
+
+# 19d. Voice off: no COMPOSE_PROFILES override and no note.
+S19_OFF_DIR="${WORK_ROOT}/s19-off"
+s19_make_install "$S19_OFF_DIR"
+: > "${S19_STATE}/compose-calls.log"
+: > "${S19_STATE}/docker.log"
+set +e
+out="$(env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE -u PLAYER_ONE_VOICE_BOT_IMAGE \
+  PATH="${S19_BIN}:$PATH" STUB_DOCKER_STATE="$S19_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  STUB_VOICE_RUNNING=0 \
+  "${S19_OFF_DIR}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+s19_log="$(cat "${S19_STATE}/compose-calls.log")"
+s19_pull_line="$(grep ' pull$' <<< "$s19_log" | head -n 1 || true)"
+s19_up_line="$(grep ' up -d$' <<< "$s19_log" | head -n 1 || true)"
+assert_eq "$rc" "0" "19d: upgrade succeeds with voice off"
+assert_not_contains "$out" "not in .env" "19d: prints no voice-bot note when voice is off"
+assert_contains "$s19_pull_line" "COMPOSE_PROFILES=<unset> | compose " "19d: pull leaves COMPOSE_PROFILES unset when voice is off"
+assert_eq "$s19_up_line" "COMPOSE_PROFILES=<unset> | compose up -d" "19d: up -d leaves COMPOSE_PROFILES unset when voice is off"
+assert_not_contains "$(cat "${S19_OFF_DIR}/.env")" "COMPOSE_PROFILES=" "19d: .env remains without COMPOSE_PROFILES"
+
+# 19e. Dry run with hand-started voice-bot changes nothing (no pull, stop, up, or .env edit).
+S19_DRY_DIR="${WORK_ROOT}/s19-dry"
+s19_make_install "$S19_DRY_DIR" "COMPOSE_PROFILES=extra"
+s19_dry_sha_before="$(sha256sum "${S19_DRY_DIR}/.env" | awk '{print $1}')"
+: > "${S19_STATE}/compose-calls.log"
+: > "${S19_STATE}/docker.log"
+set +e
+out="$(env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE -u PLAYER_ONE_VOICE_BOT_IMAGE \
+  PATH="${S19_BIN}:$PATH" STUB_DOCKER_STATE="$S19_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  STUB_VOICE_RUNNING=1 \
+  "${S19_DRY_DIR}/upgrade.sh" v4.2.0 --backup --dry-run --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+s19_log="$(cat "${S19_STATE}/compose-calls.log")"
+s19_dry_sha_after="$(sha256sum "${S19_DRY_DIR}/.env" | awk '{print $1}')"
+assert_eq "$rc" "0" "19e: dry run succeeds with hand-started voice-bot"
+assert_contains "$out" "put COMPOSE_PROFILES=extra,voice-bot in .env" "19e: dry run notes combined COMPOSE_PROFILES line"
+assert_not_contains "$s19_log" " pull" "19e: dry run does not pull"
+assert_not_contains "$s19_log" " stop" "19e: dry run does not stop"
+assert_not_contains "$s19_log" " up " "19e: dry run does not run up"
+assert_eq "$s19_dry_sha_after" "$s19_dry_sha_before" "19e: dry run leaves .env byte-identical"
+
+# 19f. smoke-check.sh warns (never fails) when an existing voice-bot is stopped or not on ARC_VERSION,
+#      and stays quiet when absent, matching ARC_VERSION, or overridden via PLAYER_ONE_VOICE_BOT_IMAGE.
+S19_SMK_DIR="${WORK_ROOT}/s19-smoke"
+S19_SMK_BIN="${WORK_ROOT}/s19-smoke-bin"
+mkdir -p "$S19_SMK_DIR" "$S19_SMK_BIN"
+cp "${DEPLOY_DIR}/smoke-check.sh" "${DEPLOY_DIR}/docker-compose.yml" "$S19_SMK_DIR/"
+chmod +x "${S19_SMK_DIR}/smoke-check.sh"
+cat > "${S19_SMK_DIR}/.env" <<'EOF'
+ARC_VERSION=4.2.0
+OLLAMA_URL=http://host.docker.internal:11434
+EOF
+cp "${SMK_BIN}/curl" "${S19_SMK_BIN}/curl"
+cat > "${S19_SMK_BIN}/docker" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+args="\$*"
+case "\$args" in
+  *"--profile voice-bot ps -a -q voice-bot"*)
+    if [[ "\${STUB_VB_EXISTS:-0}" == "1" ]]; then
+      printf '%s\n' "vb-cid"
+    fi
+    exit 0
+    ;;
+  "inspect -f {{.State.Status}} {{.Config.Image}} vb-cid")
+    printf '%s %s\n' "\${STUB_VB_STATUS:-running}" "\${STUB_VB_IMAGE:-ghcr.io/1p-dev/arc/voice-bot:4.2.0}"
+    exit 0
+    ;;
+  *" ps --services --status running"*)
+    "${SMK_BIN}/docker" "\$@"
+    if [[ "\${STUB_VB_EXISTS:-0}" == "1" && "\${STUB_VB_STATUS:-running}" == "running" ]]; then
+      printf '%s\n' "voice-bot"
+    fi
+    exit 0
+    ;;
+esac
+exec "${SMK_BIN}/docker" "\$@"
+EOF
+chmod +x "${S19_SMK_BIN}/docker"
+
+s19_smoke() {
+  local dir="$1"
+  shift
+  env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE \
+    -u PLAYER_ONE_VOICE_BOT_IMAGE -u SMOKE_USE_SUDO_DOCKER \
+    PATH="${S19_SMK_BIN}:$PATH" SMOKE_TIMEOUT_S=1 STUB_FOLD_PROVIDERS="$PROVIDERS_OK" \
+    "$@" "${dir}/smoke-check.sh" http://arc.test 2>&1
+}
+
+# 19f(i). Install without voice: no warning.
+set +e
+out="$(s19_smoke "$S19_SMK_DIR" env STUB_VB_EXISTS=0)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "19f(i): smoke-check passes without voice"
+assert_not_contains "$out" "[WARN]" "19f(i): no warning for install without voice"
+
+# 19f(ii). Running voice-bot on matching ARC_VERSION: no warning.
+set +e
+out="$(s19_smoke "$S19_SMK_DIR" env STUB_VB_EXISTS=1 STUB_VB_STATUS=running STUB_VB_IMAGE="ghcr.io/1p-dev/arc/voice-bot:4.2.0")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "19f(ii): smoke-check passes when voice-bot matches ARC_VERSION"
+assert_contains "$out" "Voice bot reachable through proxy at /voice-bot/health (HTTP 200)" "19f(ii): checks running voice-bot health"
+assert_not_contains "$out" "[WARN]" "19f(ii): no warning when voice-bot matches ARC_VERSION"
+
+# 19f(iii). Running voice-bot on matching ARC_VERSION with digest: no warning.
+set +e
+out="$(s19_smoke "$S19_SMK_DIR" env STUB_VB_EXISTS=1 STUB_VB_STATUS=running STUB_VB_IMAGE="ghcr.io/1p-dev/arc/voice-bot:4.2.0@sha256:abcdef0123456789")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "19f(iii): smoke-check passes when voice-bot matches ARC_VERSION with digest"
+assert_not_contains "$out" "[WARN]" "19f(iii): no warning when digest-pinned image matches ARC_VERSION"
+
+# 19f(iv). Existing voice-bot stopped: warning (not failure) with both commands.
+set +e
+out="$(s19_smoke "$S19_SMK_DIR" env STUB_VB_EXISTS=1 STUB_VB_STATUS=exited STUB_VB_IMAGE="ghcr.io/1p-dev/arc/voice-bot:4.1.0")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "19f(iv): stopped voice-bot warns instead of failing"
+assert_contains "$out" "[WARN] Voice bot container is exited." "19f(iv): warns that voice-bot container is exited"
+assert_contains "$out" "docker compose --profile voice-bot pull voice-bot" "19f(iv): warning includes pull command"
+assert_contains "$out" "docker compose --profile voice-bot up -d voice-bot" "19f(iv): warning includes up -d command"
+assert_contains "$out" "0 failed, 1 warning(s)" "19f(iv): summary reports 0 failed and 1 warning"
+
+# 19f(v). Running voice-bot on stale version: warning (not failure) with both commands.
+set +e
+out="$(s19_smoke "$S19_SMK_DIR" env STUB_VB_EXISTS=1 STUB_VB_STATUS=running STUB_VB_IMAGE="ghcr.io/1p-dev/arc/voice-bot:4.1.0")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "19f(v): stale voice-bot warns instead of failing"
+assert_contains "$out" "[WARN] Voice bot runs ghcr.io/1p-dev/arc/voice-bot:4.1.0 instead of ARC_VERSION (4.2.0)." "19f(v): warns on voice-bot version mismatch"
+assert_contains "$out" "docker compose --profile voice-bot pull voice-bot" "19f(v): warning includes pull command"
+assert_contains "$out" "docker compose --profile voice-bot up -d voice-bot" "19f(v): warning includes up -d command"
+assert_contains "$out" "0 failed, 1 warning(s)" "19f(v): summary reports 0 failed and 1 warning"
+
+# 19f(vi). Custom PLAYER_ONE_VOICE_BOT_IMAGE in .env: no warning.
+S19_SMK_CUSTOM_DIR="${WORK_ROOT}/s19-smoke-custom"
+cp -a "$S19_SMK_DIR" "$S19_SMK_CUSTOM_DIR"
+printf 'PLAYER_ONE_VOICE_BOT_IMAGE=registry.example.com/custom/voice-bot:dev\n' >> "${S19_SMK_CUSTOM_DIR}/.env"
+set +e
+out="$(s19_smoke "$S19_SMK_CUSTOM_DIR" env STUB_VB_EXISTS=1 STUB_VB_STATUS=running STUB_VB_IMAGE="registry.example.com/custom/voice-bot:dev")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "19f(vi): smoke-check passes with custom PLAYER_ONE_VOICE_BOT_IMAGE in .env"
+assert_not_contains "$out" "[WARN]" "19f(vi): no warning when PLAYER_ONE_VOICE_BOT_IMAGE is set in .env"
+
+# 19f(vii). Custom PLAYER_ONE_VOICE_BOT_IMAGE in shell environment: no warning.
+set +e
+out="$(s19_smoke "$S19_SMK_DIR" env PLAYER_ONE_VOICE_BOT_IMAGE="registry.example.com/custom/voice-bot:dev" STUB_VB_EXISTS=1 STUB_VB_STATUS=running STUB_VB_IMAGE="registry.example.com/custom/voice-bot:dev")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "19f(vii): smoke-check passes with custom PLAYER_ONE_VOICE_BOT_IMAGE in shell"
+assert_not_contains "$out" "[WARN]" "19f(vii): no warning when PLAYER_ONE_VOICE_BOT_IMAGE is set in shell"
+
+# 19g. README and .env.example instruct putting COMPOSE_PROFILES=voice-bot in .env.
+assert_contains "$(cat "${DEPLOY_DIR}/README.md")" "COMPOSE_PROFILES=voice-bot" "19g: deploy/README.md documents COMPOSE_PROFILES=voice-bot"
+assert_contains "$(cat "${DEPLOY_DIR}/.env.example")" "Set COMPOSE_PROFILES=voice-bot" "19g: deploy/.env.example instructs setting COMPOSE_PROFILES=voice-bot"
+
+# 19h(i). Hand-started voice-bot with custom PLAYER_ONE_VOICE_BOT_IMAGE in .env:
+#         omit added profile from pull only (extra stays in pull via --env-file),
+#         keep combined profiles on stop and start, and do not advise editing .env.
+S19_IMG_ENV_DIR="${WORK_ROOT}/s19-img-env"
+s19_make_install "$S19_IMG_ENV_DIR" "COMPOSE_PROFILES=extra"
+printf 'PLAYER_ONE_VOICE_BOT_IMAGE=local/voice-bot:custom\n' >> "${S19_IMG_ENV_DIR}/.env"
+: > "${S19_STATE}/compose-calls.log"
+: > "${S19_STATE}/docker.log"
+rm -f "${S19_STATE}/last-pull.env"
+set +e
+out="$(env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE -u PLAYER_ONE_VOICE_BOT_IMAGE \
+  PATH="${S19_BIN}:$PATH" STUB_DOCKER_STATE="$S19_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  STUB_VOICE_RUNNING=1 STUB_PS_IDS="arc-gateway-1 arc-voice-bot-1" \
+  "${S19_IMG_ENV_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "${WORK_ROOT}/s19-bkp-img-env" --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+s19_log="$(cat "${S19_STATE}/compose-calls.log")"
+s19_pull_line="$(grep ' pull$' <<< "$s19_log" | head -n 1 || true)"
+s19_stop_line="$(grep ' voice-bot stop$' <<< "$s19_log" | head -n 1 || true)"
+s19_up_line="$(grep ' up -d$' <<< "$s19_log" | head -n 1 || true)"
+assert_eq "$rc" "0" "19h(i): upgrade succeeds with custom PLAYER_ONE_VOICE_BOT_IMAGE in .env"
+assert_contains "$s19_pull_line" "COMPOSE_PROFILES=<unset> | compose " "19h(i): pull omits added voice-bot profile"
+assert_not_contains "$s19_pull_line" "--profile" "19h(i): pull passes no --profile flags"
+assert_eq "$(grep '^COMPOSE_PROFILES=' "${S19_STATE}/last-pull.env" || true)" "COMPOSE_PROFILES=extra" "19h(i): pull env-file still carries extra without voice-bot"
+assert_contains "$s19_stop_line" "COMPOSE_PROFILES=extra,voice-bot | compose " "19h(i): stop keeps extra and voice-bot"
+assert_eq "$s19_up_line" "COMPOSE_PROFILES=extra,voice-bot | compose up -d" "19h(i): up -d starts extra and voice-bot"
+assert_contains "$out" "Note: voice-bot is running with its own image; including it for this run only and keeping that image." "19h(i): note says voice-bot is included and keeps its own image"
+assert_not_contains "$out" "put COMPOSE_PROFILES=" "19h(i): note does not advise putting COMPOSE_PROFILES into .env"
+assert_eq "$(grep '^COMPOSE_PROFILES=' "${S19_IMG_ENV_DIR}/.env" || true)" "COMPOSE_PROFILES=extra" "19h(i): .env keeps COMPOSE_PROFILES=extra unchanged"
+assert_eq "$(grep '^PLAYER_ONE_VOICE_BOT_IMAGE=' "${S19_IMG_ENV_DIR}/.env" || true)" "PLAYER_ONE_VOICE_BOT_IMAGE=local/voice-bot:custom" "19h(i): .env preserves custom PLAYER_ONE_VOICE_BOT_IMAGE"
+
+# 19h(ii). Hand-started voice-bot with custom PLAYER_ONE_VOICE_BOT_IMAGE in the shell:
+#          same pull-skip, stop/start inclusion, extra kept in pull, and note without .env advice.
+S19_IMG_SH_DIR="${WORK_ROOT}/s19-img-shell"
+s19_make_install "$S19_IMG_SH_DIR" "COMPOSE_PROFILES=extra"
+: > "${S19_STATE}/compose-calls.log"
+: > "${S19_STATE}/docker.log"
+rm -f "${S19_STATE}/last-pull.env"
+set +e
+out="$(env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE \
+  PLAYER_ONE_VOICE_BOT_IMAGE="local/voice-bot:shell" \
+  PATH="${S19_BIN}:$PATH" STUB_DOCKER_STATE="$S19_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  STUB_VOICE_RUNNING=1 STUB_PS_IDS="arc-gateway-1 arc-voice-bot-1" \
+  "${S19_IMG_SH_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "${WORK_ROOT}/s19-bkp-img-sh" --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+s19_log="$(cat "${S19_STATE}/compose-calls.log")"
+s19_pull_line="$(grep ' pull$' <<< "$s19_log" | head -n 1 || true)"
+s19_stop_line="$(grep ' voice-bot stop$' <<< "$s19_log" | head -n 1 || true)"
+s19_up_line="$(grep ' up -d$' <<< "$s19_log" | head -n 1 || true)"
+assert_eq "$rc" "0" "19h(ii): upgrade succeeds with custom PLAYER_ONE_VOICE_BOT_IMAGE in shell"
+assert_contains "$s19_pull_line" "COMPOSE_PROFILES=<unset> | compose " "19h(ii): pull omits added voice-bot profile"
+assert_not_contains "$s19_pull_line" "--profile" "19h(ii): pull passes no --profile flags"
+assert_eq "$(grep '^COMPOSE_PROFILES=' "${S19_STATE}/last-pull.env" || true)" "COMPOSE_PROFILES=extra" "19h(ii): pull env-file still carries extra without voice-bot"
+assert_contains "$s19_stop_line" "COMPOSE_PROFILES=extra,voice-bot | compose " "19h(ii): stop keeps extra and voice-bot"
+assert_eq "$s19_up_line" "COMPOSE_PROFILES=extra,voice-bot | compose up -d" "19h(ii): up -d starts extra and voice-bot"
+assert_contains "$out" "Note: voice-bot is running with its own image; including it for this run only and keeping that image." "19h(ii): note says voice-bot is included and keeps its own image"
+assert_not_contains "$out" "put COMPOSE_PROFILES=" "19h(ii): note does not advise putting COMPOSE_PROFILES into .env"
+assert_eq "$(grep '^COMPOSE_PROFILES=' "${S19_IMG_SH_DIR}/.env" || true)" "COMPOSE_PROFILES=extra" "19h(ii): .env keeps COMPOSE_PROFILES=extra unchanged"
+assert_not_contains "$(cat "${S19_IMG_SH_DIR}/.env")" "PLAYER_ONE_VOICE_BOT_IMAGE=" "19h(ii): .env does not write shell PLAYER_ONE_VOICE_BOT_IMAGE"
+
+# 19h(iii). voice-bot already listed in .env with PLAYER_ONE_VOICE_BOT_IMAGE set: behavior unchanged.
+S19_IMG_LISTED_DIR="${WORK_ROOT}/s19-img-listed"
+s19_make_install "$S19_IMG_LISTED_DIR" "COMPOSE_PROFILES=extra,voice-bot"
+printf 'PLAYER_ONE_VOICE_BOT_IMAGE=local/voice-bot:custom\n' >> "${S19_IMG_LISTED_DIR}/.env"
+: > "${S19_STATE}/compose-calls.log"
+: > "${S19_STATE}/docker.log"
+rm -f "${S19_STATE}/last-pull.env"
+set +e
+out="$(env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE -u PLAYER_ONE_VOICE_BOT_IMAGE \
+  PATH="${S19_BIN}:$PATH" STUB_DOCKER_STATE="$S19_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  STUB_VOICE_RUNNING=1 \
+  "${S19_IMG_LISTED_DIR}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+s19_log="$(cat "${S19_STATE}/compose-calls.log")"
+s19_pull_line="$(grep ' pull$' <<< "$s19_log" | head -n 1 || true)"
+assert_eq "$rc" "0" "19h(iii): upgrade unchanged when voice-bot is already in .env with custom image"
+assert_not_contains "$out" "Note: voice-bot is running" "19h(iii): prints no note when voice-bot is already in .env"
+assert_contains "$s19_pull_line" "COMPOSE_PROFILES=<unset> | compose " "19h(iii): pull defers to .env when voice-bot is already listed"
+assert_eq "$(grep '^COMPOSE_PROFILES=' "${S19_STATE}/last-pull.env" || true)" "COMPOSE_PROFILES=extra,voice-bot" "19h(iii): pull env-file keeps existing COMPOSE_PROFILES=extra,voice-bot"
+
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
 if (( FAIL > 0 )); then

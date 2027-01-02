@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { relativeWithin } from "../canon/paths.js";
+import { cutBesideValues, storedValueSafeCut } from "../vault/exact-scrub.js";
 import { sanitizeBinaryOutput } from "./shell-utils.js";
 
 /**
@@ -118,7 +119,7 @@ export function resolveExecOutputFile(params: {
   return target;
 }
 
-function previewOf(head: Buffer): { preview: string; binary: boolean } {
+function previewOf(head: Buffer, values: readonly string[]): { preview: string; binary: boolean } {
   if (head.includes(0)) {
     return { preview: "", binary: true };
   }
@@ -127,8 +128,13 @@ function previewOf(head: Buffer): { preview: string; binary: boolean } {
   if (text.split("\uFFFD").length - 1 > 8) {
     return { preview: "", binary: true };
   }
+  // A stored value the preview's end or the head's would cut is left out whole.
+  const end = Math.min(EXEC_OUTPUT_FILE_PREVIEW_CHARS, storedValueSafeCut(text, values));
   // A cut through a surrogate pair would leave half a character.
-  return { preview: text.slice(0, EXEC_OUTPUT_FILE_PREVIEW_CHARS).replace(/\p{Surrogate}$/u, ""), binary: false };
+  return {
+    preview: text.slice(0, cutBesideValues(text, end, values, "back")).replace(/\p{Surrogate}$/u, ""),
+    binary: false,
+  };
 }
 
 /**
@@ -169,7 +175,7 @@ export function resolveRequestedOutputFile(params: {
 }
 
 /** Open (create or truncate) the file the command's stdout goes to. */
-export function openExecOutputFile(filePath: string): ExecOutputFileSink {
+export function openExecOutputFile(filePath: string, storedValues: readonly string[] = []): ExecOutputFileSink {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const fd = fs.openSync(
     filePath,
@@ -186,7 +192,7 @@ export function openExecOutputFile(filePath: string): ExecOutputFileSink {
   });
 
   const result = (): ExecOutputFileResult => {
-    const { preview, binary } = previewOf(Buffer.concat(headChunks));
+    const { preview, binary } = previewOf(Buffer.concat(headChunks), storedValues);
     return {
       path: filePath,
       bytes: stream.bytesWritten,

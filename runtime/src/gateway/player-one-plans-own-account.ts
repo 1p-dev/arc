@@ -17,14 +17,14 @@ export type OwnAccountHookDeps = {
   remove: (profileId: string) => Promise<OwnAccountPlanRemoval>;
   append: typeof appendBootSystemEntry;
   resolveSessionKey: () => string;
-  noteTrialGoesOn: () => Promise<void>;
+  noteTrialGoesOn: (profileId: string) => Promise<void>;
 };
 
 const liveDeps: OwnAccountHookDeps = {
   remove: (profileId) => removePlayerOnePlansForOwnAccount(profileId),
   append: appendBootSystemEntry,
   resolveSessionKey: resolveMainSessionKeyFromConfig,
-  noteTrialGoesOn: () => noteTrialGoesOn(),
+  noteTrialGoesOn: (profileId) => noteTrialGoesOn(profileId),
 };
 
 /**
@@ -59,7 +59,7 @@ export function afterChatUseMayHaveStarted(
   });
   // Takes its turn on the plan lane now, right behind the removal's and ahead of the page's question, which comes once
   // the connect is answered: a question never finds the account connected and no word on the trial.
-  void deps.noteTrialGoesOn().catch((err: unknown) => {
+  void deps.noteTrialGoesOn(params.profileId).catch((err: unknown) => {
     log.warn(`evt=own_account_note_failed profile=${params.profileId} error=${errorText(err)}`);
   });
 }
@@ -103,8 +103,9 @@ function errorText(err: unknown): string {
 /** Exported for tests: the hook's work, awaited. */
 export async function removePlansAfterChatUse(
   profileId: string,
-  deps: OwnAccountHookDeps,
+  overrides: Partial<OwnAccountHookDeps> = liveDeps,
 ): Promise<OwnAccountPlanRemoval> {
+  const deps = { ...liveDeps, ...overrides };
   const removal = await deps.remove(profileId);
   if (removal.status !== "removed") {
     return removal;

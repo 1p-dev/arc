@@ -107,13 +107,17 @@ export function findPendingPreAccountRestoreImportId(): string | undefined {
 }
 
 export function resolvePreAccountRestoreFields(
-  params: PreAccountRestoreCallerParams & { hasCredentials: boolean },
+  params: PreAccountRestoreCallerParams & { hasCredentials: boolean; providers?: OnboardStatus["providers"] },
   deps?: Pick<HelloOnboardingDeps, "isAdminDevice" | "findPendingRestoreImportId">,
 ): { canRestoreBeforeAccount?: true; pendingRestoreImportId?: string } {
   if (params.hasCredentials || !isSignedInAdminRestoreCaller(params, deps)) {
     return {};
   }
   const pendingRestoreImportId = (deps?.findPendingRestoreImportId ?? findPendingPreAccountRestoreImportId)();
+  const routerKeyOnly = Boolean(params.providers?.some((row) => row.source === "profile" && row.routerKeyLinked));
+  if (routerKeyOnly && !pendingRestoreImportId) {
+    return {};
+  }
   return {
     canRestoreBeforeAccount: true,
     ...(pendingRestoreImportId ? { pendingRestoreImportId } : {}),
@@ -185,17 +189,17 @@ export async function resolveHelloOnboardingSnapshot(
     return undefined;
   }
   try {
-    const readHasCredentials =
-      deps.hasCredentials ??
-      (() =>
-        readCachedOnboardStatus(
+    const status = deps.hasCredentials
+      ? undefined
+      : readCachedOnboardStatus(
           (deps.stateDir ?? resolvePlayerOneStateDir)(),
           deps.readOnboardStatus ?? checkOnboardStatus,
-        ).hasCredentials); // secret-scan-ok: boolean readiness reader
+        );
     const readIsOnboarded = deps.isOnboarded ?? isOnboardingCompletedAsync;
-    const hasCredentials = Boolean(await readHasCredentials()); // secret-scan-ok: boolean readiness flag
+    const hasCredentials = Boolean(deps.hasCredentials ? await deps.hasCredentials() : status?.hasCredentials); // secret-scan-ok: boolean readiness flag
     const onboarded = Boolean(await readIsOnboarded());
-    const restoreFields = resolvePreAccountRestoreFields({ ...params, hasCredentials }, deps);
+    const providers = status?.providers;
+    const restoreFields = resolvePreAccountRestoreFields({ ...params, hasCredentials, providers }, deps);
     return {
       hasCredentials, // secret-scan-ok: boolean readiness flag
       onboarded,

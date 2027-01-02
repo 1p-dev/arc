@@ -13,6 +13,14 @@ export class DamagedSessionRowError extends Error {
   }
 }
 
+/** A chat's stored row could not be read, so nothing is written as if the chat had none. */
+export class SessionRowUnreadableError extends Error {
+  constructor(options?: ErrorOptions) {
+    super("this chat's stored record could not be read, so nothing was changed", options);
+    this.name = "SessionRowUnreadableError";
+  }
+}
+
 function expandCandidateKeys(sessionKey: string, aliasKeys?: readonly string[]): string[] {
   const keys = new Set<string>();
   const trimmed = sessionKey.trim();

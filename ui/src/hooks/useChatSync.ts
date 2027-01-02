@@ -762,6 +762,8 @@ interface FetchHistoryResult {
    *  turn has not flushed). The empty snapshot is legitimate but temporary, so
    *  the caller arms a one-shot recovery rather than treating it as settled. */
   sessionPending?: boolean;
+  /** Server proved nothing older renders (`hasMore === false`), even on an empty page. */
+  atHistoryStart?: boolean;
   /** Server-issued transcript cursor. Null only on the legacy chat.history path. */
   cursor: TranscriptCursor | null;
   /** Server-reported session run status (e.g. "running", "done", null). */
@@ -1562,6 +1564,7 @@ function historyResultFromPage(
 
   return {
     messages,
+    atHistoryStart: pagePayload.hasMore === false,
     cursor: transcriptCursorFromPage(pagePayload),
     status,
     activeRunId,
@@ -1877,6 +1880,13 @@ function coverSeqsBelow(messages: RawChatMessage[], floor: number): RawChatMessa
   const [first, ...rest] = messages;
   const below = Array.from({ length: floor - 1 }, (_, i) => i + 1);
   return [{ ...first, coveredSeqs: [...(first.coveredSeqs ?? []), ...below] }, ...rest];
+}
+
+function tailEvictedOldest(prev: RawChatMessage[], next: RawChatMessage[]): boolean {
+  const a = prev[0], b = next[0];
+  const aSeq = a ? maxTranscriptSeq(a) : null;
+  const bSeq = b ? maxTranscriptSeq(b) : null;
+  return Boolean(a && b && !sameTranscriptMessage(a, b) && aSeq != null && bSeq != null && bSeq > aSeq);
 }
 
 /** Combine on-demand older pages with the polled set, dropping any older entry
@@ -2956,6 +2966,20 @@ export function useChatSync(
   const [olderMessages, setOlderMessages] = useState<RawChatMessage[]>([]);
   const olderMessagesRef = useRef<RawChatMessage[]>([]);
   olderMessagesRef.current = olderMessages;
+  const atHistoryStartKeyRef = useRef<string | null>(null);
+  const [olderHistoryPossibleState, setOlderHistoryPossibleState] = useState<{ sessionKey: string | null; possible: boolean }>(
+    () => ({ sessionKey, possible: (transcriptSeed?.length ?? 0) > 0 }),
+  );
+  const olderHistoryPossible = sessionKey !== null && olderHistoryPossibleState.sessionKey === sessionKey && olderHistoryPossibleState.possible;
+  const setOlderHistoryPossible = useCallback((key: string, possible: boolean) => {
+    atHistoryStartKeyRef.current = possible ? null : key;
+    setOlderHistoryPossibleState((prev) => (prev.sessionKey === key && prev.possible === possible ? prev : { sessionKey: key, possible }));
+  }, []);
+  const coverIfAtStart = useCallback((key: string, prev: RawChatMessage[], next: RawChatMessage[]): RawChatMessage[] => {
+    if (atHistoryStartKeyRef.current !== key || olderMessagesRef.current.length > 0 || next.length === 0) return next;
+    if (tailEvictedOldest(prev, next)) { setOlderHistoryPossible(key, true); return next; }
+    return coverSeqsBelow(next, minTranscriptSeq(next) ?? 1);
+  }, [setOlderHistoryPossible]);
   // One explicit deep-link window. It is combined only for rendering and is
   // never consulted by cursor convergence or load-older paging.
   const [navigationMessages, setNavigationMessages] = useState<RawChatMessage[]>([]);
@@ -3702,6 +3726,7 @@ export function useChatSync(
         ? previous
         : { sessionKey: key, notFound: true }
     ));
+    setOlderHistoryPossible(key, false);
     if (pollTimerRef.current) {
       clearTimeout(pollTimerRef.current);
       pollTimerRef.current = null;
@@ -3721,7 +3746,7 @@ export function useChatSync(
     pendingTranscriptSyncRef.current = null;
     scheduledMutationSyncRef.current = null;
     storeTranscriptSeed(gateway, key, []);
-  }, [gateway]);
+  }, [gateway, setOlderHistoryPossible]);
 
   const schedulePollRef = useRef<(() => void) | null>(null);
 
@@ -3868,13 +3893,16 @@ export function useChatSync(
         provisionalTeamChatMessagesRef.current.clear();
         terminalTeamChatReconcileRef.current = false;
       }
-      const msgs = upsertTeamChatMessages(
+      const reachedStart = result.sessionPending === true || result.atHistoryStart === true;
+      setOlderHistoryPossible(key, !reachedStart);
+      const merged = upsertTeamChatMessages(
         upsertTranscriptMessages(
           fetchedMsgs,
           [...pushedTranscriptMessagesRef.current.values()].map((entry) => entry.message),
         ),
         [...provisionalTeamChatMessagesRef.current.values()],
       );
+      const msgs = coverIfAtStart(key, fetchedMsgs, merged);
       settleTimelinePreviewAnchors(
         fetchedMsgs,
         Math.max(
@@ -4130,10 +4158,12 @@ export function useChatSync(
   }, [
     acknowledgePendingSendsFromMessages,
     applyServerQueueSnapshot,
+    coverIfAtStart,
     forgetStopped,
     gateway,
     isSessionMarkedNotFound,
     markSessionNotFound,
+    setOlderHistoryPossible,
     pollInterval,
     applySessionActivitySnapshot,
     clearAutoContinuationPending,
@@ -4251,7 +4281,7 @@ export function useChatSync(
       const concurrentPushes = [...pushedTranscriptMessagesRef.current.values()]
         .filter((entry) => entry.version > pushedVersionBeforeFetch)
         .map((entry) => entry.message);
-      const next = mergeTranscriptDelta(mergedDelta, concurrentPushes);
+      const next = coverIfAtStart(key, serverMessagesRef.current, mergeTranscriptDelta(mergedDelta, concurrentPushes));
       serverMessagesRef.current = next;
       lastMsgCountRef.current = next.length;
       setServerMessages(next);
@@ -4270,7 +4300,7 @@ export function useChatSync(
       }
       return runFullTranscriptSync(key, epoch);
     }
-  }, [acknowledgePendingSendsFromMessages, gateway, isSessionMarkedNotFound, markSessionNotFound, noteDamagedChat, runFullTranscriptSync]);
+  }, [acknowledgePendingSendsFromMessages, coverIfAtStart, gateway, isSessionMarkedNotFound, markSessionNotFound, noteDamagedChat, runFullTranscriptSync]);
 
   /** One per-session transcript coordinator. Triggers promote delta -> reset,
    * and every trigger queued before the flight settles is drained serially.
@@ -4677,14 +4707,18 @@ export function useChatSync(
         return;
       }
       if (openSettled || pushedTranscriptMessagesRef.current.size > 0) {
-        const tail = upsertTranscriptMessages(
+        const tail = coverIfAtStart(
+          key,
           serverMessagesRef.current,
-          [...pushedTranscriptMessagesRef.current.values()].map((entry) => entry.message),
+          upsertTranscriptMessages(
+            serverMessagesRef.current,
+            [...pushedTranscriptMessagesRef.current.values()].map((entry) => entry.message),
+          ),
         );
         storeTranscriptSeed(gateway, key, tail);
       }
     };
-  }, [sessionKey, gateway]);
+  }, [sessionKey, gateway, coverIfAtStart]);
 
   // Visibility-aware polling: pause when tab is hidden
   useEffect(() => {
@@ -5599,7 +5633,7 @@ export function useChatSync(
       // optional second pass; ordinary text/tool pushes must never wait on a
       // promise before becoming visible or before a terminal callback reads
       // the current transcript snapshot.
-      const immediate = mergeTranscriptDelta(serverMessagesRef.current, visibleMapped);
+      const immediate = coverIfAtStart(sessionKey, serverMessagesRef.current, mergeTranscriptDelta(serverMessagesRef.current, visibleMapped));
       serverMessagesRef.current = immediate;
       lastMsgCountRef.current = immediate.length;
       setServerMessages(immediate);
@@ -5621,7 +5655,7 @@ export function useChatSync(
           stillCurrent.push(message);
         }
         if (stillCurrent.length === 0) return;
-        const next = mergeTranscriptDelta(serverMessagesRef.current, stillCurrent);
+        const next = coverIfAtStart(sessionKey, serverMessagesRef.current, mergeTranscriptDelta(serverMessagesRef.current, stillCurrent));
         serverMessagesRef.current = next;
         lastMsgCountRef.current = next.length;
         setServerMessages(next);
@@ -5650,7 +5684,7 @@ export function useChatSync(
       // reconnect.
       releaseSessionMessageSubscription(gateway, sessionKey);
     };
-  }, [acknowledgePendingSendsFromMessages, bubbleHeld, clearSessionNotFound, gateway, scheduleMutationReconcile, sessionKey]);
+  }, [acknowledgePendingSendsFromMessages, bubbleHeld, clearSessionNotFound, coverIfAtStart, gateway, scheduleMutationReconcile, sessionKey]);
 
   // -------------------------------------------------------------------------
   // The chat's model and effort settings, kept current between full syncs
@@ -7498,7 +7532,7 @@ export function useChatSync(
     () => minTranscriptSeq(combineOlderServer(olderMessages, serverMessages)),
     [olderMessages, serverMessages],
   );
-  const hasMoreOlder = oldestLoadedSeq != null && oldestLoadedSeq > 1;
+  const hasMoreOlder = olderHistoryPossible && oldestLoadedSeq != null && oldestLoadedSeq > 1;
   // Returns the number of older messages actually prepended, so the caller can
   // widen its render window by exactly that many (older messages land at the
   // front; the window slices from the end, so it must grow to reveal them).
@@ -7576,6 +7610,7 @@ export function useChatSync(
         if (olderMessagesRef.current.length > 0) {
           setOlderMessages((prev) => coverSeqsBelow(prev, oldest));
         } else {
+          atHistoryStartKeyRef.current = key;
           setServerMessages((prev) => coverSeqsBelow(prev, oldest));
         }
         return 0;

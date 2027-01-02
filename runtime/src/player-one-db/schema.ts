@@ -382,6 +382,7 @@ export const INHERITED_POOL_MARK_SINCE_META_KEY = "inherited_pool_mark_since";
 export const RELEASE_UPDATE_NOTICE_META_KEY = "update_notice_checked:2026-12-27";
 export const RIBBON_UPDATE_NOTICE_META_KEY = "update_notice_checked:2026-12-30-ribbon";
 export const RELEASE_421_UPDATE_NOTICE_META_KEY = "update_notice_checked:4.2.1";
+export const RELEASE_426_UPDATE_NOTICE_META_KEY = "update_notice_checked:4.2.6";
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -3124,6 +3125,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
         RELEASE_UPDATE_NOTICE_META_KEY,
         RIBBON_UPDATE_NOTICE_META_KEY,
         RELEASE_421_UPDATE_NOTICE_META_KEY,
+        RELEASE_426_UPDATE_NOTICE_META_KEY,
       ]) {
         db.prepare("INSERT OR IGNORE INTO player_one_meta (key, value) VALUES (?, ?)").run(key, now);
       }

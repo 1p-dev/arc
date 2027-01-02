@@ -280,6 +280,8 @@ UPGRADE_STACK_STOPPED=0
 UPGRADE_SIGNAL_PENDING=0
 UPGRADE_TARGET_VER=""
 UPGRADE_PRE_UPGRADE_ENV=""
+UPGRADE_COMPOSE_PROFILES=""
+UPGRADE_SKIP_VOICE_PULL=0
 # Run "$@" inside directory $1 in its own process group (Bash job control
 # `set -m`, portable to Linux and macOS Bash 3.2 with no external tools such as
 # setsid). Terminal Ctrl-C / process-group TERM hits only the parent's process
@@ -299,6 +301,7 @@ run_in_own_pgrp() {
     trap '' TTOU
     if (( scrub == 1 )); then
       unset "${COMPOSE_UNSET_VARS[@]}"
+      [[ -z "$UPGRADE_COMPOSE_PROFILES" ]] || set -- env "COMPOSE_PROFILES=${UPGRADE_COMPOSE_PROFILES}" "$@"
     fi
     cd "$dir" && exec "$@"
   ) </dev/null &
@@ -476,6 +479,7 @@ COMPOSE_UNSET_VARS=(
 run_compose() {
   (
     unset "${COMPOSE_UNSET_VARS[@]}"
+    [[ -z "$UPGRADE_COMPOSE_PROFILES" ]] || exec env "COMPOSE_PROFILES=${UPGRADE_COMPOSE_PROFILES}" docker compose "$@"
     docker compose "$@"
   )
 }
@@ -747,6 +751,22 @@ has_fold_profile() {
     *,fold,*) return 0 ;;
   esac
   [[ -n "$fold_url" ]]
+}
+
+detect_running_voice_bot_profile() {
+  local install_dir="$1" profiles="$2" running vb_img
+  [[ ",${profiles}," != *,voice-bot,* ]] || return 0
+  running="$( (cd "$install_dir" && run_compose --profile voice-bot ps --services --status running) 2>/dev/null || true )"
+  if grep -qx "voice-bot" <<< "$running"; then
+    UPGRADE_COMPOSE_PROFILES="${profiles:+${profiles%,},}voice-bot"
+    vb_img="${PLAYER_ONE_VOICE_BOT_IMAGE:-$(read_env_value "${install_dir}/.env" "PLAYER_ONE_VOICE_BOT_IMAGE" 2>/dev/null || true)}"
+    if [[ -n "$vb_img" ]]; then
+      UPGRADE_SKIP_VOICE_PULL=1
+      printf 'Note: voice-bot is running with its own image; including it for this run only and keeping that image.\n'
+    else
+      printf 'Note: voice-bot is running but not in .env; including it for this run only (put COMPOSE_PROFILES=%s in .env to keep it).\n' "$UPGRADE_COMPOSE_PROFILES"
+    fi
+  fi
 }
 
 extract_image_tag() {
@@ -2733,6 +2753,7 @@ main() {
     local recover_os="linux" recover_url recover_ok=1 recover_reason="the smoke check did not pass"
     [[ "$(uname -s 2>/dev/null || true)" == "Darwin" ]] && recover_os="macos"
     check_docker_floor "$recover_os"
+    detect_running_voice_bot_profile "$install_dir" "$(read_env_value "$env_file" "COMPOSE_PROFILES" || true)"
     recover_url="$(read_env_value "$env_file" "PLAYER_ONE_PUBLIC_URL" || echo "http://localhost:8080")"
     # shellcheck disable=SC2059
     printf "$MSG_RECOVERING_STACK_FMT\n" "$current_ver"
@@ -2940,6 +2961,7 @@ main() {
     backup_parent="$(pwd)/${backup_parent}"
   fi
   backup_parent="${backup_parent%/}"
+  detect_running_voice_bot_profile "$install_dir" "$profiles"
   if (( OPT_DRY_RUN == 1 )); then
     printf '[dry-run] pre-pull target images for v%s\n' "$target_ver"
     if (( do_backup == 1 )); then
@@ -2961,10 +2983,13 @@ main() {
   if [[ -f "${install_dir}/docker-compose.override.yml" ]]; then
     pull_compose_args+=(-f "${install_dir}/docker-compose.override.yml")
   fi
+  local pull_profiles="$UPGRADE_COMPOSE_PROFILES"
+  (( UPGRADE_SKIP_VOICE_PULL == 0 )) || UPGRADE_COMPOSE_PROFILES=""
   if ! run_compose "${pull_compose_args[@]}" --env-file "$staged_env" pull; then
     # shellcheck disable=SC2059
     die "$(printf "$MSG_PULL_FAILED_FMT" "$target_ver" "$current_ver")" 1
   fi
+  UPGRADE_COMPOSE_PROFILES="$pull_profiles"
 
   # The images are down, so what is free now is what the new release starts with.
   if ! check_state_disk_space "$install_dir" "$helper_image"; then

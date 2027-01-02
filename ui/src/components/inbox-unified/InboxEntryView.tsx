@@ -466,8 +466,8 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
               compact={compact}
               agentName={replyAgentId}
               placeholder={`Ask ${replyAgentName} about this...`}
-              // An entry is not a chat session: none of the chat's empty texts ever shows in it, and it always starts
-              // at the top rather than floating vertically centred.
+              // An entry is not a chat session: none of the chat's empty texts ever shows in it, and it is not
+              // vertically centred.
               emptyNotice={beforeReply}
               leading={withReplies}
               readOnly={readOnly}
@@ -491,8 +491,6 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
               hideVoiceCall
               hideSpeakBack
               hideQuickActions
-              // The entry is what is read first: an entry with replies opens on it, not scrolled down to its last reply.
-              openAtTop
               entrySheet
               entryAlign={entryAlign}
             />

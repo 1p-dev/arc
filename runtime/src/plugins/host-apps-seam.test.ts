@@ -12,6 +12,7 @@ import type { ProviderRecord } from "../agents/providers/store.js";
 import {
   getHostAppProvidersRevision,
   getHostAppRuntime,
+  HOSTED_ROUTER_EMPTY_KEEPS_TRIAL,
   isHostAppRestoreHoldActive,
   launchHostApp,
   listDiscoverableProviders,
@@ -38,6 +39,7 @@ describe("plugin-sdk/host-apps operator-only boundary", () => {
 
     const operatorAliases = buildPluginLoaderAliasMap(import.meta.url, { includeOperatorOnly: true });
     expect(operatorAliases["player-one/plugin-sdk/host-apps"]).toMatch(/plugin-sdk\/host-apps\.(ts|js)$/);
+    expect(HOSTED_ROUTER_EMPTY_KEEPS_TRIAL).toBe(true);
   });
 
   it("delegates to the registered host-apps bridge and degrades safely when uninitialised", async () => {

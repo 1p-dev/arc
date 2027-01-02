@@ -299,19 +299,20 @@ The installer writes `FOLD_TOKEN` to `.env`. An Arc without one (installed befor
 
 To enable real-time voice calls in the same Compose stack:
 
-1. In `deploy/.env`, set:
+1. In `deploy/.env`, set (append `,voice-bot` if `COMPOSE_PROFILES` already lists other profiles):
 
    ```env
+   COMPOSE_PROFILES=voice-bot
    VOICE_BOT_URL=ws://voice-bot:7860/tunnel
    VOICE_BOT_PUBLIC_URL=http://localhost:8080/voice-bot
    ```
 
    Replace `http://localhost:8080` with your `PLAYER_ONE_PUBLIC_URL` when running behind a real domain. No shared secret is required: the runtime authenticates to the voice bot with a credential derived from `PLAYER_ONE_GATEWAY_TOKEN`.
 
-2. Start (or build and start) with the `voice-bot` profile:
+2. Start the stack (add `--build` when building from a source checkout):
 
    ```bash
-   docker compose --profile voice-bot up -d --build
+   docker compose up -d
    ```
 
 3. Connect speech-to-text and text-to-speech provider credentials inside the app.

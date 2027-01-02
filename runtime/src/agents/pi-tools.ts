@@ -16,6 +16,7 @@ import { resolveGatewayMessageChannel } from "../utils/message-channel.js";
 import { resolveAgentConfig } from "./agent-scope.js";
 import type { RunAnswerFacts } from "./answer-target-of-run.js";
 import { createApplyPatchTool } from "./apply-patch.js";
+import { resolveExecStartingOrigin } from "./bash-tools.exec.js";
 import { createExecTool, createProcessTool, type ExecToolDefaults, type ProcessToolDefaults } from "./bash-tools.js";
 import { listChannelAgentTools } from "./channel-tools.js";
 import type { ModelAuthMode } from "./model-auth.js";
@@ -66,6 +67,7 @@ import {
   wrapOwnerOnlyToolRefusal,
   type ToolPolicyLike,
 } from "./tool-policy.js";
+import { hidingForOutsideReaders } from "./tool-result-mask/as-written.js";
 import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
 import { operatorToolsGrantedInRun } from "./tools/policy/operator-tool-grant.js";
 import { resolveWorkspaceRoot } from "./workspace-dir.js";
@@ -562,11 +564,15 @@ export function createPlayerOneCodingTools(options?: {
         }
       : undefined,
   });
-  const processTool = createProcessTool({
-    cleanupMs: cleanupMsOverride ?? execConfig.cleanupMs,
-    scopeKey,
-    sessionKey: options?.sessionKey,
-  });
+  const processTool = hidingForOutsideReaders(
+    createProcessTool({
+      cleanupMs: cleanupMsOverride ?? execConfig.cleanupMs,
+      scopeKey,
+      sessionKey: options?.sessionKey,
+    }),
+    options?.sessionKey,
+    () => resolveExecStartingOrigin({ operatorDeviceTurn }),
+  );
   const applyPatchTool =
     !applyPatchEnabled || (sandboxRoot && !allowWorkspaceWrites)
       ? null

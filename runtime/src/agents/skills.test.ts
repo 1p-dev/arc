@@ -823,6 +823,9 @@ describe("applySkillEnvOverrides", () => {
       "PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG",
       "PLAYER_ONE_RAW_STREAM_PATH",
       "TMPDIR",
+      // Kept to the host.
+      "PLAYER_ONE_SOFTWARE_ACCESS",
+      "player_one_software_access",
     ];
     const workspaceDir = await makeWorkspace();
     await writeSkill({

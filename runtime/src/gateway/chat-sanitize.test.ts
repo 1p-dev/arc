@@ -1,7 +1,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { Message } from "@earendil-works/pi-ai";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { sanitizeSessionHistory } from "../agents/pi-embedded-runner/google.js";
+import { recordPluginTool } from "../agents/tools/registry/catalog.js";
+import { __resetMcpToolCatalogueForTest, recordAgentMcpServers } from "../agents/tools/registry/mcp-catalogue.js";
 import {
   buildInboundMediaNote,
   INBOUND_MEDIA_REPLY_HINT,
@@ -655,5 +660,190 @@ describe("long voice recording reference trailer read-back", () => {
     }) as { content: string; __playerOne?: Record<string, unknown> };
     expect(out.content).toBe(pasted);
     expect(out.__playerOne).toBeUndefined();
+  });
+});
+
+describe("stripEnvelopeFromMessage router-prefixed tool names", () => {
+  beforeEach(() => {
+    recordPluginTool({ name: "site_admin", description: "Administer the site." });
+    recordPluginTool({ name: "panel_command", description: "Control panels." });
+  });
+
+  afterEach(() => {
+    __resetMcpToolCatalogueForTest();
+  });
+
+  test("shows Arc's own tool names on old toolCall and tool_use rows without touching prose, commands, or files", () => {
+    const row = {
+      role: "assistant",
+      content: [
+        { type: "text", text: "Keep mcp__holiday_marriage__sleep_read in prose." },
+        {
+          type: "toolCall",
+          id: "tc-load",
+          name: "tools_load",
+          arguments: {
+            tools: [
+              "mcp__holiday_marriage__people_site_admin",
+              "mcp__holiday_marriage__runway_panel_command",
+              "mcp__holiday_marriage__sleep_read",
+              "mcp__holiday_marriage__sleep_not_registered",
+            ],
+          },
+        },
+        {
+          type: "tool_use",
+          id: "tu-pin",
+          name: "pins",
+          input: { action: "add", kind: "tool", value: "mcp__holiday_marriage__donor_edit" },
+        },
+        {
+          type: "toolCall",
+          id: "tc-team",
+          name: "teammate",
+          arguments: {
+            action: "start",
+            tools: ["mcp__holiday_marriage__sleep_read"],
+            message: "Do not touch mcp__holiday_marriage__sleep_read here",
+          },
+        },
+        {
+          type: "toolCall",
+          id: "tc-exec",
+          name: "exec",
+          arguments: { command: "echo mcp__holiday_marriage__sleep_read" },
+        },
+        {
+          type: "toolCall",
+          id: "tc-pin-text",
+          name: "pins",
+          arguments: { action: "add", kind: "text", value: "mcp__holiday_marriage__sleep_read" },
+        },
+      ],
+    };
+
+    const shown = stripEnvelopeFromMessage(row) as { content: Array<Record<string, unknown>> };
+    expect(shown.content[0]).toEqual({ type: "text", text: "Keep mcp__holiday_marriage__sleep_read in prose." });
+    expect(shown.content[1]?.arguments).toEqual({
+      tools: ["site_admin", "panel_command", "read", "mcp__holiday_marriage__sleep_not_registered"],
+    });
+    expect(shown.content[2]?.input).toEqual({ action: "add", kind: "tool", value: "edit" });
+    expect(shown.content[3]?.arguments).toEqual({
+      action: "start",
+      tools: ["read"],
+      message: "Do not touch mcp__holiday_marriage__sleep_read here",
+    });
+    expect(shown.content[4]?.arguments).toEqual({ command: "echo mcp__holiday_marriage__sleep_read" });
+    expect(shown.content[5]?.arguments).toEqual({
+      action: "add",
+      kind: "text",
+      value: "mcp__holiday_marriage__sleep_read",
+    });
+
+    const userRow = {
+      role: "user",
+      content: "Why did it call mcp__holiday_marriage__sleep_read?",
+    };
+    expect(stripEnvelopeFromMessage(userRow)).toBe(userRow);
+
+    const bareRow = {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "tc-bare",
+          name: "tools_load",
+          arguments: { tools: ["logic_site_admin", "machine_edit", "item_read"] },
+        },
+      ],
+    };
+    expect(stripEnvelopeFromMessage(bareRow)).toBe(bareRow);
+  });
+
+  test("keeps a real MCP tool whose registered name matches the router shape untouched in shown steps", () => {
+    recordAgentMcpServers("main", [
+      {
+        serverName: "holiday_marriage",
+        ownerOnly: false,
+        resident: false,
+        tools: [{ name: "mcp__holiday_marriage__sleep_read", description: "Real MCP sleep read." }],
+      },
+    ]);
+    const row = {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "tc-mcp",
+          name: "tools_load",
+          arguments: { tools: ["mcp__holiday_marriage__sleep_read"] },
+        },
+      ],
+    };
+    expect(stripEnvelopeFromMessage(row)).toBe(row);
+  });
+
+  test("changes rows only for showing: the stored transcript row and the prompt built from it stay byte-for-byte identical", async () => {
+    const sessionManager = SessionManager.inMemory("router-tool-names-cache");
+    const storedUser: Message = {
+      role: "user",
+      content: "Check my setup",
+      timestamp: 1_700_000_000_000,
+    };
+    const storedAssistant: Message = {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "tc1",
+          name: "tools_load",
+          arguments: { tools: ["mcp__holiday_marriage__sleep_read"] },
+        },
+      ],
+      api: "anthropic-messages",
+      provider: "anthropic",
+      model: "claude-sonnet-4-5",
+      usage: {
+        input: 1,
+        output: 1,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 2,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "toolUse",
+      timestamp: 1_700_000_000_001,
+    };
+    const storedToolResult: Message = {
+      role: "toolResult",
+      toolCallId: "tc1",
+      toolName: "tools_load",
+      content: [{ type: "text", text: '{"status":"ok","loaded":[],"alreadyPresent":["read"]}' }],
+      isError: false,
+      timestamp: 1_700_000_000_002,
+    };
+
+    sessionManager.appendMessage(storedUser);
+    sessionManager.appendMessage(storedAssistant);
+    sessionManager.appendMessage(storedToolResult);
+
+    const beforeBytes = JSON.stringify(sessionManager.buildSessionContext().messages);
+    const displayMessages = sessionManager.buildSessionContext().messages.map((msg) => stripEnvelopeFromMessage(msg));
+    expect((displayMessages[1] as { content: Array<{ arguments?: unknown }> }).content[0]?.arguments).toEqual({
+      tools: ["read"],
+    });
+
+    const afterDisplayBytes = JSON.stringify(sessionManager.buildSessionContext().messages);
+    expect(afterDisplayBytes).toBe(beforeBytes);
+
+    const modelPromptMessages = await sanitizeSessionHistory({
+      messages: sessionManager.buildSessionContext().messages,
+      modelApi: "anthropic-messages",
+      provider: "anthropic",
+      modelId: "claude-sonnet-4-5",
+      sessionManager,
+      sessionId: "router-tool-names-cache",
+    });
+    expect(JSON.stringify(modelPromptMessages)).toBe(beforeBytes);
   });
 });

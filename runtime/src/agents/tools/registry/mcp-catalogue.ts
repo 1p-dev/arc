@@ -112,6 +112,19 @@ export function findAgentMcpTool(agentId: string, name: string): AgentMcpTool | 
   return listAgentMcpTools(agentId).find((tool) => tool.name === name);
 }
 
+/** Whether `name` is registered in the static catalogue or listed by any agent's MCP server. */
+export function isKnownToolName(name: string): boolean {
+  if (getTool(name) !== undefined) {
+    return true;
+  }
+  for (const agentId of store.keys()) {
+    if (findAgentMcpTool(agentId, name)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * The MCP tools an agent finds and loads: not a resident server's, which are
  * on every turn already, and not one whose name the static catalogue holds,

@@ -16,6 +16,12 @@ const mocks = vi.hoisted(() => ({
   callGatewayTool: vi.fn(),
 }));
 
+// No Vault is open in this test: it counts as one that has answered and holds nothing.
+vi.mock("./tool-result-mask/secrets.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./tool-result-mask/secrets.js")>()),
+  vaultAnswered: () => true,
+}));
+
 vi.mock("./tools/gateway.js", () => ({
   callGatewayTool: mocks.callGatewayTool,
   readGatewayCallOptions: vi.fn(() => ({})),
@@ -41,6 +47,7 @@ import {
   resetDurableWakeLedgerForTests,
   setDurableWakeLedgerPathForTests,
 } from "./durable-wake-ledger.js";
+import { withResultCheck } from "./tool-result-mask/as-written.js";
 
 const SIDEKICK: NodeListNode = {
   nodeId: "sidekick-1",
@@ -246,6 +253,45 @@ describe("the result the model reads", () => {
     // The transcript keeps only what the model saw; the rest is paged, not stored twice.
     const aggregated = result.details?.status === "completed" ? result.details.aggregated : "";
     expect(aggregated.length).toBe(1_000);
+  });
+
+  it("leaves out a stored value its cut would run through, in the result, its details and a refusal", async () => {
+    const value = ["made", "up", "value", "0123456789"].join("-");
+    const params = baseParams({ nodeOutput: { defaultOutputChars: 1_000 }, storedValues: [value] });
+    const stdout = `${"a".repeat(990)}${value}${"b".repeat(500)}`;
+    const output = { stdout, totalBytes: { stdout: stdout.length, stderr: 0 } };
+    mocks.callGatewayTool.mockResolvedValue(runResult(output));
+    const result = await executeNodeShellCommand(params);
+    expect(JSON.stringify(result)).toContain("a".repeat(990));
+    expect(JSON.stringify(result)).not.toContain(value.slice(0, 8));
+    // `process log` has the whole of it, where the check of its result finds the value.
+    expect(getFinishedSession(sessionIdOf(result))?.aggregated).toBe(stdout);
+
+    const error = { code: "SIDEKICK_SHELL_EXITED", message: "the shell ended before the command finished" };
+    mocks.callGatewayTool.mockResolvedValue(runResult({ ...output, ok: false, error }));
+    const refused = await executeNodeShellCommand(params).catch((caught: unknown) => String(caught));
+    expect(refused).toContain("a".repeat(900));
+    expect(refused).not.toContain(value.slice(0, 8));
+  });
+
+  it.each([
+    ["the operator", "operator", true],
+    ["a contact", "contact", false],
+    ["an unknown sender", undefined, false],
+  ] as const)("keeps a link whole in the log for a turn of %s: %s, %s", async (_who, origin, whole) => {
+    const link = `https://app.example.test/cb?client_id=app-1&token=${["Zq7Wx9Pk", "2Lm4Nb6V"].join("")}`;
+    const params = baseParams({ storedValues: [], ...(origin ? { origin } : {}) });
+    mocks.callGatewayTool.mockResolvedValue(runResult({ stdout: `Open ${link}\n` }));
+    const finished = await withResultCheck(true, () => executeNodeShellCommand(params));
+    expect(getFinishedSession(sessionIdOf(finished))?.aggregated.includes(link)).toBe(whole);
+
+    // And for a command that goes on running, whose output comes in pieces.
+    mocks.callGatewayTool.mockResolvedValue({
+      payload: { runId: "r", started: true, session: { state: "new", idleTimeoutMs: 1_800_000, cwd: "C:\\" } },
+    });
+    const started = await withResultCheck(true, () => executeNodeShellCommand({ ...params, startRequested: true }));
+    deliverNodeShellOutput(sessionIdOf(started), "stdout", `Open ${link}\n`);
+    expect(getSession(sessionIdOf(started))?.aggregated.includes(link)).toBe(whole);
   });
 
   it("returns a mode refusal to the model word for word", async () => {

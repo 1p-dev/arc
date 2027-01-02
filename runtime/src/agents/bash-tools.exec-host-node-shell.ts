@@ -20,6 +20,7 @@ import {
   addSession,
   createSessionSlug,
   appendOutput,
+  capTextHead,
   deleteSession,
   getSession,
   markExited,
@@ -60,6 +61,7 @@ import { prepareNodeShellSecrets, type NodeShellSecrets } from "./bash-tools.exe
 import { registerExecCompletionCallback, type ExecProcessOutcome } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import { isExecWakeIdTaken } from "./bash-tools.exec-wake.js";
+import { keepsOutputAsWritten } from "./tool-result-mask/as-written.js";
 import { callGatewayTool } from "./tools/gateway.js";
 
 /**
@@ -102,6 +104,8 @@ export type ExecuteNodeShellCommandParams = {
   scopeKey?: string;
   agentId?: string;
   notifyOnExit: boolean;
+  /** Stored values to hold whole in the output of a started command (`bash-process-registry.ts`). */
+  storedValues?: readonly string[];
   origin?: MessageOrigin;
   warnings: string[];
   /** The tool call's own signal: a Stop ends the wait and the command (`bash-tools.exec-node-shell-stop.ts`). */
@@ -223,6 +227,7 @@ function createNodeShellSession(params: {
   notifyOnExit: boolean;
   origin?: MessageOrigin;
   remoteKill?: ProcessSession["remoteKill"];
+  storedValues?: readonly string[];
 }): ProcessSession {
   const session: ProcessSession = {
     id: params.runId,
@@ -231,6 +236,9 @@ function createNodeShellSession(params: {
     sessionKey: params.sessionKey,
     ...(params.origin ? { origin: params.origin } : {}),
     notifyOnExit: params.notifyOnExit,
+    ...(params.storedValues
+      ? { storedValues: params.storedValues, asWritten: keepsOutputAsWritten(params.sessionKey, params.origin) }
+      : {}),
     startedAt: Date.now(),
     cwd: params.cwd,
     maxOutputChars: params.maxOutputChars,
@@ -337,6 +345,7 @@ function detailsFor(params: {
   sessionId: string;
   startedAt: number;
   shownChars: number;
+  storedValues?: readonly string[];
   cwd?: string;
 }): ExecToolDetails {
   const { result } = params;
@@ -350,7 +359,7 @@ function detailsFor(params: {
     exitCode: result.exitCode,
     durationMs: Date.now() - params.startedAt,
     sessionId: params.sessionId,
-    aggregated: aggregated.length > params.shownChars ? aggregated.slice(0, params.shownChars) : aggregated,
+    aggregated: capTextHead(aggregated, params.shownChars, params.storedValues),
     cwd: params.cwd,
   } satisfies ExecToolDetails;
 }
@@ -863,10 +872,10 @@ async function attemptNodeShellCommand(
     const budget = splitShownBudget(out.length, err.length, shownChars);
     const parts = [refusal];
     if (out) {
-      parts.push(`stdout:\n${out.slice(0, budget.stdout)}`);
+      parts.push(`stdout:\n${capTextHead(out, budget.stdout, params.storedValues)}`);
     }
     if (err) {
-      parts.push(`stderr:\n${err.slice(0, budget.stderr)}`);
+      parts.push(`stderr:\n${capTextHead(err, budget.stderr, params.storedValues)}`);
     }
     throw new Error(parts.join("\n\n"));
   }
@@ -882,7 +891,9 @@ async function attemptNodeShellCommand(
     sessionKey: params.sessionKey,
     scopeKey: params.scopeKey,
     notifyOnExit: false,
+    ...(params.origin ? { origin: params.origin } : {}),
     remoteKill,
+    storedValues: params.storedValues,
   });
   appendOutput(session, "stdout", result.stdout);
   appendOutput(session, "stderr", result.stderr);
@@ -894,6 +905,7 @@ async function attemptNodeShellCommand(
     substitutedRefs: secrets?.itemIds ?? [],
     substitutedRunNoticeRefs: secrets?.noticeIds ?? [],
     scrubbedMatches,
+    storedValues: params.storedValues,
     limits: {
       shownChars,
       retainChars: limits.retainChars,
@@ -906,7 +918,14 @@ async function attemptNodeShellCommand(
     kind: "done",
     result: {
       content: [{ type: "text", text }],
-      details: detailsFor({ result, sessionId: runId, startedAt: session.startedAt, shownChars, cwd: session.cwd }),
+      details: detailsFor({
+        result,
+        sessionId: runId,
+        startedAt: session.startedAt,
+        shownChars,
+        storedValues: params.storedValues,
+        cwd: session.cwd,
+      }),
     },
   };
 }
@@ -953,6 +972,7 @@ function listenToStartedRun(args: {
     notifyOnExit: params.notifyOnExit,
     ...(params.origin ? { origin: params.origin } : {}),
     remoteKill,
+    storedValues: params.storedValues,
   });
 
   const values = secrets?.values ?? [];
@@ -1212,6 +1232,7 @@ async function handleStartedRun(args: {
               substitutedRefs: secrets?.itemIds ?? [],
               substitutedRunNoticeRefs: secrets?.noticeIds ?? [],
               scrubbedMatches: end.scrubbedMatches,
+              storedValues: params.storedValues,
               limits: {
                 shownChars: args.shownChars,
                 retainChars: args.limits.retainChars,
@@ -1227,6 +1248,7 @@ async function handleStartedRun(args: {
           sessionId: runId,
           startedAt: session.startedAt,
           shownChars: args.shownChars,
+          storedValues: params.storedValues,
           // The run may have moved since it started; the computer's own last word
           // on the working directory is the one the result text quotes.
           cwd: end.result.session.cwd ?? session.cwd,

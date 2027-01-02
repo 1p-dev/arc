@@ -776,6 +776,15 @@ describe("the ranked fan-out", () => {
       forge_templates: 5,
     });
   });
+
+  it("raises only the skills limit and ceiling when a caller passes a higher skillsCap, still honouring a lower provider cap", () => {
+    const wider = rankedFanOutProfile(undefined, 30);
+    expect(wider.limits.skills).toBe(30);
+    expect(wider.skillsCeiling).toBe(30);
+    expect(wider.limits.tools).toBe(10);
+    expect(rankedFanOutProfile({ skills: 5 }, 30).limits.skills).toBe(5);
+    expect(rankedFanOutProfile({ skills: 0 }, 30).limits.skills).toBe(0);
+  });
 });
 
 describe("management actions are untouched by search validation", () => {

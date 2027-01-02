@@ -44,6 +44,12 @@ interface ReadinessCache {
   ts: number;
 }
 
+const GATE_RECHECK_REASONS = new Set([
+  "catalog:player-one-plans",
+  "catalog:discovery",
+  "catalog:router.accounts.named",
+]);
+
 // Exported for regression tests (old tracker #103 item 2). Internal otherwise.
 export function loadReadinessCache(): ReadinessCache | null {
   try {
@@ -302,7 +308,7 @@ export function useGatewayReadiness(): GatewayReadiness {
     }
     return gw.on("config.changed", (payload: unknown) => {
       const reasons = (payload as { reasons?: unknown } | null)?.reasons;
-      if (!Array.isArray(reasons) || !reasons.includes("catalog:player-one-plans")) {
+      if (!Array.isArray(reasons) || !reasons.some((r) => typeof r === "string" && GATE_RECHECK_REASONS.has(r))) {
         return;
       }
       void runLiveOnboardCheck(false);

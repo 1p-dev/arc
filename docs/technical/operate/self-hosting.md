@@ -78,7 +78,7 @@ Expected result: a reply, and Admin > Runtime (`/admin/gateway`) showing the com
 
 ## 6. Add the voice bot
 
-Voice runs either as an optional profile in `deploy/docker-compose.yml` (`docker compose --profile voice-bot up -d --build`) or as its own standalone service from `services/voice-bot/` when one deployment serves several installations.
+Voice runs either as an optional profile in `deploy/docker-compose.yml` (set `COMPOSE_PROFILES=voice-bot` in `deploy/.env` — or append `,voice-bot` if `COMPOSE_PROFILES` already lists other profiles — then run `docker compose up -d`, adding `--build` when building from a source checkout) or as its own standalone service from `services/voice-bot/` when one deployment serves several installations.
 
 Set two lines in `deploy/.env` and recreate `gateway`: `VOICE_BOT_URL=ws://voice-bot:7860/tunnel` (the runtime connects outward to it) and `VOICE_BOT_PUBLIC_URL` to the address a browser reaches it at (for example `https://<your hostname>/voice-bot`). No shared secret is needed: the runtime proves itself to the voice bot with a credential derived from its own token. Speech credentials are connected in the app afterwards, by asking the assistant. Admin > Voice > Services (`/admin/voice/services?open=checks`) runs the four checks of whether calls can connect.
 

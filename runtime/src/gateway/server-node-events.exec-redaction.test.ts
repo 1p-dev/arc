@@ -71,6 +71,11 @@ vi.mock("./session-utils.js", async (importOriginal) => ({
   loadSessionEntry: vi.fn((sessionKey: string) => buildSessionLookup(sessionKey)),
 }));
 
+vi.mock("../agents/tool-result-mask/secrets.js", () => ({
+  vaultAnswered: () => true,
+  maskableSecrets: async () => [{ name: "Sample value", value: ["made", "up", "value", "0123456789"].join("-") }],
+}));
+
 import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import type { CliDeps } from "../cli/deps.js";
 import type { HealthSummary } from "../commands/health.js";
@@ -187,6 +192,17 @@ describe("node exec events never write the raw command (#682)", () => {
     expectNoSecret(text, "exec.started entry text");
     expectNoSecret(JSON.stringify(call), "exec.started delivered payload");
     expect(text).toBe(`Exec started (node=${NODE_ID} id=run-started): ${RENDERED_PLAN} [#${PLAN_HASH}]`);
+  });
+
+  it("hides a stored value in the output exec.finished reports, also where its cut would fall in it", async () => {
+    const value = ["made", "up", "value", "0123456789"].join("-");
+    const finished = (output: string, runId: string) =>
+      deliverExecEvent("exec.finished", { runId, exitCode: 0, timedOut: false, output });
+
+    const { text, call } = await finished(`read ${value} here`, "run-value");
+    expect(text).toContain("read [masked] here");
+    expect(JSON.stringify(call)).not.toContain(value);
+    expect((await finished(`${"a".repeat(170)} ${value}`, "run-value-cut")).text).not.toContain(value.slice(0, 8));
   });
 
   it("keeps the command out of exec.finished, whose payload carries it too", async () => {

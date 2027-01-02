@@ -1,10 +1,12 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { nameAgentsForTests, useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
+import { onAgentEvent, type AgentEventPayload } from "../infra/agent-events.js";
 import { EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE } from "../infra/exec-approval-reply.js";
 import type { MessagingToolSend } from "./pi-embedded-messaging.js";
 import { handleToolExecutionEnd, handleToolExecutionStart } from "./pi-embedded-subscribe.handlers.tools.js";
 import type { ToolCallSummary, ToolHandlerContext } from "./pi-embedded-subscribe.handlers.types.js";
+import { __resetMcpToolCatalogueForTest, recordAgentMcpServers } from "./tools/registry/mcp-catalogue.js";
 
 type ToolExecutionStartEvent = Extract<AgentEvent, { type: "tool_execution_start" }>;
 type ToolExecutionEndEvent = Extract<AgentEvent, { type: "tool_execution_end" }>;
@@ -652,5 +654,76 @@ describe("messaging tool media URL tracking", () => {
 
     expect(ctx.state.messagingToolSentMediaUrls).toHaveLength(0);
     expect(ctx.state.pendingMessagingMediaUrls.has("tool-m3")).toBe(false);
+  });
+});
+
+describe("handleToolExecutionStart router-prefixed tool names", () => {
+  afterEach(() => {
+    __resetMcpToolCatalogueForTest();
+  });
+
+  it("emits Arc's own tool names on live tools_load steps without mutating call args or touching exec commands", async () => {
+    const events: AgentEventPayload[] = [];
+    const unsubscribe = onAgentEvent((evt) => {
+      if (evt.runId === "run-router-steps" && evt.stream === "tool") {
+        events.push(evt);
+      }
+    });
+    try {
+      const { ctx } = createTestContext();
+      ctx.params.runId = "run-router-steps";
+
+      const loadArgs = { tools: ["mcp__holiday_marriage__sleep_read", "mcp__holiday_marriage__donor_edit"] };
+      await handleToolExecutionStart(ctx, {
+        type: "tool_execution_start",
+        toolName: "tools_load",
+        toolCallId: "tool-router-1",
+        args: loadArgs,
+      });
+      await handleToolExecutionStart(ctx, {
+        type: "tool_execution_start",
+        toolName: "exec",
+        toolCallId: "tool-router-2",
+        args: { command: "echo mcp__holiday_marriage__sleep_read" },
+      });
+
+      expect(events[0]?.data.args).toEqual({ tools: ["read", "edit"] });
+      expect(loadArgs).toEqual({ tools: ["mcp__holiday_marriage__sleep_read", "mcp__holiday_marriage__donor_edit"] });
+      expect(events[1]?.data.args).toEqual({ command: "echo mcp__holiday_marriage__sleep_read" });
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("keeps a real MCP tool whose registered name matches the router shape untouched on live steps", async () => {
+    recordAgentMcpServers("main", [
+      {
+        serverName: "holiday_marriage",
+        ownerOnly: false,
+        resident: false,
+        tools: [{ name: "mcp__holiday_marriage__sleep_read", description: "Real MCP sleep read." }],
+      },
+    ]);
+    const events: AgentEventPayload[] = [];
+    const unsubscribe = onAgentEvent((evt) => {
+      if (evt.runId === "run-router-mcp" && evt.stream === "tool") {
+        events.push(evt);
+      }
+    });
+    try {
+      const { ctx } = createTestContext();
+      ctx.params.runId = "run-router-mcp";
+
+      await handleToolExecutionStart(ctx, {
+        type: "tool_execution_start",
+        toolName: "tools_load",
+        toolCallId: "tool-router-mcp",
+        args: { tools: ["mcp__holiday_marriage__sleep_read"] },
+      });
+
+      expect(events[0]?.data.args).toEqual({ tools: ["mcp__holiday_marriage__sleep_read"] });
+    } finally {
+      unsubscribe();
+    }
   });
 });

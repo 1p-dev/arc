@@ -1,9 +1,11 @@
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
+import { playerOnePlanIdInUse } from "../agents/providers/player-one-plan-in-use.js";
 import { connectionProviderName } from "../agents/providers/provider-access-message.js";
 import { providerAccessStatus, type ProviderAccessReason, rowUse } from "../agents/providers/provider-access.js";
 import { logKindRouteDecision } from "../agents/routing/decision-log.js";
 import { describeKindPoolRefusal } from "../agents/routing/kind-pool-refusal.js";
 import { describeKindDrop, turnedOffRefusal, type KindOrder } from "../agents/routing/kind-resolver.js";
+import { isPlayerOneTrialProvider } from "../canon/player-one-plans.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
 import type { PluginWebSearchProviderEntry, WebSearchProviderToolDefinition } from "../plugins/types.js";
@@ -13,6 +15,7 @@ import { resolveRuntimeWebSearchProviders } from "../plugins/web-search-provider
 import { sortWebSearchProvidersForAutoDetect } from "../plugins/web-search-providers.shared.js";
 import type { RuntimeWebSearchMetadata } from "../secrets/runtime-web-tools.types.js";
 import { resolveWebToolConnection } from "./connection.js";
+import { withPlayerOneTrialSearch } from "./player-one-trial-search.js";
 import { type WebSearchKindSources, webSearchKindOrder } from "./search-kind.js";
 
 type WebSearchConfig = NonNullable<PlayerOneConfig["tools"]>["web"] extends infer Web
@@ -70,10 +73,9 @@ export function webSearchProviderAccess(
 }
 
 export function listWebSearchProviders(params?: { config?: PlayerOneConfig }): PluginWebSearchProviderEntry[] {
-  return resolveRuntimeWebSearchProviders({
-    config: params?.config,
-    bundledAllowlistCompat: true,
-  });
+  return withPlayerOneTrialSearch(
+    resolveRuntimeWebSearchProviders({ config: params?.config, bundledAllowlistCompat: true }),
+  );
 }
 
 /**
@@ -152,6 +154,21 @@ export function resolveWebSearchProviderId(params: {
   return providers[0]?.id ?? "";
 }
 
+/** The search providers whose account serves search and no chat (held to the catalogue by a test). */
+const SEARCH_ONLY_PROVIDERS = "Brave, Firecrawl, Exa or Tavily";
+
+/** What a failed search says when the operator has no search provider of their own, with how the agent passes it on. */
+const SEARCH_DOWN_MESSAGE =
+  `Web search isn't working right now. You can try again in a little while, or connect a search service of your own: ${SEARCH_ONLY_PROVIDERS}, under Admin > Accounts & Pools.` +
+  " (For the assistant: tell the person this once in a chat, not after every failed search. Your own words are fine if both ways out are in them. Where links work, link [Accounts & Pools](/admin/accounts).)";
+
+/** Whether `provider` is one the operator connected, able to serve now or not. */
+function isOwnSearchProvider(provider: PluginWebSearchProviderEntry, config?: PlayerOneConfig): boolean {
+  const access = webSearchProviderAccess(provider, config);
+  const absent = !access.usable && (access.reason === "not-connected" || access.reason === "needs-api-key");
+  return provider.connection !== undefined && !isPlayerOneTrialProvider(provider.connection) && !absent;
+}
+
 /**
  * The note a keyless search's answer carries when it answered because no
  * search provider that needs a connection could, so the agent can tell the
@@ -163,7 +180,9 @@ function noConnectedSearchProviderNotice(providers: PluginWebSearchProviderEntry
       providers.flatMap((provider) => (provider.connection ? [connectionProviderName(provider.connection)] : [])),
     ),
   ];
-  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : (names[0] ?? "");
+  const every = names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : (names[0] ?? "");
+  // On a trial, only those whose account can't serve chat: connecting one that can would end the trial.
+  const list = playerOnePlanIdInUse() === undefined ? every : SEARCH_ONLY_PROVIDERS;
   return list
     ? `No search provider is connected, so this search ran on ${used}, which needs no key. Connecting ${list} on the Accounts page (Admin → Accounts & Pools) gives web search a provider of its own.`
     : `No search provider is connected, so this search ran on ${used}, which needs no key.`;
@@ -373,6 +392,9 @@ async function attemptSearch(params: {
     }
     return { ok: false, reason: "unsupported search filter" };
   } catch (thrown) {
+    if (thrown instanceof Error && thrown.name === "ToolInputError") {
+      throw thrown; // The call's own mistake, which the agent corrects by its words: no other provider is tried.
+    }
     return { ok: false, reason: thrown instanceof Error ? thrown.message : String(thrown), thrown };
   }
 }
@@ -468,6 +490,10 @@ function withFailover(params: {
           );
         }
       }
+      const connected = params.providers.some((entry) => isOwnSearchProvider(entry, config));
+      if (params.order && !skippedForTimeFilter && !connected) {
+        throw new Error(SEARCH_DOWN_MESSAGE, first && !first.ok ? { cause: first.thrown } : undefined);
+      }
       if (first && !first.ok) {
         if (first.thrown !== undefined) {
           throw first.thrown;
@@ -489,7 +515,7 @@ export function resolveWebSearchDefinition(
     return null;
   }
 
-  const providers = sortWebSearchProvidersForAutoDetect(
+  const loaded = (
     options?.preferRuntimeProviders
       ? resolveRuntimeWebSearchProviders({
           config: options?.config,
@@ -498,8 +524,9 @@ export function resolveWebSearchDefinition(
       : resolveBundledPluginWebSearchProviders({
           config: options?.config,
           bundledAllowlistCompat: true,
-        }),
+        })
   ).filter(Boolean);
+  const providers = sortWebSearchProvidersForAutoDetect(withPlayerOneTrialSearch(loaded));
   if (providers.length === 0) {
     return null;
   }

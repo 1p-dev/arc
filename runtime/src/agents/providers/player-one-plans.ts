@@ -164,6 +164,8 @@ export type PlayerOnePlanCheckMarker = {
    * a check's result, and left out wherever the row's `meta` reaches a client or the config (`withoutPlanModelsMeta`).
    */
   models?: Record<string, PlayerOnePlanModelFacts>;
+  /** Empty CLIProxyAPI routers allowed for chat beside a trial, waiting for their first model list. */
+  waitingRouters?: string[];
 };
 
 /** What connecting an own account did to the free trial. */
@@ -233,6 +235,7 @@ export type PlayerOnePlanDeps = {
   /** Starts live per-key discovery when a paid `player-one-provider` plan account is added or rotated. */
   refreshPaidPlanDiscovery?: () => void;
   removeTrialFromModelsJson?: () => Promise<unknown>;
+  hasDiscoveredModelList?: (providerId: string) => boolean;
 };
 
 const defaultDeps: PlayerOnePlanDeps = {
@@ -334,6 +337,7 @@ export function readPlayerOnePlanMarker(
   const ownAccountNews = readOwnAccountNews(raw.ownAccountNews);
   const usageNotices = readUsageNotices(raw.usageNotices);
   const models = readStoredModels(raw.models);
+  const waitingRouters = Array.isArray(raw.waitingRouters) ? raw.waitingRouters.flatMap((id) => text(id) ?? []) : [];
   return {
     at: raw.at,
     outcome,
@@ -348,6 +352,7 @@ export function readPlayerOnePlanMarker(
     ...(ownAccountNews ? { ownAccountNews } : {}),
     ...(usageNotices ? { usageNotices } : {}),
     ...(models ? { models } : {}),
+    ...(waitingRouters.length > 0 ? { waitingRouters } : {}),
   };
 }
 
@@ -1222,6 +1227,10 @@ async function checkOnce(
   const usageNotices = Object.fromEntries(
     Object.entries(latestMarker?.usageNotices ?? previous?.usageNotices ?? {}).filter(([planId]) => keyed.has(planId)),
   );
+  const waitingRouters =
+    answer.status === "none" || (answer.status === "ok" && input.usePlanId)
+      ? []
+      : ((latestMarker ?? previous)?.waitingRouters ?? []);
   if (added.length > 0) {
     try {
       d.reconcilePools?.();
@@ -1244,6 +1253,7 @@ async function checkOnce(
       ...(ownAccountNews ? { ownAccountNews } : {}),
       ...(Object.keys(usageNotices).length > 0 ? { usageNotices } : {}),
       ...(Object.keys(models).length > 0 ? { models } : {}),
+      ...(waitingRouters.length > 0 ? { waitingRouters } : {}),
     },
     d,
   );

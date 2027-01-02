@@ -35,6 +35,7 @@ import { createApprovalSlug } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import { runRemoteDeleteGate } from "./exec-confirm/remote-delete.js";
 import { buildConfirmRequiredResult } from "./exec-confirm/result.js";
+import { maskableSecrets } from "./tool-result-mask/secrets.js";
 import { callGatewayTool } from "./tools/gateway.js";
 import { listNodes } from "./tools/nodes-utils.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
@@ -188,6 +189,7 @@ export async function executeNodeHostCommand(
       agentId: params.agentId,
       notifyOnExit: params.notifyOnExit,
       ...(params.origin ? { origin: params.origin } : {}),
+      storedValues: (await maskableSecrets()).map((secret) => secret.value),
       warnings: params.warnings,
       ...(params.signal ? { signal: params.signal } : {}),
     });
@@ -423,10 +425,12 @@ export async function executeNodeHostCommand(
       ...requestArgs,
       register: registerNodeApproval,
     });
+    await maskableSecrets();
     const followupTarget = execHostShared.buildExecApprovalFollowupTarget({
       approvalId,
       command: params.command,
       host: "node",
+      origin: params.origin,
       sessionKey: params.notifySessionKey,
       turnSourceChannel: params.turnSourceChannel,
       turnSourceTo: params.turnSourceTo,
@@ -512,7 +516,6 @@ export async function executeNodeHostCommand(
         const combined = [payload.stdout, payload.stderr, payload.error].filter(Boolean).join("\n");
         // Nothing keeps a system.run payload for paging, so a cut says the
         // rest is gone rather than naming a log that does not exist (#791).
-        const output = renderApprovedRunOutput({ text: combined });
         const exitCode = payload.exitCode ?? undefined;
         await execHostShared.sendExecApprovalFollowupResult(
           followupTarget,
@@ -520,17 +523,18 @@ export async function executeNodeHostCommand(
             ? {
                 status: "failed",
                 reason: payload.timedOut ? "timeout" : "non-zero-exit",
-                output: output || undefined,
+                output: combined || undefined,
                 exitCode,
                 timedOut: payload.timedOut,
                 grant,
               }
             : {
                 status: "completed",
-                output: output || undefined,
+                output: combined || undefined,
                 exitCode,
                 grant,
               },
+          (text) => renderApprovedRunOutput({ text }),
         );
       } catch {
         await execHostShared.sendExecApprovalFollowupResult(followupTarget, {

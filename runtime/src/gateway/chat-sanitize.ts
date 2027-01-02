@@ -1,4 +1,6 @@
 import path from "node:path";
+import { isKnownToolName } from "../agents/tools/registry/mcp-catalogue.js";
+import { normalizeRouterToolNamesInArgs } from "../agents/tools/registry/tool-name-alias.js";
 import { type InboundMediaNoteAttachment, parseStoredInboundMediaNote } from "../auto-reply/media-note.js";
 import { extractInboundSenderLabel, stripInboundMetadata } from "../auto-reply/reply/strip-inbound-meta.js";
 import { playerOneStatePath, isSamePath } from "../canon/paths.js";
@@ -59,6 +61,15 @@ function stripEnvelopeFromContentWithRole(
       continue;
     }
     const entry = item as Record<string, unknown>;
+    if (stripPinTag && (entry.type === "toolCall" || entry.type === "tool_use") && typeof entry.name === "string") {
+      const argKey = entry.type === "toolCall" ? "arguments" : "input";
+      const updated = normalizeRouterToolNamesInArgs(entry.name, entry[argKey], isKnownToolName);
+      if (updated !== entry[argKey]) {
+        changed = true;
+        next.push({ ...entry, [argKey]: updated });
+        continue;
+      }
+    }
     if (entry.type !== "text" || typeof entry.text !== "string") {
       next.push(item);
       continue;

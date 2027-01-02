@@ -15,6 +15,7 @@
  */
 
 import type { HelperChoice } from "../agents/routing/helper-model.js";
+import { isPlayerOneAiModel } from "../canon/player-one-plans.js";
 import { UNTRUSTED_CHAT_NOTICE } from "../sessions/public-chat.js";
 import type { Candidate } from "./context-search-candidates.js";
 import { HEADER_EXPLANATION, ignoredParameterKey } from "./context-search-explained.js";
@@ -148,6 +149,13 @@ function renderJudgingFailure(reason: string, offerRaw: boolean): string {
   return offerRaw ? `${head}\n${RAW_RETRY_AFTER_FAILURE_LINE}` : head;
 }
 
+/** Skill strand cap when judging on the Player One plan's own model without the whole catalogue. */
+export const TRIAL_SKILLS_CAP = 30;
+
+function skipsWholeCatalogue(choice: HelperChoice | null): boolean {
+  return choice !== null && choice.kind === "chat" && isPlayerOneAiModel(choice.provider, choice.model);
+}
+
 export async function handleHydratedSearch(
   ctx: RankedSearchContext,
   params: ContextSearchParams,
@@ -160,7 +168,11 @@ export async function handleHydratedSearch(
     const told = deps.explanations([HEADER_EXPLANATION, ...ignored.map(ignoredParameterKey)]);
     return ignoredParametersNote(ignored.filter((name) => told.has(ignoredParameterKey(name))));
   };
-  const gathered = await gatherRankedCandidates(ctx, params, deps);
+  const wantsCatalogue = options.attach.has("skills") || options.attach.has("tools");
+  const readCatalogue = deps.catalogue;
+  const rankerChoice = wantsCatalogue && readCatalogue ? deps.chooseRanker() : undefined;
+  const skipCatalogue = skipsWholeCatalogue(rankerChoice ?? null);
+  const gathered = await gatherRankedCandidates(ctx, params, deps, skipCatalogue ? TRIAL_SKILLS_CAP : undefined);
   if (gathered.kind === "refused") {
     return hydratedSearchResult(withLead(gathered.text, [explain()]));
   }
@@ -170,10 +182,8 @@ export async function handleHydratedSearch(
   const problems: string[] = [];
   // The judge reads the whole skill and tool catalogue, not the keyword hits,
   // when the caller lets those groups attach; pointers-only keeps the strands'.
-  const wantsCatalogue = options.attach.has("skills") || options.attach.has("tools");
-  const readCatalogue = deps.catalogue;
   const catalogue =
-    wantsCatalogue && readCatalogue
+    wantsCatalogue && readCatalogue && !skipCatalogue
       ? await orProblem(
           problems,
           "the skill and tool catalogue could not be read, so only the keyword hits were judged",
@@ -212,7 +222,7 @@ export async function handleHydratedSearch(
     );
   }
 
-  const choice = deps.chooseRanker();
+  const choice = rankerChoice !== undefined ? rankerChoice : deps.chooseRanker();
   if (!choice) {
     const reason = deps.noRankerReason?.() ?? "no judgement or chat model is available to rank";
     deps.log(buildLog({ outcome: "failed", reason, sentUnranked: sent, overBudget, unjudgeable }));

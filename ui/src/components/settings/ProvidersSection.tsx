@@ -603,6 +603,8 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
 type ProvidersSectionProps = {
   onProviderAdded?: () => void;
   embedded?: boolean;
+  firstRun?: boolean;
+  onAddDialogOpenChange?: (open: boolean) => void;
   /** Embedded on a surface of a card's own colour: its white cards would not show there, so they are rows between lines. */
   flat?: boolean;
 };
@@ -626,6 +628,8 @@ export function ProvidersHeaderActions() {
 export function ProvidersSection({
   onProviderAdded,
   embedded = false,
+  firstRun = false,
+  onAddDialogOpenChange,
   flat = false,
 }: ProvidersSectionProps = {}) {
   useAssistDefinition(PROVIDERS_ASSIST_DEF, "tab");
@@ -643,6 +647,9 @@ export function ProvidersSection({
   // connect step with a reconnect's account and why, or an account's last step).
   const [addOpen, setAddOpen] = useState(false);
   const [addOpening, setAddOpening] = useState<AddAccountOpening>({ step: "choose" });
+  useEffect(() => {
+    onAddDialogOpenChange?.(addOpen);
+  }, [addOpen, onAddDialogOpenChange]);
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
   const [detailProviderId, setDetailProviderId] = useState<string | null>(null);
   const [detailFocusSection, setDetailFocusSection] = useState<"used-for" | undefined>(undefined);
@@ -1275,6 +1282,7 @@ export function ProvidersSection({
     [providers],
   );
   const hasManagedProviders = accountEntries.length > 0 || routerConnections.length > 0;
+  const showFirstProviderCard = !hasManagedProviders || (firstRun && accountEntries.length === 0);
 
   // Flat draggable priority list for the active pool: direct and `via CLIProxyAPI`
   // accounts freely interleaved, with zero forced provider/router group locks.
@@ -4011,7 +4019,7 @@ export function ProvidersSection({
     <div className="space-y-4">
       {/* The top line: what can add to a bill, and any kind nothing is used
           for automatically (routing experience, section 05). */}
-      {!loading && hasManagedProviders ? (
+      {!loading && !showFirstProviderCard ? (
         <ProvidersBillLine
           accounts={billLineAccounts}
           quietKinds={quietKinds}
@@ -4056,7 +4064,7 @@ export function ProvidersSection({
         // The lists' own loader: the space is held and the skeleton joins after
         // 300 ms, so a fast load never flashes one.
         <RoutingList rows={[]} line={false} loading onChange={() => {}} />
-      ) : !hasManagedProviders ? (
+      ) : showFirstProviderCard ? (
         <div className="space-y-4">
           <div className="rounded-xl border border-dashed border-border bg-gradient-to-b from-muted/40 to-transparent px-6 py-10 text-center">
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 ring-1 ring-primary/15">
@@ -4261,7 +4269,7 @@ export function ProvidersSection({
       {/* Embedded (the first-run and update gates) has no page header to carry
           the top-right "Add account" action, so it keeps its own button here;
           the real Settings page gets it from the title row instead. */}
-      {embedded && hasManagedProviders && (
+      {embedded && !showFirstProviderCard && (
         <button
           onClick={() => openModal()}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors whitespace-nowrap"

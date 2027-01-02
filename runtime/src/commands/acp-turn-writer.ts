@@ -30,6 +30,7 @@ import type { SessionEntry } from "../config/sessions.js";
 import { resolveSessionTranscriptFile } from "../config/sessions/transcript.js";
 import { canonicalSessionKeyForBroadcast } from "../gateway/session-utils.lookup.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
+import { falseIfNotFound } from "../infra/path-guards.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { applyClientMessageIdToUserMessage, readClientMessageId } from "../sessions/client-message-id.js";
 import { readStampedTurnNo, stampMessageWithTurn } from "../sessions/external-user-input.js";
@@ -547,38 +548,44 @@ export async function openExternalTurnSessionManager(params: {
     threadId: params.threadId,
     expectedSessionId: params.expectedSessionId,
   });
-  const hadSessionFile = await fs
-    .access(sessionFile)
-    .then(() => true)
-    .catch(() => false);
-  refuseTranscriptLink(sessionFile);
-  const rawSessionManager = SessionManager.open(sessionFile);
-  // Always guard, not only for team-chat turns: the guard wrapper fires the
-  // before_message_write plugin hook, which is what feeds the chat catalog
-  // (session_index messageCount/lastText -- the agent-slider count badges and
-  // the sidebar's messageCount >= 1 visibility floor). The raw manager writes
-  // the transcript but leaves the catalog at 0, which is why ACP children
-  // spawned or typed into outside team chat showed no counts. Without
-  // teamChat every team-chat transform in the wrapper degrades to a
-  // pass-through, so non-teammate turns persist the same messages as before.
-  const sessionManager = guardSessionManager(rawSessionManager, {
-    agentId: params.sessionAgentId,
-    sessionKey: params.sessionKey,
-    clientMessageId: params.clientMessageId,
-    uiResponse: params.uiResponse,
-    inputProvenance: params.inputProvenance,
-    teamChat: params.teamChat,
-    ...(params.allowSyntheticToolResults === false ? { allowSyntheticToolResults: false } : {}),
-  });
-  await prepareSessionManagerForRun({
-    sessionManager,
-    sessionFile,
-    hadSessionFile,
-    sessionId: params.sessionId,
-    cwd: params.sessionCwd,
-    playerOneSessionVersion: sessionEntry?.playerOneSessionVersion,
-  });
-  return { sessionManager, sessionFile, sessionEntry };
+  // One opening at a time, in this process too: a second one must find the file the first one made.
+  const lock = await acquireSessionWriteLock({ sessionFile, allowReentrant: false });
+  try {
+    const hadSessionFile = await fs
+      .access(sessionFile)
+      .then(() => true)
+      .catch(falseIfNotFound);
+    refuseTranscriptLink(sessionFile);
+    const rawSessionManager = SessionManager.open(sessionFile);
+    // Always guard, not only for team-chat turns: the guard wrapper fires the
+    // before_message_write plugin hook, which is what feeds the chat catalog
+    // (session_index messageCount/lastText -- the agent-slider count badges and
+    // the sidebar's messageCount >= 1 visibility floor). The raw manager writes
+    // the transcript but leaves the catalog at 0, which is why ACP children
+    // spawned or typed into outside team chat showed no counts. Without
+    // teamChat every team-chat transform in the wrapper degrades to a
+    // pass-through, so non-teammate turns persist the same messages as before.
+    const sessionManager = guardSessionManager(rawSessionManager, {
+      agentId: params.sessionAgentId,
+      sessionKey: params.sessionKey,
+      clientMessageId: params.clientMessageId,
+      uiResponse: params.uiResponse,
+      inputProvenance: params.inputProvenance,
+      teamChat: params.teamChat,
+      ...(params.allowSyntheticToolResults === false ? { allowSyntheticToolResults: false } : {}),
+    });
+    await prepareSessionManagerForRun({
+      sessionManager,
+      sessionFile,
+      hadSessionFile,
+      sessionId: params.sessionId,
+      cwd: params.sessionCwd,
+      playerOneSessionVersion: sessionEntry?.playerOneSessionVersion,
+    });
+    return { sessionManager, sessionFile, sessionEntry };
+  } finally {
+    await lock.release();
+  }
 }
 
 const EXTERNAL_TRANSCRIPT_USAGE = {
@@ -709,7 +716,7 @@ export async function persistExternalTurnTranscript(params: {
     const hadSessionFile = await fs
       .access(sessionFile)
       .then(() => true)
-      .catch(() => false);
+      .catch(falseIfNotFound);
     refuseTranscriptLink(sessionFile);
     const rawSessionManager = SessionManager.open(sessionFile);
     const sessionManager = guardSessionManager(rawSessionManager, {

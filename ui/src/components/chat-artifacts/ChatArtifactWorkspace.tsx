@@ -352,7 +352,7 @@ function ChatArtifactWorkspaceView({
   // they have, beside the page's floating corner (`--shell-corner-w`).
   const offerAddAccount = useAddAccountFromChat()?.offerInCorner === true;
   const topRight =
-    ownTopRight ?? (offerAddAccount ? <div className="mr-[var(--shell-corner-w,0px)]"><AddAiAccountButton /></div> : undefined);
+    ownTopRight ?? (offerAddAccount ? <div className="mr-[var(--shell-corner-w,0px)] sm:mt-0.5"><AddAiAccountButton /></div> : undefined);
   const isMobile = useIsMobile();
   // Which side of the chat the tabs open on is the person's setting (lib/panels-side.ts); a phone has no side, its
   // tabs are a tab of their own, so only the desktop and wide windows read it.

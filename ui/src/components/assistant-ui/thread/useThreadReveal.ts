@@ -104,12 +104,15 @@ export function cardDrawingInView(viewport: HTMLElement): boolean {
 
 export function useThreadReveal({
   messageCount,
+  hasContent = false,
   suppressAutoScroll,
   seededFromRevisitCache,
   viewportRef,
   holdReveal = false,
 }: {
   messageCount: number;
+  /** True when non-message content (an Inbox entry card before any reply) is ready to settle and pin at its end. */
+  hasContent?: boolean;
   suppressAutoScroll: boolean;
   seededFromRevisitCache: boolean;
   viewportRef: RefObject<HTMLElement | null>;
@@ -127,9 +130,10 @@ export function useThreadReveal({
   // When a card in view first held a reveal that was otherwise due; kept across
   // the settle's restarts for the same reason.
   const cardHoldStartRef = useRef<number | null>(null);
+  const ready = messageCount > 0 || hasContent;
 
   useEffect(() => {
-    if (threadRevealed || messageCount === 0) return;
+    if (threadRevealed || !ready) return;
     if (suppressAutoScroll) { setThreadRevealed(true); return; }
     if (seededFromRevisitCache) {
       const el = viewportRef.current;
@@ -187,7 +191,7 @@ export function useThreadReveal({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [messageCount, threadRevealed, suppressAutoScroll, seededFromRevisitCache, viewportRef]);
+  }, [messageCount, ready, threadRevealed, suppressAutoScroll, seededFromRevisitCache, viewportRef]);
 
   return threadRevealed;
 }

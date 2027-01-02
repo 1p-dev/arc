@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
+import { maskStoredSecretsInOutput } from "../agents/tool-result-mask/output.js";
 import { parseSidekickCdpEventPayload } from "../browser/cdp-relay/contract.js";
 import { deliverCdpRelayEventForNode, failCdpRelayEndpointForNode } from "../browser/cdp-relay/registry.js";
 import { normalizeChannelId } from "../channels/plugins/index.js";
@@ -961,7 +962,13 @@ export const handleNodeEvent = async (
         }
       } else if (evt.event === "exec.finished") {
         const exitLabel = timedOut ? "timeout" : `code ${exitCode ?? "?"}`;
-        const compactOutput = compactExecEventOutput(output);
+        const compactOutput = await maskStoredSecretsInOutput({
+          text: output,
+          sessionKey,
+          holdId: `exec-event:${nodeId}:${runId || randomUUID()}`,
+          source: "exec",
+          shorten: compactExecEventOutput,
+        });
         const shouldNotify = timedOut || exitCode !== 0 || compactOutput.length > 0;
         if (!shouldNotify) {
           return;

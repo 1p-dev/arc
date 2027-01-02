@@ -71,7 +71,7 @@ import {
 import { getVaultInstallationProfile } from "../vault/installation-profile.js";
 import type { VaultRef } from "../vault/types.js";
 import { resolveDefaultAgentId } from "./agent-scope.js";
-import { markBackgrounded } from "./bash-process-registry.js";
+import { markBackgrounded, shownTail } from "./bash-process-registry.js";
 import { resolveExecElevation } from "./bash-tools.exec-elevation.js";
 import { enforceProcessInspectionGrant, processGatewayAllowlist } from "./bash-tools.exec-host-gateway.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
@@ -1130,6 +1130,7 @@ export function createExecTool(
           safeBinProfiles,
           strictInlineEval: defaults?.strictInlineEval,
           agentId,
+          origin: resolveExecStartingOrigin(defaults),
           sessionKey: defaults?.sessionKey,
           turnSourceChannel: defaults?.messageProvider,
           turnSourceTo: defaults?.currentChannelId,
@@ -1537,7 +1538,7 @@ export function createExecTool(
               pid: run.session.pid ?? undefined,
               startedAt: run.startedAt,
               cwd: run.session.cwd,
-              tail: run.session.tail,
+              tail: shownTail(run.session),
             },
           });
 

@@ -1,4 +1,5 @@
 import { formatDurationCompact } from "../infra/format-time/format-duration.ts";
+import { cutBesideValues, storedValueSafeCut } from "../vault/exact-scrub.js";
 import { formatByteCap, formatCount, formatRetention, splitShownBudget } from "./bash-tools.exec-node-output.js";
 import type { NodeShellRunResult, NodeShellSession } from "./bash-tools.exec-node-shell-contract.js";
 
@@ -168,9 +169,12 @@ function streamCut(params: {
    * stream. Zero for stdout; stdout's own line count for stderr.
    */
   baseLogOffset: number;
+  values: readonly string[];
 }): { text: string; marker: string } {
   const received = params.text.length;
-  const shown = Math.min(received, params.budget);
+  // A stored value the cut would run through is left out whole, as is one the computer cut off at its own cap.
+  const end = params.companionCapped ? storedValueSafeCut(params.text, params.values) : received;
+  const shown = cutBesideValues(params.text, Math.min(end, params.budget), params.values, "back");
   const produced = Math.max(received, params.produced ?? received);
   const text = shown === received ? params.text : params.text.slice(0, shown);
   if (shown === received && !params.companionCapped) {
@@ -208,6 +212,8 @@ export function buildNodeShellResultText(params: {
   /** Run-notice endpoint ids resolved into `env` for this run. */
   substitutedRunNoticeRefs?: readonly string[];
   scrubbedMatches: number;
+  /** Stored values no cut may run through. */
+  storedValues?: readonly string[];
   limits: NodeShellResultLimits;
   warningText?: string;
 }): string {
@@ -220,6 +226,7 @@ export function buildNodeShellResultText(params: {
     produced: result.totalBytes.stdout,
     companionCapped: result.truncated.stdout === true,
     budget: budget.stdout,
+    values: params.storedValues ?? [],
     limits,
     sessionId: params.sessionId,
     baseLogOffset: 0,
@@ -229,6 +236,7 @@ export function buildNodeShellResultText(params: {
     produced: result.totalBytes.stderr,
     companionCapped: result.truncated.stderr === true,
     budget: budget.stderr,
+    values: params.storedValues ?? [],
     limits,
     sessionId: params.sessionId,
     // The whole of stdout is in the log before stderr starts, however little of

@@ -103,7 +103,6 @@ async function mount(messages: ThreadMessageLike[], inEntry: boolean, entryAlign
         ),
         entrySheet: true,
         entryAlign,
-        openAtTop: true,
       }
     : {};
   await act(async () => {

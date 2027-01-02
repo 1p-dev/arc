@@ -19,7 +19,9 @@ import {
   MAX_FINISHED_SESSIONS,
   MAX_UNREAD_FINISHED_PER_SESSION,
   type PrunedSession,
+  readableOutput,
   setJobTtlMs,
+  shownTail,
 } from "./bash-process-registry.js";
 import { deriveSessionName, pad, sliceLogLines, truncateMiddle } from "./bash-tools.shared.js";
 import { recordCommandPoll, resetCommandPollCount } from "./command-poll-backoff.js";
@@ -31,6 +33,7 @@ import {
 } from "./durable-wake-ledger.js";
 import { encodeKeySequence, encodePaste } from "./pty-keys.js";
 import { stringEnum } from "./schema/typebox.js";
+import { maskableSecrets } from "./tool-result-mask/secrets.js";
 
 const FINISHED_CAP_TEXT: Record<NonNullable<PrunedSession["evictedByCap"]>, string> = {
   count: `at most ${MAX_FINISHED_SESSIONS} finished runs`,
@@ -242,7 +245,7 @@ export function createProcessTool(
             cwd: s.cwd,
             command: s.command,
             name: deriveSessionName(s.command),
-            tail: s.tail,
+            tail: shownTail(s),
             truncated: s.truncated,
           }));
         const registeredIds = new Set(registeredRunning.map((session) => session.sessionId));
@@ -495,6 +498,7 @@ export function createProcessTool(
         }
 
         case "log": {
+          const storedValues = (await maskableSecrets()).map((secret) => secret.value);
           if (scopedSession) {
             if (!scopedSession.backgrounded) {
               return {
@@ -509,9 +513,10 @@ export function createProcessTool(
             }
             const window = resolveLogSliceWindow(params.offset, params.limit);
             const { slice, totalLines, totalChars } = sliceLogLines(
-              scopedSession.aggregated,
+              readableOutput(scopedSession),
               window.effectiveOffset,
               window.effectiveLimit,
+              storedValues,
             );
             const logDefaultTailNote = defaultTailNote(totalLines, window.usingDefaultTail);
             return {
@@ -550,6 +555,7 @@ export function createProcessTool(
               scopedFinished.aggregated,
               window.effectiveOffset,
               window.effectiveLimit,
+              storedValues,
             );
             const status = scopedFinished.status === "completed" ? "completed" : "failed";
             const logDefaultTailNote = defaultTailNote(totalLines, window.usingDefaultTail);

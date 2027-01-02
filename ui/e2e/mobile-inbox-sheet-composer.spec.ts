@@ -138,11 +138,11 @@ test("phone Inbox sheet keeps the message box in view for long and short entries
     const viewport = document.querySelector<HTMLElement>('[data-bell-sheet] [data-chat-transcript-region] .overflow-y-auto');
     if (!body || !viewport) return null;
     const before = viewport.scrollTop;
-    viewport.scrollTop = 240;
+    viewport.scrollTop = before > 0 ? Math.max(0, before - 240) : 240;
     return {
       bodyOverflows: body.scrollHeight > body.clientHeight + 1,
       viewportScrollable: viewport.scrollHeight > viewport.clientHeight + 1,
-      scrolled: viewport.scrollTop > before,
+      scrolled: viewport.scrollTop !== before,
     };
   });
   expect(scrollMetrics).toEqual({ bodyOverflows: false, viewportScrollable: true, scrolled: true });

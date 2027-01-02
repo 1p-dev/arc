@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { GatewayContext } from "@/gateway/store";
 import { useGatewayStatus } from "@/gateway/hooks";
-import { useReadiness } from "@/components/setup/OnboardingGate";
+import { isRouterPanelPath, useReadiness } from "@/components/setup/OnboardingGate";
 import { BootstrapOnboardedContext } from "@/contexts/BootstrapOnboardedContext";
 import type { RunCompleteInfo } from "@/hooks/useChatSync";
 import { parseTerminalModelFailure } from "@/lib/llm-error-classifier";
@@ -88,7 +88,8 @@ export function isBootstrapBypassPath(pathname: string): boolean {
     normalized === "/admin/vault" ||
     normalized.startsWith("/admin/vault/") ||
     normalized === "/admin/backups" ||
-    normalized.startsWith("/admin/backups/")
+    normalized.startsWith("/admin/backups/") ||
+    isRouterPanelPath(normalized)
   );
 }
 

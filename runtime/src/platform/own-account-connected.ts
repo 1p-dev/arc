@@ -7,11 +7,10 @@ import { tellOwnAccountNews } from "../agents/providers/player-one-plan-news.js"
 import type { PlayerOnePlanDeps, TrialOutcome } from "../agents/providers/player-one-plans.js";
 import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 
-/** Read by the assistant, and by the operator under the chat's folded line. */
+/** Read by the assistant, and by the operator: its start stands in the chat's folded line, so the news comes first. */
 export const OWN_ACCOUNT_CONNECTED_TEXT: Readonly<Record<TrialOutcome, string>> = {
-  "trial-ended": "Own AI account connected in the Add account window. The free trial has ended.",
-  "trial-goes-on":
-    "Own AI account connected in the Add account window. Arc doesn't use it for chat by itself, so the free trial goes on.",
+  "trial-ended": "Own AI account connected. The free trial has ended.",
+  "trial-goes-on": "Own AI account connected. Arc doesn't use it for chat by itself, so the free trial goes on.",
 };
 
 /** Start the assistant's next turn in `sessionKey` when an account was connected from it and it wasn't told yet. */

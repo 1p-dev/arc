@@ -90,6 +90,10 @@ export function pruneDiscoveredRowsToLiveRouters(): void {
 }
 
 const log = createSubsystemLogger("providers-discovery");
+let waitingTrialRouterSink: ((routerId: string) => Promise<unknown> | void) | null = null;
+export function setWaitingTrialRouterSink(next: typeof waitingTrialRouterSink): void {
+  waitingTrialRouterSink = next;
+}
 
 /**
  * Live model discovery for custom-URL providers (model-system v2 step 6).
@@ -178,6 +182,7 @@ interface BackoffEntry {
 }
 
 const cache = new Map<string, CacheEntry>();
+const emptyLists = new Map<string, string>();
 const backoff = new Map<string, BackoffEntry>();
 const lastAdapterSyncAt = new Map<string, number>();
 const ADAPTER_SYNC_FLOOR_MS = 5 * 60_000;
@@ -334,6 +339,7 @@ export function providerDiscoveryAuthFailure(providerId: string): "refused" | "n
  */
 export function forgetProviderDiscovery(providerId: string): void {
   cache.delete(providerId);
+  emptyLists.delete(providerId);
   void forgetAccountModelLists(providerId);
   clearDiscoveredModelMetadata(providerId);
 }
@@ -473,14 +479,26 @@ function discoversWithPlanKey(profileId: string): boolean {
   return planId !== undefined && paidPlanIds().has(planId);
 }
 
+function planCheckMeta(): Record<string, unknown> | undefined {
+  const raw = readProviders().find((r) => r.id === PLAYER_ONE_PLAN_MARKER_PROVIDER_ID)?.meta?.[
+    PLAYER_ONE_PLAN_META_KEY
+  ];
+  return raw && typeof raw === "object" ? (raw as Record<string, unknown>) : undefined;
+}
+
+function isWaitingTrialRouter(providerId: string): boolean {
+  try {
+    const waiting = planCheckMeta()?.waitingRouters;
+    return Array.isArray(waiting) && waiting.includes(normalizeProviderId(providerId));
+  } catch {
+    return false;
+  }
+}
+
 /** The plans the plan check's marker records as paid (`tier: "paid"`), read from its row. */
 function paidPlanIds(): ReadonlySet<string> {
-  const row = readProviders().find((record) => record.id === PLAYER_ONE_PLAN_MARKER_PROVIDER_ID);
-  const marker = row?.meta?.[PLAYER_ONE_PLAN_META_KEY];
-  const plans =
-    marker && typeof marker === "object" && Array.isArray((marker as { plans?: unknown }).plans)
-      ? ((marker as { plans: unknown[] }).plans as Array<{ id?: unknown; tier?: unknown }>)
-      : [];
+  const marker = planCheckMeta();
+  const plans = Array.isArray(marker?.plans) ? (marker.plans as Array<{ id?: unknown; tier?: unknown }>) : [];
   return new Set(
     plans.filter((plan) => plan?.tier === "paid" && typeof plan.id === "string").map((plan) => plan.id as string),
   );
@@ -694,6 +712,10 @@ export function getDiscoveredModels(providerId: string): ModelDefinitionConfig[]
  */
 export function hasDiscoveredModelList(providerId: string): boolean {
   return cachedEntry(providerId) !== undefined;
+}
+
+export function hasEmptyDiscoveredModelList(providerId: string, baseUrl: string): boolean {
+  return emptyLists.get(providerId) === baseUrl;
 }
 
 /**
@@ -1091,6 +1113,7 @@ export function refreshProviderDiscovery(opts?: {
             ? adapter.filterDiscoveredModels(discovered.rawModels)
             : discovered.rawModels;
         if (models.length > 0) {
+          emptyLists.delete(rec.id);
           const listChanged = discoveredListChanged(cache.get(rec.id), models, rawModels);
           cache.set(rec.id, { models, ...(rawModels ? { rawModels } : {}), fetchedAt: stamp });
           noteListThere(rec.id);
@@ -1122,6 +1145,15 @@ export function refreshProviderDiscovery(opts?: {
               changedBy.push(`provider=${rec.id} reason=accounts`);
             }
             outcomes.set(rec.id, sync.status === "failed" && preserveManagementView ? "failed" : "ok");
+          }
+          if (isWaitingTrialRouter(rec.id) && waitingTrialRouterSink) {
+            await Promise.resolve(rec.id)
+              .then(waitingTrialRouterSink)
+              .catch((err: unknown) => {
+                log.warn(
+                  `evt=plan_own_account_failed profile=${rec.id} error=${err instanceof Error ? err.message : String(err)}`,
+                );
+              });
           }
         } else if (failure) {
           recordDiscoveryFailure({
@@ -1159,6 +1191,12 @@ export function refreshProviderDiscovery(opts?: {
           }
         } else {
           outcomes.set(rec.id, "failed");
+        }
+        const emptyUrl = !failure && models.length === 0 && !cache.has(rec.id) ? rec.baseUrl : undefined;
+        if (emptyUrl && emptyLists.get(rec.id) !== emptyUrl) {
+          emptyLists.set(rec.id, emptyUrl);
+          changed = true;
+          changedBy.push(`provider=${rec.id} reason=empty-list`);
         }
       } catch (err) {
         const detail = err instanceof Error ? err.message : String(err);
@@ -1582,6 +1620,7 @@ export async function syncRouterProviderBackground(
 /** Test hook: clear the cache + refresh state. */
 export function resetDiscoveryCacheForTests(): void {
   cache.clear();
+  emptyLists.clear();
   backoff.clear();
   lastAdapterSyncAt.clear();
   rereadUntil.clear();

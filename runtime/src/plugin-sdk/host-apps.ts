@@ -232,3 +232,6 @@ export async function mintInstanceServiceToken(
   const bridge = getHostAppsOperatorBridge();
   return bridge ? bridge.mintInstanceServiceToken(api, params) : OPERATOR_BRIDGE_MISSING;
 }
+
+/** True on Arc builds that keep a free trial until an allowed empty CLIProxyAPI router has a model. */
+export const HOSTED_ROUTER_EMPTY_KEEPS_TRIAL = true;

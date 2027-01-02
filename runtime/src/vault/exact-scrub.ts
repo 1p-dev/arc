@@ -99,6 +99,54 @@ export function scrubOrderedValues(
   return { text: segments.join(""), matches, found: [...found] };
 }
 
+/**
+ * A cut at `at` moved beside every one of `values` that stands across it: "back" to where it starts, for the end of
+ * what is kept, or "on" to where it ends, for the start. Half a value is never kept, since no check would find it.
+ */
+export function cutBesideValues(text: string, at: number, values: readonly string[], way: "back" | "on"): number {
+  let cut = at;
+  for (let moved = cut > 0 && cut < text.length; moved; ) {
+    moved = false;
+    for (const value of values) {
+      const from = Math.max(0, cut - value.length + 1);
+      // A match in this window stands across the cut.
+      const found = value ? text.slice(from, cut + value.length - 1).indexOf(value) : -1;
+      if (found !== -1) {
+        cut = way === "back" ? from + found : from + found + value.length;
+        moved = true;
+      }
+    }
+  }
+  return cut;
+}
+
+/**
+ * Where in `text` the part starts that may still be completing one of `values`; `text.length` when none. What stands
+ * before it can be decided now, and no value stands across it.
+ */
+export function storedValueSafeCut(text: string, values: readonly string[]): number {
+  let cut = text.length;
+  const look = (value: string, head: string, from: number) => {
+    for (let at = text.indexOf(head, from); at !== -1 && at < cut; at = text.indexOf(head, at + 1)) {
+      if (value.startsWith(text.slice(at))) {
+        cut = at;
+      }
+    }
+  };
+  // The earliest place the text's end is the start of a value that is longer than what is there. A long start is found
+  // by its first eight characters, a short one in the last seven: a run of dashes costs no more than words.
+  const lastSeven = Math.max(0, text.length - 7);
+  for (const value of values.filter(Boolean)) {
+    const earliest = Math.max(0, text.length - value.length + 1);
+    if (earliest < lastSeven) {
+      look(value, value.slice(0, 8), earliest);
+    }
+    look(value, value[0], Math.max(earliest, lastSeven));
+  }
+  // A whole value that runs across the cut is held whole.
+  return cutBesideValues(text, cut, values, "back");
+}
+
 export type StreamScrubber = {
   /** Scrub what can be decided now; hold back a possible partial match. */
   push: (chunk: string) => string;
@@ -117,7 +165,6 @@ export type StreamScrubber = {
  */
 export function createStreamScrubber(values: readonly string[]): StreamScrubber {
   const patterns = orderScrubValues(values);
-  const longest = patterns[0]?.length ?? 0;
   let pending = "";
   let matches = 0;
   const scrubber: StreamScrubber = {
@@ -126,12 +173,10 @@ export function createStreamScrubber(values: readonly string[]): StreamScrubber 
         return chunk;
       }
       pending += chunk;
-      // Anything within one secret's length of the end could still be the start
-      // of a match, so it waits.
-      const hold = Math.min(pending.length, Math.max(0, longest - 1));
-      const decidable = pending.slice(0, pending.length - hold);
-      pending = pending.slice(pending.length - hold);
-      const result = scrubExactValues(decidable, patterns);
+      const cut = storedValueSafeCut(pending, patterns);
+      const decidable = pending.slice(0, cut);
+      pending = pending.slice(cut);
+      const result = scrubOrderedValues(decidable, patterns);
       matches += result.matches;
       return result.text;
     },
@@ -141,7 +186,7 @@ export function createStreamScrubber(values: readonly string[]): StreamScrubber 
         pending = "";
         return rest;
       }
-      const result = scrubExactValues(pending, patterns);
+      const result = scrubOrderedValues(pending, patterns);
       matches += result.matches;
       pending = "";
       return result.text;

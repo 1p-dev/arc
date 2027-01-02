@@ -34,6 +34,7 @@ import {
   ensureGlobalUndiciEnvProxyDispatcher,
   ensureGlobalUndiciStreamTimeouts,
 } from "../../../infra/net/undici-global-dispatcher.js";
+import { falseIfNotFound } from "../../../infra/path-guards.js";
 import { withoutOperatorDeviceEntries } from "../../../infra/sidekick-session-lines.js";
 import { noteDiagnosticSessionProgress } from "../../../logging/diagnostic.js";
 import { getTaggedLogger } from "../../../logging/tagged-log.js";
@@ -2684,7 +2685,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       const hadSessionFile = await fs
         .stat(params.sessionFile)
         .then(() => true)
-        .catch(() => false);
+        .catch(falseIfNotFound);
       const playerOneSessionVersion =
         !hadSessionFile && params.sessionKey
           ? (() => {

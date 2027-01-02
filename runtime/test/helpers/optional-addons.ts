@@ -153,6 +153,7 @@ export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAdd
   "src/plugins/contracts/player-one-provider-usage.contract.test.ts": ["player-one-provider"],
   "src/plugins/managed-accounts.test.ts": ["player-one-trial"],
   "src/plugins/provider-extension-splits.test.ts": ["anthropic-subscription"],
+  "src/web-search/player-one-trial-search.test.ts": ["player-one-provider", "player-one-trial"],
 };
 
 /**

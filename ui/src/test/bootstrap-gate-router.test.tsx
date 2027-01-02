@@ -148,14 +148,20 @@ describe("BootstrapGate under the app router (#616)", () => {
 });
 
 describe("BootstrapGate bypass routes and explicit kickoff retry (T-1208)", () => {
-  it("recognizes /admin/vault/* and /admin/backups/* as pre-onboarding bypass paths", () => {
+  it("recognizes /admin/vault/*, /admin/backups/*, and /admin/routers/<id> as pre-onboarding bypass paths", () => {
     expect(isBootstrapBypassPath("/admin/vault")).toBe(true);
     expect(isBootstrapBypassPath("/admin/vault/")).toBe(true);
     expect(isBootstrapBypassPath("/admin/vault/items")).toBe(true);
     expect(isBootstrapBypassPath("/admin/backups")).toBe(true);
     expect(isBootstrapBypassPath("/admin/backups/restore")).toBe(true);
+    expect(isBootstrapBypassPath("/admin/routers/cliproxy")).toBe(true);
+    expect(isBootstrapBypassPath("/admin/routers/cliproxy/")).toBe(true);
     expect(isBootstrapBypassPath("/")).toBe(false);
     expect(isBootstrapBypassPath("/admin/accounts")).toBe(false);
+    expect(isBootstrapBypassPath("/admin/routers")).toBe(false);
+    expect(isBootstrapBypassPath("/admin/routers/")).toBe(false);
+    expect(isBootstrapBypassPath("/admin/routers/cliproxy/extra")).toBe(false);
+    expect(isBootstrapBypassPath("/admin/routers-other")).toBe(false);
     expect(isBootstrapBypassPath("/admin/vault-other")).toBe(false);
     expect(isBootstrapBypassPath("/admin/backups-other")).toBe(false);
   });
@@ -165,6 +171,7 @@ describe("BootstrapGate bypass routes and explicit kickoff retry (T-1208)", () =
     "/admin/vault/items",
     "/admin/backups",
     "/admin/backups/restore",
+    "/admin/routers/cliproxy",
   ])("passes %s through BootstrapGate during onboarding without mounting BootstrapChat or calling kickoff", async (route) => {
     function OnboardedProbe() {
       return <div data-testid="app" data-onboarded={String(useBootstrapOnboarded())}>app</div>;

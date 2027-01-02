@@ -196,11 +196,11 @@ describe("the Inbox entry view", () => {
     expect(screen.getByTestId("composer")).toBeTruthy();
   });
 
-  it("opens on the card, not scrolled down to the last reply, and lets the card's top line wrap", async () => {
+  it("opens at its end like a chat and lets the card's top line wrap", async () => {
     state.thread = threadOf(OPEN);
     mount();
     await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
-    expect(state.threadProps?.openAtTop).toBe(true);
+    expect(state.threadProps?.openAtTop).toBeUndefined();
     // On a phone the project and due date go to a second line, never behind an ellipsis.
     expect(screen.getByTestId("inbox-entry-who").className).not.toMatch(/\btruncate\b/);
     expect(screen.getByTestId("inbox-entry-card").querySelector("header")?.className).toMatch(/\bflex-wrap\b/);

@@ -9,6 +9,7 @@ import {
 } from "../agents/routing/kind-resolver.js";
 import { kindAccountFacts, namedPoolProviderOrder } from "../agents/routing/kind-sources.js";
 import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "../agents/routing/store.js";
+import { isPlayerOneTrialProvider } from "../canon/player-one-plans.js";
 import { curatedDefaultFor } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { PluginWebSearchProviderEntry } from "../plugins/types.js";
@@ -80,8 +81,8 @@ export function webSearchKindOrder(params: {
   const rows: KindRow[] = params.providers.map((provider) => ({
     key: provider.id,
     provider: rowProvider(provider),
-    // The providers that need no key come last by default, whatever the operator's order says.
-    tier: provider.connection ? 0 : 1,
+    // By default the trial's own search, then the providers that need no key, come last, whatever the operator's order.
+    tier: !provider.connection ? 2 : isPlayerOneTrialProvider(provider.connection) ? 1 : 0,
   }));
   return resolveKindOrder({
     kind: "web-search",

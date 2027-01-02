@@ -30,6 +30,7 @@ const stored = (label: string) => `sample-${label}-${"q7Lm".repeat(4)}`;
 const OPENAI = stored("openai");
 
 vi.mock("./secrets.js", () => ({
+  vaultAnswered: () => true,
   maskableSecrets: async () => [{ name: "OpenAI key", value: `sample-openai-${"q7Lm".repeat(4)}` }],
 }));
 
@@ -198,6 +199,20 @@ describe("the tool-result mask and its back-off", () => {
       content: Array<{ text?: string }>;
     };
     expect(full.content[0]?.text).toBe(`printed ${OPENAI}`);
+  });
+
+  it("looks for a stored value before the text is shortened, and holds the shortened text", async () => {
+    const shorten = (text: string) => text.slice(0, 20);
+    const mask = (text: string, holdId: string) =>
+      maskStoredSecretsInOutput({ text, sessionKey: CHAT, holdId, source: "exec", shorten });
+    // The cut would fall in the value.
+    const shown = await mask(`printed ${OPENAI} and more`, "exec-wake:run-2");
+    expect(shown).toContain("printed [masked]");
+    expect(shown).not.toContain(OPENAI.slice(0, 8));
+    expect(readUnmaskedResult(CHAT, "exec-wake:run-2")).toBeDefined();
+    // A value past the cut isn't shown, so there is nothing to give back.
+    expect(await mask(`${"a".repeat(30)} ${OPENAI}`, "exec-wake:run-3")).toBe("a".repeat(20));
+    expect(await mask("plain text, longer than the cut", "exec-wake:run-4")).toBe("plain text, longer t");
   });
 
   it("keeps a stored secret out of the logged and noted reason", async () => {

@@ -12,8 +12,9 @@
 # Requires Docker Engine 26.0+ and Docker Compose 2.26.0+ (the fold service mounts
 # one subpath of a volume, which older versions reject for the whole file).
 #
-# Optional profile:
-#   docker compose --profile voice-bot up -d
+# Optional profile (voice-bot):
+#   Set COMPOSE_PROFILES=voice-bot in .env (append ,voice-bot if already set),
+#   then run `docker compose up -d` (add `--build` from a source checkout).
 #
 # Full documentation: deploy/README.md
 

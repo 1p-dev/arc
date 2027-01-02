@@ -7,6 +7,7 @@
  * and telling the chat closes the note. Without a trial there is never a note.
  */
 import { PLAYER_ONE_PLAN_MARKER_PROVIDER_ID } from "../../canon/player-one-plans.js";
+import { normalizeProviderId } from "../provider-id.js";
 import { hasStoredPlayerOneTrial, isOwnChatAccount } from "./player-one-plans-own-chat.js";
 import {
   playerOnePlanDeps,
@@ -41,18 +42,25 @@ export async function expectOwnAccount(sessionKey: string, overrides?: Partial<P
   });
 }
 
-/** An own account was connected and the free trial is still there: Arc doesn't use the account for chat by itself. */
-export async function noteTrialGoesOn(overrides?: Partial<PlayerOnePlanDeps>): Promise<void> {
+/**
+ * `profileId` was connected and the free trial is still there: Arc doesn't use the account for chat by itself. A router
+ * that has no model yet is nothing to tell of: its first model ends the trial, and that is noted then.
+ */
+export async function noteTrialGoesOn(profileId: string, overrides?: Partial<PlayerOnePlanDeps>): Promise<void> {
   await withPlayerOnePlanLock(async () => {
     const d = playerOnePlanDeps(overrides);
-    if (hasStoredPlayerOneTrial(d.loadAuthProfileStore({ mode: "canonical-no-external-sync" }))) {
-      noteOwnAccountOutcome("trial-goes-on", d);
+    const store = d.loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+    if (!hasStoredPlayerOneTrial(store)) {
+      return;
     }
+    const provider = normalizeProviderId(store.profiles[profileId]?.provider ?? "");
+    const waiting = readMarker(d)?.waitingRouters?.includes(provider) === true;
+    noteOwnAccountOutcome(waiting ? undefined : "trial-goes-on", d);
   });
 }
 
-/** Add what an own account's connect did to the trial. The caller holds the plan lane. */
-export function noteOwnAccountOutcome(outcome: TrialOutcome, d: PlayerOnePlanDeps): void {
+/** Keep what an own account's connect did to the trial, if anything yet. The caller holds the plan lane. */
+export function noteOwnAccountOutcome(outcome: TrialOutcome | undefined, d: PlayerOnePlanDeps): void {
   const marker = readMarker(d);
   if (!marker?.ownAccountNews || marker.ownAccountNews.told) {
     return;

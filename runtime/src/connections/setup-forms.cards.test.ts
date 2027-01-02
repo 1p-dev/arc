@@ -22,7 +22,7 @@ import { createCardBuilder } from "../ui-cards/build.js";
 import { formCard } from "../ui-cards/form-card.js";
 import { CHANNEL_CONNECT_PACKS } from "./channel-packs.js";
 import { CLOUD_DRIVE_DESCRIPTORS } from "./cloud-drive/adapter.js";
-import { connectCard } from "./connect-card.js";
+import { connectCard, GOOGLE_SETUP_OFFER_NOTE, googleSetupOfferCard } from "./connect-card.js";
 import { CUSTOM_OAUTH_CONNECTION_MANIFEST } from "./custom-oauth/manifest.js";
 import { GOOGLE_WORKSPACE_CONNECTION_MANIFEST } from "./google-workspace.js";
 import { MICROSOFT_365_CONNECTION_MANIFEST } from "./microsoft-365.js";
@@ -60,6 +60,42 @@ describe("the card an agent offers when something is not connected", () => {
     expect(card.components.find((component) => component.component === "Link")).toMatchObject({
       href: `/admin/connections?connect=${manifest.id}`,
     });
+  });
+
+  it("builds the Google setup offer card through ui_show's validator with the skill's exact labels and events", () => {
+    const card = googleSetupOfferCard();
+    const built = builder.build(
+      card as never,
+      { sessionKey: "agent:main:main" },
+      { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" },
+    );
+    expect(built.ok ? [] : built.errors).toEqual([]);
+    expect(built).toMatchObject({
+      ok: true,
+      record: {
+        wait: true,
+        title: "Connect your Gmail",
+        finalActions: ["set_up_together", "set_up_myself"],
+      },
+    });
+    expect(card.components).toContainEqual(
+      expect.objectContaining({
+        component: "Button",
+        label: "Do it with me (recommended)",
+        action: { event: { name: "set_up_together" } },
+      }),
+    );
+    expect(card.components).toContainEqual(
+      expect.objectContaining({
+        component: "Button",
+        label: "I'll do it myself",
+        action: { event: { name: "set_up_myself" } },
+      }),
+    );
+    expect(GOOGLE_WORKSPACE_CONNECTION_MANIFEST.setup.steps.map((step) => step.stage)).toEqual([
+      "options",
+      "credentials",
+    ]);
   });
 });
 
@@ -139,9 +175,22 @@ describe("connection setup forms as cards", () => {
     const adapters = result.details?.adapters ?? [];
     expect(adapters.map((adapter) => adapter.id)).toEqual(MANIFESTS.map((manifest) => manifest.id));
     for (const adapter of adapters) {
-      for (const step of adapter.setup.steps as Array<
-        ConnectionManifest["setup"]["steps"][number] & { card?: unknown }
-      >) {
+      const steps = adapter.setup.steps as Array<
+        ConnectionManifest["setup"]["steps"][number] & { card?: unknown; when?: string }
+      >;
+      const formSteps =
+        adapter.id === "google-workspace"
+          ? (() => {
+              expect(steps[0]).toEqual({
+                id: "offer",
+                stage: "offer",
+                when: GOOGLE_SETUP_OFFER_NOTE,
+                card: googleSetupOfferCard(),
+              });
+              return steps.slice(1);
+            })()
+          : steps;
+      for (const step of formSteps) {
         expect(step.card, `${adapter.id} ${step.stage}`).toEqual(formCard(step.form));
       }
     }

@@ -409,9 +409,6 @@ interface ThreadProps {
   hideQuickActions?: boolean;
   /** Drawn at the top of the transcript, above the first message, and scrolled with it (an Inbox entry's header). */
   leading?: ReactNode;
-  /** Open at the top instead of the newest message (an Inbox entry: its card leads, and is what is read first). The
-   *  newest rows are followed only once the reader is at the end. */
-  openAtTop?: boolean;
   /** An Inbox entry (its content in `emptyNotice` and `leading`): the reply box takes the entry's column as a plain
    *  field (ComposerSheetContext); the avatars stay in their rows, inside the entry's column. Absent, every chat's
    *  composer and avatars are as they were. */
@@ -760,7 +757,6 @@ const Thread = ({
   hideModelControls,
   hideQuickActions,
   leading,
-  openAtTop = false,
   entrySheet = false,
   entryAlign = "center",
 }: ThreadProps) => {
@@ -892,7 +888,9 @@ const Thread = ({
     (entryNavigation.state === "found" || entryNavigation.state === "summarised") &&
     completedNavigationKey !== entryNavigation.key,
   );
-  const suppressAutoScroll = openAtTop || entryNavigation.state === "loading" || navigationScrollPending;
+  const suppressAutoScroll = entryNavigation.state === "loading" || navigationScrollPending;
+  // An Inbox entry without replies keeps its card inside contentRef so initial reveal and resize follow pin its end.
+  const entryHasEmptyCard = entrySheet && emptyNotice != null;
 
   const viewportRef = useRef<HTMLDivElement>(null);
   // Whether the viewport is wide enough for the avatars outside the reading
@@ -947,6 +945,7 @@ const Thread = ({
   const prefillHeldAtCountRef = useRef(0);
   const threadRevealed = useThreadReveal({
     messageCount,
+    hasContent: entryHasEmptyCard && !historyPending,
     suppressAutoScroll,
     seededFromRevisitCache,
     viewportRef,
@@ -999,7 +998,7 @@ const Thread = ({
     entryNavigation.state === "idle" &&
     !centered &&
     !threadRevealed &&
-    (historyPending || messageCount > 0);
+    (historyPending || messageCount > 0 || entryHasEmptyCard);
   const emptyStatePending = historyPending || threadIsRunning;
 
   // Report scrolled-away-from-top to the host (see `onScrolledChange`). A scroll
@@ -1045,11 +1044,7 @@ const Thread = ({
   // bottom). Read off scroll position only (a resize fires no scroll event), so
   // on a resize it still reflects the pre-change state -- a growing composer or
   // slider never spuriously releases the lock.
-  const stickToBottomRef = useRef(!openAtTop);
-  // Opening at the top holds there: nothing sticks to the end (not the mount's first look, taken while the rows are
-  // still short, nor the growth as cards and pictures draw) until the reader scrolls or sends. Once at the end by
-  // their own hand, new rows are followed as anywhere else.
-  const topHoldRef = useRef(openAtTop);
+  const stickToBottomRef = useRef(true);
   // A deliberate scroll-UP releases the lock at once, even inside the band:
   // otherwise the next streamed chunk re-pins and drags the operator back down
   // while they're trying to read up. The 300px band keeps a fast reply followed,
@@ -1066,12 +1061,7 @@ const Thread = ({
   // after the reveal is followed to the bottom instead of holding the view
   // where its reply starts (thread-landing.ts). Thread remounts per session,
   // so every open lands afresh.
-  // A thread opening at its top has no landing: it follows new rows only once the reader is at the end.
-  const [landing] = useState(() => {
-    const opening = createThreadLanding(threadIsRunning);
-    if (openAtTop) opening.end();
-    return opening;
-  });
+  const [landing] = useState(() => createThreadLanding(threadIsRunning));
   useLayoutEffect(() => {
     landing.observeRun(threadIsRunning, threadRevealed);
   }, [landing, threadIsRunning, threadRevealed]);
@@ -1256,7 +1246,7 @@ const Thread = ({
     const rangeNow = () => glideRef.current?.scrollHeight() ?? el.scrollHeight;
     const dist = () => rangeNow() - el.scrollTop - el.clientHeight;
     const recompute = () => {
-      stickToBottomRef.current = !lockReleasedRef.current && !topHoldRef.current && (landing.active || dist() <= SCROLL_LOCK_PX);
+      stickToBottomRef.current = !lockReleasedRef.current && (landing.active || dist() <= SCROLL_LOCK_PX);
       if (stickToBottomRef.current) readerAnchorRef.current = null;
     };
     // The release must only fire for scrolls the OPERATOR made. The browser
@@ -1272,7 +1262,7 @@ const Thread = ({
     let lastInputAt = 0;
     let scrollbarDrag = false;
     // Scroll input is the person acting on the transcript: the landing is over.
-    const markInput = () => { lastInputAt = Date.now(); landing.end(); topHoldRef.current = false; };
+    const markInput = () => { lastInputAt = Date.now(); landing.end(); };
     const userIntent = () => scrollbarDrag || Date.now() - lastInputAt < 1500;
     const releaseFollow = () => {
       glideRef.current?.rest();
@@ -1399,8 +1389,7 @@ const Thread = ({
   // fresh deliberate scroll-up.
   const scrollToBottom = useCallback(() => {
     // A send follows the end from here: set now, not on the scroll event the jump fires a frame later, so rows that
-    // grow in between are followed too (an open-at-top thread is not stuck until this point).
-    topHoldRef.current = false;
+    // grow in between are followed too.
     stickToBottomRef.current = true;
     lockReleasedRef.current = false;
     readerAnchorRef.current = null;
@@ -1459,7 +1448,6 @@ const Thread = ({
       const el = viewportRef.current;
       if (!el || !el.contains(target)) return;
       landing.end();
-      topHoldRef.current = false;
       glideRef.current?.rest();
       const viewportRect = el.getBoundingClientRect();
       const targetRect = target.getBoundingClientRect();
@@ -2048,7 +2036,7 @@ const Thread = ({
             <div className="mx-auto w-full max-w-[720px]">
               <DamagedChatCard damagedChat={damagedChat} sessionKey={runtimeSessionKey} />
             </div>
-          ) : emptyNotice !== undefined ? (
+          ) : entryHasEmptyCard ? null : emptyNotice !== undefined ? (
             emptyNotice
           ) : navigationOwnsEmptyState ? null : sessionNotFound && !centered ? (
             missingSessionHint
@@ -2077,8 +2065,8 @@ const Thread = ({
         <div ref={topRoomRef} data-thread-top-room aria-hidden className={cn("shrink-0", endAligned && "mt-auto")} />
         <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : entrySheet && entryAlign === "left" ? "max-w-[720px]" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "invisible opacity-0"))}>
 
-        {/* Only above rows: an empty thread draws its empty content instead, so nothing shows twice. */}
-        {messageCount > 0 ? leading : null}
+        {/* Above rows, or an Inbox entry's card before any reply: inside contentRef so reveal and resize follow it too. */}
+        {messageCount > 0 ? leading : entryHasEmptyCard && !damagedChat ? emptyNotice : null}
         <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} enabled={hasOlder && sentinelArmed} eager={sentinelEager} />
         <ThreadMessageList components={THREAD_ROWS} />
         {/* After the list, so the rows' own layout effects have run when the hold measures. */}
@@ -2103,7 +2091,7 @@ const Thread = ({
             The live signal it used to read still exists and still matters -- it
             is what stands the agent's progress line down while a compaction
             runs -- it just no longer draws anything of its own. */}
-        {!compact && !sidebarHidden && <div {...{ [GLIDE_IGNORE]: "" }} className="shrink-0" style={{ height: voiceMode ? 90 : 16, transition: "height 400ms ease-in-out" }} />}
+        {!compact && !sidebarHidden && <div {...{ [GLIDE_IGNORE]: "" }} className={cn("shrink-0", messageCount === 0 && entryHasEmptyCard && "!mt-0")} style={{ height: voiceMode ? 90 : 16, transition: "height 400ms ease-in-out" }} />}
         </div>
         {/* Room under the last message that a tab switch asked for; empty otherwise (reply-start-hold.ts). */}
         <div ref={spacerElRef} data-thread-spacer aria-hidden className="shrink-0" />

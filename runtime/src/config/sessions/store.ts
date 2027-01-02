@@ -23,7 +23,13 @@ import {
   normalizeSessionDeliveryFields,
   type DeliveryContext,
 } from "../../utils/delivery-context.js";
-import { assertRowNotDamaged, DamagedSessionRowError, findDamagedRowKeys, isRowDamaged } from "./damaged-row.js";
+import {
+  assertRowNotDamaged,
+  DamagedSessionRowError,
+  findDamagedRowKeys,
+  isRowDamaged,
+  SessionRowUnreadableError,
+} from "./damaged-row.js";
 import { enforceSessionDiskBudget, type SessionDiskBudgetSweepResult } from "./disk-budget.js";
 import { LIVE_ROW_PLACE_FIELDS, mergeSessionEntryPreservingLoadState } from "./merge-load-state.js";
 import { deriveSessionMetaPatch } from "./metadata.js";
@@ -1776,6 +1782,19 @@ export async function updateSessionStore<T>(
   });
 }
 
+/** The rows a bounded write starts from. A failed read throws: taken for "no rows", it would replace the ones there. */
+function readEntriesForWrite(storePath: string, sessionKeys: readonly string[]): Map<string, SessionEntry> {
+  try {
+    dbActiveFor(storePath);
+    if (sessionsDbReady()) {
+      return dbReadEntriesByKeysCaseInsensitive(storePath, sessionKeys);
+    }
+  } catch (cause) {
+    throw new SessionRowUnreadableError({ cause });
+  }
+  throw new SessionRowUnreadableError();
+}
+
 /**
  * Read-modify-write a BOUNDED set of session keys under the store lock (#735).
  *
@@ -1842,7 +1861,7 @@ export async function updateSessionStoreKeys<T>(params: {
       }
     }
     const store: Record<string, SessionEntry> = {};
-    for (const [key, entry] of getSessionEntriesIgnoringCase(storePath, [...wantedKeys])) {
+    for (const [key, entry] of readEntriesForWrite(storePath, [...wantedKeys])) {
       store[key] = entry;
     }
     const before = structuredClone(store);

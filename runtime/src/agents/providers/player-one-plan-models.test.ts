@@ -241,6 +241,13 @@ describe("Player One Trial while a trial plan holds a model", () => {
     );
   });
 
+  it("serves web search only on the wire Arc's own search speaks, and still refuses the chat's server tool", () => {
+    const row = buildPlayerOneAiRow(realRow(HAIKU).row, inUse({ ref: HAIKU, wire: "anthropic-messages" }));
+    expect(row.defaultFor).toEqual(["web-search"]);
+    expect(row.refusedToolTypes).toContain("web_search_20250305");
+    expect(buildPlayerOneAiRow(realRow(GEMINI).row, inUse({ ref: GEMINI })).defaultFor).toBeUndefined();
+  });
+
   it("takes the trial's row away when no plan holds a model", () => {
     applyPlayerOnePlanModel(inUse({ ref: HAIKU }));
     applyPlayerOnePlanModel(undefined);

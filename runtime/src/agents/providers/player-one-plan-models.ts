@@ -329,6 +329,8 @@ export function buildPlayerOneAiRow(real: CuratedModel | undefined, inUse: Playe
     ...(planCompat ? { compat: planCompat } : {}),
     ...(chatCapabilities && Object.keys(chatCapabilities).length > 0 ? { capabilities: chatCapabilities } : {}),
     ...(refusedTools.length > 0 ? { refusedToolTypes: refusedTools } : {}),
+    // Arc's own web search runs on the plan over this wire (`web-search/player-one-trial-search.ts`).
+    ...(api === "anthropic-messages" ? { defaultFor: ["web-search" as const] } : {}),
   };
 }
 

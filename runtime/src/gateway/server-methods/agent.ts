@@ -54,6 +54,7 @@ import {
   type SessionEntry,
   updateSessionStoreKeys,
 } from "../../config/sessions.js";
+import { SessionRowUnreadableError } from "../../config/sessions/damaged-row.js";
 import { preflightEngramRunAdmission } from "../../engram/admission.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { emitAgentEvent, onAgentEvent, registerAgentRunContext } from "../../infra/agent-events.js";
@@ -119,7 +120,13 @@ import { persistChatRequestFailureInSessionLane } from "../chat-request-failure.
 import { chatStartRefusedError } from "../chat-start-refusal.js";
 import { getGatewayComposerQueueService, hasPendingComposerQueueOrPaused } from "../composer-queue-runtime.js";
 import { resolveAssistantAvatarUrl } from "../control-ui-shared.js";
-import { damagedChatOf, damagedChatRefusal } from "../damaged-chat-refusal.js";
+import {
+  chatNotReadRefusal,
+  chatRowNotRead,
+  damagedChatOf,
+  damagedChatRefusal,
+  entryOfReadChat,
+} from "../damaged-chat-refusal.js";
 import { holdingChatStart } from "../first-message-order.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import {
@@ -169,7 +176,7 @@ import {
   migrateAndPruneGatewaySessionStoreKey,
   resolveGatewaySessionStoreTarget,
 } from "../session-utils.js";
-import { resolveSessionStoreKey } from "../session-utils.lookup.js";
+import { buildGatewaySessionStoreScanTargets, resolveSessionStoreKey } from "../session-utils.lookup.js";
 import { formatForLog } from "../ws-log.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
 import { clearAgentRunTerminalCache, waitForAgentJob } from "./agent-job.js";
@@ -1239,13 +1246,18 @@ export const agentHandlers: GatewayRequestHandlers = {
     // rather than start a harness or stamp operator origin.
     let harnessChat: HarnessChatOpening | undefined;
     if (requestedSessionKeyRaw) {
-      const damagedChat = damagedChatOf(loadSessionEntry(requestedSessionKeyRaw));
+      const loadedChat = loadSessionEntry(requestedSessionKeyRaw);
+      const damagedChat = damagedChatOf(loadedChat);
       if (damagedChat) {
         // Whatever isn't the operator's own page (a job, a helper's report, a queued message) can't show the reason.
         if (!isDirectOperatorChatConnection(client)) {
           tellOperatorChatIsDamaged(requestedSessionKeyRaw);
         }
         respond(false, undefined, damagedChatRefusal(damagedChat));
+        return;
+      }
+      if (chatRowNotRead(loadedChat)) {
+        respond(false, undefined, chatNotReadRefusal());
         return;
       }
       const operatorDashboardConnection =
@@ -1255,10 +1267,10 @@ export const agentHandlers: GatewayRequestHandlers = {
           ...appSenderFields(client).ownerConnection,
           ...platformSender.ownerConnection,
         });
-      harnessChat = await openHarnessAgentChat({
+      const opened = await openHarnessAgentChat({
         cfg,
         sessionKey: requestedSessionKeyRaw,
-        readEntry: () => loadSessionEntry(requestedSessionKeyRaw).entry,
+        readEntry: () => entryOfReadChat(loadSessionEntry(requestedSessionKeyRaw)),
         // The runtime's own connection (hooks, jobs, the queue) and non-operator connections are never a person.
         byPerson: request.inputProvenance === undefined && operatorDashboardConnection,
         // The new chat's first session runs the model picked for it, as its route is decided at that start.
@@ -1273,10 +1285,20 @@ export const agentHandlers: GatewayRequestHandlers = {
           cfg,
           sessionKey: requestedSessionKeyRaw,
           picks: picks.patch,
-          readEntry: () => loadSessionEntry(requestedSessionKeyRaw).entry,
+          readEntry: () => entryOfReadChat(loadSessionEntry(requestedSessionKeyRaw)),
           loadGatewayModelCatalog: context.loadGatewayModelCatalog,
         }),
+      }).catch((error: unknown) => {
+        if (error instanceof SessionRowUnreadableError) {
+          return undefined;
+        }
+        throw error;
       });
+      if (!opened) {
+        respond(false, undefined, chatNotReadRefusal());
+        return;
+      }
+      harnessChat = opened;
       if (harnessChat.kind === "refused") {
         respond(false, undefined, chatStartRefusedError(harnessChat.message, harnessChat.details));
         return;
@@ -1296,6 +1318,10 @@ export const agentHandlers: GatewayRequestHandlers = {
       requestedSessionKeyRaw && isAcpSessionKey(requestedSessionKeyRaw)
         ? loadSessionEntry(requestedSessionKeyRaw)
         : undefined;
+    if (requestedAcpSession && chatRowNotRead(requestedAcpSession)) {
+      respond(false, undefined, chatNotReadRefusal());
+      return;
+    }
     const authorizedAcpSession = Boolean(
       requestedAcpSession && isAuthorizedAcpSession(requestedAcpSession.canonicalKey, requestedAcpSession.entry, cfg),
     );
@@ -1506,13 +1532,18 @@ export const agentHandlers: GatewayRequestHandlers = {
             cfg,
             agentId,
           }));
-    const damagedDefaultChat =
-      requestedSessionKey && !requestedSessionKeyRaw ? damagedChatOf(loadSessionEntry(requestedSessionKey)) : undefined;
+    const defaultChat =
+      requestedSessionKey && !requestedSessionKeyRaw ? loadSessionEntry(requestedSessionKey) : undefined;
+    const damagedDefaultChat = defaultChat && damagedChatOf(defaultChat);
     if (damagedDefaultChat) {
       if (!isDirectOperatorChatConnection(client) && requestedSessionKey) {
         tellOperatorChatIsDamaged(requestedSessionKey);
       }
       respond(false, undefined, damagedChatRefusal(damagedDefaultChat));
+      return;
+    }
+    if (defaultChat && chatRowNotRead(defaultChat)) {
+      respond(false, undefined, chatNotReadRefusal());
       return;
     }
     const requestedSessionIdRaw = typeof request.sessionId === "string" ? request.sessionId.trim() : "";
@@ -1758,7 +1789,12 @@ export const agentHandlers: GatewayRequestHandlers = {
     }
 
     if (requestedSessionKey) {
-      const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(requestedSessionKey);
+      const loadedForTurn = loadSessionEntry(requestedSessionKey);
+      if (chatRowNotRead(loadedForTurn)) {
+        respond(false, undefined, chatNotReadRefusal());
+        return;
+      }
+      const { cfg, storePath, entry, canonicalKey } = loadedForTurn;
       let softwareSessionStarter: string | undefined;
       if (isSoftwareCaller) {
         const sessionAccess = checkPlatformCallerSessionAccess({
@@ -2075,10 +2111,19 @@ export const agentHandlers: GatewayRequestHandlers = {
           key: requestedSessionKey,
         });
         let softwareSessionRaceRefusal: string | undefined;
-        const persisted = await updateSessionStoreKeys({
+        const persistEntry = updateSessionStoreKeys({
           storePath,
           caller: "gateway:agent-send",
-          sessionKeys: sendTarget.storeKeys,
+          // The lookup's own keys as well: the target's are fewer when its read failed.
+          sessionKeys: [
+            ...sendTarget.storeKeys,
+            ...buildGatewaySessionStoreScanTargets({
+              cfg,
+              key: requestedSessionKey,
+              canonicalKey,
+              agentId: sendTarget.agentId,
+            }),
+          ],
           mutate: async (store) => {
             const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
               cfg,
@@ -2086,6 +2131,30 @@ export const agentHandlers: GatewayRequestHandlers = {
               store,
             });
             const existingStoreEntry = store[primaryKey];
+            // `sessionId` was made up for a chat with no row, and one is here now. Its id is the only way to its messages,
+            // so it stays. Made a moment ago by a pick or another first message, this message joins it. One that has run,
+            // or says who may send and where it runs, was not weighed above, so the message is refused.
+            const storedId = entry?.sessionId ? undefined : existingStoreEntry?.sessionId;
+            if (
+              storedId &&
+              (existingStoreEntry?.startedAt ||
+                existingStoreEntry?.systemSent ||
+                existingStoreEntry?.acp ||
+                existingStoreEntry?.harnessSubagent ||
+                existingStoreEntry?.sendPolicy === "deny")
+            ) {
+              throw new SessionRowUnreadableError();
+            }
+            isNewSession &&= !storedId;
+            const entryPatch: SessionEntry = storedId
+              ? {
+                  ...(Object.fromEntries(
+                    Object.entries(nextEntryPatch).filter(([, value]) => value !== undefined),
+                  ) as typeof nextEntryPatch),
+                  sessionId: storedId,
+                }
+              : nextEntryPatch;
+            resolvedSessionId = entryPatch.sessionId;
             if (isSoftwareCaller && existingStoreEntry) {
               if (
                 existingStoreEntry.ownerAuthority === true ||
@@ -2100,16 +2169,16 @@ export const agentHandlers: GatewayRequestHandlers = {
             const patchForWrite =
               isSoftwareCaller && !existingStoreEntry && softwareSessionStarter
                 ? {
-                    ...nextEntryPatch,
+                    ...entryPatch,
                     messageOrigin: "api" as const,
                     startedBy: softwareSessionStarter,
                   }
                 : nonOwnerNewSession
                   ? {
-                      ...nextEntryPatch,
+                      ...entryPatch,
                       messageOrigin: "api" as const,
                     }
-                  : nextEntryPatch;
+                  : entryPatch;
             const patched = mergeSessionEntry(existingStoreEntry, patchForWrite);
             if (hostedSession && patched.ownerAuthority !== undefined) {
               delete patched.ownerAuthority;
@@ -2154,6 +2223,18 @@ export const agentHandlers: GatewayRequestHandlers = {
             return store[primaryKey];
           },
         });
+        let persisted: SessionEntry;
+        try {
+          persisted = await persistEntry;
+        } catch (error) {
+          if (!(error instanceof SessionRowUnreadableError)) {
+            throw error;
+          }
+          context.logGateway.warn(`evt=chat-not-read session=${canonicalSessionKey} run=${idem}`);
+          clearAcceptPending({ sessionKey: canonicalSessionKey, runId: idem });
+          respond(false, undefined, chatNotReadRefusal());
+          return;
+        }
         if (softwareSessionRaceRefusal) {
           clearAcceptPending({ sessionKey: canonicalSessionKey, runId: idem });
           respond(false, undefined, platformCallerManageWsError(softwareSessionRaceRefusal));

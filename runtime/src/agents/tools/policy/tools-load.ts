@@ -357,7 +357,7 @@ export function createToolsLoadTool(
           accepted: acceptedTools,
           unknown: unknownTools,
           aliases,
-        } = resolveToolNames(requestedTools, agentToolExists(agentId));
+        } = resolveToolNames(requestedTools, agentToolExists(agentId), { allowBareRouterPrefix: true });
         const aliasPairs = Object.entries(aliases);
         const aliasNote = aliasPairs.length
           ? ` NOTE: ${aliasPairs.map(([requested, canonical]) => `${requested} is registered as ${canonical}`).join("; ")}; call ${aliasPairs.length === 1 ? "it by that name" : "them by those names"}.`

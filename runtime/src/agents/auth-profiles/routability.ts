@@ -1029,8 +1029,8 @@ function routerParentProfileIds(profiles: Readonly<Record<string, unknown>>): Se
  * other than `excludeProfileId`, that serves the kind, is eligible or lapsed (a
  * sign-in that needs reconnecting is still the account the operator chose), is
  * on in Arc, is not switched off, and is routable for the kind. A cooling plan
- * account counts. A free provider is no plan and covers nothing. Profile ids in
- * store order.
+ * account counts. A free provider is no plan and covers nothing, and the trial
+ * never covers web search (an own key goes first). Profile ids in store order.
  */
 export function planCoverage(params: {
   store: AuthProfileStore;
@@ -1061,7 +1061,8 @@ export function planCoverage(params: {
       continue;
     }
     for (const served of servedKindsOfStoredProfile(params.store, profileId)) {
-      if (readAccountPlace(params.store, profileId, served) === "not_routable") {
+      const givesWay = served === "web-search" && isPlayerOneTrialAccount(profileId);
+      if (givesWay || readAccountPlace(params.store, profileId, served) === "not_routable") {
         continue;
       }
       covered.set(served, [...(covered.get(served) ?? []), profileId]);

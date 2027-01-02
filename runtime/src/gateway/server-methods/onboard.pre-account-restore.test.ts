@@ -4,7 +4,13 @@ import type { PlayerOneAuthService } from "../player-one-auth-service.js";
 
 const mocks = vi.hoisted(() => ({
   maybeRefreshProviderDiscovery: vi.fn(),
-  checkOnboardStatus: vi.fn(() => ({ hasCredentials: false, sources: [], providers: [] })),
+  checkOnboardStatus: vi.fn(
+    (): { hasCredentials: boolean; sources: string[]; providers: Record<string, unknown>[] } => ({
+      hasCredentials: false,
+      sources: [],
+      providers: [],
+    }),
+  ),
   backfillAccountProfiles: vi.fn(async () => {}),
   peekProcessPlayerOneAuthService: vi.fn<() => PlayerOneAuthService | undefined>(),
 }));
@@ -88,6 +94,36 @@ describe("onboard.status pre-account restore fields", () => {
     });
     expect(payload.canRestoreBeforeAccount).toBeUndefined();
     expect(payload.pendingRestoreImportId).toBeUndefined();
+  });
+
+  it("omits canRestoreBeforeAccount when hasCredentials is false only because a linked router key was left out; twin without a linked router offers it", async () => {
+    mocks.peekProcessPlayerOneAuthService.mockReturnValue(adminAuthService("dev-owner"));
+    const adminClient = {
+      connect: { role: "operator", scopes: [ADMIN_SCOPE], device: { id: "dev-owner" }, client: BROWSER },
+    };
+
+    mocks.checkOnboardStatus.mockReturnValue({
+      hasCredentials: false,
+      sources: [],
+      providers: [
+        {
+          id: "cliproxy:default",
+          provider: "cliproxy",
+          source: "profile",
+          type: "api_key",
+          providerSwitchedOff: false,
+          routerKeyLinked: true,
+        },
+      ],
+    });
+    const withEmptyRouter = await callOnboardStatus(adminClient);
+    expect(withEmptyRouter.canRestoreBeforeAccount).toBeUndefined();
+    expect(withEmptyRouter.pendingRestoreImportId).toBeUndefined();
+
+    // Twin: same admin caller, differing only in having no linked router connected.
+    mocks.checkOnboardStatus.mockReturnValue({ hasCredentials: false, sources: [], providers: [] });
+    const withoutRouter = await callOnboardStatus(adminClient);
+    expect(withoutRouter.canRestoreBeforeAccount).toBe(true);
   });
 
   it("omits canRestoreBeforeAccount for an Arc app connection", async () => {
